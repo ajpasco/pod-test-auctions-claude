@@ -83,3 +83,20 @@ async def test_request_ids_from_the_front_end_are_kept(
     )
     assert replaced.headers["X-Request-ID"] != "priya@example.com"
     assert len(replaced.headers["X-Request-ID"]) == len(given)
+
+
+@pytest.mark.parametrize(
+    "server",
+    [("uvicorn", "app.main:app"), ("fastapi", "run", "app/main.py")],
+    ids=["uvicorn", "fastapi-run"],
+)
+def test_no_server_logs_the_query_of_a_request(
+    server: tuple[str, ...], tmp_path: Path
+) -> None:
+    log = tmp_path / "api.log"
+    address = f"http://127.0.0.1:{port(3)}/version"
+    with running(*server, "--port", str(port(3)), log=log):
+        wait_until(lambda: status(f"{address}?token={PRIVATE['link token']}") == 200)
+    written = log.read_text()
+    assert PRIVATE["link token"] not in written
+    assert '"path": "/version"' in written
