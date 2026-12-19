@@ -228,6 +228,7 @@
           "admin invites"
         ],
         "summary": "Invite",
+        "description": "Emails a link to join, which works once, for 7 days.",
         "operationId": "invite",
         "requestBody": {
           "content": {
@@ -4043,7 +4044,7 @@
           "email": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "pattern": "^[^\\s@\\x00]+@[^\\s@.\\x00]+(\\.[^\\s@.\\x00]+)+$",
             "title": "Email"
           }
         },
@@ -4931,7 +4932,7 @@
           "email": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "pattern": "^[^\\s@\\x00]+@[^\\s@.\\x00]+(\\.[^\\s@.\\x00]+)+$",
             "title": "Email"
           }
         },
@@ -5664,7 +5665,7 @@
           "email": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "pattern": "^[^\\s@\\x00]+@[^\\s@.\\x00]+(\\.[^\\s@.\\x00]+)+$",
             "title": "Email"
           }
         },

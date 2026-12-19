@@ -72,6 +72,8 @@ export const restoreAccount = <ThrowOnError extends boolean = false>(options: Op
 
 /**
  * Invite
+ *
+ * Emails a link to join, which works once, for 7 days.
  */
 export const invite = <ThrowOnError extends boolean = false>(options: Options<InviteData, ThrowOnError>): RequestResult<InviteResponses, InviteErrors, ThrowOnError> => (options.client ?? client).post<InviteResponses, InviteErrors, ThrowOnError>({
     url: '/api/admin/invites',
