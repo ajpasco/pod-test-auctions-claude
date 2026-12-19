@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Depends
 
-from app.dependencies import csrf_check, current_user
-from app.ops.errors import NotAvailable
+from app.accounts import email_settings
+from app.dependencies import CurrentUser, DbSession, csrf_check, current_user
 from app.schemas.email_settings import EmailSettingsIn, EmailSettingsOut
 
 router = APIRouter(
@@ -14,10 +14,13 @@ router = APIRouter(
 
 
 @router.get("")
-async def read_email_settings() -> EmailSettingsOut:
-    raise NotAvailable
+async def read_email_settings(user: CurrentUser) -> EmailSettingsOut:
+    return EmailSettingsOut.model_validate(email_settings.chosen(user))
 
 
 @router.put("", dependencies=[Depends(csrf_check)])
-async def save_email_settings(settings: EmailSettingsIn) -> EmailSettingsOut:
-    raise NotAvailable
+async def save_email_settings(
+    settings: EmailSettingsIn, db: DbSession, user: CurrentUser
+) -> EmailSettingsOut:
+    await email_settings.save(db, user, settings.model_dump())
+    return EmailSettingsOut.model_validate(email_settings.chosen(user))

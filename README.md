@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
 
 It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
 
-So far the repository holds the frame: one start page, signing in and out, inviting a person, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+So far the repository holds the frame: one start page, signing in and out, inviting a person, choosing which emails to get, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
 
 | Folder | What it holds |
 | --- | --- |
@@ -35,6 +35,8 @@ Choose **Sign in**. Every sample account has the password `sample-password`:
 | `admin@example.com` | Dana Whitfield, an admin |
 
 To invite someone, sign in as the admin and choose **Admin pages** in the profile menu. `bin/sent-mail` then prints the email with its link. Use an address without an account. The page the link opens is not built yet.
+
+To choose which emails an account gets, sign in and choose **Settings** in the profile menu. The emails it lists come with later stories.
 
 Five wrong passwords in 15 minutes pause sign-in for that email for 15 minutes. `bin/sample-session priya@example.com` still signs in without the page: it prints a value for a cookie named `lotline_session`.
 

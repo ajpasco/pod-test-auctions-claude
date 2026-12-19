@@ -1,0 +1,43 @@
+.narrow {
+  max-width: 472px;
+  margin-inline: auto;
+}
+
+.choices {
+  margin-top: 16px;
+}
+
+/* Browsers indent a legend and put a margin round a tick box. Without them all lines up (BUG-4). */
+.legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.choice + .choice {
+  margin-top: 8px;
+}
+
+.box {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--red);
+}
+
+.hint {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.actions {
+  margin-top: 20px;
+}
