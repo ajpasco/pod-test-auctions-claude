@@ -4,7 +4,7 @@ Run `<main checkout>/run-role stories product --base main`, then `./run-role --s
 
 Per plan, give ranges for cost and time from merged stories. Without history, use 30 minutes to 2 AI hours per story, as the spec does, and `pod.config` prices; name any missing.
 
-If a step holds two stories, paste its lines unchanged; ask "Do you want to build one by one, or as a graph? I recommend one by one. A graph may finish sooner, but I can't promise it." On graph, paste its `Usage:` line, ask "How many stories at once? I recommend two." then show `./run-role --steps <N>` and revised ranges. Put costs and recommendations in the message that asks.
+If a step holds two stories, paste run-role's lines unchanged; ask "Do you want to build one by one, or as a graph? I recommend one by one. A graph may finish sooner, but I can't promise it." On graph, paste its `Usage:` line, ask "How many stories at once? I recommend two." then show `./run-role --steps <N>` and revised ranges. Put costs and recommendations in the message that asks.
 
 Ask "How would you like to follow the build?"
 

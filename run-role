@@ -230,6 +230,7 @@ if [[ ${1:-} == --steps ]]; then
         # or starts at its root, home or a drive cannot be compared: "\001" then. Nor can one with a character
         # outside plain ASCII, which a volume may fold or normalize into another name: "\002" then.
         function clean(p) {
+            if (p ~ /[^.\/]\.$/) sub(/\.$/, "", p)
             if (p == "and" || p == "or") return ""
             if (p ~ /[^ -~]/) return "\002"
             p = tolower(p); gsub(/\\/, "/", p)
@@ -250,7 +251,7 @@ if [[ ${1:-} == --steps ]]; then
             ids[++n] = id; num[id] = substr(id, 5) + 0; known[id] = 1; section = ""
         }
         /^# STR-[0-9]+:/ && !(id in title) { t = $0; sub(/^# STR-[0-9]+:[ \t]*/, "", t); title[id] = t }
-        /^Files:/ { if (!(id in files)) { f = $0; sub(/^Files:[ \t]*/, "", f); gsub(/`/, "", f); files[id] = f }; nfiles[id]++ }
+        /^Files:/ { if (!(id in files)) { f = $0; sub(/^Files:[ \t]*/, "", f); gsub(/`/, "", f); sub(/[ \t]+$/, "", f); files[id] = f }; nfiles[id]++ }
         /^## / { section = $0; sub(/^##[ \t]*/, "", section); sub(/[ \t]+$/, "", section); next }
         section == "Notes" {
             line = $0; sub(/^[ \t]*([-*][ \t]+)?/, "", line); sub(/[ \t]+$/, "", line)
@@ -311,7 +312,7 @@ if [[ ${1:-} == --steps ]]; then
                     id = ids[i]
                     if (left[id]) continue
                     k = split(needs[id], w, " ")
-                    for (j = 1; j <= k; j++) if (!left[w[j]] && num[w[j]] >= num[id]) err(id " needs " w[j] ", which is not earlier in the sequential order")
+                    for (j = 1; j <= k; j++) if (!left[w[j]] && num[w[j]] >= num[id]) err(id " needs " w[j] ", which is not earlier in the one-by-one order")
                 }
             }
             if (errors != "") {
@@ -321,7 +322,7 @@ if [[ ${1:-} == --steps ]]; then
             }
             order = ""
             for (i = 1; i <= n; i++) order = order ", " ids[i]
-            print "Sequential order: " substr(order, 3)
+            print "One by one: " substr(order, 3)
             if (width == 1) exit 0
             # Story 0 always runs alone. Every other story needs one Files: list of paths inside the project
             # and ten ports of its own (IDs of up to 9 digits get them), or it cannot be compared.
@@ -484,7 +485,7 @@ if [[ ${1:-} == --tests ]]; then
                 -e 's/([Bb]earer[[:space:]]+)[^[:space:]",;]+/\1[removed]/g' \
                 -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://[^/[:space:]:@"]*:)[^/[:space:]@"]+@#\1[removed]@#g'
     }
-    mkdir -p .pod/reports .pod/locks .pod/status
+    mkdir -p .pod/reports .pod/locks .pod/status || { echo "run-role: cannot make the folders .pod/reports, .pod/locks and .pod/status" >&2; exit 1; }
     lock=""
     trap 'drop_gate; [[ -z $lock ]] || rm -rf -- "$lock"' EXIT
     take_gate
@@ -1118,7 +1119,7 @@ case $provider in
         ;;
 esac
 
-mkdir -p .pod/reports .pod/locks
+mkdir -p .pod/reports .pod/locks || { echo "run-role: cannot make the folders .pod/reports and .pod/locks" >&2; exit 1; }
 take_gate
 refuse_running
 # The lock lives outside .pod/reports, where roles work and sometimes tidy up. Locks are empty
