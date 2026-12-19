@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app import observability
+from app import observability, tasks
 from app.accounts.errors import AccountsError
 from app.admin.errors import AdminError
 from app.auctions.errors import AuctionsError
@@ -66,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = make_engine(settings.database_url.get_secret_value())
     app.state.sessions = make_sessions(engine)
     yield
+    await tasks.app.close_async()
     await engine.dispose()
 
 
