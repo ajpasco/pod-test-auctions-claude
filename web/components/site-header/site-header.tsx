@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { headers } from 'next/headers'
+import { ButtonLink } from '@/components/button/button'
 import { SiteMenu } from '@/components/site-menu/site-menu'
 import { getSession } from '@/lib/api/session'
 import { env } from '@/lib/env'
@@ -30,11 +31,15 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
         </nav>
       )}
       <div className={styles.end}>
-        {session && <span className={styles.name}>{session.display_name}</span>}
         {all.length > 0 && (
           <div className={styles.menu}>
-            <SiteMenu items={all} />
+            <SiteMenu items={all} csrfToken={session?.csrf_token} />
           </div>
+        )}
+        {session ? (
+          <SiteMenu items={all} name={session.display_name} csrfToken={session.csrf_token} />
+        ) : (
+          <ButtonLink href="/sign-in">Sign in</ButtonLink>
         )}
       </div>
     </header>

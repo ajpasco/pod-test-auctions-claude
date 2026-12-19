@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
 
 It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
 
-So far the repository holds the frame: one start page, the signed-in account (`GET /api/me` and `GET /api/session`), the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+So far the repository holds the frame: one start page, signing in and out, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
 
 | Folder | What it holds |
 | --- | --- |
@@ -19,15 +19,24 @@ You need macOS or Linux, with `git`, `curl` and Docker running. `bin/setup` inst
 
 ```
 bin/setup          # dependencies, git hooks, PostgreSQL and its tables, and a browser for the tests
-bin/sample-data    # two sample accounts
+bin/sample-data    # two sample accounts, a bidder and a seller
+bin/sample-admin   # a sample admin
 bin/dev            # starts everything; Ctrl+C stops it
 ```
 
-Open <http://localhost:3000>. Running `bin/setup` or `bin/sample-data` again changes nothing.
+Open <http://localhost:3000>. Running `bin/setup`, `bin/sample-data` or `bin/sample-admin` again changes nothing.
 
-There is no sign-in page yet. To see the page as a sample account, run `bin/sample-session priya@example.com` (or `theo@example.com`) and save what it prints as a cookie named `lotline_session` for `localhost`.
+Choose **Sign in**. Every sample account has the password `sample-password`:
 
-No real keys are needed. `bin/dev` runs small stand-ins for the outside services, from `api/local/`. `bin/sent-mail` prints the messages the app has sent since `bin/dev` started. These stand-ins, the sample data and the two commands refuse to run with production settings.
+| Email | Who |
+| --- | --- |
+| `priya@example.com` | Priya Raman, a bidder |
+| `theo@example.com` | Theo Lind, a seller |
+| `admin@example.com` | Dana Whitfield, an admin |
+
+Five wrong passwords in 15 minutes pause sign-in for that email for 15 minutes. `bin/sample-session priya@example.com` still signs in without the page: it prints a value for a cookie named `lotline_session`.
+
+No real keys are needed. `bin/dev` runs small stand-ins for the outside services, from `api/local/`. `bin/sent-mail` prints the messages the app has sent since `bin/dev` started. These stand-ins and every command above that reads or adds sample data refuse to run with production settings.
 
 `POD_PORT` moves the ports (the front end takes it, the API the next, the stand-ins the one after) and `POD_DATABASE` names the database. Without them, local work uses 3000 and `lotline_dev`, and the checks use 3100 and `lotline_test`, so both can run at once. PostgreSQL itself is on port 54329.
 

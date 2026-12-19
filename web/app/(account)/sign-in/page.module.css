@@ -1,0 +1,14 @@
+.page {
+  max-width: calc(472px + 2 * var(--gutter));
+  margin-inline: auto;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  font-size: var(--size-lead);
+  font-weight: 700;
+  text-decoration: none;
+}
