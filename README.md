@@ -34,7 +34,7 @@ Choose **Sign in**. Every sample account has the password `sample-password`:
 | `theo@example.com` | Theo Lind, a seller |
 | `admin@example.com` | Dana Whitfield, an admin |
 
-To invite someone, sign in as the admin and choose **Admin pages** in the profile menu. `bin/sent-mail` then prints the email with its link. Use an address without an account. The page the link opens is not built yet.
+To invite someone, sign in as the admin and choose **Admin pages** in the profile menu. `bin/sent-mail` then prints the email with its link. Use an address without an account. Sign out before you open the link, because someone signed in is sent to the browse page. The link leads to the form that creates the account.
 
 Five wrong passwords in 15 minutes pause sign-in for that email for 15 minutes. `bin/sample-session priya@example.com` still signs in without the page: it prints a value for a cookie named `lotline_session`.
 

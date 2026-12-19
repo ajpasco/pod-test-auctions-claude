@@ -6,9 +6,8 @@ from pydantic import (
     BaseModel,
     Field,
     ValidationError,
-    ValidationInfo,
     WrapValidator,
-    field_validator,
+    model_validator,
 )
 from pydantic_core import PydanticCustomError
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
@@ -50,15 +49,17 @@ class NewPasswordIn(BaseModel):
         Field(min_length=12, max_length=128),
         says("Use at least 12 characters."),
     ]
-    password_again: str
+    password_again: Annotated[str, says("The passwords don't match.")]
 
-    @field_validator("password_again")
+    @model_validator(mode="before")
     @classmethod
-    def _same(cls, value: str, info: ValidationInfo) -> str:
-        # A wrong password has its own message and is not in `data`.
-        if value != info.data.get("password", value):
-            raise PydanticCustomError("refused", "The passwords don't match.")
-        return value
+    def _same(cls, data: Any) -> Any:
+        """Refuses a second password that is empty or differs, even when the first is wrong too."""
+        if isinstance(data, dict):
+            again = data.get("password_again")
+            if not again or again != data.get("password"):
+                return {**data, "password_again": None}
+        return data
 
 
 class ReasonIn(BaseModel):
