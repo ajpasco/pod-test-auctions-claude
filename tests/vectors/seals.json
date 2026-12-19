@@ -1,0 +1,24 @@
+{
+  "seals": [
+    {
+      "maximum_cents": 78000,
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "seal": "183493ab80a8606eec370f015093e76e1bc6d475bfb637d19765da2b6c1d6e8a"
+    },
+    {
+      "maximum_cents": 78000,
+      "salt": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "seal": "36ef0a9a54c118bfb59455690a1fdca8d411b7b0502c4877076cfe4925848ec8"
+    },
+    {
+      "maximum_cents": 100000000,
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "seal": "50ddbdcdd7e64ebb7f6e6fdc991097ef58a1d8d4fdcbb6383d4df7293df0ee52"
+    },
+    {
+      "maximum_cents": 1,
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "seal": "daafa4975cf8cd6a1f49c731e60ce40161372b132cf3d68244eac70875059c58"
+    }
+  ]
+}
