@@ -1,0 +1,1 @@
+Throwaway file. Proves GitHub blocks a pull request whose checks fail.
