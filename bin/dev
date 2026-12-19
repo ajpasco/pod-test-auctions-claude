@@ -10,6 +10,7 @@ cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 docker compose up --detach --wait --quiet-pull db
 
 processes=()
+# shellcheck disable=SC2329 # The trap below calls it.
 stop() {
     trap - EXIT INT TERM
     kill "${processes[@]}" 2>/dev/null || true
