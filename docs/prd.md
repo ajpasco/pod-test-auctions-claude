@@ -27,6 +27,12 @@ This table replaces the one in `idea/prd.md` REQ-3 AC2 and any per-lot increment
 
 > I approve the PRD and the mockup.
 
+2026-12-19, asked "Which architecture tier and stack do you choose?", after seeing Medium recommended, the two tiers and the spec's assumptions:
+
+> Use what my tech spec says. Tier: Medium, the recommended one.
+
+The stack is the one in `idea/tech-spec.md`: Next.js front end, FastAPI (Python) API, PostgreSQL. The host stays none, from the opening message.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.

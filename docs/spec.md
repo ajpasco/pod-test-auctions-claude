@@ -1,5 +1,11 @@
 # Tech spec: Lotline
 
+Chosen tier: Medium
+
+Chosen stack: Next.js front end, FastAPI (Python) API, PostgreSQL
+
+Chosen host: none yet
+
 This is the first run: the tiers and picks for the founder to choose from. The engineering section, the rules files, the release keys and the baseline for Story 0 are written on the second run, for the tier the founder picks.
 
 Numbers in square brackets point to `## Sources`.
