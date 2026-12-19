@@ -1,0 +1,33 @@
+"""Creates the first admin: `python -m app.seed --name "<display name>"`. Safe to run twice."""
+
+import argparse
+import asyncio
+
+from app.accounts.errors import NameNotAllowed, NameTaken
+from app.accounts.first_admin import make_first_admin
+from app.db.engine import make_engine, make_sessions
+from app.settings import get_settings
+
+
+async def main(name: str) -> None:
+    settings = get_settings()
+    engine = make_engine(settings.database_url.get_secret_value())
+    try:
+        async with make_sessions(engine)() as db:
+            made = await make_first_admin(db, settings.admin_email, name)
+    finally:
+        await engine.dispose()
+    print(
+        "The first admin is ready." if made else "ADMIN_EMAIL already has an account."
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(prog="python -m app.seed", description=__doc__)
+    parser.add_argument("--name", required=True, help="the admin's display name")
+    try:
+        asyncio.run(main(parser.parse_args().name))
+    except NameNotAllowed:
+        raise SystemExit("Use 2 to 30 letters, numbers or spaces.") from None
+    except NameTaken:
+        raise SystemExit("That name is taken. Try another.") from None

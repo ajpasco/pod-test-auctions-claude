@@ -1,3 +1,36 @@
 #!/usr/bin/env bash
-printf "fill in checks/test\n" >&2
-exit 1
+# The full regression: the migration round trip, pytest, Node's test runner and Playwright.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=checks/env.sh
+. checks/env.sh
+bin/setup
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+
+step() { printf "\n== %s\n" "$*"; }
+
+step "Migrations: up, down and up again on a fresh database"
+(
+    cd api
+    uv run python -m local.database reset
+    uv run alembic upgrade app@head
+    uv run alembic downgrade base
+    uv run alembic upgrade heads
+    uv run alembic current --check-heads
+)
+
+step "pytest"
+(cd api && uv run pytest)
+
+step "Node's test runner"
+npm --prefix web run test
+more=()
+while IFS= read -r file; do more+=("$file"); done < <(
+    find tests/vectors tools/verifier -name '*.test.*' 2>/dev/null | sort
+)
+if ((${#more[@]})); then node --test "${more[@]}"; fi
+
+step "Playwright"
+if checks/skip-slow docs/spec.md; then exit 0; fi
+npm --prefix web run test:e2e

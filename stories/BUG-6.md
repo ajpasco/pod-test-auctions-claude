@@ -1,0 +1,12 @@
+# BUG-6: The rules check is looser than the written rules
+
+Severity: medium
+Category: test
+
+Found by: .pod/reports/STR-0-review-20261219T180904Z.md, finding 1
+
+- `bin/rules.py` allows any `*.module.css` file in `web/app/`, where rule 1 of `rules/nextjs.md` allows only route and metadata files. The start page's `page.module.css` breaks that rule and passes.
+- It allows `process.env` in `openapi-ts.config.ts`, `tests/` and `e2e/`, and `documentElement.dataset` in `e2e/` (rule 14).
+- It allows `new WebSocket(` in `tests/` and `e2e/` (rule 5).
+
+Fix: move the page's styles into a component and remove the `app/` exception. The founder decides whether the test and generator exceptions go into the rules file or are removed.

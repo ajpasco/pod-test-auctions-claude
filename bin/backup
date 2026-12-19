@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Dumps the database to the private bucket, waits for it, then prints the stored file's name.
+# Needs DATABASE_URL, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET, and a
+# pg_dump of the database's major version.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+exec uv run --quiet --directory api python -m app.ops.backup

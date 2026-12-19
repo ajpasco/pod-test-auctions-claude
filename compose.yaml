@@ -1,0 +1,22 @@
+# PostgreSQL for development and tests. It is not a deploy setting.
+# One server serves every worktree on this computer; each worktree uses its own database in it.
+name: lotline
+
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: lotline
+      POSTGRES_PASSWORD: lotline
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=lotline", "--host=127.0.0.1"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+volumes:
+  db:

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Checks the rules in rules/*.md that a script can check. usage: bin/rules [folder]
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+exec uv run --no-sync --project api python bin/rules.py "${1:-$PWD}"

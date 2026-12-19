@@ -1,3 +1,19 @@
 #!/usr/bin/env bash
-printf "fill in checks/lint\n" >&2
-exit 1
+# Style, known vulnerabilities and the rules files' own checks. Needs no database.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=checks/env.sh
+. checks/env.sh
+bin/setup --tools
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+
+(
+    cd api
+    uv run ruff check
+    uv run ruff format --check
+    uv run pip-audit
+)
+npm --prefix web run lint
+npm --prefix web audit --audit-level=high
+bin/rules

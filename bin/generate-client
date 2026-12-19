@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Writes the API's schema to api/openapi.json and makes the front end's client from it.
+# `--check` changes nothing and fails when what is committed is out of date.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+
+schema=api/openapi.json client=web/lib/api/generated
+if [[ ${1:-} == --check ]]; then
+    made=$(mktemp -d)
+    trap 'rm -rf "$made"' EXIT
+    schema=$made/openapi.json client=$made/generated
+fi
+
+(cd api && uv run --no-sync python -c '
+import json
+from app.main import app
+print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))
+') >"$schema"
+[[ $schema == /* ]] || schema=$PWD/$schema client=$PWD/$client
+(cd web && OPENAPI_SCHEMA=$schema OPENAPI_CLIENT=$client node_modules/.bin/openapi-ts --silent)
+
+if [[ ${1:-} == --check ]]; then
+    if ! diff -u api/openapi.json "$schema" || ! diff -ru web/lib/api/generated "$client"; then
+        printf "The API's schema or the client is out of date. Run bin/generate-client.\n" >&2
+        exit 1
+    fi
+fi
