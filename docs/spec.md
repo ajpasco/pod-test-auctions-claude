@@ -6,7 +6,11 @@ Chosen stack: Next.js front end, FastAPI (Python) API, PostgreSQL
 
 Chosen host: none yet
 
-This is the first run: the tiers and picks for the founder to choose from. The engineering section, the rules files, the release keys and the baseline for Story 0 are written on the second run, for the tier the founder picks.
+Full tests on: GitHub
+
+The founder chose Medium with their own stack on 2026-12-19. The tiers and picks below are kept as the founder saw them. `## Engineering: Medium` and `## Baseline for Story 0` are written for that choice. The stack rules are in `rules/fastapi.md` and `rules/nextjs.md`, and the release keys are in `release.config`.
+
+`Full tests on: GitHub` is the line from the founder's `idea/tech-spec.md`. `checks/test` reads it, and only the founder changes it.
 
 Numbers in square brackets point to `## Sources`.
 
@@ -80,7 +84,7 @@ The founder may replace any pick. Prices are monthly.
 | Database | PostgreSQL | The founder's choice. One database holds the app's data, the job queue, live-update messages and search (REQ-6). | Part of hosting | None: the founder chose it |
 | Background jobs | Procrastinate 3.12, with its queue in PostgreSQL [6] | The founder's tech spec picks it. It runs timed tasks with locks and needs no extra service. Its project page asks for more maintainers [6], a risk to watch. | $0 | Celery or arq, each of which needs a separate broker, such as Redis [15] |
 
-The tech spec's other tools all carry over unchanged and are written up on the second run:
+The tech spec's other tools all carry over unchanged. `## Engineering: Medium` says where each is used:
 
 - **Front end:** Node.js LTS, TypeScript with `tsc`, ESLint, Playwright in Chromium, Node's test runner and Sentry's Next.js SDK.
 - **API and worker:** uv, Ruff, mypy, pytest, pwdlib with Argon2, Pillow with pillow-heif for HEIC photos (REQ-2), and Sentry's Python SDK.
@@ -97,6 +101,8 @@ The app is built ready for a standard host. It reads every setting from the envi
 - Three long-running processes: the front end (Node.js), the API (Python, with WebSocket connections kept open) and the worker (Python). A host that runs only short-lived functions does not fit.
 - Two copies of the front end and of the API during a deploy, with traffic sent only to copies whose health check passes (REQ-16 AC8).
 - One PostgreSQL database for each environment, with staging and production kept apart. Its user must be allowed to create and drop a temporary database, for the monthly restore test (REQ-16 AC7).
+- A direct connection from the API and the worker to that database. Live updates use LISTEN, which belongs to one database session [25], so a pooler that shares sessions between clients cannot carry it.
+- `pg_dump` and `pg_restore` of the database's major version where the worker runs, for backups and the restore test (REQ-16 AC7).
 - A step that runs database migrations before each release.
 - HTTPS on the front end's address and on the API's public address.
 
@@ -139,21 +145,220 @@ Only the founder knows these values. Production refuses to start until each is s
 - `SENTRY_DSN_API` and `SENTRY_DSN_WEB`.
 - `FINGERPRINT_REPO` (owner/name) and `FINGERPRINT_REPO_TOKEN`.
 
-The founder's deployment also sets four values that Render would have supplied. Production refuses to start without them too.
+The founder's deployment also sets five values that Render would have supplied. Production refuses to start without them too.
 
 - `DATABASE_URL`: the PostgreSQL database. The monthly restore test uses the same server, so it needs no setting of its own.
 - `API_INTERNAL_URL`: where the front end reaches the API.
 - `SEAL_KEY`: a random secret that protects sealed maximums until the close.
 - `CSRF_SECRET`: a random secret for form protection.
+- `RELEASE_COMMIT`: the commit being run, set when the front end is built and when each process starts. `/version`, Sentry and the front end's check for a page from an older release use it.
+
+## Engineering: Medium
+
+A Next.js front end and a FastAPI API run as separate long-running processes. A Python worker, started from the API's code, closes auctions and runs background tasks. All three share one PostgreSQL database. The browser talks to the front end, with four exceptions: live updates come straight from the API over WebSocket, photos upload to and load from Cloudflare R2, and card details are typed on Stripe's page.
+
+No host is chosen, so the diagram shows the founder's deployment as one box. Everything outside it is an outside service.
+
+### Architecture diagram
+
+```mermaid
+flowchart LR
+  browser["Browser"]
+  subgraph deployment["The founder's deployment (no host chosen)"]
+    web["Front end: Next.js 16.5 on Node.js, two copies during a deploy"]
+    api["API: FastAPI on Python 3.14, REST and WebSocket, two copies during a deploy"]
+    worker["Worker: closer loop and Procrastinate tasks"]
+    db[("PostgreSQL: app data, bid log, sessions, job queue, live-update messages")]
+  end
+  r2private[("Cloudflare R2, private bucket: uploaded photos, nightly backups")]
+  r2public[("Cloudflare R2, public bucket: resized photos")]
+  stripe["Stripe sandbox"]
+  postmark["Postmark"]
+  github["GitHub: public fingerprint repository"]
+  sentry["Sentry"]
+  browser -- "pages and /api calls (HTTPS, session cookie, CSRF header)" --> web
+  web -- "/api calls passed on, and server-side fetches (API_INTERNAL_URL)" --> api
+  browser -- "WebSocket on API_HOST: one-minute ticket, lots to follow" --> api
+  api -- "live updates: price, end time, bid count, your status" --> browser
+  browser -- "photo upload to a signed URL (HTTPS)" --> r2private
+  browser -- "photo downloads (HTTPS)" --> r2public
+  browser -- "card details on Stripe's payment page" --> stripe
+  api -- "SQL: bids under a row lock, NOTIFY on commit" --> db
+  db -- "LISTEN: auction events to every API copy" --> api
+  worker -- "SQL: opens, closes, reveals, job queue, heartbeat" --> db
+  worker -- "reads uploads, writes and reads backups" --> r2private
+  worker -- "writes resized photos" --> r2public
+  api -- "creates the Checkout session" --> stripe
+  stripe -- "payment events (signed webhook on API_HOST)" --> api
+  worker -- "email" --> postmark
+  worker -- "final fingerprint and log (one commit)" --> github
+  browser -- "browser errors" --> sentry
+  web -- "errors" --> sentry
+  api -- "errors, stale-worker alert" --> sentry
+  worker -- "errors" --> sentry
+```
+
+### Code structure
+
+One repository holds both apps.
+
+- **API.** FastAPI's Bigger Applications layout [16]: `app/main.py`, `app/dependencies.py` and `app/routers/`, in a project that uv manages [22]. Packages for each area of the product are added beside `routers/`, so routers stay thin. These are Medium's feature folders. The page's `internal/` folder is left out, because no code here is shared with another project.
+- **Front end.** The Next.js strategy "Store project files outside of `app`" [30]: `app/` holds routes only, grouped by area with route groups, and shared code lives in `components/` and `lib/`. The lot dialog (REQ-14 AC4) is a route of its own, shown over the catalog with an intercepted route in a named slot, the pattern that page gives for a details view over a list [30].
+
+```
+web/                         Next.js front end (TypeScript)
+  app/                       Routes only: page, layout, loading, error, not-found and route files
+    (public)/                Browse, search, lot, verify and profile pages
+    (account)/               Invite sign-up, sign-in, password reset, settings, watchlist, My bids, orders
+    (sell)/                  Listing form, preview and My listings
+    admin/                   Admin pages
+    healthz/route.ts         Health check
+    version/route.ts         Prints RELEASE_COMMIT
+    global-error.tsx         Sends render errors to Sentry
+  components/                Shared UI, one folder per piece (lot card, bid form, dialog, countdown)
+  lib/
+    api/                     The one API client. generated/ comes from api/openapi.json and is never edited by hand
+    live.ts                  The WebSocket connection: ticket, lots to follow, reconnect and catch-up
+    format.ts                Prices, times and time left, as REQ-13 shows them
+    messages.ts              Messages the front end owns: "That didn't go through. Try again." and "Reconnecting"
+    env.ts                   Settings, read and checked once
+    verify/                  The verifier and the increment table. Runs in the browser and under Node
+  styles/tokens.css          Every colour, font, type size, radius and shadow, for light and dark
+  styles/                    Other shared CSS. Components use CSS Modules
+  proxy.ts                   Passes /api calls to the API and sets the security headers
+  instrumentation.ts         Checks settings and starts Sentry when the server starts
+  tests/                     Node's test runner: lib/ unit tests and the shared vectors
+  e2e/                       Playwright tests in Chromium
+api/                         FastAPI back end (Python, managed with uv)
+  app/
+    main.py                  Creates the app, includes the routers, starts and stops the live listener
+    dependencies.py          Database session, current user, confirmed-email and suspension checks, admin check, CSRF check, rate limits
+    settings.py              Settings from the environment. Refuses to start if one is missing
+    observability.py         Sentry and JSON logs
+    routers/                 HTTP and WebSocket endpoints, one module per resource. Thin
+    schemas/                 Pydantic request and response models, one module per resource
+    auctions/                The auction rules as plain Python: bidding, price, increments, extension, opening, closing, cancelling, the database clock
+    log/                     The chained bid log: entries, fingerprints, seals, reveals, the saved-log file, publishing
+    accounts/                Invites, sign-up, passwords, sessions, email confirmation, profiles, ratings, deletion
+    listings/                Listing rules, photos, search, watchlist
+    payments/                Orders, Stripe Checkout, payment events, fees, the 48-hour deadline
+    admin/                   Admin actions and the admin log
+    notify/                  Notification rows, email text, sending through Postmark
+    live/                    The LISTEN connection, connected viewers, tickets
+    storage.py               R2: signed upload URLs, reading and writing objects
+    ops/                     Backup, restore test, worker heartbeat
+    db/                      SQLAlchemy models, engine and session. No business rules
+    tasks.py                 The Procrastinate app and every task. Each task calls one function in a package above
+    worker.py                Worker entry point: the closer loop plus the Procrastinate worker
+    seed.py                  First admin, sample auctions, load-test listings
+  alembic/versions/          Every schema change, with an upgrade and a downgrade
+  tests/                     pytest: rules, endpoints, permissions, tasks, concurrency
+  openapi.json               The API's schema, written by a script and compared in CI
+tests/vectors/               Shared JSON cases for price, increments, fingerprints and seals, run in Python and JavaScript
+tools/verifier/              The separate verifier: node verify.mjs auction-log.json
+load/                        k6 scripts for the load tests (REQ-17 AC7 and AC8)
+proof/                       The other REQ-17 scripts, their production-like Docker Compose setup and the published results
+bin/                         setup, rules, backup, deployed-commit, live-check
+checks/                      test, lint, types
+compose.yaml                 PostgreSQL for development and tests
+docs/deploy.md               Written steps: deploy, migrate, back up, restore, roll back
+```
+
+Business rules live in the API's area packages, above all `api/app/auctions/` and `api/app/log/`. Routers, tasks and pages hold none. The front end repeats two rules only, the price rule and the increment table in `web/lib/verify/`, because the verify page must recompute a result without trusting the server (REQ-10 AC4). The shared vectors keep both copies equal.
+
+The path of one bid through the code:
+
+1. The bid form, a client component, calls `lib/api` to post to `/api/auctions/{id}/bids` on the front end's own address, with the session cookie, a CSRF header and a token made when the review step opened.
+2. `proxy.ts` passes the call to the API at `API_INTERNAL_URL` [32][34].
+3. `routers/bids.py` resolves the user through `dependencies.py` (signed in, email confirmed, not suspended), checks the CSRF token and the bid rate limit, and calls `auctions.bidding.place`.
+4. In one transaction, `place` locks the auction's row, reads the database clock and checks the rules. It saves the bid and its sealed log entry, recomputes the leader and price with `auctions.price`, extends the end if the bid fell in the last two minutes, inserts the outbid notification row and issues `NOTIFY auction_events`.
+5. PostgreSQL delivers the notification only when the transaction commits [25]. Every API copy's LISTEN connection receives it and sends the new state to its viewers of that lot.
+6. After the commit, the router defers the task that sends the outbid email.
+7. The API returns the receipt as a `schemas` model, and the bid form shows it.
+
+### Data model
+
+All tables live in one PostgreSQL database, beside Procrastinate's own tables. SQLAlchemy models in `api/app/db/` define them, and Alembic migrations create them. Money is whole cents in `bigint` columns ending `_cents`. Times are `timestamptz` in UTC, in columns ending `_at`.
+
+| Table | Holds | Key rules |
+| --- | --- | --- |
+| users | Email, display name, password hash, email confirmed at, admin flag, suspended at, email settings, deleted at | Unique email and display name. Deleting an account clears the personal fields and keeps the row, so other rows can show "Deleted user". |
+| sessions | Token hash, user, expires at | 30 days. Deleted at sign-out, and all of a user's at a password reset or deletion (REQ-1 AC7). |
+| account\_tokens | Kind (confirm email, reset password), token hash, user, expires at, used at | Single use: 24 hours to confirm, 1 hour to reset |
+| invites | Invited email, token hash, admin action, new account, used at, expires at | Single use, 7 days. The email is erased when the invite is used or expires (REQ-11 AC3). |
+| listings | Seller, lot number, title, description, category, location, starting price, length, start, status, search vector | Unique lot number. A GIN index on a stored `tsvector` column serves REQ-6 [26]. |
+| listing\_photos | Listing, position, upload key, resized keys, checked at | 1 to 8 for each listing |
+| auctions | Listing, status, starts at, ends at, current price, leading bid, bid count, closed at | Its row is locked for every bid, open, close and cancel |
+| auction\_bidders | Auction, user, bidder number | Unique per auction. The seller is number 0. The user link is cleared when the account is deleted. |
+| bids | Auction, bidder number, maximum, sequence, client token, receipt code | Unique sequence per auction. A unique client token per user and auction stops double submits (REQ-3 AC13). |
+| bid\_seals | Bid, salt (encrypted with `SEAL_KEY`), revealed at | The salt is revealed only at the close |
+| log\_entries | Auction, sequence, kind, data, previous fingerprint, fingerprint | Append-only: a database trigger refuses UPDATE and DELETE. Unique sequence per auction. |
+| watches | User, auction | One per pair |
+| notifications | User, kind, subject, claimed at, sent at | One per user, kind and subject, so each email goes out once (REQ-7 AC3) |
+| orders | Auction, buyer, seller, final price, fee, seller amount, status, Stripe session, pay by, paid at | One per sold auction |
+| payment\_events | Stripe event ID, type, processed at | Unique event ID, so a repeated event is processed once (REQ-8 AC2) |
+| ratings | Order, rater, rated user, stars, comment, removed by | One per order and rater |
+| admin\_actions | Admin, action, target, reason | Append-only, by the same trigger as log\_entries. Holds account IDs, never names or emails. |
+| published\_fingerprints | Auction, final fingerprint, commit SHA, published at | One per closed auction |
+| rate\_limits | Key, window start, count | Counted with an upsert, so limits hold across API copies with no extra service (REQ-1 AC5, REQ-16 AC2) |
+| live\_tickets | Token hash, user, expires at, used at | Single use, one minute |
+| worker\_heartbeats | Worker, last seen at | Updated every 10 seconds |
+
+### How the hard parts work
+
+Each part names the requirement it serves.
+
+- **Simultaneous bids (REQ-3, REQ-4).** Every bid locks the auction's row (`with_for_update()`) inside one transaction, so bids on one auction run one at a time and other auctions are unaffected. Time checks use the database clock (`clock_timestamp()`), never a server's, so every copy agrees on the end. The form's client token makes a double click or a retry return the first receipt (REQ-3 AC13, REQ-12 AC2).
+- **Price (REQ-3).** `auctions/price.py` is a pure function from the maximums, in order, to the leader and price. It applies the increment table, the earlier-bid tie rule and the leader's cap. `web/lib/verify/` holds the same rule in JavaScript. pytest and Node's test runner both run `tests/vectors/`, which includes the PRD's worked examples (REQ-3 AC14, REQ-10 AC12).
+- **Extensions (REQ-4).** A bid accepted within 2 minutes of the end sets the end to 2 minutes after that bid and adds an extended entry to the log, in the same transaction.
+- **Opening and closing on time (REQ-4 AC4).** The worker's closer loop runs every 250 ms. It selects scheduled auctions whose start has passed and live auctions whose end has passed, by the database clock, with `FOR UPDATE SKIP LOCKED`, and handles each in its own transaction, only if its status is unchanged. Closing records the winner, reveals the seals, creates the order, inserts the notification rows and issues `NOTIFY`. The loop reads the database, not a schedule, so its first pass after a restart closes anything overdue. Two workers are safe, because `SKIP LOCKED` gives each auction to one of them.
+- **Live updates (REQ-5).** FastAPI's own WebSocket example keeps connections in one process [4], so each API copy holds its own sockets plus one LISTEN connection that relays `auction_events` to them. One endpoint, `/ws` on `API_HOST`, accepts only connections whose Origin is `APP_HOST`. The browser sends the lots it shows and the lots the user has bid on, at most 100. Each message is the lot's whole current state (price, end time, bid count, status), never a change, so a copy sends at most one message for each lot every 200 ms and drops the ones in between. That keeps 50 bids a second from becoming 50,000 messages a second to 1,000 viewers (REQ-16 AC5). A signed-in browser first gets a one-minute ticket through `/api`, and the API then adds that viewer's own status, leading or outbid, to their messages (REQ-5 AC1, AC5). `lib/live.ts` reconnects with backoff, shows "Reconnecting", disables bidding and fetches the current state on return (REQ-5 AC2).
+- **Work that survives a restart (REQ-4 AC4, REQ-7 AC3, REQ-17 AC2).** Procrastinate defers a task on its own connection, outside the bid's transaction. So every task's input is a row written in the transaction that causes it: a notification, a closed auction with no published fingerprint, an unchecked photo, an unpaid order. The task is deferred after the commit, and a periodic task [27] each minute defers any row still waiting. Every task gives the same result when run twice. The timed sweeps work the same way: the 48-hour payment deadline (REQ-8 AC4), "ending within 1 hour" emails (REQ-7 AC2), expired invites (REQ-11 AC3), the nightly backup and the monthly restore test.
+- **Email once (REQ-7 AC3).** The send task claims the notification row by setting `claimed_at` only where it is empty, sends through Postmark, then records `sent_at`. If Postmark refuses, the task clears the claim so a retry can send. A claim older than 10 minutes with no `sent_at` raises an alert and is never resent automatically, so no one gets an email twice.
+- **Payments (REQ-8).** The winner pays through a Stripe Checkout session in a sandbox [12]. The webhook on `API_HOST` reads the raw body, verifies Stripe's signature with Stripe's Python library, stores the event ID under a unique index, answers 200 and defers a task [13]. Stripe can deliver an event twice and in any order [13], so a repeated ID is skipped and each change depends on what the order now records. Fees are whole cents, rounded half up (REQ-8 AC3).
+- **Verification (REQ-10).** Each entry's fingerprint is the SHA-256 of its canonical JSON: sorted keys, no spaces, whole numbers only, UTF-8, with the previous entry's fingerprint as one of its fields. The first entry's previous fingerprint is 64 zeros. A seal is the SHA-256 of the maximum in cents, a colon and a 32-byte random salt in hex. The salt is stored encrypted with `SEAL_KEY`, using Fernet [41], until the close, when a reveal entry publishes each maximum and salt. The receipt code is the bid's sequence number, a hyphen and the first 12 characters of its entry's fingerprint (REQ-10 AC6). Saved logs keep the field names of `idea/lotline-1268.json`: `bidder`, `seq`, `time`, `seal`, `hash` and `code`. Python computes with `hashlib`. The verifier in `web/lib/verify/` uses Web Crypto, in the browser and under Node in `tools/verifier/`. The vectors include a reason with accented letters, so both sides agree on canonical JSON.
+- **Publishing (REQ-10 AC7).** A task commits each closed auction's final fingerprint and log to the public repository through GitHub's contents API [42]. It first asks whether the file exists and does nothing if it does.
+- **Sign-in (REQ-1).** Sessions live on the server: a random 32-byte token in an HttpOnly, Secure, SameSite=Lax cookie on `APP_HOST`, with only its hash stored. Every call reaches the API through the front end's `/api` path, so the cookie stays first-party and the API allows no cross-origin requests. Passwords are hashed with Argon2 through pwdlib, and a sign-in for an unknown email still checks a dummy hash, so timing does not show which emails have accounts [18] (REQ-1 AC6). Every state-changing call must carry an `Origin` of `APP_HOST`, and a signed-in one also carries a token bound to its session with `CSRF_SECRET`, in an `X-CSRF-Token` header. This is OWASP's signed double-submit pattern with Origin checking [37]. The Stripe webhook is exempt and checks Stripe's signature [13].
+- **Photos (REQ-2).** The API checks the stated type and size, then signs an upload URL for the private bucket. The signature covers the content type, and R2 cannot take form uploads with a size policy [38], so a task checks the stored file's real size and type, deletes anything outside the limits, and makes WebP copies 400, 800 and 1,600 pixels wide with Pillow (HEIC through pillow-heif). It writes them, without the camera's location data, to the public bucket. The front end shows those copies as they are and does not resize images itself.
+- **Search (REQ-6, REQ-16 AC4).** A stored, generated `tsvector` column over title, description, category and location, with a GIN index [26]. A search that is a number also matches the lot number. Filters and sorts use ordinary indexes, and results come 24 to a page.
+- **Privacy (REQ-10 AC2, REQ-15).** Logs hold bidder numbers only. Who is leading is not published while an auction is live. Deleting an account clears the user's personal fields and the links from `auction_bidders`, and leaves every log entry untouched.
+
+### Production practices
+
+- **Configuration and secrets.** `api/app/settings.py` loads settings with pydantic-settings [17] and stops the API and the worker from starting when a required one is missing or empty. `web/lib/env.ts`, called from `instrumentation.ts` [31], does the same for the front end. Neither has a placeholder value. The required settings are `APP_HOST`, `API_HOST`, `MAIL_FROM`, `SUPPORT_EMAIL`, `ADMIN_EMAIL`, `POSTMARK_API_TOKEN`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BUCKET`, `R2_PUBLIC_BASE_URL`, `SENTRY_DSN_API`, `SENTRY_DSN_WEB`, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN`, `DATABASE_URL`, `API_INTERNAL_URL`, `SEAL_KEY`, `CSRF_SECRET` and `RELEASE_COMMIT`. The front end reads its settings when a request arrives, never through `NEXT_PUBLIC_` names, so one build serves staging and production [31]. No value is in the repository. There is no deploy config, because there is no host: `docs/deploy.md` lists each setting and which process needs it.
+- **Errors, logging and monitoring.** Sentry's Python SDK reports errors from the API and the worker [40], and `@sentry/nextjs` reports them from the front end [39]. A Sentry alert rule emails the team within 5 minutes (REQ-16 AC9); `docs/deploy.md` gives the rule. Logs go to standard output as one JSON object a line, with a request ID and the user ID and no email, name, token or maximum. `/healthz` on the front end answers when it can serve. `/healthz` on the API also checks the database. `/healthz/worker` on the API fails when the worker's heartbeat is over 30 seconds old, and the API reports that to Sentry too.
+- **Data.** Every Alembic revision has a working downgrade (REQ-16 AC7), and CI runs upgrade, downgrade and upgrade again on a fresh database. Procrastinate's tables migrate through Alembic as well [28]. `alembic upgrade head` runs before each release. Every change adds before it removes, so the previous release still runs on the new schema. A nightly task writes a `pg_dump` to the private bucket and keeps the latest 30. A monthly task restores the latest dump into a temporary database, runs the verifier's checks on every closed auction and drops it. A periodic task alerts when the newest backup is over 26 hours old. `./release` takes a backup before a release that changes the schema.
+- **Security.** Server-side sessions, Argon2 hashes, Origin and CSRF checks, as under Sign-in. Every endpoint on a user's data depends on `current_user` and filters by it, and every admin route depends on `require_admin` (REQ-16 AC1). No admin code can write a bid (REQ-11 AC2). Pydantic models check input against the PRD's limits. `proxy.ts` sets a Content Security Policy with a fresh nonce for each request [33], plus HSTS, `nosniff` and a referrer policy. Dependabot opens weekly updates for the `uv` and `npm` ecosystems [43]. pip-audit, npm audit and Ruff's security rules run on every change (REQ-16 AC3), beside the kit's secrets scan.
+- **Tests.** pytest, with FastAPI's async client pattern [20] against a real PostgreSQL, covers the rules, every endpoint, every permission and cross-account probe (REQ-17 AC6), and each task run twice with Procrastinate's in-memory connector [29]. Concurrency tests fire parallel bids at the database (REQ-17 AC1). Node's test runner covers `web/lib/` and the shared vectors. Playwright runs the journeys in Chromium against both apps [35]. CI runs all of these, lint, types and the scans on every pull request. The k6 load tests and the other proof tests in `proof/` run before launch, not on every pull request. `proof/` runs a web security scan with OWASP ZAP for REQ-17 AC11.
+- **Deploy and rollback.** The repository ships no deploy settings. `docs/deploy.md` gives the steps for a standard host: build the front end (`next build`, with `RELEASE_COMMIT`) and the API, run `alembic upgrade head`, start new copies of the front end (`next start`) and the API (`fastapi run`, one process a copy [21]), send them traffic once `/healthz` passes, then stop the old copies and restart the worker (`python -m app.worker`). Its closer loop catches anything that came due meanwhile. All three run the same commit. `RELEASE_COMMIT` is the front end's deployment ID, so a browser holding an older release's page reloads instead of failing [31]. Rolling back starts the previous build of all three and leaves the database as it is (REQ-16 AC8). That is safe because each release's schema still serves the one before it.
+
+Nothing in the guide's list is left out.
+
+## Baseline for Story 0
+
+The stories role copies this section into `stories/STR-0.md`. This is a full-stack app, so it covers the web and the back-end baselines. Story 0 delivers the frame below with one page and one endpoint, and no product feature.
+
+- **App.** One repository with `web/`, a Next.js 16.5 app in TypeScript on Node.js 26 LTS [36], and `api/`, a FastAPI app on Python 3.14 managed with uv [22], laid out as `### Code structure` shows. `compose.yaml` runs PostgreSQL 19 for development and tests. `bin/setup` installs uv and Node.js when the computer lacks them, installs both apps' dependencies and Playwright's Chromium, starts the database and runs the migrations. It is safe to run twice.
+- **`checks/test`.** Runs the full suite: `uv run pytest` in `api/`, `node --test` for `web/tests/`, `tests/vectors/` and `tools/verifier/`, and `npm --prefix web run test:e2e` (Playwright). It calls `bin/setup` first, because the kit's workflow runs only `bash checks/test`. It reads the `Full tests on:` line in `docs/spec.md` every time it runs. When that line says `Full tests on: this computer` and `GITHUB_ACTIONS` is `true`, it skips the slow tests, which here are the Playwright end-to-end tests, and prints "Slow tests skipped on GitHub; they run on this computer before each merge." Only the founder changes that line. It now says `Full tests on: GitHub`, so GitHub runs everything.
+- **Full regression for batch QA.** `checks/test`.
+- **`checks/lint`.** `uv run ruff check` and `uv run ruff format --check` in `api/`, `npm --prefix web run lint` (ESLint), `uv run pip-audit`, `npm --prefix web audit --audit-level=high` and `bin/rules`, which runs the rules files' checks.
+- **`checks/types`.** `uv run mypy --strict app` in `api/`, `npm --prefix web run typecheck` (`tsc --noEmit`), and the contract check below.
+- **Browser engine.** Chromium only, headless. The PRD asks for automated tests in no other engine. It is set once in `web/playwright.config.ts` from `PLAYWRIGHT_BROWSER` (default `chromium`), and local QA and CI both use it. The config starts the API and the front end before the tests [35]. The project README documents the setting.
+- **Back end.** The API contract test: a script writes the API's schema to `api/openapi.json` and regenerates `web/lib/api/generated/` with Hey API [19], and `checks/types` fails when either differs from what is committed. CI runs Alembic upgrade, downgrade and upgrade on a fresh database. `alembic upgrade head` is the migration step at deploy, written in `docs/deploy.md`. `/healthz` answers on both apps, `/healthz/worker` on the API, and `/version` on both.
+- **Settings.** `api/app/settings.py` and `web/lib/env.ts` come in this story, with a test that production refuses to start when a required setting is missing (REQ-16 AC10). `.env.example` names every setting with no value.
+- **Monitoring.** Sentry starts in all three processes, with personal data turned off, and logs are JSON on standard output.
+- **Deploy.** No host is chosen, so there is no deploy, no deploy settings and no deploy preview. `docs/deploy.md` starts in this story with the steps under Deploy and rollback. `bin/backup`, `bin/deployed-commit` and `bin/live-check` exist for `release.config`.
+- **Updates.** `.github/dependabot.yml` covers `uv` in `api/` and `npm` in `web/`, weekly.
+- **Seeds.** `uv run python -m app.seed` creates the first admin from `ADMIN_EMAIL`. Sample auctions and `--load-test`, which creates 100,000 listings, come with the stories that need them.
 
 ## Assumptions
 
-- Medium is the tier the founder's tech spec names. The founder confirms it at the tier stop.
+- The founder chose Medium, with the stack in `idea/tech-spec.md` and no host, on 2026-12-19.
 - The founder's tech spec weighed a one-app Rails tier and chose Medium with FastAPI. This spec does not reopen that.
 - The founder's deployment runs long-running processes and keeps WebSocket connections open.
 - The monthly figures cover outside services only. Hosting is the founder's and is not priced.
 - Stripe, Postmark, Cloudflare R2, Sentry and a public GitHub repository are kept from the founder's tech spec, because none is a Render feature.
-- Render's features in the tech spec are dropped: preview environments, its recovery to a point in time, generated secrets, its private network, its pre-deploy command and its one-click rollback. Written steps and the four deployment settings above replace them.
+- Render's features in the tech spec are dropped: preview environments, its recovery to a point in time, generated secrets, its private network, its pre-deploy command and its one-click rollback. Written steps and the five deployment settings above replace them.
 - With nightly backups alone, restoring after a lost database can lose up to a day of bids. The founder's database service may add recovery to a point in time.
 - The pilot has up to 200 accounts and 200 listings, sends about 5,000 emails a month and keeps 30 nightly backups. The PRD gives no pilot size, and the monthly costs rest on these numbers.
 - The monthly restore test uses a temporary database on the production server, so the founder provides no spare database. This needs a database user that may create and drop databases. If the founder's database service forbids that, the test gets its own database and one more setting.
@@ -168,6 +373,25 @@ The founder's deployment also sets four values that Render would have supplied. 
 - Story counts of 60 and 92 are estimates. They scale the tech spec's 46 and 70 by 17/13, from its 13 requirements to this PRD's 17.
 - Capacity figures are estimates until the published load test runs.
 - Founder-only settings stay pending until the founder supplies them.
+
+Added with the engineering section:
+
+- The front end passes `/api` calls on from `proxy.ts`, where the tech spec used a rewrite in `next.config.ts`. My understanding is that a `next.config.ts` rewrite's address is fixed when the app is built, so one build could not serve staging and production. The Next.js pages I opened do not say so either way. `proxy.ts` reads the address when a request arrives [32].
+- Live updates use one WebSocket address for many lots, where the tech spec had one for each lot. The browse page updates 24 cards and the banner at once (REQ-5 AC1).
+- Who is leading is not published while an auction is live, because the PRD does not say it is public. So a signed-in viewer's own status reaches them through a one-minute ticket, where the tech spec fetched it after every bid. At 50 bids a second, that fetch would be hundreds of extra calls a second.
+- Live messages are sent at most once every 200 ms for each lot. This is well inside the 1-second target and is checked by the load test.
+- The API holds the wording of every error message in the PRD and sends it with a stable code. The front end owns only "That didn't go through. Try again." and "Reconnecting".
+- Pages are rendered for each request, with no page cache and no Server Actions. A nonce-based Content Security Policy needs this [33], and it lets a second copy of the front end run with nothing shared [31].
+- One database driver, psycopg 3, serves SQLAlchemy's async engine, the LISTEN connection and Procrastinate. The SQLAlchemy page I opened shows asyncpg in its example, so Story 0 confirms psycopg works and uses asyncpg if it does not.
+- The salt is encrypted with Fernet, from the `cryptography` package. The tech spec says "encrypted with `SEAL_KEY`" and names no method.
+- The typed API client is generated with Hey API, which FastAPI's docs recommend for TypeScript [19]. The tech spec names no generator.
+- Development and tests use PostgreSQL 19, the current release [25], and Node.js 26 LTS [36]. The founder's database should be the same major version, or `compose.yaml` changes to match it.
+- GitHub's runner has Docker, which `checks/test` uses to start PostgreSQL. The kit's workflow cannot be given a database service without a kit change.
+- The sample record `idea/lotline-1268.json` does not say how its fingerprints were made, so the app keeps its field names and computes fingerprints as this spec says. The sample's own values will not be reproduced.
+- Resized photos are 400, 800 and 1,600 pixels wide, in WebP. The PRD gives no sizes.
+- The web security scan for REQ-17 AC11 uses OWASP ZAP. The PRD asks for "a standard web security scan" and names no tool.
+- Sentry's upload of source maps needs one more secret at build time, `SENTRY_AUTH_TOKEN` [39]. It is optional: without it, browser errors still arrive, with harder-to-read traces.
+- `release.deploy=no`. `./release merge` does not wait for a deploy, because the founder deploys by hand. `bin/backup` needs the production `DATABASE_URL` and R2 settings on the computer that runs `./release merge`.
 
 ## Sources
 
@@ -186,3 +410,34 @@ The founder's deployment also sets four values that Render would have supplied. 
 13. Stripe Docs, [Receive Stripe events in your webhook endpoint](https://docs.stripe.com/webhooks). Accessed 2026-12-19.
 14. GitHub, [Pricing](https://github.com/pricing) (public repositories are free). Accessed 2026-12-19.
 15. Celery, [Backends and Brokers](https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/index.html) (Celery 5.7; RabbitMQ, Redis and Amazon SQS are the stable brokers). 2026-11-05.
+
+Stack sources, for the engineering section and the rules files:
+
+16. FastAPI, [Bigger Applications - Multiple Files](https://fastapi.tiangolo.com/tutorial/bigger-applications/) (`app/main.py`, `dependencies.py`, `routers/`, `internal/`). Accessed 2026-12-19.
+17. FastAPI, [Settings and Environment Variables](https://fastapi.tiangolo.com/advanced/settings/) (pydantic-settings). Accessed 2026-12-19.
+18. FastAPI, [OAuth2 with Password (and hashing), Bearer with JWT tokens](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/) (pwdlib with Argon2; a dummy hash against timing attacks). Accessed 2026-12-19.
+19. FastAPI, [Generating SDKs](https://fastapi.tiangolo.com/advanced/generate-clients/) (Hey API for TypeScript clients). Accessed 2026-12-19.
+20. FastAPI, [Async Tests](https://fastapi.tiangolo.com/advanced/async-tests/) (`pytest.mark.anyio`, HTTPX `AsyncClient`). Accessed 2026-12-19.
+21. FastAPI, [Server Workers](https://fastapi.tiangolo.com/deployment/server-workers/) (`fastapi run`; one process for each container). Accessed 2026-12-19.
+22. uv, [Using uv with FastAPI](https://docs.astral.sh/uv/guides/integration/fastapi/) (the same `app/` layout; `uv sync --frozen`). Accessed 2026-12-19.
+23. SQLAlchemy, [Asynchronous I/O (asyncio)](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html) (2.0.59; `expire_on_commit=False`, one session for each task, no lazy loading). 2026-12-04.
+24. Alembic, [Cookbook](https://alembic.sqlalchemy.org/en/latest/cookbook.html) (1.20.1; the async template; `alembic current --check-heads`). Accessed 2026-12-19.
+25. PostgreSQL 19 Documentation, [NOTIFY](https://www.postgresql.org/docs/current/sql-notify.html) (delivered at commit; payload under 8,000 bytes). Accessed 2026-12-19.
+26. PostgreSQL 19 Documentation, [Tables and Indexes](https://www.postgresql.org/docs/current/textsearch-tables.html) (a stored generated `tsvector` column with a GIN index). Accessed 2026-12-19.
+27. Procrastinate, [Launch a task periodically](https://procrastinate.readthedocs.io/en/stable/howto/advanced/cron.html) (deferred once for each period across workers; a task over 10 minutes late is skipped). Accessed 2026-12-19.
+28. Procrastinate, [Migrate the Procrastinate schema](https://procrastinate.readthedocs.io/en/stable/howto/production/migrations.html) (Alembic integration; `pre` and `post` migrations around a deploy). Accessed 2026-12-19.
+29. Procrastinate, [Test your code that uses Procrastinate](https://procrastinate.readthedocs.io/en/stable/howto/production/testing.html) (the in-memory connector). Accessed 2026-12-19.
+30. Next.js Docs, [Project structure and organization](https://nextjs.org/docs/app/getting-started/project-structure) ("Store project files outside of `app`"; route groups; `proxy.ts`, `instrumentation.ts`, `eslint.config.mjs`). Updated 2026-07-21.
+31. Next.js Docs, [How to self-host your Next.js application](https://nextjs.org/docs/app/guides/self-hosting) (settings read at run time; several copies; `deploymentId`; the cache is on each copy's disk). Updated 2026-12-03.
+32. Next.js Docs, [proxy.js](https://nextjs.org/docs/app/api-reference/file-conventions/proxy) (runs on Node.js; rewrites to another address). Updated 2026-12-01.
+33. Next.js Docs, [How to set a Content Security Policy](https://nextjs.org/docs/app/guides/content-security-policy) (nonces set in `proxy.ts`; pages must render for each request). Updated 2026-11-16.
+34. Next.js Docs, [How to use Next.js as a backend for your frontend](https://nextjs.org/docs/app/guides/backend-for-frontend) (passing requests to a back end; uploads straight to storage; shared rate-limit counts). Updated 2026-12-04.
+35. Playwright, [Web server](https://playwright.dev/docs/test-webserver) (starting several servers before the tests). Accessed 2026-12-19.
+36. Node.js, [Releases](https://nodejs.org/en/about/previous-releases) (v26 "Lithium", v24 and v22 are the LTS lines). Accessed 2026-12-19.
+37. OWASP Cheat Sheet Series, [Cross-Site Request Forgery Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) (signed double-submit bound to the session; custom header; Origin check). Accessed 2026-12-19.
+38. Cloudflare Docs, [Presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/) (GET, HEAD, PUT and DELETE; no form uploads; the content type can be signed; the bucket needs CORS rules). Updated 2026-11-12.
+39. Sentry Docs, [Next.js manual setup](https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/) (`instrumentation.ts`, `instrumentation-client.ts`, `global-error.tsx`, `withSentryConfig`). Accessed 2026-12-19.
+40. Sentry Docs, [FastAPI](https://docs.sentry.io/platforms/python/integrations/fastapi/) (turned on when `sentry_sdk.init()` runs; personal data is left out unless asked for). Accessed 2026-12-19.
+41. cryptography, [Fernet (symmetric encryption)](https://cryptography.io/en/latest/fernet/). Accessed 2026-12-19.
+42. GitHub Docs, [REST API endpoints for repository contents](https://docs.github.com/en/rest/repos/contents) (create a file with one commit). Accessed 2026-12-19.
+43. GitHub Docs, [Dependabot supported ecosystems and repositories](https://docs.github.com/en/code-security/dependabot/ecosystems-supported-by-dependabot/supported-ecosystems-and-repositories) (`uv` and `npm`). Accessed 2026-12-19.
