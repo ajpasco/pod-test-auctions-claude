@@ -131,9 +131,9 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 - AC1: Only someone with an unused invite link can sign up. A link works once and expires after 7 days. A used or expired link shows "This invite link has been used or has expired. Ask for a new one."
 - AC2: The sign-up fields follow the table below. Each shows its message beside the field when it is empty or wrong.
-- AC3: An account cannot bid or sell until its email is confirmed. Until then the app shows "Confirm your email to bid or sell." with a **Send again** button.
+- AC3: An account cannot bid or sell until its email is confirmed. Until then the app shows "Confirm your email to bid or sell." with a **Send again** button. The confirmation link works once, for 24 hours. A used or expired link shows "This confirmation link has been used or has expired." with **Send again**, which emails a new link.
 - AC4: A forgotten password can be reset with an emailed link that works for 1 hour and once. Asking for a link shows the same message whether or not the email has an account: "If that email has an account, a reset link is on its way." A used or expired link shows "This link has expired" with a button to ask for a new one.
-- AC5: After 5 wrong passwords in 15 minutes, sign-in for that email pauses for 15 minutes: "Too many tries. Sign in again in 15 minutes, or reset your password."
+- AC5: After 5 wrong passwords in 15 minutes, sign-in for that email pauses for 15 minutes: "Too many tries. Sign in again in 15 minutes, or reset your password." A completed password reset ends the pause.
 - AC6: A wrong email or password shows "That email and password don't match." without saying which is wrong.
 - AC7: A session ends after 30 days or at sign-out. Sign-out ends it on the server too. A password reset ends every session of that account.
 
@@ -147,7 +147,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 ### REQ-2 · Listings (JRN-2, JRN-10)
 
 - AC1: The listing fields follow the table below. Each shows its message beside the field when it is empty or wrong.
-- AC2: A seller can edit or cancel a listing until its first bid. After that, only an admin can cancel it. An edit or cancel that arrives after the first bid is refused with "This auction has a bid, so it can't be changed."
+- AC2: A seller can edit or cancel a listing until its first bid, except that the starting price, start time and length lock once it is Live (see the "Once a listing is Live" assumption). After the first bid, only an admin can cancel it. An edit or cancel that arrives after the first bid is refused with "This auction has a bid, so it can't be changed."
 - AC3: A listing shows one status: Scheduled, Live, Sold, Unsold or Cancelled. Unsold means it closed with no bids.
 - AC4: The seller sees a preview before publishing. Nothing is public until they publish.
 - AC5: Each listing gets a unique lot number from the app, shown with it everywhere.
@@ -200,20 +200,20 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC3: A bid that arrives after the end is refused with "This auction has ended." and no receipt.
 - AC4: An auction closes exactly once, within 1 second of its end time, even if the app restarts around that moment. If the app is down at the end time, it closes the auction as soon as it is back.
 - AC5: At the close, the highest maximum wins (the earlier one on a tie), and the price follows REQ-3.
-- AC6: At the close, the lot replaces bid entry with the winning price, the winner (as Bidder and a number) and **Verify result**.
+- AC6: At the close, the lot replaces bid entry with the winning price, the winner (as Bidder and a number) and **Verify result**. An Unsold lot instead shows its starting price, closing time, "No bids, so there is no winner.", its log and **Verify result**.
 
 ### REQ-5 · Live updates (JRN-3, JRN-4)
 
 - AC1: Price, bid count, end time and the viewer's own status ("You're winning" or "You've been outbid") update on every open page within 1 second, without reloading.
 - AC2: If the connection drops, the page says "Reconnecting" and catches up when it returns. Until then the price is marked as the last known one, and bidding is disabled.
 - AC3: Every viewer sees the same price and end time once updates arrive.
-- AC4: Countdowns tick every second and turn red below 15 minutes.
+- AC4: Countdowns tick every second and turn red below 15 minutes. On the dark banner the red is a lighter one that meets the contrast minimum.
 - AC5: When a signed-in bidder is outbid while using the app, a notice names the lot. Selecting it opens the lot.
 
 ### REQ-6 · Search and browse (JRN-3)
 
 - AC1: Search looks in title, description, category, lot number and location, within the view being browsed.
-- AC2: Filters combine: one category, a lowest and highest price, and status (Live, Ending soon, Scheduled). Ending soon means ending within the next hour. A separate view shows closed lots. A price bound that is not a number, or a lowest above the highest, shows "Enter a lowest price below the highest."
+- AC2: Filters combine: one category, a lowest and highest price, and status (Live, Ending soon, Scheduled). Ending soon means ending within the next hour. A separate view shows closed lots, chosen with **Closed** in the same status list. Visitors and signed-in users get the same controls on every view: a category row, **Show** (status), **Sort by**, lowest price and highest price. A price bound that is not a number, or a lowest above the highest, shows "Enter a lowest price below the highest."
 - AC3: Sort by Ending soon (first by default), Newest, Most bids, Lowest price or Highest price.
 - AC4: Results show 24 to a page, with next and previous pages.
 - AC5: With no results: "No auctions match. Try fewer words or another category." with **Clear filters**.
@@ -240,7 +240,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC5: Card details never reach the app. Only the provider's reference is stored.
 - AC6: An order shows Awaiting payment, Paid or Unpaid. After the buyer returns from the provider, it shows "Confirming your payment" until the provider reports the result.
 - AC7: A declined or abandoned payment leaves the order awaiting payment, with "The payment didn't go through. Try again."
-- AC8: Only the buyer, the seller and admins can open an order. Only the seller and admins see the fee and the amount owed.
+- AC8: Only the buyer and the seller can open an order. Only the seller sees the fee and the amount owed.
 
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 
@@ -255,7 +255,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC3: While the auction is live, each bid entry holds a sealed fingerprint of the maximum, shown to others as "Sealed". After the close, the maximums are revealed so anyone can recompute the result.
 - AC4: For a closed auction, the verify page runs every check in the browser and shows pass or fail for each: entries unbroken and in order, revealed maximums match their fingerprints, the rules give the same winner and price, no bids after the end, and no bids from the seller.
 - AC5: **Save log** downloads the log as a JSON file. While the auction is live, the file leaves out maximums and the values that unseal them. After the close it has both. A separate open-source verifier gives the same results as the page.
-- AC6: A receipt code is the bid number, a hyphen and the first 12 characters of that entry's fingerprint, such as `1-4b19e7e99b7c`. It shows in a copyable, monospaced field. Entering it finds the bid in its log. Signed-in bidders can pick from their saved receipts instead.
+- AC6: A receipt code is the bid number, a hyphen and the first 12 characters of that entry's fingerprint, such as `1-4b19e7e99b7c`. It shows in a copyable, monospaced field. Each bid in the log shows its code. Entering a code finds the bid in its log. For a closed auction, "Receipt found" shows whether the fingerprint matches the log and the maximum matches its seal, and marks the bid's entry in the log. Signed-in bidders can pick from their saved receipts instead.
 - AC7: The final fingerprint of each closed auction, with its log, is also published in a public place outside the app, so the app cannot quietly rewrite a log later. The result page shows the final fingerprint and links to that copy, or says "Not published yet."
 - AC8: A receipt for a live auction shows the bid number, recorded time, fingerprint check and time to close.
 - AC9: A closed result shows the winner, the final price, each revealed maximum and whether it matches its seal. **View bid log** lists the newest bid first.
@@ -268,10 +268,10 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 - AC1: An admin can invite users by email, remove a listing with a reason, remove an abusive rating with a reason, and suspend or restore an account with a reason. A reason is required, up to 500 characters: "Give a reason of up to 500 characters."
 - AC2: No admin can create, change or delete a bid.
-- AC3: Every admin action goes into an admin log that cannot be edited, with who, what, when and why. Only admins can read it.
+- AC3: Every admin action goes into an admin log that cannot be edited, with who, what, when and why. Only admins can read it. Entries point to an account instead of holding its name or email, and show "Deleted user" once that account is deleted. An invited address is kept apart from the entry and erased when the invite is used or expires. The entry then shows the new account's name, or "Invited someone". Reasons cannot be changed, so each reason field says to leave out names and emails.
 - AC4: Removing a listing that has bids cancels the auction and records it, with the reason, in the auction's public log.
 - AC5: An admin can find listings by title or lot number, and accounts by display name or email.
-- AC6: A suspended account cannot bid, sell, rate or invite, and sees "Your account is suspended." It can still sign in and pay for what it won. Its accepted bids stand.
+- AC6: A suspended account cannot bid, sell, rate or invite, and sees "Your account is suspended." It can still sign in and pay for what it won. Its accepted bids stand. Its Live listings continue to their close, and its Scheduled ones are cancelled.
 - AC7: The invite field needs a valid email ("Enter an email like name@example.com."). An email that already has an account is refused with "That person already has an account."
 
 ### REQ-12 · Failures (all journeys)
@@ -290,7 +290,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC1: The catalog has 4 columns from 961 pixels wide, 3 from 741 to 960, and 2 at 740 and below. Nothing scrolls sideways except the category row.
 - AC2: From 961 pixels, navigation and search are in the header. From 741 to 960, navigation is in a menu and search stays visible. At 740 and below, search is an icon and lot details stack: photo, bidding controls, description.
 - AC3: The featured copy sits over the dark left side of the photo. At 670 pixels and below, the photo sits above the copy on a dark background, with both carousel buttons kept.
-- AC4: A lot opens in a dialog over the catalog, with photo, zoom, description and location on the left, and status, lot number, category, title, price, countdown, bid history, increment and bid form on the right. Each lot has its own web address.
+- AC4: A lot opens in a dialog over the catalog, with photo, zoom, description and location on the left, and status, lot number, category, title, price, countdown, bid history, increment and bid form on the right. Each lot has its own web address. A lot with several photos shows the first, its place ("1 of 4"), and previous and next buttons. Zoom opens the current photo enlarged in its own dialog with the same buttons, and dragging or the arrow keys move around it. Watch, close, zoom and the photo buttons never overlap.
 - AC5: The lot dialog is at most 970 pixels wide and smaller dialogs 472. Each is at most 90% of the visible height and scrolls inside. Escape closes it.
 - AC6: Sizes, spacing, type and colours follow "Layout and visual system" in `idea/mockup-spec.md`.
 - AC7: Every icon button has a name, keyboard focus is visible, reduced-motion settings are respected, and status is never shown by colour alone. Text contrast is at least 4.5:1, and touch targets are at least 44 pixels.
@@ -300,7 +300,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 - AC1: A profile is public and shows the display name, ratings (REQ-9 AC2), listings and the number of orders left unpaid.
 - AC2: A user can delete their account after typing their password ("That password isn't right." when wrong). Email, display name and password are erased, and they are signed out everywhere.
-- AC3: After deletion, the user's log entries stay, with nothing linking the pseudonym to them. Their closed listings and the ratings they wrote show "Deleted user".
+- AC3: After deletion, the user's log entries stay, with nothing linking the pseudonym to them. Their closed listings and the ratings they wrote show "Deleted user", and so do admin log entries about them (REQ-11 AC3).
 - AC4: Deletion is refused, with the reason, while the user has a live bid, a listing with bids that has not closed, or an order awaiting payment. Their listings without bids are cancelled.
 
 ### REQ-16 · Production standards (all journeys)
@@ -358,7 +358,8 @@ Each test's script and results are published, failures included. None may fail a
 | Display name, listings, ratings and count of unpaid orders | Everyone |
 | Bids | Everyone, but only as Bidder 1, Bidder 2 and so on in each auction's log |
 | Maximum bids | Only the bidder until the close, then everyone under the bidder's pseudonym |
-| Orders | The buyer, the seller and admins |
+| Orders | The buyer and the seller |
+| Invited email addresses | Admins, until the invite is used or expires |
 | Card details | Never stored. The payment provider holds them. |
 | Passwords | Never stored in readable form |
 
@@ -379,6 +380,10 @@ Each test's script and results are published, failures included. None may fail a
 - An Unpaid order is final: it cannot be paid later, and the item is not offered to the runner-up. Recommended for the first version.
 - Suspended accounts can still sign in and pay, and their accepted bids stand (REQ-11 AC6).
 - Account deletion waits until live bids, listings with bids and orders are settled (REQ-15 AC4).
+- What happens to a suspended seller's listings? Recommended: Live ones continue, so their bidders are not affected, and Scheduled ones are cancelled. An admin can still remove a Live one.
+- Admins cannot open orders, because your files do not ask for it. Add it? Recommended: later.
+- Bidders can see their own maximum before the close. Your privacy table says "No one until the close", but your mockup spec shows bidders their own.
+- A password reset signs the account out everywhere. Recommended, in case someone else knew the old password.
 
 **Settled from the founder's files**
 
@@ -398,6 +403,11 @@ Each test's script and results are published, failures included. None may fail a
 - The largest maximum is $1,000,000.
 - The email typed at sign-up need not match the invited one.
 - The email confirmation link works for 24 hours, and **Send again** makes a new one.
+- Suspending or restoring an account and removing a rating need a reason, as removing a listing does.
+- A cancelled listing keeps its page and cannot be reopened.
+- The increment in the price rule is the one for the second-highest maximum.
+- Payment emails go to both buyer and seller, and the seller can turn off the order unpaid email.
+- Lot photos move with previous and next buttons, and zoom opens an enlarged view.
 - The first admin is set up at deployment. Admins cannot make other admins or suspend themselves.
 - The log's first entry gives the seller a marker for that auction, and the "no bids from the seller" check looks for it on every bid.
 - Rating comments show the writer's display name and the month, but not the lot, so they do not tie a name to a bidder number.
