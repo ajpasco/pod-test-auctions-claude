@@ -1,0 +1,41 @@
+.log {
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+.muted {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* An address or a reason can be one long word. */
+.entry > div {
+  overflow-wrap: anywhere;
+}
+
+.what {
+  font-weight: 600;
+}
+
+.pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 32px;
+}
+
+@media (max-width: 740px) {
+  .entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
