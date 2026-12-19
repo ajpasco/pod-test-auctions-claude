@@ -147,7 +147,12 @@ test('signing out from the profile menu ends the session', async ({ page, contex
   const signOut = menu.getByRole('button', { name: 'Sign out' })
   await profileMenu(page).focus()
   await page.keyboard.press('Enter')
-  await page.keyboard.press('Tab')
+  await expect(signOut).toBeVisible()
+  // It is the last entry, one Tab for each.
+  for (const entry of await menu.locator('a, button').all()) {
+    await page.keyboard.press('Tab')
+    await expect(entry).toBeFocused()
+  }
   await expect(signOut).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(menu).toBeHidden()
