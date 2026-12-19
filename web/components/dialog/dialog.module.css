@@ -1,0 +1,63 @@
+.dialog {
+  --inset: 24px;
+  width: calc(100% - 32px);
+  max-height: 90dvh;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-large);
+  background: var(--bg);
+  box-shadow: var(--lift);
+  color: var(--text);
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog::backdrop {
+  background: var(--veil);
+  opacity: 0.8;
+}
+
+.small {
+  max-width: 472px;
+}
+
+.lot {
+  max-width: 970px;
+}
+
+/* It stays in the corner while the content scrolls. */
+.close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+}
+
+.title {
+  padding: var(--inset) 76px 8px var(--inset);
+  overflow-wrap: anywhere;
+}
+
+.content {
+  min-height: 0;
+  padding: var(--inset);
+  overflow-y: auto;
+  scroll-padding-block: var(--inset);
+}
+
+.small .content {
+  padding-top: 8px;
+}
+
+@media (max-width: 670px) {
+  .dialog {
+    --inset: 16px;
+    width: calc(100% - 16px);
+  }
+}
