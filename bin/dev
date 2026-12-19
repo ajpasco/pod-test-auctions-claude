@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Starts everything for local work: PostgreSQL, the stand-ins, the API, the worker and the front end.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+# shellcheck source=bin/local-env.sh
+. bin/local-env.sh
+
+docker compose up --detach --wait --quiet-pull db
+
+processes=()
+stop() {
+    trap - EXIT INT TERM
+    kill "${processes[@]}" 2>/dev/null || true
+    wait
+}
+trap stop EXIT
+trap 'exit 130' INT TERM
+
+(cd api && exec uv run python -m local) & processes+=($!)
+(cd api && exec uv run uvicorn app.main:app --port "$API_PORT" --reload --reload-dir app) & processes+=($!)
+(cd api && exec uv run python -m app.worker) & processes+=($!)
+(cd web && exec node_modules/.bin/next dev --port "$WEB_PORT") & processes+=($!)
+
+printf "Lotline is starting at http://localhost:%s. Press Ctrl+C to stop.\n" "$WEB_PORT"
+while kill -0 "${processes[@]}" 2>/dev/null; do sleep 1; done
+printf "One of the processes ended, so the rest are stopping.\n" >&2
+exit 1

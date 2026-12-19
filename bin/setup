@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Installs what is missing, starts PostgreSQL and brings the database up to date.
+# `--tools` stops after the dependencies. Safe to run again: the second run changes nothing.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+case ${1:-} in
+    "" | --tools) ;;
+    *) printf "usage: bin/setup [--tools]\n" >&2; exit 2 ;;
+esac
+
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+install_tools
+
+if [[ $(git config core.hooksPath || true) != hooks ]]; then git config core.hooksPath hooks; fi
+
+uv sync --directory api --locked --quiet
+installed=web/node_modules/.installed-from
+if ! cmp -s web/package-lock.json "$installed"; then
+    npm --prefix web ci --no-fund --no-audit
+    cp web/package-lock.json "$installed"
+fi
+if [[ ${1:-} == --tools ]]; then exit 0; fi
+
+# shellcheck source=bin/local-env.sh
+. bin/local-env.sh
+docker compose up --detach --wait --quiet-pull db
+uv run --directory api python -m local.database create
+uv run --directory api alembic upgrade heads
+
+browser=${PLAYWRIGHT_BROWSER:-chromium}
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    (cd web && npx playwright install --with-deps "$browser")
+else
+    (cd web && npx playwright install "$browser")
+fi
+printf "Setup is done. Start the app with bin/dev.\n"

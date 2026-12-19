@@ -1,0 +1,175 @@
+# Deploy runbook
+
+No host is chosen. These steps fit any host that runs long-lived processes. `docs/spec.md`, under "Where it runs", lists what the host must provide.
+
+Lotline is three processes from one commit, sharing one PostgreSQL 19 database:
+
+| Process | Folder | Start command | Health check |
+| --- | --- | --- | --- |
+| Front end | `web/` | `npm run start -- --port <port>` | `GET /healthz` |
+| API | `api/` | `uv run fastapi run app/main.py --port <port>` | `GET /healthz` (also checks the database) |
+| Worker | `api/` | `uv run python -m app.worker` | `GET /healthz/worker` on the API |
+
+Run one process in each copy of the API. The front end is public at `APP_HOST` and the API at `API_HOST`, both over HTTPS. The front end passes `/api` calls to the API at `API_INTERNAL_URL`.
+
+## Settings
+
+Every setting below is required. A process that lacks one it needs does not start, and names it. Never set `APP_ENV` or `LOCAL_SERVICES_URL` in production. Keep values in the host's secret store, not in a file in the repository.
+
+"API" below means the API, the worker and every command run in `api/`.
+
+| Setting | Needed by | What it is |
+| --- | --- | --- |
+| `APP_HOST` | API, front end | The front end's domain, with no `https://` |
+| `API_HOST` | API, front end | The API's public domain, for live updates and Stripe's webhooks |
+| `API_INTERNAL_URL` | Front end | Where the front end reaches the API, such as `http://api.internal:8000` |
+| `RELEASE_COMMIT` | API, front end | The commit being run. Set it when the front end is built and when each process starts |
+| `DATABASE_URL` | API | `postgresql://...`, a direct connection, not a pooler that shares sessions. Its user must be able to create and drop a database |
+| `SEAL_KEY` | API | Protects sealed maximums until the close. In `api/`: `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep a copy outside the database: without it the maximums of live auctions cannot be revealed |
+| `CSRF_SECRET` | API | Protects forms. `openssl rand -hex 32` |
+| `MAIL_FROM` | API | The sender's address. Postmark must have its domain verified |
+| `SUPPORT_EMAIL` | API | The support address |
+| `ADMIN_EMAIL` | API | The first admin's email |
+| `POSTMARK_API_TOKEN` | API | From Postmark |
+| `STRIPE_SECRET_KEY` | API | From a Stripe sandbox, never live mode |
+| `STRIPE_WEBHOOK_SECRET` | API | From setup step 2 below |
+| `R2_ACCOUNT_ID` | API | From Cloudflare |
+| `R2_ACCESS_KEY_ID` | API | A key that can read and write both buckets |
+| `R2_SECRET_ACCESS_KEY` | API | The same key's secret |
+| `R2_BUCKET` | API | The private bucket: uploads and backups |
+| `R2_PUBLIC_BUCKET` | API | The public bucket: the photos shown on pages |
+| `R2_PUBLIC_BASE_URL` | API | `https://` and the custom domain connected to the public bucket. An `r2.dev` address is for development only |
+| `SENTRY_DSN_API` | API | From the Sentry project for Python |
+| `SENTRY_DSN_WEB` | Front end | From the Sentry project for Next.js. It is sent to browsers and is not a secret |
+| `FINGERPRINT_REPO` | API | The public repository for fingerprints, as `owner/name` |
+| `FINGERPRINT_REPO_TOKEN` | API | A token that may write that repository's contents |
+
+## Set up the outside services once
+
+1. **Cloudflare R2: let browsers upload photos.** In the private bucket, open **Settings**, then **CORS policy**, and save this with your own domain. Without it every photo upload fails.
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://<APP_HOST>"],
+       "AllowedMethods": ["PUT"],
+       "AllowedHeaders": ["Content-Type"]
+     }
+   ]
+   ```
+
+2. **Stripe: send payment events.** In the sandbox, add a webhook endpoint at `https://<API_HOST>/api/stripe/webhook` for `checkout.session.completed` and `checkout.session.expired`. Its signing secret is `STRIPE_WEBHOOK_SECRET`.
+3. **Sentry: email the team about errors.** In each of the two projects, add an issue alert: when a new issue is created, send an email to the team, at most every 5 minutes.
+
+Also point an uptime checker at `https://<API_HOST>/healthz/worker`, once a minute. The API tells Sentry that the worker has stopped when that address is asked for.
+
+Your own proxy or host should not log the query of an address. Links in emails carry a token there.
+
+## First deploy
+
+1. Create the database and set every setting.
+2. Build both apps from the commit, with `RELEASE_COMMIT` set to it:
+
+   ```
+   cd api && uv sync --locked --no-dev
+   cd web && npm ci && npm run build
+   ```
+
+3. Make the tables. This is the only time the target is `heads`:
+
+   ```
+   cd api && uv run --no-dev alembic upgrade heads
+   ```
+
+4. Make the first admin. The name cannot be changed later. Running it again changes nothing:
+
+   ```
+   cd api && uv run --no-dev python -m app.seed --name "<display name>"
+   ```
+
+   The account has no password. Once the password reset is built, the admin chooses **Forgot password** on the sign-in page to set one.
+5. Start the API, the worker and the front end.
+6. Run `bin/deployed-commit` and `bin/live-check` with `APP_HOST` and `API_HOST` set.
+
+## Later deploys
+
+`./release` takes a backup first when a release changes anything under `api/alembic/`. Then:
+
+1. Build both apps from the new commit, as above.
+2. Run the app's migrations. They only add to what the running release uses, so it keeps working:
+
+   ```
+   cd api && uv run --no-dev alembic upgrade app@head
+   ```
+
+3. Start new copies of the API and the front end beside the old ones. Send each traffic once its `/healthz` answers 200.
+4. Stop the old copies, and restart the worker on the new commit.
+5. Run `bin/deployed-commit`. It prints the commit, or fails if the two apps differ. Then run `bin/live-check`.
+
+## Roll back
+
+Aim to finish within 10 minutes.
+
+1. Start the previous build of the front end, the API and the worker, with its own `RELEASE_COMMIT`.
+2. Send traffic to it once `/healthz` answers 200, then stop the bad copies.
+3. Leave the database as it is. Each release's tables still serve the release before it.
+4. Run `bin/deployed-commit` and `bin/live-check`.
+
+Undo a migration only if it did harm itself: `cd api && uv run --no-dev alembic downgrade app@-1`. Back up first. This loses whatever the new tables or columns held.
+
+## Back up
+
+```
+bin/backup
+```
+
+It dumps the database to the private bucket, waits until it is there and prints the file's name, such as `backups/2026-12-19T17-30-00Z.dump`. The computer needs:
+
+- `DATABASE_URL`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET`;
+- `pg_dump` of the database's major version, 19;
+- uv. `bin/setup --tools` installs it.
+
+Nightly backups are not built yet. Until they are, run this every day.
+
+## Restore
+
+1. Stop the front end, the API and the worker.
+2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard.
+3. Make an empty database and restore into it. Never restore over the old one:
+
+   ```
+   createdb --maintenance-db="<server address>" lotline_restored
+   pg_restore --exit-on-error --no-owner --dbname="<address of lotline_restored>" <file>
+   ```
+
+4. Set `DATABASE_URL` to the new database. Run `cd api && uv run --no-dev alembic current` and check that both branches show a revision.
+5. Start the API, the worker and the front end, then run `bin/live-check`.
+
+Bids made after the backup are lost. Your database service may offer recovery to a point in time, which loses less.
+
+## Migration commands
+
+There are two branches, the app's and Procrastinate's, so the bare target `head` fails. Always name one:
+
+| To | Run in `api/` |
+| --- | --- |
+| Set up an empty database | `uv run alembic upgrade heads` |
+| Release a change | `uv run alembic upgrade app@head` |
+| Undo the app's last change | `uv run alembic downgrade app@-1` |
+| See where the database is | `uv run alembic current` |
+
+## Upgrade Procrastinate
+
+Procrastinate's own migrations cannot be undone except by restoring a backup. So a new version is a pull request and a release of its own. In the pull request:
+
+1. Change the version in `api/pyproject.toml` and run `uv lock` in `api/`.
+2. Put the newest revision on the `procrastinate` branch in `api/alembic/procrastinate-head.txt`. `uv run alembic heads` prints it. `bin/rules` fails until they match.
+
+In the release:
+
+1. Run `bin/backup`. `./release` does this.
+2. Run the new `pre` revisions: `uv run alembic upgrade <newest revision with _pre_ in its file name, before the first new _post_ one>`.
+3. Deploy the new commit and restart the worker.
+4. Run the new `post` revisions: `uv run alembic upgrade procrastinate@head`.
+
+If one version has `pre` revisions after `post` ones, go through them in order, and deploy after the first group of `pre` revisions. Procrastinate's release notes say when that matters.

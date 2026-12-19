@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Fails unless both apps and the worker are healthy.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/addresses.sh
+. bin/addresses.sh
+
+failed=0
+for address in "$app_url/healthz" "$api_url/healthz" "$api_url/healthz/worker"; do
+    if curl -fsS --max-time 10 --output /dev/null "$address"; then
+        printf "Healthy: %s\n" "$address"
+    else
+        printf "Not healthy: %s\n" "$address" >&2
+        failed=1
+    fi
+done
+# The verification of the newest closed auction joins this script with the verifier (STR-35).
+if ((!failed)); then printf "No auction has closed, so there is no bid log to verify.\n"; fi
+exit "$failed"

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Prints the commit both apps are running. Fails if they differ or either does not answer.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/addresses.sh
+. bin/addresses.sh
+
+commit_at() {
+    local answer commit
+    answer=$(curl -fsS --max-time 10 "$1/version")
+    commit=$(sed -nE 's/^\{"commit": ?"([^"]+)"\}$/\1/p' <<<"$answer")
+    if [[ -z $commit ]]; then
+        printf "%s/version did not give a commit\n" "$1" >&2
+        return 1
+    fi
+    printf "%s" "$commit"
+}
+
+api=$(commit_at "$api_url")
+web=$(commit_at "$app_url")
+if [[ $api != "$web" ]]; then
+    printf "The API runs %s and the front end runs %s\n" "$api" "$web" >&2
+    exit 1
+fi
+printf "%s\n" "$api"

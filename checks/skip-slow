@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Succeeds, and says so, when the slow tests do not run here: the spec keeps them on the founder's
+# computer and this is GitHub. Otherwise it fails, and they run.
+# usage: checks/skip-slow <spec file>
+if [[ ${GITHUB_ACTIONS:-} == true ]] && grep -qx 'Full tests on: this computer' "$1"; then
+    printf "Slow tests skipped on GitHub; they run on this computer before each merge.\n"
+    exit 0
+fi
+exit 1
