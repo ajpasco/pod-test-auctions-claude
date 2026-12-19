@@ -1,0 +1,18 @@
+{
+  "increments": [
+    { "amount_cents": 100, "increment_cents": 50 },
+    { "amount_cents": 999, "increment_cents": 50 },
+    { "amount_cents": 1000, "increment_cents": 100 },
+    { "amount_cents": 9999, "increment_cents": 100 },
+    { "amount_cents": 10000, "increment_cents": 500 },
+    { "amount_cents": 49999, "increment_cents": 500 },
+    { "amount_cents": 50000, "increment_cents": 1000 },
+    { "amount_cents": 99999, "increment_cents": 1000 },
+    { "amount_cents": 100000, "increment_cents": 2500 },
+    { "amount_cents": 999999, "increment_cents": 2500 },
+    { "amount_cents": 1000000, "increment_cents": 10000 },
+    { "amount_cents": 9999999, "increment_cents": 10000 },
+    { "amount_cents": 10000000, "increment_cents": 50000 },
+    { "amount_cents": 100000000, "increment_cents": 50000 }
+  ]
+}

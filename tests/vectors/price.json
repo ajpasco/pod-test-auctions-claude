@@ -1,0 +1,344 @@
+{
+  "standings": [
+    {
+      "name": "the PRD's lot 1308: a hidden $129,000 leads at $128,500",
+      "starting_price_cents": 1000000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 12800000 },
+        { "bidder": 2, "maximum_cents": 12900000 }
+      ],
+      "leader": 2,
+      "price_cents": 12850000
+    },
+    {
+      "name": "the PRD's lot 1308: a $131,000 maximum takes the lead",
+      "starting_price_cents": 1000000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 12800000 },
+        { "bidder": 2, "maximum_cents": 12900000 },
+        { "bidder": 3, "maximum_cents": 13100000 }
+      ],
+      "leader": 3,
+      "price_cents": 12950000
+    },
+    {
+      "name": "the PRD's lot 1308: a $129,000 maximum ties and the earlier bid leads",
+      "starting_price_cents": 1000000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 12800000 },
+        { "bidder": 2, "maximum_cents": 12900000 },
+        { "bidder": 3, "maximum_cents": 12900000 }
+      ],
+      "leader": 2,
+      "price_cents": 12900000
+    },
+    {
+      "name": "the PRD's Technics sale: $790 against $770",
+      "starting_price_cents": 40000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 77000 },
+        { "bidder": 4, "maximum_cents": 79000 }
+      ],
+      "leader": 4,
+      "price_cents": 78000
+    },
+    {
+      "name": "$104 against $103 stops at the leader's maximum",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 10400 },
+        { "bidder": 2, "maximum_cents": 10300 }
+      ],
+      "leader": 1,
+      "price_cents": 10400
+    },
+    {
+      "name": "$104 raised to $200 lets the price reach a full increment",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 10400 },
+        { "bidder": 2, "maximum_cents": 10300 },
+        { "bidder": 1, "maximum_cents": 20000 }
+      ],
+      "leader": 1,
+      "price_cents": 10800
+    },
+    {
+      "name": "one bidder pays the starting price",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 }
+      ],
+      "leader": 1,
+      "price_cents": 5000
+    },
+    {
+      "name": "one bidder at exactly the starting price",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 5000 }
+      ],
+      "leader": 1,
+      "price_cents": 5000
+    },
+    {
+      "name": "one bidder who raises twice stays at the starting price",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 6000 },
+        { "bidder": 1, "maximum_cents": 10000 },
+        { "bidder": 1, "maximum_cents": 20000 }
+      ],
+      "leader": 1,
+      "price_cents": 5000
+    },
+    {
+      "name": "a leader's earlier maximums are not a second bidder",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 10000 },
+        { "bidder": 2, "maximum_cents": 15000 },
+        { "bidder": 2, "maximum_cents": 20000 }
+      ],
+      "leader": 2,
+      "price_cents": 10500
+    },
+    {
+      "name": "a raise to a tie is later than the bid it equals",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 10000 },
+        { "bidder": 2, "maximum_cents": 20000 },
+        { "bidder": 1, "maximum_cents": 20000 }
+      ],
+      "leader": 2,
+      "price_cents": 20000
+    },
+    {
+      "name": "a repeated maximum keeps its first place",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 },
+        { "bidder": 2, "maximum_cents": 20000 },
+        { "bidder": 1, "maximum_cents": 20000 }
+      ],
+      "leader": 1,
+      "price_cents": 20000
+    },
+    {
+      "name": "a raise above a tie takes the lead",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 },
+        { "bidder": 2, "maximum_cents": 20000 },
+        { "bidder": 2, "maximum_cents": 30000 }
+      ],
+      "leader": 2,
+      "price_cents": 20500
+    },
+    {
+      "name": "a lower maximum from the same bidder counts for nothing",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 },
+        { "bidder": 2, "maximum_cents": 10000 },
+        { "bidder": 1, "maximum_cents": 15000 }
+      ],
+      "leader": 1,
+      "price_cents": 10500
+    },
+    {
+      "name": "the second-highest of three is not the latest or the first",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 3, "maximum_cents": 10000 },
+        { "bidder": 1, "maximum_cents": 15000 },
+        { "bidder": 2, "maximum_cents": 20000 },
+        { "bidder": 4, "maximum_cents": 12000 }
+      ],
+      "leader": 2,
+      "price_cents": 15500
+    },
+    {
+      "name": "the increment is the second-highest maximum's, not the price's",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 9999 },
+        { "bidder": 2, "maximum_cents": 20000 }
+      ],
+      "leader": 2,
+      "price_cents": 10099
+    },
+    {
+      "name": "a leader one cent ahead pays one cent more",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 10000 },
+        { "bidder": 2, "maximum_cents": 10001 }
+      ],
+      "leader": 2,
+      "price_cents": 10001
+    },
+    {
+      "name": "the increment below $10 is 50 cents",
+      "starting_price_cents": 500,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 950 },
+        { "bidder": 2, "maximum_cents": 2000 }
+      ],
+      "leader": 2,
+      "price_cents": 1000
+    },
+    {
+      "name": "the largest maximum",
+      "starting_price_cents": 1000000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 99950000 },
+        { "bidder": 2, "maximum_cents": 100000000 }
+      ],
+      "leader": 2,
+      "price_cents": 100000000
+    }
+  ],
+  "lowest_next": [
+    {
+      "name": "the first bid, from someone who is not signed in",
+      "starting_price_cents": 5000,
+      "maximums": [],
+      "bidder": null,
+      "lowest_cents": 5000
+    },
+    {
+      "name": "the first bid",
+      "starting_price_cents": 5000,
+      "maximums": [],
+      "bidder": 1,
+      "lowest_cents": 5000
+    },
+    {
+      "name": "a newcomer to the PRD's lot 1308",
+      "starting_price_cents": 1000000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 12800000 },
+        { "bidder": 2, "maximum_cents": 12900000 }
+      ],
+      "bidder": 3,
+      "lowest_cents": 12900000
+    },
+    {
+      "name": "a visitor to the PRD's lot 1308",
+      "starting_price_cents": 1000000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 12800000 },
+        { "bidder": 2, "maximum_cents": 12900000 }
+      ],
+      "bidder": null,
+      "lowest_cents": 12900000
+    },
+    {
+      "name": "an outbid bidder",
+      "starting_price_cents": 1000000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 12800000 },
+        { "bidder": 2, "maximum_cents": 12900000 }
+      ],
+      "bidder": 1,
+      "lowest_cents": 12900000
+    },
+    {
+      "name": "a leader whose maximum is the next full step must still go above it",
+      "starting_price_cents": 1000000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 12800000 },
+        { "bidder": 2, "maximum_cents": 12900000 }
+      ],
+      "bidder": 2,
+      "lowest_cents": 12900001
+    },
+    {
+      "name": "a leader far ahead may raise by a cent",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 },
+        { "bidder": 2, "maximum_cents": 10300 }
+      ],
+      "bidder": 1,
+      "lowest_cents": 20001
+    },
+    {
+      "name": "a newcomer against a leader far ahead sees only the price's step",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 },
+        { "bidder": 2, "maximum_cents": 10300 }
+      ],
+      "bidder": 3,
+      "lowest_cents": 11300
+    },
+    {
+      "name": "a lone leader at the starting price needs a full step",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 5000 }
+      ],
+      "bidder": 1,
+      "lowest_cents": 5100
+    },
+    {
+      "name": "a newcomer against a lone leader",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 }
+      ],
+      "bidder": 2,
+      "lowest_cents": 5100
+    },
+    {
+      "name": "the step is the current price's, not the second-highest maximum's",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 9999 },
+        { "bidder": 2, "maximum_cents": 20000 }
+      ],
+      "bidder": 3,
+      "lowest_cents": 10599
+    },
+    {
+      "name": "a leader's lower maximum does not lower what they must beat",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 },
+        { "bidder": 2, "maximum_cents": 10000 },
+        { "bidder": 1, "maximum_cents": 15000 }
+      ],
+      "bidder": 1,
+      "lowest_cents": 20001
+    }
+  ],
+  "refused": [
+    {
+      "name": "no maximums",
+      "starting_price_cents": 5000,
+      "maximums": [],
+      "error": "NoMaximums"
+    },
+    {
+      "name": "the only maximum one cent below the starting price",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 4999 }
+      ],
+      "error": "BelowStartingPrice"
+    },
+    {
+      "name": "one maximum of several below the starting price",
+      "starting_price_cents": 5000,
+      "maximums": [
+        { "bidder": 1, "maximum_cents": 20000 },
+        { "bidder": 2, "maximum_cents": 4999 },
+        { "bidder": 3, "maximum_cents": 10000 }
+      ],
+      "error": "BelowStartingPrice"
+    }
+  ]
+}
