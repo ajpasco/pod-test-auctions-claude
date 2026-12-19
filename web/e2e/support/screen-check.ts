@@ -114,7 +114,7 @@ export function screenProblems(page: Page): Promise<string[]> {
       const text = over([red, green, blue, alpha * opacityOf(element)], background)
       const [light, dark] = [luminance(text), luminance(background)].sort((a, b) => b - a)
       const ratio = (light + 0.05) / (dark + 0.05)
-      if (ratio < 4.5) problems.push(`contrast of ${ratio.toFixed(2)}: ${what}`)
+      if (ratio < 4.5) problems.push(`contrast of ${Math.floor(ratio * 100) / 100}: ${what}`)
     }
     for (const element of elements) {
       const { color } = getComputedStyle(element)

@@ -16,10 +16,14 @@ test('one time reads in the zone of the person looking', () => {
   assert.equal(formatTime(time, 'America/Los_Angeles'), 'Dec 20, 4:05 PM PST')
 })
 
-test('with no zone named, a time reads in the zone of this device', () => {
-  const time = '2026-07-01T12:30:00Z'
-  const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
-  assert.equal(formatTime(time), formatTime(time, timeZone))
+test('with no zone named, a time reads in the zone of this device', (t) => {
+  const { TZ } = process.env
+  t.after(() => {
+    if (TZ === undefined) delete process.env.TZ
+    else process.env.TZ = TZ
+  })
+  process.env.TZ = 'America/Chicago'
+  assert.equal(formatTime('2026-07-01T12:30:00Z'), 'Jul 1, 7:30 AM CDT')
 })
 
 test('time left changes unit at exactly 1 day, 1 hour, 1 minute and 0', () => {

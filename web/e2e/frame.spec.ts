@@ -97,7 +97,8 @@ test('the menu holds focus, and Escape gives it back to its button', async ({ pa
 test('the menu closes when a link or anything outside it is chosen', async ({ page }) => {
   await openParts(page, 390)
   await menuButton(page).click()
-  await page.getByRole('heading', { name: 'Shared parts' }).click()
+  // The left end of the heading: the open menu covers its middle.
+  await page.getByRole('heading', { name: 'Shared parts' }).click({ position: { x: 5, y: 5 } })
   await expect(menu(page)).toBeHidden()
   await menuButton(page).click()
   await menu(page).getByRole('link', { name: 'First feature' }).click()
@@ -271,6 +272,12 @@ test('an unknown address shows a not-found page with a link to the auctions', as
   await page.getByRole('link', { name: 'See live auctions' }).click()
   await expect(page).toHaveURL('/')
   await checkScreen(page)
+})
+
+test('a page that finds nothing to show keeps one header', async ({ page }) => {
+  expect((await page.goto('/lots/no-such-lot'))?.status()).toBe(404)
+  await expect(page.getByRole('link', { name: 'See live auctions' })).toBeVisible()
+  await expect(page.getByRole('banner')).toHaveCount(1)
 })
 
 test('the screen check finds each kind of problem', async ({ page }) => {
