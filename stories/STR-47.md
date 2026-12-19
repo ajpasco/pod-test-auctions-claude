@@ -1,0 +1,26 @@
+# STR-47: Rate the other side of a sale
+Requirements: REQ-9, REQ-11
+Visible: yes
+Product: yes
+Files: api/app/routers/ratings.py, api/app/accounts/ratings.py, api/app/payments/orders.py, api/tests/accounts/test_ratings.py, web/app/(account)/orders/**, web/components/order/**, web/components/rating-form/**, web/e2e/rate.spec.ts
+## What
+- Once an order is Paid, the [buyer](../docs/mockup.html#b-paid) and the [seller](../docs/mockup.html#s-order) can each rate the other once: 1 to 5 stars and a comment of up to 500 characters if they like.
+- The form says ratings are public and can't be changed.
+- Without stars, it shows ["Choose 1 to 5 stars."](../docs/mockup.html#b-rate-error)
+- After posting, the order shows [the rating given](../docs/mockup.html#b-rated), and it is on the other person's profile.
+## Out of scope
+Editing or deleting a rating, and removal by an admin (STR-50).
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| Buyer posts 5 stars with a comment | works | The order says so, and the seller's profile and average change |
+| Seller rates the buyer | works | It shows on the buyer's profile |
+| No stars | fails properly | The message, and the comment stays |
+| Comments of 500 and 501 characters | edge | The second shows "Keep the comment to 500 characters." |
+| Rate twice, or double click | edge | One rating |
+| Order awaiting payment or Unpaid | fails properly | No form, and the API refuses |
+| A third or a suspended account calls the API | fails properly | Refused; the suspended one sees "Your account is suspended." |
+| A comment with HTML in it | edge | Shown as plain text |
+## Notes
+Needs STR-44 and STR-46.
+Show stars, not numbered boxes (BUG-5).

@@ -1,0 +1,28 @@
+# STR-36: Verify a bid by its receipt
+Requirements: REQ-3, REQ-10
+Visible: yes
+Product: yes
+Files: api/app/routers/receipts.py, api/app/log/receipts.py, api/tests/log/test_receipts.py, web/app/(public)/verify/**, web/components/receipt-check/**, web/components/bid-receipt/**, web/components/bid-log/**, web/lib/features/verify.ts, web/e2e/verify-bid.spec.ts
+## What
+- Anyone opens [Verify a bid](../docs/mockup.html#v-verify) and enters a receipt code. A signed-in bidder can [pick a saved receipt](../docs/mockup.html#b-verify) instead.
+- For a closed auction, [Receipt found](../docs/mockup.html#v-receipt) shows whether the fingerprint matches the log and the maximum matches its seal, and marks the bid in the log.
+- For a live one, the [receipt](../docs/mockup.html#b-live-receipt) shows the bid number, recorded time, fingerprint check and time to close. Other maximums stay sealed.
+- An unknown code stays in the field with "No receipt matches that code. Check it and try again."
+- **Check receipt** on a bid's receipt opens this directly.
+## Out of scope
+Receipts saved outside the account.
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| Bid, then **Check receipt** | works | Bid number, time, fingerprint pass and time to close |
+| Code from the Technics sale | works | Two passes, and the entry marked in its log |
+| Unknown code, and an empty field | fails properly | The unknown-code message; "Enter a receipt code." |
+| Code with spaces around it or capital letters | edge | Found |
+| Visitor enters another bidder's live code | edge | The entry is found, and its maximum stays sealed |
+| Signed-in user with no bids | edge | No saved receipts list |
+| Another account asks for someone's saved receipts | fails properly | It gets only its own |
+| Code from a cancelled auction | edge | Found; the fingerprint passes and the maximum stays sealed |
+| Receipt whose log entry was tampered with | fails properly | The failed check is shown |
+## Notes
+Needs STR-25 and STR-33.
+Label the receipt code and space it from the row above (BUG-4).

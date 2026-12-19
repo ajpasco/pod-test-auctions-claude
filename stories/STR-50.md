@@ -1,0 +1,24 @@
+# STR-50: Admin removes an abusive rating
+Requirements: REQ-9, REQ-11
+Visible: yes
+Product: yes
+Files: api/app/routers/admin_ratings.py, api/app/admin/ratings.py, api/tests/admin/test_remove_rating.py, web/app/(public)/profiles/**, web/components/profile/**, web/components/remove-rating/**, web/e2e/admin-ratings.spec.ts
+## What
+- On a [profile](../docs/mockup.html#a-rating), an admin sees **Remove** beside each rating. Nobody else does.
+- [The dialog](../docs/mockup.html#a-rating-remove) needs a reason of up to 500 characters.
+- The rating leaves the profile, its count and its average. The removal and reason go into the admin log.
+## Out of scope
+Editing a rating, and putting one back.
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| Remove the 2-star of ratings 2 and 5 | works | The average becomes 5.0 with 1 rating, and one admin entry |
+| Remove the only rating | edge | "No ratings yet." |
+| No reason, and 501 characters | fails properly | The PRD's message, and the text stays |
+| Remove twice | edge | One entry |
+| The writer rates the same order again | fails properly | Refused: one rating for each order still holds |
+| An ordinary account or the rated person calls the API | fails properly | Refused |
+| A rating without a comment | edge | An admin can still find and remove it |
+## Notes
+Needs STR-47 and STR-48.
+The public profile lists comments only, so an admin's view lists every rating.

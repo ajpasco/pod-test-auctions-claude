@@ -1,0 +1,23 @@
+# STR-57: Proof test for security scans
+Requirements: REQ-17, REQ-16
+Visible: no
+Product: no
+Files: proof/security/**, proof/results/security/**
+## What
+- One command runs an OWASP ZAP scan of both apps, a secrets scan of the whole history, and pip-audit and npm audit.
+- ZAP scans as a visitor, a signed-in user and an admin, over every page and endpoint.
+- The reports are published in `proof/results/`, with nothing secret in them.
+## Out of scope
+A hired penetration test. A finding becomes a bug story.
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| Run all the scans | works | No high-severity finding |
+| A made-up secret in a test branch's history | fails properly | The secrets scan fails and shows its place, not its value |
+| A page without its security headers, on purpose | fails properly | ZAP reports it |
+| A package with a known high-severity flaw, on purpose | fails properly | The audit fails and names it |
+| Compare ZAP's address list with the app's routes | edge | Every page and endpoint was reached |
+| Read the published reports | edge | No token, cookie or password |
+## Notes
+Needs STR-51 and STR-53.
+This runs last, on the finished app and only against the local `proof/` setup.

@@ -1,0 +1,25 @@
+# STR-45: Orders left unpaid after 48 hours
+Requirements: REQ-8, REQ-7
+Visible: yes
+Product: yes
+Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/checkout.py, api/app/notify/messages/order_unpaid.py, api/tests/payments/test_deadline.py, web/components/order/**, web/e2e/unpaid.spec.ts
+## What
+- When 48 hours pass without payment, the order becomes Unpaid, for good.
+- The [buyer's order](../docs/mockup.html#b-unpaid) says the time ended, that it can't be paid now and that it counts on their profile.
+- The [seller's order](../docs/mockup.html#s-order-unpaid) says they can list the item again, and they get one [email](../docs/mockup.html#m-unpaid).
+- Before marking it Unpaid, the app closes any open payment page and asks Stripe, so a payment made in time always counts.
+## Out of scope
+The count on the profile page (STR-46), paying late, and offering the item to the runner-up.
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| 48 hours pass with no payment | works | Unpaid within about a minute, with one seller email |
+| Paid in time, but the event never arrived | edge | Paid, not Unpaid |
+| **Pay** after the deadline | fails properly | Refused, and no Stripe session is made |
+| A payment page still open at the deadline | edge | It is closed, and nobody can pay on it |
+| Stripe is down at the deadline | fails properly | It stays awaiting payment, and the next sweep settles it |
+| Worker down at the deadline | edge | Settled on its first sweep |
+| The sweep runs twice | edge | One change and one email |
+| The unpaid email is turned off | edge | Not sent, and the order still changes |
+## Notes
+Needs STR-44.

@@ -1,0 +1,27 @@
+# STR-52: Daily backups and a monthly restore test
+Requirements: REQ-16
+Visible: no
+Product: no
+Files: api/app/ops/backup.py, api/app/ops/restore_test.py, api/app/ops/due.py, api/app/storage.py, api/tests/ops/**, bin/backup, docs/deploy.md, README.md
+## What
+- The worker writes a database dump to the private bucket when the newest is 24 hours old, and keeps the latest 30.
+- When the last passed restore test is 30 days old, it restores the latest dump into a temporary database, checks every closed auction's log and drops it.
+- Both run from the sweep, so a worker that was down catches up.
+- The team is alerted when the newest backup is over 26 hours old or the last passed restore test is over 35 days old.
+- `docs/deploy.md` gives the steps to restore by hand.
+## Out of scope
+Recovery to a point in time, which the founder's database service may add. The published proof is STR-56.
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| Newest backup is 24 hours old | works | One new dump, recorded in `ops_runs` |
+| 31 backups | edge | The oldest is deleted, and no other file in the bucket |
+| Storage is down | fails properly | The run is marked failed, older dumps stay, and the next sweep tries again |
+| Restore test on a good dump | works | Every auction passes, and the temporary database is gone |
+| Dump with a tampered auction, and a cut-off dump | fails properly | The test fails, an alert is raised, and the temporary database is gone |
+| Two workers sweep together | edge | One backup |
+| 26 hours with no backup | fails properly | One alert |
+| The dump's name, logs and alert | edge | No database password |
+| `bin/backup` from another computer | works | It waits, then names the stored file |
+## Notes
+Needs STR-33.

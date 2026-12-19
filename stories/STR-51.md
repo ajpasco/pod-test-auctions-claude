@@ -1,0 +1,27 @@
+# STR-51: Delete an account
+Requirements: REQ-15, REQ-11
+Visible: yes
+Product: yes
+Files: api/app/routers/account.py, api/app/accounts/deletion.py, api/app/listings/lot_view.py, api/app/payments/orders.py, api/app/accounts/profiles.py, api/app/admin/log_view.py, api/tests/accounts/test_deletion.py, web/app/(account)/settings/**, web/components/delete-account/**, web/components/lot-dialog/**, web/e2e/delete-account.spec.ts
+## What
+- In [Settings](../docs/mockup.html#b-settings), **Delete account** opens a [dialog](../docs/mockup.html#b-delete) that says what is erased and asks for the password.
+- The email, display name and password are erased, and the person is signed out everywhere. Their listings without bids are cancelled.
+- Their log entries stay, with nothing linking the bidder number to them. Closed listings, ratings they wrote and admin entries about them show "Deleted user".
+- [It is refused, with the reason](../docs/mockup.html#b-delete-blocked), while they have a live bid, an open listing with bids, or an order awaiting payment as buyer or seller.
+## Out of scope
+Undoing a deletion.
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| Delete a settled account | works | Signed out on two devices; the email can be used again with a new invite |
+| Wrong password | fails properly | "That password isn't right.", and nothing is deleted |
+| A live bid, an open listing with bids, and an order to pay | fails properly | Refused, naming each with its count |
+| Listings Scheduled, and Live with no bids | edge | Both are cancelled, with log entries |
+| A bid on their listing arrives at the same moment | edge | Either the deletion is refused or the bid is |
+| Verify an auction they won | edge | Every check still passes |
+| Search every table and the saved logs for their email and name | edge | Neither is found, and `auction_bidders` has no link |
+| Their old lot, rating and admin entry | works | "Deleted user" in each |
+| An email still waiting to be sent to them | edge | Never sent |
+| Another account calls the API for them | fails properly | Refused |
+## Notes
+Needs STR-33, STR-40, STR-47 and STR-49.

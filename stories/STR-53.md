@@ -1,0 +1,26 @@
+# STR-53: Proof tests for auctions
+Requirements: REQ-17, REQ-4, REQ-16
+Visible: no
+Product: no
+Files: proof/README.md, proof/compose.yaml, proof/run, proof/support/**, proof/auctions/**, proof/results/auctions/**
+## What
+- `proof/` holds a production-like setup in Docker Compose (two API copies, two front ends, a worker, PostgreSQL and the stand-ins) and one command to run each published proof test.
+- Last-second rush: 200 bids from 50 accounts in an auction's final second.
+- Restart at the close: the app is stopped at an end time, then started.
+- Seller bids on their own item, straight to the server.
+- Tampered log: one bid changed directly in the database.
+- Each run writes its date, commit and full result, failures included, to `proof/results/`.
+## Out of scope
+Deploy settings: this setup is for tests only. New app behaviour: a failure becomes a bug story.
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| Last-second rush | edge | One winner with the highest valid maximum, correct extensions, nothing accepted after the final end |
+| Restart at the close | edge | One close, with one email each to the winner and the seller |
+| Seller bids on their own item | fails properly | Refused, with nothing added to the log |
+| Tampered log | fails properly | The page's checks and the separate verifier both fail at that entry |
+| Run every auction proof on a fresh clone | works | One command, a result file and exit 0 |
+| Break an expected result on purpose | fails properly | The run exits 1 and the result file says which test failed |
+## Notes
+Needs STR-35 and STR-42.
+These run before launch, not on every pull request.

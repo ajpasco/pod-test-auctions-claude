@@ -1,0 +1,28 @@
+# STR-49: Admin suspends and restores accounts
+Requirements: REQ-11
+Visible: yes
+Product: yes
+Files: api/app/routers/admin_accounts.py, api/app/admin/accounts.py, api/tests/admin/test_accounts.py, web/app/admin/accounts/**, web/app/(sell)/sell/**, web/components/admin-accounts/**, web/components/reason-dialog/**, web/lib/features/admin.ts, web/e2e/admin-accounts.spec.ts
+## What
+- An admin finds an account by display name or email on [Accounts](../docs/mockup.html#a-accounts).
+- [Suspend](../docs/mockup.html#a-suspend) and [Restore](../docs/mockup.html#a-restore) each need a reason and go into the admin log.
+- A suspended person can sign in and pay for what they won, but can't bid, sell, rate or invite, and sees "Your account is suspended."
+- Their accepted bids stand, their Live listings continue, and their Scheduled listings are cancelled.
+## Out of scope
+Making someone an admin. Admins cannot suspend themselves.
+## Test matrix
+| Case | Kind (works / fails properly / edge) | Expected |
+| --- | --- | --- |
+| Suspend a seller with a Live and a Scheduled listing | works | The first stays Live, the second is Cancelled, and one admin entry is written |
+| The suspended person bids, sells and rates, on the page and through the API | fails properly | Each refused with the message |
+| The suspended leader's auction closes | edge | They win, and can pay |
+| Restore | works | They can bid again; the cancelled listing stays cancelled |
+| A suspended admin sends an invite | fails properly | Refused |
+| Suspend yourself | fails properly | Refused |
+| No reason, and 501 characters | fails properly | The PRD's message, and the text stays |
+| Suspend twice | edge | One entry |
+| Search by part of a name, by email, and with no match | edge | The right accounts; the term is in the request's body, never its address |
+| An ordinary account calls the API | fails properly | Refused |
+## Notes
+Needs STR-26, STR-47 and STR-48.
+Show emails in the normal typeface, not the one for receipt codes (BUG-5).
