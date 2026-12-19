@@ -5,5 +5,5 @@ export const settings: Feature = {
   href: '/settings',
   place: 'profile',
   audience: 'signed-in',
-  ready: false,
+  ready: true,
 }
