@@ -81,3 +81,20 @@ class NameTaken(AccountsError):
     code = "name_taken"
     message = "That name is taken. Try another."
     field = "display_name"
+
+
+class HasAccount(AccountsError):
+    """The person to invite has joined already."""
+
+    status = 409
+    code = "has_account"
+    message = "That person already has an account."
+    field = "email"
+
+
+class TooManyInvites(AccountsError):
+    """One admin has sent a day's worth of invites (REQ-16 AC2)."""
+
+    status = 429
+    code = "too_many_invites"
+    message = "You've sent 20 invites today. Try again tomorrow."
