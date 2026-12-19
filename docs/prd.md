@@ -33,6 +33,14 @@ This table replaces the one in `idea/prd.md` REQ-3 AC2 and any per-lot increment
 
 The stack is the one in `idea/tech-spec.md`: Next.js front end, FastAPI (Python) API, PostgreSQL. The host stays none, from the opening message.
 
+2026-12-19, asked whether to supply the founder-only settings now or later:
+
+> later
+
+2026-12-19, asked "Does this look right, and are you ready for the next step?", after seeing the engineering section, its new assumptions and what was left. The question said a yes also accepts one exception to REQ-16 AC7, that Procrastinate's own database changes are undone by restoring a backup, and restores the dropped sentence of `idea/tech-spec.md`'s FastAPI rule 14:
+
+> Yes. I approve the technical plan.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.

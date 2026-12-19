@@ -44,14 +44,14 @@ For everything under `api/`: the API, the worker and their PostgreSQL database. 
 ## Errors
 
 25. Each area package defines its exceptions in its `errors.py`, and `main.py` registers one handler for each with `@app.exception_handler` [59]. The handler returns one error response with a stable `code` and the PRD's message.
-26. Catch named exceptions only (tech spec, rule 14). `app/worker.py` alone may catch `Exception`, to report it to Sentry and keep the closer loop running.
+26. Catch named exceptions only. Each handler re-raises, returns a defined error response, or reports to Sentry (tech spec, rule 14). `app/worker.py` alone may catch `Exception`, to report it to Sentry and keep the closer loop running.
 27. A bid, payment or email is never reported as done before its transaction commits (REQ-12 AC2).
 
 ## Tests
 
 28. Tests live in `api/tests/`, in folders named like the `app/` packages. They use `pytest.mark.anyio` and HTTPX's `AsyncClient` against a real PostgreSQL [20]. Task tests use Procrastinate's in-memory connector and run each task twice [29].
 
-Reviewers check rules 1, 2, 4, 5, 7 to 11, 13, 14, 17, 20, 22 to 25, 27 and 28. They also check that no merged revision is edited (rule 15) and that each new `public` endpoint is on rule 19's list.
+Reviewers check rules 1, 2, 4, 5, 7 to 11, 13, 14, 17, 20 and 22 to 28. They also check that no merged revision is edited (rule 15) and that each new `public` endpoint is on rule 19's list.
 
 ## Enforced by CI
 
