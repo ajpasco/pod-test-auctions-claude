@@ -39,7 +39,9 @@ class Recorder:
                 if self.headers.get("content-encoding") == "gzip":
                     body = gzip.decompress(body)
                 recorder.requests.append((self.command, self.path, body))
-                status, text = recorder.answers.get(self.path, (200, "{}"))
+                # As R2 does, an upload is answered with an empty body.
+                empty = "" if self.command == "PUT" else "{}"
+                status, text = recorder.answers.get(self.path, (200, empty))
                 self.send_response(status)
                 self.send_header("content-length", str(len(text)))
                 self.end_headers()

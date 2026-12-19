@@ -13,8 +13,6 @@ pytestmark = pytest.mark.anyio
 SEED = (
     "uv",
     "run",
-    "--project",
-    "api",
     "--directory",
     "api",
     "python",
