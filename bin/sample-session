@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Prints a session token for a sample account: bin/sample-session priya@example.com
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+# shellcheck source=bin/local-env.sh
+. bin/local-env.sh
+exec uv run --quiet --directory api python -m local.session "$@"

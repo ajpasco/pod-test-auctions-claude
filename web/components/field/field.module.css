@@ -1,0 +1,78 @@
+.field {
+  margin-top: 16px;
+}
+
+/* Gaps of 8 pixels, because the focus outline reaches 6 pixels out of the control (BUG-5). */
+.label {
+  display: block;
+  width: fit-content;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.control {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-small);
+  background-color: var(--bg);
+}
+
+.control:hover {
+  border-color: var(--text);
+}
+
+.control::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.control[aria-invalid] {
+  padding: 7px 11px;
+  border: 2px solid var(--red);
+}
+
+.control:disabled {
+  border: 1px dashed var(--edge);
+  background-color: var(--soft);
+  color: var(--muted);
+  -webkit-text-fill-color: var(--muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+textarea.control {
+  resize: vertical;
+}
+
+select.control {
+  appearance: none;
+  padding-right: 36px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    right 17px center,
+    right 12px center;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+}
+
+.hint,
+.error {
+  margin-top: 8px;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--red);
+  font-weight: 500;
+}

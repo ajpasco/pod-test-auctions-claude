@@ -1,3 +1,13 @@
 #!/usr/bin/env bash
-printf "fill in checks/types\n" >&2
-exit 1
+# mypy, TypeScript and the contract between the API and the front end. Needs no database.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=checks/env.sh
+. checks/env.sh
+bin/setup --tools
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+
+(cd api && uv run mypy --strict app local)
+npm --prefix web run typecheck
+bin/generate-client --check

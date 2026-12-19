@@ -1,0 +1,27 @@
+"""What can go wrong with a bid log or a receipt. `main.py` turns each refusal into a response."""
+
+from app.refusals import Refusal
+
+
+class LogError(Refusal):
+    """Any refusal with a bid log or a receipt."""
+
+
+# The rest are mistakes in the app or its settings, never in what a person sent. So they are not
+# refusals: they reach Sentry. None names a value, because it could be a maximum.
+
+
+class NotCanonical(Exception):
+    """The data has a value that Python and JavaScript could write differently."""
+
+
+class UnknownKind(Exception):
+    """The log has no such kind of entry."""
+
+
+class LockNotHeld(Exception):
+    """This transaction has not locked the auction's row."""
+
+
+class WrongSealKey(Exception):
+    """SEAL_KEY is not the key that encrypted this salt, or the stored salt is damaged."""

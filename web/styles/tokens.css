@@ -1,0 +1,56 @@
+/* Every colour, font, type size, radius and shadow, from docs/mockup.html. Other CSS uses these. */
+:root {
+  color-scheme: light dark;
+
+  --bg: #ffffff;
+  --soft: #f5f5f6;
+  --text: #171719;
+  --muted: #69696e;
+  --line: #e2e2e6;
+  --edge: #85858c;
+  --brand: #f44223;
+  --brand-hover: #ff5f43;
+  --on-brand: #171719;
+  --red: #c42b10;
+  --red-bg: #fdece8;
+  --green: #176b40;
+  --green-bg: #e8f5ee;
+  --orange: #a04a00;
+  --orange-bg: #fff1e3;
+  --night: #171719;
+  --on-night: #ffffff;
+  --on-night-muted: #c9c9cf;
+  --red-on-night: #ff8a73;
+  --veil: #55555b;
+
+  --font: var(--font-geist), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --size-hero: 58px;
+  --size-title: 32px;
+  --size-lead: 17px;
+  --size-body: 14px;
+
+  --radius-large: 22px;
+  --radius-medium: 16px;
+  --radius-small: 8px;
+  --radius-pill: 999px;
+  --lift: 0 16px 48px rgb(0 0 0 / 0.24);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121214;
+    --soft: #1d1d20;
+    --text: #f4f4f5;
+    --muted: #a9a9b0;
+    --line: #36363c;
+    --edge: #7c7c85;
+    --red: #ff8a73;
+    --red-bg: #3b1a14;
+    --green: #6fd69c;
+    --green-bg: #16301f;
+    --orange: #ffb270;
+    --orange-bg: #3a2412;
+    --night: #232327;
+    --veil: #000000;
+  }
+}

@@ -1,0 +1,90 @@
+# Lotline
+
+Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them. After the close, anyone can confirm from the public bid log that no bid was changed. Payments run only in a payment provider's test mode, so no real money moves.
+
+It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
+
+So far the repository holds the frame: one start page, signing in and out, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+
+| Folder | What it holds |
+| --- | --- |
+| `web/` | The front end: Next.js on Node.js 26 |
+| `api/` | The API and the worker: FastAPI on Python 3.14, with PostgreSQL 19 |
+| `bin/`, `checks/` | Scripts for setup, local work and releases, and the three checks |
+| `docs/` | The requirements, the technical plan and the [deploy runbook](docs/deploy.md) |
+
+## Set up a fresh clone
+
+You need macOS or Linux, with `git`, `curl` and Docker running. `bin/setup` installs uv and Node.js 26 in `.tools/`, inside this folder, when the computer lacks them. uv fetches Python 3.14.
+
+```
+bin/setup          # dependencies, git hooks, PostgreSQL and its tables, and a browser for the tests
+bin/sample-data    # two sample accounts, a bidder and a seller
+bin/sample-admin   # a sample admin
+bin/dev            # starts everything; Ctrl+C stops it
+```
+
+Open <http://localhost:3000>. Running `bin/setup`, `bin/sample-data` or `bin/sample-admin` again changes nothing.
+
+Choose **Sign in**. Every sample account has the password `sample-password`:
+
+| Email | Who |
+| --- | --- |
+| `priya@example.com` | Priya Raman, a bidder |
+| `theo@example.com` | Theo Lind, a seller |
+| `admin@example.com` | Dana Whitfield, an admin |
+
+Five wrong passwords in 15 minutes pause sign-in for that email for 15 minutes. `bin/sample-session priya@example.com` still signs in without the page: it prints a value for a cookie named `lotline_session`.
+
+No real keys are needed. `bin/dev` runs small stand-ins for the outside services, from `api/local/`. `bin/sent-mail` prints the messages the app has sent since `bin/dev` started. These stand-ins and every command above that reads or adds sample data refuse to run with production settings.
+
+`POD_PORT` moves the ports (the front end takes it, the API the next, the stand-ins the one after) and `POD_DATABASE` names the database. Without them, local work uses 3000 and `lotline_dev`, and the checks use 3100 and `lotline_test`, so both can run at once. PostgreSQL itself is on port 54329.
+
+### Settings
+
+Local work and the checks need no settings of yours: they load the made-up ones in `checks/env.sh`. To try a real sandbox key, load that file yourself and change one:
+
+```
+source checks/env.sh
+export STRIPE_SECRET_KEY=...
+bin/dev
+```
+
+Production needs every one of these and does not start without them. [docs/deploy.md](docs/deploy.md#settings) says what each is for and which process needs it.
+
+`APP_HOST`, `API_HOST`, `API_INTERNAL_URL`, `RELEASE_COMMIT`, `DATABASE_URL`, `SEAL_KEY`, `CSRF_SECRET`, `MAIL_FROM`, `SUPPORT_EMAIL`, `ADMIN_EMAIL`, `POSTMARK_API_TOKEN`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BUCKET`, `R2_PUBLIC_BASE_URL`, `SENTRY_DSN_API`, `SENTRY_DSN_WEB`, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN`
+
+`APP_ENV` is `local` on a developer's computer and unset in production.
+
+## Checks
+
+GitHub runs these three on every pull request, beside a scan for secrets and the test lock. Each installs what it needs.
+
+```
+checks/test     # migrations up, down and up; pytest; Node's test runner; Playwright
+checks/lint     # Ruff, ESLint, known vulnerabilities, and the rules in rules/
+checks/types    # mypy, TypeScript, and whether the front end's client matches the API
+```
+
+`checks/test` empties its own database each time. To run part of it, load the same settings first:
+
+```
+source checks/env.sh
+cd api && uv run pytest tests/accounts
+npm --prefix web run test:e2e
+```
+
+`PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
+
+After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
+
+## Deploy, release and roll back
+
+No host is chosen yet, so nothing deploys by itself. [docs/deploy.md](docs/deploy.md) has the steps for a standard host:
+
+- [First deploy](docs/deploy.md#first-deploy) and [later deploys](docs/deploy.md#later-deploys)
+- [Roll back](docs/deploy.md#roll-back)
+- [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore)
+- [Upgrade Procrastinate](docs/deploy.md#upgrade-procrastinate)
+
+A release is a pull request from `main` to `release`, opened and merged with `./release`. It runs `bin/backup` first when the release changes the database. Afterwards `bin/deployed-commit` prints the commit both apps run, and `bin/live-check` checks that both apps and the worker are healthy.

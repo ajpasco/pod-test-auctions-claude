@@ -1,0 +1,5712 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Lotline",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/account/delete": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Delete Account",
+        "description": "Erases the account, or refuses while something is unsettled.",
+        "operationId": "delete_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Delete Account"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/accounts/search": {
+      "post": {
+        "tags": [
+          "admin accounts"
+        ],
+        "summary": "Find Accounts",
+        "description": "A POST, so that a name or an email is never in an address.",
+        "operationId": "find_accounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountSearchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Find Accounts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/accounts/{account_id}/suspend": {
+      "post": {
+        "tags": [
+          "admin accounts"
+        ],
+        "summary": "Suspend Account",
+        "operationId": "suspend_account",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Suspend Account"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/accounts/{account_id}/restore": {
+      "post": {
+        "tags": [
+          "admin accounts"
+        ],
+        "summary": "Restore Account",
+        "operationId": "restore_account",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Restore Account"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/invites": {
+      "post": {
+        "tags": [
+          "admin invites"
+        ],
+        "summary": "Invite",
+        "operationId": "invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Invite"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/listings": {
+      "get": {
+        "tags": [
+          "admin listings"
+        ],
+        "summary": "Find Listings",
+        "operationId": "find_listings",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Search"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminListingsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Find Listings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/listings/{listing_id}/remove": {
+      "post": {
+        "tags": [
+          "admin listings"
+        ],
+        "summary": "Remove Listing",
+        "description": "Cancels the auction and records why.",
+        "operationId": "remove_listing",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminListingOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Remove Listing"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/log": {
+      "get": {
+        "tags": [
+          "admin log"
+        ],
+        "summary": "Read Admin Log",
+        "operationId": "read_admin_log",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLogOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Admin Log"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/accounts/{account_id}/ratings": {
+      "get": {
+        "tags": [
+          "admin ratings"
+        ],
+        "summary": "Read Ratings Of Account",
+        "operationId": "read_ratings_of_account",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRatingsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Ratings Of Account"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ratings/{rating_id}/remove": {
+      "post": {
+        "tags": [
+          "admin ratings"
+        ],
+        "summary": "Remove Rating",
+        "operationId": "remove_rating",
+        "parameters": [
+          {
+            "name": "rating_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Rating Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Remove Rating"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/sign-in": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign In",
+        "description": "Starts a session, in a cookie.",
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Sign In"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/sign-out": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign Out",
+        "description": "Ends this session on the server.",
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Sign Out"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auctions/{auction_id}/log": {
+      "get": {
+        "tags": [
+          "bid logs"
+        ],
+        "summary": "Read Bid Log",
+        "description": "The newest entries, or the ones before `before`.",
+        "operationId": "read_bid_log",
+        "parameters": [
+          {
+            "name": "auction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Auction Id"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BidLogOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Bid Log"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auctions/{auction_id}/log/file": {
+      "get": {
+        "tags": [
+          "bid logs"
+        ],
+        "summary": "Read Saved Log",
+        "description": "The whole log, as **Save log** downloads it.",
+        "operationId": "read_saved_log",
+        "parameters": [
+          {
+            "name": "auction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Auction Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedLogOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Saved Log"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auctions/{auction_id}/bids": {
+      "post": {
+        "tags": [
+          "bids"
+        ],
+        "summary": "Place Bid",
+        "operationId": "place_bid",
+        "parameters": [
+          {
+            "name": "auction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Auction Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BidIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BidOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Place Bid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/email-confirmations/complete": {
+      "post": {
+        "tags": [
+          "email confirmations"
+        ],
+        "summary": "Confirm Email",
+        "description": "Confirms the address a link was sent to.",
+        "operationId": "confirm_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Confirm Email"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/email-confirmations/resend": {
+      "post": {
+        "tags": [
+          "email confirmations"
+        ],
+        "summary": "Resend Email Confirmation",
+        "description": "Emails a new link to the account an old link was for. The answer is the same for a made-up one.",
+        "operationId": "resend_email_confirmation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Resend Email Confirmation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/email-confirmations": {
+      "post": {
+        "tags": [
+          "email confirmations"
+        ],
+        "summary": "Send Email Confirmation",
+        "description": "Emails the signed-in person a new link.",
+        "operationId": "send_email_confirmation",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Send Email Confirmation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/email-settings": {
+      "get": {
+        "tags": [
+          "email settings"
+        ],
+        "summary": "Read Email Settings",
+        "operationId": "read_email_settings",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailSettingsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Email Settings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "email settings"
+        ],
+        "summary": "Save Email Settings",
+        "operationId": "save_email_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailSettingsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Save Email Settings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/featured": {
+      "get": {
+        "tags": [
+          "featured"
+        ],
+        "summary": "Read Featured",
+        "operationId": "read_featured",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeaturedOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Featured"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Read Health",
+        "operationId": "read_health",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz/worker": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Read Worker Health",
+        "operationId": "read_worker_health",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Worker Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/version": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Read Version",
+        "operationId": "read_version",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Version"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listing-drafts": {
+      "post": {
+        "tags": [
+          "listing drafts"
+        ],
+        "summary": "Start Draft",
+        "description": "Gives the seller their draft, making one if they have none.",
+        "operationId": "start_draft",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Start Draft"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listing-drafts/{listing_id}": {
+      "get": {
+        "tags": [
+          "listing drafts"
+        ],
+        "summary": "Read Draft",
+        "operationId": "read_draft",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Draft"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "listing drafts"
+        ],
+        "summary": "Save Draft",
+        "operationId": "save_draft",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Save Draft"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listing-drafts/{listing_id}/preview": {
+      "get": {
+        "tags": [
+          "listing drafts"
+        ],
+        "summary": "Preview Draft",
+        "description": "The draft, once it has no gaps. Otherwise each missing field's message.",
+        "operationId": "preview_draft",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Preview Draft"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listing-drafts/{listing_id}/publish": {
+      "post": {
+        "tags": [
+          "listing drafts"
+        ],
+        "summary": "Publish Draft",
+        "description": "Makes the listing public and schedules its auction.",
+        "operationId": "publish_draft",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishedOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Publish Draft"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listings/{listing_id}/photos": {
+      "get": {
+        "tags": [
+          "listing photos"
+        ],
+        "summary": "Read Photos",
+        "operationId": "read_photos",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotosOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Photos"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "listing photos"
+        ],
+        "summary": "Add Photo",
+        "description": "Gives a signed address to send one file to.",
+        "operationId": "add_photo",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoUploadOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Add Photo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listings/{listing_id}/photos/{photo_id}/uploaded": {
+      "post": {
+        "tags": [
+          "listing photos"
+        ],
+        "summary": "Finish Photo",
+        "description": "Says the file has been sent, so it can be checked.",
+        "operationId": "finish_photo",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Photo Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Finish Photo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listings/{listing_id}/photos/{photo_id}": {
+      "delete": {
+        "tags": [
+          "listing photos"
+        ],
+        "summary": "Remove Photo",
+        "operationId": "remove_photo",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Photo Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Remove Photo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listings/{listing_id}": {
+      "get": {
+        "tags": [
+          "listings"
+        ],
+        "summary": "Read Listing",
+        "operationId": "read_listing",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Listing"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "listings"
+        ],
+        "summary": "Save Listing",
+        "operationId": "save_listing",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Save Listing"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listings/{listing_id}/cancel": {
+      "post": {
+        "tags": [
+          "listings"
+        ],
+        "summary": "Cancel Listing",
+        "description": "Cancels the auction for good.",
+        "operationId": "cancel_listing",
+        "parameters": [
+          {
+            "name": "listing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Cancel Listing"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/live-tickets": {
+      "post": {
+        "tags": [
+          "live tickets"
+        ],
+        "summary": "Make Live Ticket",
+        "operationId": "make_live_ticket",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveTicketOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Make Live Ticket"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lots": {
+      "get": {
+        "tags": [
+          "lots"
+        ],
+        "summary": "Read Lots",
+        "operationId": "read_lots",
+        "parameters": [
+          {
+            "name": "show",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "live",
+                "ending_soon",
+                "scheduled",
+                "closed"
+              ],
+              "type": "string",
+              "default": "live",
+              "title": "Show"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ending_soon",
+                "newest",
+                "most_bids",
+                "lowest_price",
+                "highest_price"
+              ],
+              "type": "string",
+              "default": "ending_soon",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Cars",
+                    "Watches",
+                    "Cameras",
+                    "Furniture",
+                    "Audio",
+                    "Instruments",
+                    "Lighting",
+                    "Bicycles",
+                    "Art",
+                    "Other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "lowest_price_cents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100000000000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lowest Price Cents"
+            }
+          },
+          {
+            "name": "highest_price_cents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100000000000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Highest Price Cents"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Search"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Lots"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lots/{lot_number}": {
+      "get": {
+        "tags": [
+          "lots"
+        ],
+        "summary": "Read Lot",
+        "operationId": "read_lot",
+        "parameters": [
+          {
+            "name": "lot_number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Lot Number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Lot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Read Me",
+        "operationId": "read_me",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/my-bids": {
+      "get": {
+        "tags": [
+          "my bids"
+        ],
+        "summary": "Read My Bids",
+        "operationId": "read_my_bids",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyBidsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read My Bids"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/my-listings": {
+      "get": {
+        "tags": [
+          "my listings"
+        ],
+        "summary": "Read My Listings",
+        "operationId": "read_my_listings",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyListingsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read My Listings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{order_id}": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Read Order",
+        "operationId": "read_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BuyerOrderOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SellerOrderOut"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "role",
+                    "mapping": {
+                      "buyer": "#/components/schemas/BuyerOrderOut",
+                      "seller": "#/components/schemas/SellerOrderOut"
+                    }
+                  },
+                  "title": "Response Read Order"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Order"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-resets": {
+      "post": {
+        "tags": [
+          "password resets"
+        ],
+        "summary": "Ask For Password Reset",
+        "description": "Emails a link if the address has an account. The answer never says whether it has.",
+        "operationId": "ask_for_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Ask For Password Reset"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-resets/complete": {
+      "post": {
+        "tags": [
+          "password resets"
+        ],
+        "summary": "Complete Password Reset",
+        "description": "Saves the new password and ends every session of the account.",
+        "operationId": "complete_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPasswordWithTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Complete Password Reset"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{order_id}/payment": {
+      "post": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "Start Payment",
+        "description": "Gives the address of the order's open payment page, making one if needed.",
+        "operationId": "start_payment",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Start Payment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{order_id}/payment/check": {
+      "post": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "Check Payment",
+        "description": "Asks the provider for the result, once the buyer is back from its page.",
+        "operationId": "check_payment",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Check Payment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profiles/{account_id}": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Read Profile",
+        "operationId": "read_profile",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Profile"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{order_id}/rating": {
+      "post": {
+        "tags": [
+          "ratings"
+        ],
+        "summary": "Rate",
+        "operationId": "rate",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Rate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts/{code}": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Read Receipt",
+        "operationId": "read_receipt",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "title": "Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Receipt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Read Saved Receipts",
+        "operationId": "read_saved_receipts",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReceiptsOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Saved Receipts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Read Session",
+        "operationId": "read_session",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Session"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sign-up/check": {
+      "post": {
+        "tags": [
+          "sign up"
+        ],
+        "summary": "Check Invite",
+        "description": "Refuses an invite link that has been used or has expired.",
+        "operationId": "check_invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Check Invite"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sign-up": {
+      "post": {
+        "tags": [
+          "sign up"
+        ],
+        "summary": "Sign Up",
+        "description": "Uses an invite to make an account, and signs the person in.",
+        "operationId": "sign_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUpIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Sign Up"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stripe/webhook": {
+      "post": {
+        "tags": [
+          "stripe webhook"
+        ],
+        "summary": "Receive Stripe Event",
+        "description": "Has no Origin or CSRF check, as Stripe is not a browser. It must verify Stripe's signature\non the raw body before anything else.",
+        "operationId": "receive_stripe_event",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Receive Stripe Event"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watches": {
+      "get": {
+        "tags": [
+          "watches"
+        ],
+        "summary": "Read Watches",
+        "operationId": "read_watches",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchesOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Watches"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auctions/{auction_id}/watch": {
+      "put": {
+        "tags": [
+          "watches"
+        ],
+        "summary": "Watch",
+        "operationId": "watch",
+        "parameters": [
+          {
+            "name": "auction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Auction Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Watch"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "watches"
+        ],
+        "summary": "Stop Watching",
+        "operationId": "stop_watching",
+        "parameters": [
+          {
+            "name": "auction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Auction Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Stop Watching"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccountSearchIn": {
+        "properties": {
+          "search": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Search",
+            "default": ""
+          },
+          "page": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "title": "AccountSearchIn",
+        "description": "A display name or an email. It comes in the body, because addresses are logged."
+      },
+      "AdminAccountOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "is_suspended": {
+            "type": "boolean",
+            "title": "Is Suspended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "email",
+          "is_suspended"
+        ],
+        "title": "AdminAccountOut"
+      },
+      "AdminAccountsOut": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAccountOut"
+            },
+            "type": "array",
+            "title": "Accounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "pages",
+          "accounts"
+        ],
+        "title": "AdminAccountsOut"
+      },
+      "AdminListingOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "bid_count": {
+            "type": "integer",
+            "title": "Bid Count"
+          },
+          "seller_name": {
+            "type": "string",
+            "title": "Seller Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_number",
+          "title",
+          "status",
+          "price_cents",
+          "bid_count",
+          "seller_name"
+        ],
+        "title": "AdminListingOut"
+      },
+      "AdminListingsOut": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "listings": {
+            "items": {
+              "$ref": "#/components/schemas/AdminListingOut"
+            },
+            "type": "array",
+            "title": "Listings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "pages",
+          "listings"
+        ],
+        "title": "AdminListingsOut"
+      },
+      "AdminLogEntryOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "invite",
+              "remove_listing",
+              "remove_rating",
+              "suspend",
+              "restore"
+            ],
+            "title": "Action"
+          },
+          "admin_name": {
+            "type": "string",
+            "title": "Admin Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "lot_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot Number"
+          },
+          "invite_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "used",
+                  "expired"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite State"
+          },
+          "invited_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "admin_name",
+          "created_at",
+          "reason",
+          "account_name",
+          "lot_number",
+          "invite_state",
+          "invited_email"
+        ],
+        "title": "AdminLogEntryOut",
+        "description": "One admin action. Names are looked up when it is read: a deleted account's is \"Deleted\nuser\"."
+      },
+      "AdminLogOut": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AdminLogEntryOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "pages",
+          "entries"
+        ],
+        "title": "AdminLogOut"
+      },
+      "AdminRatingOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "writer_name": {
+            "type": "string",
+            "title": "Writer Name"
+          },
+          "stars": {
+            "type": "integer",
+            "title": "Stars"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "writer_name",
+          "stars",
+          "comment",
+          "created_at"
+        ],
+        "title": "AdminRatingOut",
+        "description": "A rating an admin can remove, with or without a comment."
+      },
+      "AdminRatingsOut": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "ratings": {
+            "items": {
+              "$ref": "#/components/schemas/AdminRatingOut"
+            },
+            "type": "array",
+            "title": "Ratings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "pages",
+          "ratings"
+        ],
+        "title": "AdminRatingsOut"
+      },
+      "BidIn": {
+        "properties": {
+          "maximum_cents": {
+            "type": "integer",
+            "title": "Maximum Cents"
+          },
+          "client_token": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "maximum_cents",
+          "client_token"
+        ],
+        "title": "BidIn",
+        "description": "A private maximum. A retry sends the same token and gets the first receipt back."
+      },
+      "BidLogOut": {
+        "properties": {
+          "auction_id": {
+            "type": "integer",
+            "title": "Auction Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "bid_count": {
+            "type": "integer",
+            "title": "Bid Count"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LogEntryOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "earlier_than": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Than"
+          }
+        },
+        "type": "object",
+        "required": [
+          "auction_id",
+          "lot_number",
+          "title",
+          "status",
+          "bid_count",
+          "entries",
+          "earlier_than"
+        ],
+        "title": "BidLogOut",
+        "description": "Part of a log, newest entry first."
+      },
+      "BidOut": {
+        "properties": {
+          "bid_number": {
+            "type": "integer",
+            "title": "Bid Number"
+          },
+          "receipt_code": {
+            "type": "string",
+            "title": "Receipt Code"
+          },
+          "maximum_cents": {
+            "type": "integer",
+            "title": "Maximum Cents"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "bid_count": {
+            "type": "integer",
+            "title": "Bid Count"
+          },
+          "is_leading": {
+            "type": "boolean",
+            "title": "Is Leading"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "extended": {
+            "type": "boolean",
+            "title": "Extended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bid_number",
+          "receipt_code",
+          "maximum_cents",
+          "price_cents",
+          "bid_count",
+          "is_leading",
+          "ends_at",
+          "extended"
+        ],
+        "title": "BidOut",
+        "description": "The receipt of an accepted bid."
+      },
+      "BuyerOrderOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/PhotoCopiesOut"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_payment",
+              "paid",
+              "unpaid"
+            ],
+            "title": "Status"
+          },
+          "final_price_cents": {
+            "type": "integer",
+            "title": "Final Price Cents"
+          },
+          "pay_by_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Pay By At"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "const": "buyer",
+            "title": "Role"
+          },
+          "seller_name": {
+            "type": "string",
+            "title": "Seller Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_number",
+          "title",
+          "photo",
+          "status",
+          "final_price_cents",
+          "pay_by_at",
+          "paid_at",
+          "rating",
+          "role",
+          "seller_name"
+        ],
+        "title": "BuyerOrderOut",
+        "description": "An order as its buyer sees it. It says nothing of the fee."
+      },
+      "CheckoutOut": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "CheckoutOut",
+        "description": "The payment provider's page, where the card is entered."
+      },
+      "CommentOut": {
+        "properties": {
+          "writer_name": {
+            "type": "string",
+            "title": "Writer Name"
+          },
+          "stars": {
+            "type": "integer",
+            "title": "Stars"
+          },
+          "comment": {
+            "type": "string",
+            "title": "Comment"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month",
+            "examples": [
+              "2026-12"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "writer_name",
+          "stars",
+          "comment",
+          "month"
+        ],
+        "title": "CommentOut",
+        "description": "A rating's comment. It says the month and not the lot, so that it ties no name to a bidder\nnumber."
+      },
+      "ConfirmationTokenIn": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "ConfirmationTokenIn",
+        "description": "The token of a confirmation link."
+      },
+      "DeleteAccountIn": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "DeleteAccountIn"
+      },
+      "DraftIn": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Cars",
+                  "Watches",
+                  "Cameras",
+                  "Furniture",
+                  "Audio",
+                  "Instruments",
+                  "Lighting",
+                  "Bicycles",
+                  "Art",
+                  "Other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "starting_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 100.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Price Cents"
+          },
+          "length_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  3,
+                  5,
+                  7
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length Days"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "description",
+          "category",
+          "location",
+          "starting_price_cents",
+          "length_days",
+          "starts_at"
+        ],
+        "title": "DraftIn",
+        "description": "What the seller has filled in so far. An empty field is null. Previewing and publishing\nrefuse a draft with gaps."
+      },
+      "DraftOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Cars",
+                  "Watches",
+                  "Cameras",
+                  "Furniture",
+                  "Audio",
+                  "Instruments",
+                  "Lighting",
+                  "Bicycles",
+                  "Art",
+                  "Other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "starting_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Price Cents"
+          },
+          "length_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  3,
+                  5,
+                  7
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length Days"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoOut"
+            },
+            "type": "array",
+            "title": "Photos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "description",
+          "category",
+          "location",
+          "starting_price_cents",
+          "length_days",
+          "starts_at",
+          "photos"
+        ],
+        "title": "DraftOut"
+      },
+      "EmailSettingsIn": {
+        "properties": {
+          "outbid": {
+            "type": "boolean",
+            "title": "Outbid"
+          },
+          "ending_soon": {
+            "type": "boolean",
+            "title": "Ending Soon"
+          },
+          "lost": {
+            "type": "boolean",
+            "title": "Lost"
+          },
+          "unsold": {
+            "type": "boolean",
+            "title": "Unsold"
+          },
+          "payment_received": {
+            "type": "boolean",
+            "title": "Payment Received"
+          },
+          "order_unpaid": {
+            "type": "boolean",
+            "title": "Order Unpaid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outbid",
+          "ending_soon",
+          "lost",
+          "unsold",
+          "payment_received",
+          "order_unpaid"
+        ],
+        "title": "EmailSettingsIn",
+        "description": "Every choice at once. A kind that is always sent is refused."
+      },
+      "EmailSettingsOut": {
+        "properties": {
+          "outbid": {
+            "type": "boolean",
+            "title": "Outbid"
+          },
+          "ending_soon": {
+            "type": "boolean",
+            "title": "Ending Soon"
+          },
+          "lost": {
+            "type": "boolean",
+            "title": "Lost"
+          },
+          "unsold": {
+            "type": "boolean",
+            "title": "Unsold"
+          },
+          "payment_received": {
+            "type": "boolean",
+            "title": "Payment Received"
+          },
+          "order_unpaid": {
+            "type": "boolean",
+            "title": "Order Unpaid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outbid",
+          "ending_soon",
+          "lost",
+          "unsold",
+          "payment_received",
+          "order_unpaid"
+        ],
+        "title": "EmailSettingsOut",
+        "description": "The emails a person can turn off, and whether each is on."
+      },
+      "ErrorOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorOut",
+        "description": "Every error the API explains. `code` never changes; `message` is shown to the person."
+      },
+      "FeaturedOut": {
+        "properties": {
+          "lots": {
+            "items": {
+              "$ref": "#/components/schemas/LotCardOut"
+            },
+            "type": "array",
+            "title": "Lots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lots"
+        ],
+        "title": "FeaturedOut",
+        "description": "The live lots with the most bids, at most three."
+      },
+      "FieldErrorsOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "fields"
+        ],
+        "title": "FieldErrorsOut",
+        "description": "An error about what was typed: each wrong field's name, and the message beside it."
+      },
+      "HealthOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "HealthOut"
+      },
+      "InviteIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "InviteIn"
+      },
+      "InviteOut": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "expires_at"
+        ],
+        "title": "InviteOut"
+      },
+      "InviteTokenIn": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "InviteTokenIn",
+        "description": "The token of an invite link."
+      },
+      "JsonValue": {},
+      "ListingIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "\\S",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "\\S",
+            "title": "Description"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "Cars",
+              "Watches",
+              "Cameras",
+              "Furniture",
+              "Audio",
+              "Instruments",
+              "Lighting",
+              "Bicycles",
+              "Art",
+              "Other"
+            ],
+            "title": "Category"
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 60,
+            "pattern": "\\S",
+            "title": "Location"
+          },
+          "starting_price_cents": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 100.0,
+            "title": "Starting Price Cents"
+          },
+          "length_days": {
+            "type": "integer",
+            "enum": [
+              1,
+              3,
+              5,
+              7
+            ],
+            "title": "Length Days"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "description",
+          "category",
+          "location",
+          "starting_price_cents",
+          "length_days"
+        ],
+        "title": "ListingIn",
+        "description": "Every field of a listing that is for sale. An empty start means now."
+      },
+      "ListingOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "Cars",
+              "Watches",
+              "Cameras",
+              "Furniture",
+              "Audio",
+              "Instruments",
+              "Lighting",
+              "Bicycles",
+              "Art",
+              "Other"
+            ],
+            "title": "Category"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "starting_price_cents": {
+            "type": "integer",
+            "title": "Starting Price Cents"
+          },
+          "length_days": {
+            "type": "integer",
+            "enum": [
+              1,
+              3,
+              5,
+              7
+            ],
+            "title": "Length Days"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "bid_count": {
+            "type": "integer",
+            "title": "Bid Count"
+          },
+          "terms_locked": {
+            "type": "boolean",
+            "title": "Terms Locked"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoOut"
+            },
+            "type": "array",
+            "title": "Photos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_number",
+          "status",
+          "title",
+          "description",
+          "category",
+          "location",
+          "starting_price_cents",
+          "length_days",
+          "starts_at",
+          "bid_count",
+          "terms_locked",
+          "photos"
+        ],
+        "title": "ListingOut",
+        "description": "A listing as its seller edits it. The price, length and start are locked once it is live."
+      },
+      "LiveTicketOut": {
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "title": "Ticket"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticket",
+          "expires_at"
+        ],
+        "title": "LiveTicketOut",
+        "description": "Works once, as the live connection's first message and never in an address."
+      },
+      "LogEntryOut": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "opened",
+              "bid",
+              "extended",
+              "revealed",
+              "closed",
+              "cancelled"
+            ],
+            "title": "Kind"
+          },
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Data"
+          },
+          "previous": {
+            "type": "string",
+            "title": "Previous"
+          },
+          "hash": {
+            "type": "string",
+            "title": "Hash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "kind",
+          "data",
+          "previous",
+          "hash"
+        ],
+        "title": "LogEntryOut",
+        "description": "One entry of an auction's public log. `hash` covers everything above it."
+      },
+      "LotCardOut": {
+        "properties": {
+          "auction_id": {
+            "type": "integer",
+            "title": "Auction Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/PhotoCopiesOut"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "bid_count": {
+            "type": "integer",
+            "title": "Bid Count"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "is_watched": {
+            "type": "boolean",
+            "title": "Is Watched"
+          }
+        },
+        "type": "object",
+        "required": [
+          "auction_id",
+          "lot_number",
+          "title",
+          "status",
+          "photo",
+          "price_cents",
+          "bid_count",
+          "starts_at",
+          "ends_at",
+          "is_watched"
+        ],
+        "title": "LotCardOut",
+        "description": "A lot in a list. The price is the starting price until there is a bid."
+      },
+      "LotOut": {
+        "properties": {
+          "auction_id": {
+            "type": "integer",
+            "title": "Auction Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/PhotoCopiesOut"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "bid_count": {
+            "type": "integer",
+            "title": "Bid Count"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "is_watched": {
+            "type": "boolean",
+            "title": "Is Watched"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "Cars",
+              "Watches",
+              "Cameras",
+              "Furniture",
+              "Audio",
+              "Instruments",
+              "Lighting",
+              "Bicycles",
+              "Art",
+              "Other"
+            ],
+            "title": "Category"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoCopiesOut"
+            },
+            "type": "array",
+            "title": "Photos"
+          },
+          "seller_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller Id"
+          },
+          "seller_name": {
+            "type": "string",
+            "title": "Seller Name"
+          },
+          "starting_price_cents": {
+            "type": "integer",
+            "title": "Starting Price Cents"
+          },
+          "increment_cents": {
+            "type": "integer",
+            "title": "Increment Cents"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "winner_bidder_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner Bidder Number"
+          },
+          "removed_by_admin": {
+            "type": "boolean",
+            "title": "Removed By Admin"
+          },
+          "viewer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LotViewerOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "auction_id",
+          "lot_number",
+          "title",
+          "status",
+          "photo",
+          "price_cents",
+          "bid_count",
+          "starts_at",
+          "ends_at",
+          "is_watched",
+          "description",
+          "category",
+          "location",
+          "photos",
+          "seller_id",
+          "seller_name",
+          "starting_price_cents",
+          "increment_cents",
+          "closed_at",
+          "winner_bidder_number",
+          "removed_by_admin",
+          "viewer"
+        ],
+        "title": "LotOut"
+      },
+      "LotViewerOut": {
+        "properties": {
+          "is_seller": {
+            "type": "boolean",
+            "title": "Is Seller"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "leading",
+                  "outbid",
+                  "won",
+                  "lost"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standing"
+          },
+          "bidder_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bidder Number"
+          },
+          "maximum_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Cents"
+          },
+          "minimum_cents": {
+            "type": "integer",
+            "title": "Minimum Cents"
+          },
+          "suggested_cents": {
+            "type": "integer",
+            "title": "Suggested Cents"
+          },
+          "raise_may_add_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raise May Add Cents"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "is_seller",
+          "standing",
+          "bidder_number",
+          "maximum_cents",
+          "minimum_cents",
+          "suggested_cents",
+          "raise_may_add_cents",
+          "order_id"
+        ],
+        "title": "LotViewerOut",
+        "description": "What a lot shows only to the signed-in person looking at it."
+      },
+      "LotsOut": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "lots": {
+            "items": {
+              "$ref": "#/components/schemas/LotCardOut"
+            },
+            "type": "array",
+            "title": "Lots"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "pages",
+          "lots",
+          "total"
+        ],
+        "title": "LotsOut"
+      },
+      "MeOut": {
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "display_name"
+        ],
+        "title": "MeOut",
+        "description": "The signed-in account, as its owner sees it."
+      },
+      "MyBidOut": {
+        "properties": {
+          "auction_id": {
+            "type": "integer",
+            "title": "Auction Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/PhotoCopiesOut"
+          },
+          "standing": {
+            "type": "string",
+            "enum": [
+              "leading",
+              "outbid",
+              "won",
+              "lost",
+              "cancelled"
+            ],
+            "title": "Standing"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "maximum_cents": {
+            "type": "integer",
+            "title": "Maximum Cents"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "auction_id",
+          "lot_number",
+          "title",
+          "photo",
+          "standing",
+          "price_cents",
+          "maximum_cents",
+          "ends_at",
+          "order_id"
+        ],
+        "title": "MyBidOut",
+        "description": "A lot the person bid on, with their own highest maximum."
+      },
+      "MyBidsOut": {
+        "properties": {
+          "bids": {
+            "items": {
+              "$ref": "#/components/schemas/MyBidOut"
+            },
+            "type": "array",
+            "title": "Bids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bids"
+        ],
+        "title": "MyBidsOut"
+      },
+      "MyListingOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/PhotoCopiesOut"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "bid_count": {
+            "type": "integer",
+            "title": "Bid Count"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "can_change": {
+            "type": "boolean",
+            "title": "Can Change"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "order_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "awaiting_payment",
+                  "paid",
+                  "unpaid"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_number",
+          "title",
+          "photo",
+          "status",
+          "price_cents",
+          "bid_count",
+          "starts_at",
+          "ends_at",
+          "can_change",
+          "order_id",
+          "order_status"
+        ],
+        "title": "MyListingOut",
+        "description": "A listing the person published."
+      },
+      "MyListingsOut": {
+        "properties": {
+          "listings": {
+            "items": {
+              "$ref": "#/components/schemas/MyListingOut"
+            },
+            "type": "array",
+            "title": "Listings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "listings"
+        ],
+        "title": "MyListingsOut"
+      },
+      "NewPasswordWithTokenIn": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "Password"
+          },
+          "password_again": {
+            "type": "string",
+            "title": "Password Again"
+          },
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password",
+          "password_again",
+          "token"
+        ],
+        "title": "NewPasswordWithTokenIn"
+      },
+      "PasswordResetIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "PasswordResetIn"
+      },
+      "PasswordResetOut": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "PasswordResetOut",
+        "description": "The same for every email, so it does not show which have accounts."
+      },
+      "PaymentOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "confirming",
+              "paid",
+              "not_paid"
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "PaymentOut",
+        "description": "How a payment stands once the buyer is back from the provider's page."
+      },
+      "PhotoCopiesOut": {
+        "properties": {
+          "small_url": {
+            "type": "string",
+            "title": "Small Url"
+          },
+          "medium_url": {
+            "type": "string",
+            "title": "Medium Url"
+          },
+          "large_url": {
+            "type": "string",
+            "title": "Large Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "small_url",
+          "medium_url",
+          "large_url"
+        ],
+        "title": "PhotoCopiesOut",
+        "description": "The addresses of a photo's copies, 400, 800 and 1,600 pixels wide."
+      },
+      "PhotoIn": {
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/heic"
+            ],
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "maximum": 10485760.0,
+            "minimum": 1.0,
+            "title": "Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "PhotoIn",
+        "description": "A file the seller wants to upload. The stored file is checked again."
+      },
+      "PhotoOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "checking",
+              "ready",
+              "refused"
+            ],
+            "title": "State"
+          },
+          "copies": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCopiesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "copies"
+        ],
+        "title": "PhotoOut",
+        "description": "A photo as its seller sees it. `copies` is there once `state` is `ready`."
+      },
+      "PhotoUploadOut": {
+        "properties": {
+          "photo": {
+            "$ref": "#/components/schemas/PhotoOut"
+          },
+          "upload_url": {
+            "type": "string",
+            "title": "Upload Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "photo",
+          "upload_url"
+        ],
+        "title": "PhotoUploadOut",
+        "description": "Where the browser sends the file, with PUT and the content type it named."
+      },
+      "PhotosOut": {
+        "properties": {
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoOut"
+            },
+            "type": "array",
+            "title": "Photos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "photos"
+        ],
+        "title": "PhotosOut"
+      },
+      "ProfileListingOut": {
+        "properties": {
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/PhotoCopiesOut"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "bid_count": {
+            "type": "integer",
+            "title": "Bid Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lot_number",
+          "title",
+          "photo",
+          "status",
+          "price_cents",
+          "bid_count"
+        ],
+        "title": "ProfileListingOut"
+      },
+      "ProfileOut": {
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "title": "Account Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "average_stars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Stars"
+          },
+          "rating_count": {
+            "type": "integer",
+            "title": "Rating Count"
+          },
+          "unpaid_order_count": {
+            "type": "integer",
+            "title": "Unpaid Order Count"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentOut"
+            },
+            "type": "array",
+            "title": "Comments"
+          },
+          "listings": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileListingOut"
+            },
+            "type": "array",
+            "title": "Listings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "display_name",
+          "average_stars",
+          "rating_count",
+          "unpaid_order_count",
+          "comments",
+          "listings"
+        ],
+        "title": "ProfileOut",
+        "description": "What everyone can see of an account."
+      },
+      "PublishedOut": {
+        "properties": {
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lot_number",
+          "title",
+          "status",
+          "starts_at"
+        ],
+        "title": "PublishedOut",
+        "description": "A listing just after it was published."
+      },
+      "RatingIn": {
+        "properties": {
+          "stars": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Stars"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Comment",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "stars"
+        ],
+        "title": "RatingIn"
+      },
+      "RatingOut": {
+        "properties": {
+          "stars": {
+            "type": "integer",
+            "title": "Stars"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stars",
+          "comment"
+        ],
+        "title": "RatingOut"
+      },
+      "ReasonIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "pattern": "\\S",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "ReasonIn",
+        "description": "Why an admin did something. It is kept for good, so it names nobody."
+      },
+      "ReceiptOut": {
+        "properties": {
+          "auction_id": {
+            "type": "integer",
+            "title": "Auction Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "bid_number": {
+            "type": "integer",
+            "title": "Bid Number"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Accepted At"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/LogEntryOut"
+          },
+          "maximum_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Cents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "auction_id",
+          "lot_number",
+          "title",
+          "status",
+          "ends_at",
+          "bid_number",
+          "code",
+          "accepted_at",
+          "entry",
+          "maximum_cents"
+        ],
+        "title": "ReceiptOut",
+        "description": "The bid a receipt code belongs to."
+      },
+      "SavedLogOut": {
+        "properties": {
+          "lot": {
+            "type": "integer",
+            "title": "Lot"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "live",
+              "sold",
+              "unsold",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Saved At"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "public_copy_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Copy Url"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LogEntryOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lot",
+          "title",
+          "status",
+          "saved_at",
+          "winner",
+          "price",
+          "public_copy_url",
+          "entries"
+        ],
+        "title": "SavedLogOut",
+        "description": "A whole log, oldest entry first, with the recorded result: what **Save log** downloads and\nthe verifier reads."
+      },
+      "SavedReceiptOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "lot_number",
+          "title"
+        ],
+        "title": "SavedReceiptOut"
+      },
+      "SavedReceiptsOut": {
+        "properties": {
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/SavedReceiptOut"
+            },
+            "type": "array",
+            "title": "Receipts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "receipts"
+        ],
+        "title": "SavedReceiptsOut",
+        "description": "The signed-in bidder's own receipts, newest first."
+      },
+      "SellerOrderOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/PhotoCopiesOut"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_payment",
+              "paid",
+              "unpaid"
+            ],
+            "title": "Status"
+          },
+          "final_price_cents": {
+            "type": "integer",
+            "title": "Final Price Cents"
+          },
+          "pay_by_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Pay By At"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "const": "seller",
+            "title": "Role"
+          },
+          "buyer_name": {
+            "type": "string",
+            "title": "Buyer Name"
+          },
+          "fee_cents": {
+            "type": "integer",
+            "title": "Fee Cents"
+          },
+          "seller_amount_cents": {
+            "type": "integer",
+            "title": "Seller Amount Cents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "lot_number",
+          "title",
+          "photo",
+          "status",
+          "final_price_cents",
+          "pay_by_at",
+          "paid_at",
+          "rating",
+          "role",
+          "buyer_name",
+          "fee_cents",
+          "seller_amount_cents"
+        ],
+        "title": "SellerOrderOut"
+      },
+      "SessionOut": {
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "title": "Account Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin"
+          },
+          "email_confirmed": {
+            "type": "boolean",
+            "title": "Email Confirmed"
+          },
+          "is_suspended": {
+            "type": "boolean",
+            "title": "Is Suspended"
+          },
+          "csrf_token": {
+            "type": "string",
+            "title": "Csrf Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "display_name",
+          "is_admin",
+          "email_confirmed",
+          "is_suspended",
+          "csrf_token"
+        ],
+        "title": "SessionOut",
+        "description": "Who is signed in, for the menus, and the token their changes must carry in an\n`X-CSRF-Token` header."
+      },
+      "SignInIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "SignInIn"
+      },
+      "SignUpIn": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "Password"
+          },
+          "password_again": {
+            "type": "string",
+            "title": "Password Again"
+          },
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Token"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password",
+          "password_again",
+          "token",
+          "display_name",
+          "email"
+        ],
+        "title": "SignUpIn"
+      },
+      "VersionOut": {
+        "properties": {
+          "commit": {
+            "type": "string",
+            "title": "Commit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit"
+        ],
+        "title": "VersionOut"
+      },
+      "WatchesOut": {
+        "properties": {
+          "lots": {
+            "items": {
+              "$ref": "#/components/schemas/LotCardOut"
+            },
+            "type": "array",
+            "title": "Lots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lots"
+        ],
+        "title": "WatchesOut"
+      }
+    }
+  }
+}
