@@ -15,6 +15,22 @@ class NotSignedIn(AccountsError):
     message = "Sign in to continue."
 
 
+class WrongCredentials(AccountsError):
+    """The password is wrong or the email has no account. It never says which."""
+
+    status = 401
+    code = "wrong_credentials"
+    message = "That email and password don't match."
+
+
+class SignInPaused(AccountsError):
+    """Too many wrong passwords for one email, whether or not it has an account."""
+
+    status = 429
+    code = "sign_in_paused"
+    message = "Too many tries. Sign in again in 15 minutes, or reset your password."
+
+
 class EmailNotConfirmed(AccountsError):
     status = 403
     code = "email_not_confirmed"

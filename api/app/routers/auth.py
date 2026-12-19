@@ -1,9 +1,10 @@
 """Signing in and out."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
-from app.dependencies import csrf_check, current_user
-from app.ops.errors import NotAvailable
+from app.accounts import sessions
+from app.accounts import sign_in as signing_in
+from app.dependencies import DbSession, SessionToken, csrf_check, current_user
 from app.schemas.auth import SignInIn
 
 public = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -12,13 +13,28 @@ router = APIRouter(
 )
 
 
+# `SessionToken` in app/dependencies.py reads it.
+COOKIE = "lotline_session"
+
+
 @public.post("/sign-in", status_code=204, dependencies=[Depends(csrf_check)])
-async def sign_in(credentials: SignInIn) -> None:
+async def sign_in(credentials: SignInIn, db: DbSession, response: Response) -> None:
     """Starts a session, in a cookie."""
-    raise NotAvailable
+    token = await signing_in.sign_in(db, credentials.email, credentials.password)
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=int(sessions.LIFETIME.total_seconds()),
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
 
 
 @router.post("/sign-out", status_code=204, dependencies=[Depends(csrf_check)])
-async def sign_out() -> None:
+async def sign_out(
+    db: DbSession, response: Response, session_token: SessionToken = None
+) -> None:
     """Ends this session on the server."""
-    raise NotAvailable
+    await sessions.end(db, session_token or "")
+    response.delete_cookie(COOKIE, httponly=True, secure=True, samesite="lax")
