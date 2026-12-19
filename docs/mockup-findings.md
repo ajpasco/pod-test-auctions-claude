@@ -11,6 +11,18 @@ Rendered 2026-12-19 in headless Chromium at 1280 and 390 wide without script, ag
 - `v-browse`, `b-browse`, `b-closed-list`, `v-profile` | 1280 and 390 | Lot titles are the link to the lot and are 20 to 42 pixels high, under the 44-pixel minimum. | Severity: medium
 - `b-outbid` | 390 | The outbid notice touches the left edge of the screen but not the right. | Severity: low
 - `b-browse` | 1280 and 390 | It says "Page 1 of 3" under 4 lots; REQ-6 AC4 shows 24 to a page. | Severity: low
+- From `design-check` round 1, all Severity: low:
+  - `b-browse` | 390 | Sort drops alone to the line under Filters.
+  - `b-search` | 390 | The filters fill the first screen, so the one matching lot starts about 660 pixels down.
+  - `b-menu` | 1280 | The open menu runs about 50 pixels past the avatar and the page's right edge.
+  - `v-browse` | 1280 | The category chips start 4 pixels right of the heading and cards.
+  - `s-sell` | 390 | The Category and Length arrows sit against the right border, and their text starts further in than other fields' text.
+  - `v-log`, `b-cancelled` | 1280 and 390 | Times wrap onto two or three lines, and each Matches badge drops under its amount.
+  - `v-log-live` | 1280 | The log stops at bid 44 of 47 with no sign of the earlier bids.
+  - `b-mybids-empty`, `s-list-empty` | 1280 | The heading sits about 190 pixels left of where it is on the filled page.
+  - `b-settings` | 1280 | Delete account reads as part of the email settings.
+  - `a-log` | 1280 | A 1:15 PM entry sits above a 1:18 PM one, while older days follow below.
+  - `b-order` | 1280 | The order page has no header and no item photo.
 
 ## Design checks
 
