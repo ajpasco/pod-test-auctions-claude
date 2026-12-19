@@ -1,0 +1,19 @@
+.empty {
+  padding: 56px 16px;
+  text-align: center;
+}
+
+.empty > svg {
+  width: 40px;
+  height: 40px;
+  margin: 0 auto 12px;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}

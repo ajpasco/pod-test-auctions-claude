@@ -1,14 +1,42 @@
 import Link from 'next/link'
+import { headers } from 'next/headers'
+import { SiteMenu } from '@/components/site-menu/site-menu'
+import { getSession } from '@/lib/api/session'
+import { env } from '@/lib/env'
+import { features as allFeatures } from '@/lib/features'
+import type { Feature } from '@/lib/features/feature'
+import { menu } from '@/lib/features/menu'
+import { NavLinks } from './nav-links'
 import styles from './site-header.module.css'
 
-/** The Lotline name, and the signed-in person's own name when there is one. */
-export function SiteHeader({ name }: { name?: string }) {
+/** The top of every page: the Lotline name, the features that are ready and who is signed in. */
+export async function SiteHeader({ features = allFeatures }: { features?: readonly Feature[] }) {
+  const cookie = (await headers()).get('cookie') ?? ''
+  const session = await getSession(env().API_INTERNAL_URL, cookie)
+  const viewer = session && { accountId: session.account_id, isAdmin: session.is_admin }
+  const main = menu(features, 'main', viewer)
+  // The menu also holds the person's own entries, all in the order of the list.
+  const all = features.flatMap((feature) =>
+    feature.place === 'admin' ? [] : menu([feature], feature.place, viewer),
+  )
   return (
     <header className={styles.header}>
       <Link href="/" className={styles.logo}>
         Lotline
       </Link>
-      {name && <span className={styles.name}>{name}</span>}
+      {main.length > 0 && (
+        <nav className={styles.nav} aria-label="Main">
+          <NavLinks items={main} />
+        </nav>
+      )}
+      <div className={styles.end}>
+        {session && <span className={styles.name}>{session.display_name}</span>}
+        {all.length > 0 && (
+          <div className={styles.menu}>
+            <SiteMenu items={all} />
+          </div>
+        )}
+      </div>
     </header>
   )
 }
