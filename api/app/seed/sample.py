@@ -4,11 +4,11 @@
 import asyncio
 
 from app.db.engine import make_engine, make_sessions
-from app.seed import accounts
+from app.seed import accounts, admin, bids, closed, listings, orders, ratings
 from app.settings import get_settings
 
 # In this order, because later files use the rows of earlier ones.
-FILES = (accounts,)
+FILES = (accounts, listings, bids, closed, orders, ratings, admin)
 
 
 async def main() -> None:

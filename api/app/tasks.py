@@ -1,8 +1,25 @@
 """The background tasks. Each is declared here, takes row IDs, calls one function in an area
 package and gives the same result when run twice."""
 
-from procrastinate import App, PsycopgConnector
+import asyncio
+from types import ModuleType
 
+from procrastinate import App, JobContext, PsycopgConnector
+from procrastinate.exceptions import AlreadyEnqueued
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.accounts import due as accounts
+from app.jobs import Job
+from app.listings import due as listings
+from app.listings import photos
+from app.log import due as log
+from app.log import publishing
+from app.notify import due as notify
+from app.notify import sending
+from app.ops import backup, restore_test
+from app.ops import due as ops
+from app.payments import deadline, settle
+from app.payments import due as payments
 from app.settings import get_settings
 
 
@@ -11,3 +28,82 @@ def make_app(database_url: str) -> App:
 
 
 app = make_app(get_settings().database_url.get_secret_value())
+
+
+async def start(job: Job) -> None:
+    """Queues a job, unless the same one is already waiting. Call it after the commit that wrote
+    the job's row. The sweep calls it for rows whose job was lost."""
+    same = ":".join([job.task, *map(str, job.ids.values())])
+    task = app.configure_task(job.task, allow_unknown=False, queueing_lock=same)
+    try:
+        await task.defer_async(**job.ids)
+    except AlreadyEnqueued:
+        pass
+
+
+def _sessions(context: JobContext) -> async_sessionmaker[AsyncSession]:
+    """The database sessions the worker was started with."""
+    sessions: async_sessionmaker[AsyncSession] = context.additional_context["sessions"]
+    return sessions
+
+
+@app.task(name="send_notification", pass_context=True)
+async def send_notification(context: JobContext, notification_id: int) -> None:
+    async with _sessions(context)() as db:
+        await sending.send(db, notification_id)
+
+
+@app.task(name="check_photo", pass_context=True)
+async def check_photo(context: JobContext, photo_id: int) -> None:
+    async with _sessions(context)() as db:
+        await photos.check(db, photo_id)
+
+
+@app.task(name="publish_log", pass_context=True)
+async def publish_log(context: JobContext, auction_id: int) -> None:
+    async with _sessions(context)() as db:
+        await publishing.publish(db, auction_id)
+
+
+@app.task(name="settle_payment", pass_context=True)
+async def settle_payment(context: JobContext, order_id: int) -> None:
+    async with _sessions(context)() as db:
+        await settle.settle(db, order_id)
+
+
+@app.task(name="close_unpaid_order", pass_context=True)
+async def close_unpaid_order(context: JobContext, order_id: int) -> None:
+    async with _sessions(context)() as db:
+        await deadline.close(db, order_id)
+
+
+@app.task(name="back_up", pass_context=True)
+async def back_up(context: JobContext) -> None:
+    async with _sessions(context)() as db:
+        await backup.back_up(db, get_settings())
+
+
+@app.task(name="test_restore", pass_context=True)
+async def test_restore(context: JobContext) -> None:
+    async with _sessions(context)() as db:
+        await restore_test.run(db)
+
+
+@app.periodic(cron="* * * * *")
+@app.task(name="sweep", queueing_lock="sweep", pass_context=True)
+async def sweep(context: JobContext, timestamp: int) -> None:
+    """Each minute, starts whatever is due in each area. One area's failure stops no other."""
+    sessions = _sessions(context)
+
+    async def look(area: ModuleType) -> None:
+        async with sessions() as db:
+            jobs = await area.due(db)
+        for job in jobs:
+            await start(job)
+
+    results = await asyncio.gather(
+        *(look(area) for area in (accounts, listings, log, notify, payments, ops)),
+        return_exceptions=True,
+    )
+    if errors := [result for result in results if isinstance(result, Exception)]:
+        raise ExceptionGroup("part of the sweep failed", errors)

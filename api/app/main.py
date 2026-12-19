@@ -4,13 +4,56 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app import observability
-from app.accounts.errors import NotSignedIn
+from app.accounts.errors import AccountsError
+from app.admin.errors import AdminError
+from app.auctions.errors import AuctionsError
 from app.db.engine import make_engine, make_sessions
-from app.routers import health, me
-from app.schemas.errors import ErrorOut
+from app.listings.errors import ListingsError
+from app.live.errors import LiveError
+from app.log.errors import LogError
+from app.notify.errors import NotifyError
+from app.ops.errors import OpsError
+from app.payments.errors import PaymentsError
+from app.refusals import Refusal
+from app.routers import (
+    account,
+    admin_accounts,
+    admin_invites,
+    admin_listings,
+    admin_log,
+    admin_ratings,
+    auth,
+    bid_logs,
+    bids,
+    email_confirmations,
+    email_settings,
+    featured,
+    health,
+    listing_drafts,
+    listing_photos,
+    listings,
+    live,
+    live_tickets,
+    lots,
+    me,
+    my_bids,
+    my_listings,
+    orders,
+    password_resets,
+    payments,
+    profiles,
+    ratings,
+    receipts,
+    session,
+    sign_up,
+    stripe_webhook,
+    watches,
+)
+from app.schemas.errors import ErrorOut, FieldErrorsOut
 from app.settings import get_settings
 
 settings = get_settings()
@@ -33,20 +76,84 @@ app = FastAPI(
     openapi_url=None,
     # An endpoint's own name, unique across the app, names its function in the client.
     generate_unique_id_function=lambda route: route.name,
+    responses={"4XX": {"model": ErrorOut | FieldErrorsOut, "description": "Refused"}},
 )
 app.add_middleware(observability.RequestLog)
 
-app.include_router(health.public)
-app.include_router(me.router)
+for router in (
+    account.router,
+    admin_accounts.router,
+    admin_invites.router,
+    admin_listings.router,
+    admin_log.router,
+    admin_ratings.router,
+    auth.public,
+    auth.router,
+    bid_logs.public,
+    bids.router,
+    email_confirmations.public,
+    email_confirmations.router,
+    email_settings.router,
+    featured.public,
+    health.public,
+    listing_drafts.router,
+    listing_photos.router,
+    listings.router,
+    live.public,
+    live_tickets.router,
+    lots.public,
+    me.router,
+    my_bids.router,
+    my_listings.router,
+    orders.router,
+    password_resets.public,
+    payments.router,
+    profiles.public,
+    ratings.router,
+    receipts.public,
+    receipts.router,
+    session.router,
+    sign_up.public,
+    stripe_webhook.public,
+    watches.router,
+):
+    app.include_router(router)
 
 
-def refusal(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(ErrorOut(code=code, message=message).model_dump(), status)
+def refusal(
+    status: int, code: str, message: str, fields: dict[str, str] | None = None
+) -> JSONResponse:
+    answer = (
+        FieldErrorsOut(code=code, message=message, fields=fields)
+        if fields
+        else ErrorOut(code=code, message=message)
+    )
+    return JSONResponse(answer.model_dump(), status)
 
 
-@app.exception_handler(NotSignedIn)
-async def not_signed_in(_request: Request, _error: NotSignedIn) -> JSONResponse:
-    return refusal(401, "not_signed_in", "Sign in to continue.")
+@app.exception_handler(AccountsError)
+@app.exception_handler(AdminError)
+@app.exception_handler(AuctionsError)
+@app.exception_handler(ListingsError)
+@app.exception_handler(LiveError)
+@app.exception_handler(LogError)
+@app.exception_handler(NotifyError)
+@app.exception_handler(OpsError)
+@app.exception_handler(PaymentsError)
+async def refused(_request: Request, error: Refusal) -> JSONResponse:
+    """The answer to each area's own errors, from its `errors.py`."""
+    return refusal(error.status, error.code, error.message, error.fields)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(_request: Request, error: RequestValidationError) -> JSONResponse:
+    """The answer to a request its model refuses. It repeats nothing that was sent."""
+    fields: dict[str, str] = {}
+    for problem in error.errors():
+        # The first part says where the field was: the body, the query or the path.
+        name = ".".join(str(part) for part in problem["loc"][1:]) or "request"
+        fields.setdefault(name, problem["msg"])
+    return refusal(422, "invalid_fields", next(iter(fields.values())), fields)
 
 
 @app.exception_handler(Exception)

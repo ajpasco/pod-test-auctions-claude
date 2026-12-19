@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
 
 It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
 
-So far the repository holds the frame: one start page, one endpoint (`GET /api/me`), the checks and the release scripts. The features follow, story by story, in `stories/`.
+So far the repository holds the frame: one start page, the signed-in account (`GET /api/me` and `GET /api/session`), the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
 
 | Folder | What it holds |
 | --- | --- |

@@ -100,6 +100,11 @@ class Settings(StorageSettings):
     fingerprint_repo: Text
     fingerprint_repo_token: Secret
 
+    @property
+    def app_origin(self) -> str:
+        """The front end's address, as a browser writes it in an Origin header."""
+        return f"{'http' if self.is_local else 'https'}://{self.app_host.lower()}"
+
 
 def load[S: BaseModel](kind: type[S]) -> S:
     """Reads the settings, or stops the process naming each wrong one and never its value."""

@@ -5,7 +5,6 @@ import hashlib
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.accounts.errors import NotSignedIn
 from app.db.models import Session, User
 
 
@@ -14,19 +13,18 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-async def user_for(db: AsyncSession, token: str | None) -> User:
-    """The user a session's token belongs to, by the database's clock."""
-    user = None
-    if token:
-        user = await db.scalar(
-            select(User)
-            .join(Session, Session.user_id == User.id)
-            .where(
-                Session.token_hash == hash_token(token),
-                Session.expires_at > func.clock_timestamp(),
-                User.deleted_at.is_(None),
-            )
+async def user_for(db: AsyncSession, token: str | None) -> User | None:
+    """The user a session's token belongs to, by the database's clock. None when there is no
+    session, or it has ended."""
+    if not token:
+        return None
+    user: User | None = await db.scalar(
+        select(User)
+        .join(Session, Session.user_id == User.id)
+        .where(
+            Session.token_hash == hash_token(token),
+            Session.expires_at > func.clock_timestamp(),
+            User.deleted_at.is_(None),
         )
-    if user is None:
-        raise NotSignedIn
+    )
     return user
