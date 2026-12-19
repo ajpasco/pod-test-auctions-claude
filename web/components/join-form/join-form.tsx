@@ -25,7 +25,7 @@ export function JoinForm({ token }: { token: string }) {
     const answer = await call((options) => signUp({ ...options, body: { token, ...typed } }))
     // The API asks for a session's token only from someone who signed in meanwhile, in another tab.
     if (answer.ok || answer.code === 'wrong_csrf_token') {
-      router.push('/')
+      router.push(answer.ok ? '/check-email' : '/')
       // Pages already loaded were a visitor's.
       router.refresh()
       return

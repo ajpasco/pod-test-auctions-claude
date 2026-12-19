@@ -1,0 +1,5 @@
+/* On a line of its own under the button, in the row of actions that holds both. */
+.result {
+  flex: 0 0 100%;
+  text-align: start;
+}
