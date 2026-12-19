@@ -11,3 +11,5 @@ Found by: .pod/reports/STR-6-review-20261219T220945Z.md, finding 2
 - Unlikely: the queue uses the database that just saved the invite.
 
 Fix: once the invite is saved, answer that it was sent, and leave a failed queueing to the sweep.
+
+Also, from .pod/reports/STR-8-review-20261219T233113Z.md, finding 1: the same happens when someone joins (`api/app/routers/sign_up.py:26`). If queueing the confirmation email fails, the saved account is reported as failed and gets no session cookie. Workaround: sign in. The same fix covers it.

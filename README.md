@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
 
 It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
 
-So far the repository holds the frame: one start page, signing in and out, inviting a person, joining by invite, reading the admin log, choosing which emails to get, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+So far the repository holds the frame: one start page, signing in and out, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
 
 | Folder | What it holds |
 | --- | --- |
@@ -34,7 +34,7 @@ Choose **Sign in**. Every sample account has the password `sample-password`:
 | `theo@example.com` | Theo Lind, a seller |
 | `admin@example.com` | Dana Whitfield, an admin |
 
-To invite someone, sign in as the admin and choose **Admin pages** in the profile menu. `bin/sent-mail` then prints the email with its link. Use an address without an account. Sign out before you open the link, because someone signed in is sent to the browse page. The link leads to the form that creates the account.
+To invite someone, sign in as the admin and choose **Admin pages** in the profile menu. `bin/sent-mail` then prints the email with its link. Use an address without an account. Sign out before you open the link, because someone signed in is sent to the browse page. The link leads to the form that creates the account. Then `bin/sent-mail` also prints the email that confirms the new account's address. Until its link is opened, the account cannot bid or sell.
 
 To read what admins have done, choose **Admin log** on the admin pages. The sample entries show an invite not yet used, one used and one expired, and an account since deleted.
 
