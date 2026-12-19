@@ -29,9 +29,10 @@ def says(message: str) -> WrapValidator:
 # A row's ID or a lot number in an address. A longer number would be an error in the database.
 Id = Annotated[int, Field(ge=1, le=2**63 - 1)]
 
+# PostgreSQL text cannot hold a zero byte.
 Email = Annotated[
     str,
-    Field(max_length=254, pattern=r"^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$"),
+    Field(max_length=254, pattern=r"^[^\s@\x00]+@[^\s@.\x00]+(\.[^\s@.\x00]+)+$"),
     says("Enter an email like name@example.com."),
 ]
 Reason = Annotated[

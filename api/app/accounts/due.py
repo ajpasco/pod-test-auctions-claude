@@ -2,9 +2,11 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounts import invites
 from app.jobs import Job
 
 
-async def due(_db: AsyncSession) -> list[Job]:
-    """Erases the address of each expired invite (STR-6)."""
+async def due(db: AsyncSession) -> list[Job]:
+    """Erases the address of each expired invite."""
+    await invites.erase_expired(db)
     return []
