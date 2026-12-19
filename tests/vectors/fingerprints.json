@@ -1,0 +1,175 @@
+{
+  "entries": [
+    {
+      "name": "the first entry follows 64 zeros",
+      "seq": 1,
+      "kind": "opened",
+      "data": {
+        "start": 50000,
+        "starts": 1797653200019,
+        "ends": 1797912400019,
+        "seller": 0
+      },
+      "previous": "0000000000000000000000000000000000000000000000000000000000000000",
+      "canonical": "{\"data\":{\"ends\":1797912400019,\"seller\":0,\"start\":50000,\"starts\":1797653200019},\"kind\":\"opened\",\"previous\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"seq\":1}",
+      "hash": "18937a06cad76b33fdf3f7d3fee8e92a45df1cca8762453d45e38c21ecf780fd"
+    },
+    {
+      "name": "a sealed bid",
+      "seq": 2,
+      "kind": "bid",
+      "data": {
+        "bid": 1,
+        "bidder": 1,
+        "time": 1797653396019,
+        "seal": "183493ab80a8606eec370f015093e76e1bc6d475bfb637d19765da2b6c1d6e8a"
+      },
+      "previous": "18937a06cad76b33fdf3f7d3fee8e92a45df1cca8762453d45e38c21ecf780fd",
+      "canonical": "{\"data\":{\"bid\":1,\"bidder\":1,\"seal\":\"183493ab80a8606eec370f015093e76e1bc6d475bfb637d19765da2b6c1d6e8a\",\"time\":1797653396019},\"kind\":\"bid\",\"previous\":\"18937a06cad76b33fdf3f7d3fee8e92a45df1cca8762453d45e38c21ecf780fd\",\"seq\":2}",
+      "hash": "317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9"
+    },
+    {
+      "name": "the same bid with its keys in another order",
+      "seq": 2,
+      "kind": "bid",
+      "data": {
+        "time": 1797653396019,
+        "seal": "183493ab80a8606eec370f015093e76e1bc6d475bfb637d19765da2b6c1d6e8a",
+        "bidder": 1,
+        "bid": 1
+      },
+      "previous": "18937a06cad76b33fdf3f7d3fee8e92a45df1cca8762453d45e38c21ecf780fd",
+      "canonical": "{\"data\":{\"bid\":1,\"bidder\":1,\"seal\":\"183493ab80a8606eec370f015093e76e1bc6d475bfb637d19765da2b6c1d6e8a\",\"time\":1797653396019},\"kind\":\"bid\",\"previous\":\"18937a06cad76b33fdf3f7d3fee8e92a45df1cca8762453d45e38c21ecf780fd\",\"seq\":2}",
+      "hash": "317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9"
+    },
+    {
+      "name": "a reason with accented letters, quotes and an emoji",
+      "seq": 3,
+      "kind": "cancelled",
+      "data": {
+        "time": 1797653400000,
+        "reason": "D\u00e9j\u00e0 vendu \u00e0 Zo\u00eb: \"l'original\" \ud83d\udcf7"
+      },
+      "previous": "317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9",
+      "canonical": "{\"data\":{\"reason\":\"D\u00e9j\u00e0 vendu \u00e0 Zo\u00eb: \\\"l'original\\\" \ud83d\udcf7\",\"time\":1797653400000},\"kind\":\"cancelled\",\"previous\":\"317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9\",\"seq\":3}",
+      "hash": "85412fe7dd5578b41d37f2558f2e5c5d54ef88541ee057a9b46e450b6abe19b7"
+    },
+    {
+      "name": "an accent typed as a letter and a mark stays two characters",
+      "seq": 3,
+      "kind": "cancelled",
+      "data": {
+        "reason": "De\u0301ja\u0300"
+      },
+      "previous": "317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9",
+      "canonical": "{\"data\":{\"reason\":\"De\u0301ja\u0300\"},\"kind\":\"cancelled\",\"previous\":\"317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9\",\"seq\":3}",
+      "hash": "24946305a2cc4c83d7cdde1a978edb6223c2e2466465f41b9dfe40dcd1d180f2"
+    },
+    {
+      "name": "line breaks, a tab, a backslash, control characters and a line separator",
+      "seq": 3,
+      "kind": "cancelled",
+      "data": {
+        "reason": "a\nb\r\tc\\d/\b\f\u0001\u001f\u007f\u2028<&>"
+      },
+      "previous": "317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9",
+      "canonical": "{\"data\":{\"reason\":\"a\\nb\\r\\tc\\\\d/\\b\\f\\u0001\\u001f\u007f\u2028<&>\"},\"kind\":\"cancelled\",\"previous\":\"317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9\",\"seq\":3}",
+      "hash": "ed55573d52670815a747340bd2490e66117c377e0ac1e8e41469e851796ec726"
+    },
+    {
+      "name": "lists, nested objects, true, false, null, and the largest and smallest numbers",
+      "seq": 3,
+      "kind": "revealed",
+      "data": {
+        "z": [
+          {
+            "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+            "bid": 1
+          },
+          [],
+          {}
+        ],
+        "B": true,
+        "a": null,
+        "b": false,
+        "_": [
+          9007199254740991,
+          -9007199254740991,
+          0
+        ]
+      },
+      "previous": "317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9",
+      "canonical": "{\"data\":{\"B\":true,\"_\":[9007199254740991,-9007199254740991,0],\"a\":null,\"b\":false,\"z\":[{\"bid\":1,\"salt\":\"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\"},[],{}]},\"kind\":\"revealed\",\"previous\":\"317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9\",\"seq\":3}",
+      "hash": "ff98ff7984ebd05e3388e1c9e73c5c69a700bee86b1c6d29b4cac0a42d60d2f3"
+    },
+    {
+      "name": "no data",
+      "seq": 1,
+      "kind": "opened",
+      "data": {},
+      "previous": "0000000000000000000000000000000000000000000000000000000000000000",
+      "canonical": "{\"data\":{},\"kind\":\"opened\",\"previous\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"seq\":1}",
+      "hash": "23a3eefc5d159e5696a9ad135b0160d18aaa6768c46493ce73e142d8b3b59570"
+    }
+  ],
+  "receipt_codes": [
+    {
+      "bid": 1,
+      "hash": "317b89828e768d3fb1d369ce1e71174b2b8dc81ddecb0762e9847d63ad0a49c9",
+      "code": "1-317b89828e76"
+    },
+    {
+      "bid": 48,
+      "hash": "18937a06cad76b33fdf3f7d3fee8e92a45df1cca8762453d45e38c21ecf780fd",
+      "code": "48-18937a06cad7"
+    }
+  ],
+  "refused": [
+    {
+      "name": "a fraction",
+      "data": {
+        "price": 780.5
+      }
+    },
+    {
+      "name": "a fraction inside a list",
+      "data": {
+        "prices": [
+          {
+            "price": 0.1
+          }
+        ]
+      }
+    },
+    {
+      "name": "a number too large for JavaScript",
+      "data": {
+        "price": 9007199254740992
+      }
+    },
+    {
+      "name": "a number too small for JavaScript",
+      "data": {
+        "price": -9007199254740992
+      }
+    },
+    {
+      "name": "half of an emoji",
+      "data": {
+        "reason": "\ud83d"
+      }
+    },
+    {
+      "name": "a zero character, which PostgreSQL cannot store",
+      "data": {
+        "reason": "a\u0000b"
+      }
+    },
+    {
+      "name": "a key outside ASCII, which the two languages could sort differently",
+      "data": {
+        "pri\u00e9": 1
+      }
+    }
+  ]
+}
