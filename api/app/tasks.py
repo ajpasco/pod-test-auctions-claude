@@ -4,7 +4,7 @@ package and gives the same result when run twice."""
 import asyncio
 from types import ModuleType
 
-from procrastinate import App, JobContext, PsycopgConnector
+from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
 from procrastinate.exceptions import AlreadyEnqueued
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,6 +16,7 @@ from app.log import due as log
 from app.log import publishing
 from app.notify import due as notify
 from app.notify import sending
+from app.notify.errors import NotSent
 from app.ops import backup, restore_test
 from app.ops import due as ops
 from app.payments import deadline, settle
@@ -33,6 +34,9 @@ app = make_app(get_settings().database_url.get_secret_value())
 async def start(job: Job) -> None:
     """Queues a job, unless the same one is already waiting. Call it after the commit that wrote
     the job's row. The sweep calls it for rows whose job was lost."""
+    # The API opens the queue the first time it needs it, so it can start with no database. When it is
+    # open, this does nothing.
+    await app.open_async()
     same = ":".join([job.task, *map(str, job.ids.values())])
     task = app.configure_task(job.task, allow_unknown=False, queueing_lock=same)
     try:
@@ -47,7 +51,14 @@ def _sessions(context: JobContext) -> async_sessionmaker[AsyncSession]:
     return sessions
 
 
-@app.task(name="send_notification", pass_context=True)
+# Waits 5, 25, 125, 625 and 3,125 seconds, about an hour in all. Then the job fails, which tells
+# Sentry, and the next sweep starts another. A waiting job keeps the sweep from starting its own.
+_TRY_AGAIN = RetryStrategy(
+    max_attempts=5, exponential_wait=5, retry_exceptions=[NotSent]
+)
+
+
+@app.task(name="send_notification", pass_context=True, retry=_TRY_AGAIN)
 async def send_notification(context: JobContext, notification_id: int) -> None:
     async with _sessions(context)() as db:
         await sending.send(db, notification_id)

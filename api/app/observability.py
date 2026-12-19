@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import sentry_sdk
+from sentry_sdk.integrations.argv import ArgvIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -39,6 +40,8 @@ def start(settings: Settings) -> None:
         release=settings.release_commit,
         # An error log becomes an event. No other log line is sent.
         integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
+        # It adds the command line, which can hold a name or an email.
+        disabled_integrations=[ArgvIntegration],
         before_send=_withhold_values,
         # Only errors are sent, not a count of healthy requests.
         auto_session_tracking=False,
