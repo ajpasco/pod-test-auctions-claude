@@ -1,0 +1,16 @@
+# BUG-5: Controls that look different between states
+
+Severity: low
+Category: visual
+
+Found by: .pod/reports/product-design-check-20261219T163446Z.md and .pod/reports/product-prd-check-20261219T163319Z.md
+
+- `parts`: a focused card's outline cuts across the price line.
+- `b-search`: the chosen category moves to second place in the row.
+- `b-filter-error` at 390: the price fields stack, but sit side by side on the browse page.
+- `b-closed-list` at 1280: the search hint is cut off. Use "Search closed".
+- `b-mybids` at 390: time left breaks across two lines.
+- `b-rate-error`: it asks for stars, but shows numbered boxes.
+- `s-errors`: Add photos becomes a small button and the Start choice is missing.
+- `s-list`: only one title is underlined as a link.
+- `a-accounts`: emails use the typeface kept for receipt codes.

@@ -4,7 +4,7 @@ Rendered again 2026-12-19, after the second `prd` run, in headless Chromium at 1
 
 ## Findings
 
-- `parts` | 1280 | The example of a focused card draws its focus outline through the price line. | Severity: low
+None open here. What the last checks left is filed as `stories/BUG-1.md` to `stories/BUG-5.md`.
 
 The seven mockup-check findings and eleven low `design-check` findings from the first round are fixed.
 
