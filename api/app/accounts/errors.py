@@ -1,13 +1,67 @@
 """What can go wrong with an account. `main.py` turns each into a response."""
 
+from app.refusals import Refusal
 
-class NotSignedIn(Exception):
+
+class AccountsError(Refusal):
+    """Any refusal about accounts, sessions and who may do what."""
+
+
+class NotSignedIn(AccountsError):
     """There is no session, or it has ended."""
 
+    status = 401
+    code = "not_signed_in"
+    message = "Sign in to continue."
 
-class NameNotAllowed(Exception):
+
+class EmailNotConfirmed(AccountsError):
+    status = 403
+    code = "email_not_confirmed"
+    message = "Confirm your email to bid or sell."
+
+
+class AccountSuspended(AccountsError):
+    status = 403
+    code = "account_suspended"
+    message = "Your account is suspended."
+
+
+class NotAdmin(AccountsError):
+    status = 403
+    code = "not_admin"
+    message = "Only an admin can do that."
+
+
+class WrongOrigin(AccountsError):
+    """The request did not come from the app's own pages."""
+
+    status = 403
+    code = "wrong_origin"
+    message = "That didn't go through. Try again."
+
+
+class WrongCsrfToken(AccountsError):
+    """The request does not carry the token of the session that sent it."""
+
+    status = 403
+    code = "wrong_csrf_token"
+    message = "That didn't go through. Try again."
+
+
+class NameNotAllowed(AccountsError):
     """The display name breaks the rule for names."""
 
+    status = 422
+    code = "name_not_allowed"
+    message = "Use 2 to 30 letters, numbers or spaces."
+    field = "display_name"
 
-class NameTaken(Exception):
+
+class NameTaken(AccountsError):
     """Another account has the display name."""
+
+    status = 409
+    code = "name_taken"
+    message = "That name is taken. Try another."
+    field = "display_name"

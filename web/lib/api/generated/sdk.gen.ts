@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.ts';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.ts';
-import type { ReadHealthData, ReadHealthErrors, ReadHealthResponses, ReadMeData, ReadMeErrors, ReadMeResponses, ReadVersionData, ReadVersionResponses, ReadWorkerHealthData, ReadWorkerHealthErrors, ReadWorkerHealthResponses } from './types.gen.ts';
+import type { AddPhotoData, AddPhotoErrors, AddPhotoResponses, AskForPasswordResetData, AskForPasswordResetErrors, AskForPasswordResetResponses, CancelListingData, CancelListingErrors, CancelListingResponses, CheckInviteData, CheckInviteErrors, CheckInviteResponses, CheckPaymentData, CheckPaymentErrors, CheckPaymentResponses, CompletePasswordResetData, CompletePasswordResetErrors, CompletePasswordResetResponses, ConfirmEmailData, ConfirmEmailErrors, ConfirmEmailResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, FindAccountsData, FindAccountsErrors, FindAccountsResponses, FindListingsData, FindListingsErrors, FindListingsResponses, FinishPhotoData, FinishPhotoErrors, FinishPhotoResponses, InviteData, InviteErrors, InviteResponses, MakeLiveTicketData, MakeLiveTicketErrors, MakeLiveTicketResponses, PlaceBidData, PlaceBidErrors, PlaceBidResponses, PreviewDraftData, PreviewDraftErrors, PreviewDraftResponses, PublishDraftData, PublishDraftErrors, PublishDraftResponses, RateData, RateErrors, RateResponses, ReadAdminLogData, ReadAdminLogErrors, ReadAdminLogResponses, ReadBidLogData, ReadBidLogErrors, ReadBidLogResponses, ReadDraftData, ReadDraftErrors, ReadDraftResponses, ReadEmailSettingsData, ReadEmailSettingsErrors, ReadEmailSettingsResponses, ReadFeaturedData, ReadFeaturedErrors, ReadFeaturedResponses, ReadHealthData, ReadHealthErrors, ReadHealthResponses, ReadListingData, ReadListingErrors, ReadListingResponses, ReadLotData, ReadLotErrors, ReadLotResponses, ReadLotsData, ReadLotsErrors, ReadLotsResponses, ReadMeData, ReadMeErrors, ReadMeResponses, ReadMyBidsData, ReadMyBidsErrors, ReadMyBidsResponses, ReadMyListingsData, ReadMyListingsErrors, ReadMyListingsResponses, ReadOrderData, ReadOrderErrors, ReadOrderResponses, ReadPhotosData, ReadPhotosErrors, ReadPhotosResponses, ReadProfileData, ReadProfileErrors, ReadProfileResponses, ReadRatingsOfAccountData, ReadRatingsOfAccountErrors, ReadRatingsOfAccountResponses, ReadReceiptData, ReadReceiptErrors, ReadReceiptResponses, ReadSavedLogData, ReadSavedLogErrors, ReadSavedLogResponses, ReadSavedReceiptsData, ReadSavedReceiptsErrors, ReadSavedReceiptsResponses, ReadSessionData, ReadSessionErrors, ReadSessionResponses, ReadVersionData, ReadVersionErrors, ReadVersionResponses, ReadWatchesData, ReadWatchesErrors, ReadWatchesResponses, ReadWorkerHealthData, ReadWorkerHealthErrors, ReadWorkerHealthResponses, ReceiveStripeEventData, ReceiveStripeEventErrors, ReceiveStripeEventResponses, RemoveListingData, RemoveListingErrors, RemoveListingResponses, RemovePhotoData, RemovePhotoErrors, RemovePhotoResponses, RemoveRatingData, RemoveRatingErrors, RemoveRatingResponses, ResendEmailConfirmationData, ResendEmailConfirmationErrors, ResendEmailConfirmationResponses, RestoreAccountData, RestoreAccountErrors, RestoreAccountResponses, SaveDraftData, SaveDraftErrors, SaveDraftResponses, SaveEmailSettingsData, SaveEmailSettingsErrors, SaveEmailSettingsResponses, SaveListingData, SaveListingErrors, SaveListingResponses, SendEmailConfirmationData, SendEmailConfirmationErrors, SendEmailConfirmationResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, SignUpData, SignUpErrors, SignUpResponses, StartDraftData, StartDraftErrors, StartDraftResponses, StartPaymentData, StartPaymentErrors, StartPaymentResponses, StopWatchingData, StopWatchingErrors, StopWatchingResponses, SuspendAccountData, SuspendAccountErrors, SuspendAccountResponses, WatchData, WatchErrors, WatchResponses } from './types.gen.ts';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,6 +19,215 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 /**
+ * Delete Account
+ *
+ * Erases the account, or refuses while something is unsettled.
+ */
+export const deleteAccount = <ThrowOnError extends boolean = false>(options: Options<DeleteAccountData, ThrowOnError>): RequestResult<DeleteAccountResponses, DeleteAccountErrors, ThrowOnError> => (options.client ?? client).post<DeleteAccountResponses, DeleteAccountErrors, ThrowOnError>({
+    url: '/api/account/delete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Find Accounts
+ *
+ * A POST, so that a name or an email is never in an address.
+ */
+export const findAccounts = <ThrowOnError extends boolean = false>(options: Options<FindAccountsData, ThrowOnError>): RequestResult<FindAccountsResponses, FindAccountsErrors, ThrowOnError> => (options.client ?? client).post<FindAccountsResponses, FindAccountsErrors, ThrowOnError>({
+    url: '/api/admin/accounts/search',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Suspend Account
+ */
+export const suspendAccount = <ThrowOnError extends boolean = false>(options: Options<SuspendAccountData, ThrowOnError>): RequestResult<SuspendAccountResponses, SuspendAccountErrors, ThrowOnError> => (options.client ?? client).post<SuspendAccountResponses, SuspendAccountErrors, ThrowOnError>({
+    url: '/api/admin/accounts/{account_id}/suspend',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Restore Account
+ */
+export const restoreAccount = <ThrowOnError extends boolean = false>(options: Options<RestoreAccountData, ThrowOnError>): RequestResult<RestoreAccountResponses, RestoreAccountErrors, ThrowOnError> => (options.client ?? client).post<RestoreAccountResponses, RestoreAccountErrors, ThrowOnError>({
+    url: '/api/admin/accounts/{account_id}/restore',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Invite
+ */
+export const invite = <ThrowOnError extends boolean = false>(options: Options<InviteData, ThrowOnError>): RequestResult<InviteResponses, InviteErrors, ThrowOnError> => (options.client ?? client).post<InviteResponses, InviteErrors, ThrowOnError>({
+    url: '/api/admin/invites',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Find Listings
+ */
+export const findListings = <ThrowOnError extends boolean = false>(options?: Options<FindListingsData, ThrowOnError>): RequestResult<FindListingsResponses, FindListingsErrors, ThrowOnError> => (options?.client ?? client).get<FindListingsResponses, FindListingsErrors, ThrowOnError>({ url: '/api/admin/listings', ...options });
+
+/**
+ * Remove Listing
+ *
+ * Cancels the auction and records why.
+ */
+export const removeListing = <ThrowOnError extends boolean = false>(options: Options<RemoveListingData, ThrowOnError>): RequestResult<RemoveListingResponses, RemoveListingErrors, ThrowOnError> => (options.client ?? client).post<RemoveListingResponses, RemoveListingErrors, ThrowOnError>({
+    url: '/api/admin/listings/{listing_id}/remove',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Read Admin Log
+ */
+export const readAdminLog = <ThrowOnError extends boolean = false>(options?: Options<ReadAdminLogData, ThrowOnError>): RequestResult<ReadAdminLogResponses, ReadAdminLogErrors, ThrowOnError> => (options?.client ?? client).get<ReadAdminLogResponses, ReadAdminLogErrors, ThrowOnError>({ url: '/api/admin/log', ...options });
+
+/**
+ * Read Ratings Of Account
+ */
+export const readRatingsOfAccount = <ThrowOnError extends boolean = false>(options: Options<ReadRatingsOfAccountData, ThrowOnError>): RequestResult<ReadRatingsOfAccountResponses, ReadRatingsOfAccountErrors, ThrowOnError> => (options.client ?? client).get<ReadRatingsOfAccountResponses, ReadRatingsOfAccountErrors, ThrowOnError>({ url: '/api/admin/accounts/{account_id}/ratings', ...options });
+
+/**
+ * Remove Rating
+ */
+export const removeRating = <ThrowOnError extends boolean = false>(options: Options<RemoveRatingData, ThrowOnError>): RequestResult<RemoveRatingResponses, RemoveRatingErrors, ThrowOnError> => (options.client ?? client).post<RemoveRatingResponses, RemoveRatingErrors, ThrowOnError>({
+    url: '/api/admin/ratings/{rating_id}/remove',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Sign In
+ *
+ * Starts a session, in a cookie.
+ */
+export const signIn = <ThrowOnError extends boolean = false>(options: Options<SignInData, ThrowOnError>): RequestResult<SignInResponses, SignInErrors, ThrowOnError> => (options.client ?? client).post<SignInResponses, SignInErrors, ThrowOnError>({
+    url: '/api/auth/sign-in',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Sign Out
+ *
+ * Ends this session on the server.
+ */
+export const signOut = <ThrowOnError extends boolean = false>(options?: Options<SignOutData, ThrowOnError>): RequestResult<SignOutResponses, SignOutErrors, ThrowOnError> => (options?.client ?? client).post<SignOutResponses, SignOutErrors, ThrowOnError>({ url: '/api/auth/sign-out', ...options });
+
+/**
+ * Read Bid Log
+ *
+ * The newest entries, or the ones before `before`.
+ */
+export const readBidLog = <ThrowOnError extends boolean = false>(options: Options<ReadBidLogData, ThrowOnError>): RequestResult<ReadBidLogResponses, ReadBidLogErrors, ThrowOnError> => (options.client ?? client).get<ReadBidLogResponses, ReadBidLogErrors, ThrowOnError>({ url: '/api/auctions/{auction_id}/log', ...options });
+
+/**
+ * Read Saved Log
+ *
+ * The whole log, as **Save log** downloads it.
+ */
+export const readSavedLog = <ThrowOnError extends boolean = false>(options: Options<ReadSavedLogData, ThrowOnError>): RequestResult<ReadSavedLogResponses, ReadSavedLogErrors, ThrowOnError> => (options.client ?? client).get<ReadSavedLogResponses, ReadSavedLogErrors, ThrowOnError>({ url: '/api/auctions/{auction_id}/log/file', ...options });
+
+/**
+ * Place Bid
+ */
+export const placeBid = <ThrowOnError extends boolean = false>(options: Options<PlaceBidData, ThrowOnError>): RequestResult<PlaceBidResponses, PlaceBidErrors, ThrowOnError> => (options.client ?? client).post<PlaceBidResponses, PlaceBidErrors, ThrowOnError>({
+    url: '/api/auctions/{auction_id}/bids',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Confirm Email
+ *
+ * Confirms the address a link was sent to.
+ */
+export const confirmEmail = <ThrowOnError extends boolean = false>(options: Options<ConfirmEmailData, ThrowOnError>): RequestResult<ConfirmEmailResponses, ConfirmEmailErrors, ThrowOnError> => (options.client ?? client).post<ConfirmEmailResponses, ConfirmEmailErrors, ThrowOnError>({
+    url: '/api/email-confirmations/complete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Resend Email Confirmation
+ *
+ * Emails a new link to the account an old link was for. The answer is the same for a made-up one.
+ */
+export const resendEmailConfirmation = <ThrowOnError extends boolean = false>(options: Options<ResendEmailConfirmationData, ThrowOnError>): RequestResult<ResendEmailConfirmationResponses, ResendEmailConfirmationErrors, ThrowOnError> => (options.client ?? client).post<ResendEmailConfirmationResponses, ResendEmailConfirmationErrors, ThrowOnError>({
+    url: '/api/email-confirmations/resend',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Send Email Confirmation
+ *
+ * Emails the signed-in person a new link.
+ */
+export const sendEmailConfirmation = <ThrowOnError extends boolean = false>(options?: Options<SendEmailConfirmationData, ThrowOnError>): RequestResult<SendEmailConfirmationResponses, SendEmailConfirmationErrors, ThrowOnError> => (options?.client ?? client).post<SendEmailConfirmationResponses, SendEmailConfirmationErrors, ThrowOnError>({ url: '/api/email-confirmations', ...options });
+
+/**
+ * Read Email Settings
+ */
+export const readEmailSettings = <ThrowOnError extends boolean = false>(options?: Options<ReadEmailSettingsData, ThrowOnError>): RequestResult<ReadEmailSettingsResponses, ReadEmailSettingsErrors, ThrowOnError> => (options?.client ?? client).get<ReadEmailSettingsResponses, ReadEmailSettingsErrors, ThrowOnError>({ url: '/api/email-settings', ...options });
+
+/**
+ * Save Email Settings
+ */
+export const saveEmailSettings = <ThrowOnError extends boolean = false>(options: Options<SaveEmailSettingsData, ThrowOnError>): RequestResult<SaveEmailSettingsResponses, SaveEmailSettingsErrors, ThrowOnError> => (options.client ?? client).put<SaveEmailSettingsResponses, SaveEmailSettingsErrors, ThrowOnError>({
+    url: '/api/email-settings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Read Featured
+ */
+export const readFeatured = <ThrowOnError extends boolean = false>(options?: Options<ReadFeaturedData, ThrowOnError>): RequestResult<ReadFeaturedResponses, ReadFeaturedErrors, ThrowOnError> => (options?.client ?? client).get<ReadFeaturedResponses, ReadFeaturedErrors, ThrowOnError>({ url: '/api/featured', ...options });
+
+/**
  * Read Health
  */
 export const readHealth = <ThrowOnError extends boolean = false>(options?: Options<ReadHealthData, ThrowOnError>): RequestResult<ReadHealthResponses, ReadHealthErrors, ThrowOnError> => (options?.client ?? client).get<ReadHealthResponses, ReadHealthErrors, ThrowOnError>({ url: '/healthz', ...options });
@@ -31,9 +240,257 @@ export const readWorkerHealth = <ThrowOnError extends boolean = false>(options?:
 /**
  * Read Version
  */
-export const readVersion = <ThrowOnError extends boolean = false>(options?: Options<ReadVersionData, ThrowOnError>): RequestResult<ReadVersionResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ReadVersionResponses, unknown, ThrowOnError>({ url: '/version', ...options });
+export const readVersion = <ThrowOnError extends boolean = false>(options?: Options<ReadVersionData, ThrowOnError>): RequestResult<ReadVersionResponses, ReadVersionErrors, ThrowOnError> => (options?.client ?? client).get<ReadVersionResponses, ReadVersionErrors, ThrowOnError>({ url: '/version', ...options });
+
+/**
+ * Start Draft
+ *
+ * Gives the seller their draft, making one if they have none.
+ */
+export const startDraft = <ThrowOnError extends boolean = false>(options?: Options<StartDraftData, ThrowOnError>): RequestResult<StartDraftResponses, StartDraftErrors, ThrowOnError> => (options?.client ?? client).post<StartDraftResponses, StartDraftErrors, ThrowOnError>({ url: '/api/listing-drafts', ...options });
+
+/**
+ * Read Draft
+ */
+export const readDraft = <ThrowOnError extends boolean = false>(options: Options<ReadDraftData, ThrowOnError>): RequestResult<ReadDraftResponses, ReadDraftErrors, ThrowOnError> => (options.client ?? client).get<ReadDraftResponses, ReadDraftErrors, ThrowOnError>({ url: '/api/listing-drafts/{listing_id}', ...options });
+
+/**
+ * Save Draft
+ */
+export const saveDraft = <ThrowOnError extends boolean = false>(options: Options<SaveDraftData, ThrowOnError>): RequestResult<SaveDraftResponses, SaveDraftErrors, ThrowOnError> => (options.client ?? client).put<SaveDraftResponses, SaveDraftErrors, ThrowOnError>({
+    url: '/api/listing-drafts/{listing_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Preview Draft
+ *
+ * The draft, once it has no gaps. Otherwise each missing field's message.
+ */
+export const previewDraft = <ThrowOnError extends boolean = false>(options: Options<PreviewDraftData, ThrowOnError>): RequestResult<PreviewDraftResponses, PreviewDraftErrors, ThrowOnError> => (options.client ?? client).get<PreviewDraftResponses, PreviewDraftErrors, ThrowOnError>({ url: '/api/listing-drafts/{listing_id}/preview', ...options });
+
+/**
+ * Publish Draft
+ *
+ * Makes the listing public and schedules its auction.
+ */
+export const publishDraft = <ThrowOnError extends boolean = false>(options: Options<PublishDraftData, ThrowOnError>): RequestResult<PublishDraftResponses, PublishDraftErrors, ThrowOnError> => (options.client ?? client).post<PublishDraftResponses, PublishDraftErrors, ThrowOnError>({ url: '/api/listing-drafts/{listing_id}/publish', ...options });
+
+/**
+ * Read Photos
+ */
+export const readPhotos = <ThrowOnError extends boolean = false>(options: Options<ReadPhotosData, ThrowOnError>): RequestResult<ReadPhotosResponses, ReadPhotosErrors, ThrowOnError> => (options.client ?? client).get<ReadPhotosResponses, ReadPhotosErrors, ThrowOnError>({ url: '/api/listings/{listing_id}/photos', ...options });
+
+/**
+ * Add Photo
+ *
+ * Gives a signed address to send one file to.
+ */
+export const addPhoto = <ThrowOnError extends boolean = false>(options: Options<AddPhotoData, ThrowOnError>): RequestResult<AddPhotoResponses, AddPhotoErrors, ThrowOnError> => (options.client ?? client).post<AddPhotoResponses, AddPhotoErrors, ThrowOnError>({
+    url: '/api/listings/{listing_id}/photos',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Finish Photo
+ *
+ * Says the file has been sent, so it can be checked.
+ */
+export const finishPhoto = <ThrowOnError extends boolean = false>(options: Options<FinishPhotoData, ThrowOnError>): RequestResult<FinishPhotoResponses, FinishPhotoErrors, ThrowOnError> => (options.client ?? client).post<FinishPhotoResponses, FinishPhotoErrors, ThrowOnError>({ url: '/api/listings/{listing_id}/photos/{photo_id}/uploaded', ...options });
+
+/**
+ * Remove Photo
+ */
+export const removePhoto = <ThrowOnError extends boolean = false>(options: Options<RemovePhotoData, ThrowOnError>): RequestResult<RemovePhotoResponses, RemovePhotoErrors, ThrowOnError> => (options.client ?? client).delete<RemovePhotoResponses, RemovePhotoErrors, ThrowOnError>({ url: '/api/listings/{listing_id}/photos/{photo_id}', ...options });
+
+/**
+ * Read Listing
+ */
+export const readListing = <ThrowOnError extends boolean = false>(options: Options<ReadListingData, ThrowOnError>): RequestResult<ReadListingResponses, ReadListingErrors, ThrowOnError> => (options.client ?? client).get<ReadListingResponses, ReadListingErrors, ThrowOnError>({ url: '/api/listings/{listing_id}', ...options });
+
+/**
+ * Save Listing
+ */
+export const saveListing = <ThrowOnError extends boolean = false>(options: Options<SaveListingData, ThrowOnError>): RequestResult<SaveListingResponses, SaveListingErrors, ThrowOnError> => (options.client ?? client).put<SaveListingResponses, SaveListingErrors, ThrowOnError>({
+    url: '/api/listings/{listing_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Cancel Listing
+ *
+ * Cancels the auction for good.
+ */
+export const cancelListing = <ThrowOnError extends boolean = false>(options: Options<CancelListingData, ThrowOnError>): RequestResult<CancelListingResponses, CancelListingErrors, ThrowOnError> => (options.client ?? client).post<CancelListingResponses, CancelListingErrors, ThrowOnError>({ url: '/api/listings/{listing_id}/cancel', ...options });
+
+/**
+ * Make Live Ticket
+ */
+export const makeLiveTicket = <ThrowOnError extends boolean = false>(options?: Options<MakeLiveTicketData, ThrowOnError>): RequestResult<MakeLiveTicketResponses, MakeLiveTicketErrors, ThrowOnError> => (options?.client ?? client).post<MakeLiveTicketResponses, MakeLiveTicketErrors, ThrowOnError>({ url: '/api/live-tickets', ...options });
+
+/**
+ * Read Lots
+ */
+export const readLots = <ThrowOnError extends boolean = false>(options?: Options<ReadLotsData, ThrowOnError>): RequestResult<ReadLotsResponses, ReadLotsErrors, ThrowOnError> => (options?.client ?? client).get<ReadLotsResponses, ReadLotsErrors, ThrowOnError>({ url: '/api/lots', ...options });
+
+/**
+ * Read Lot
+ */
+export const readLot = <ThrowOnError extends boolean = false>(options: Options<ReadLotData, ThrowOnError>): RequestResult<ReadLotResponses, ReadLotErrors, ThrowOnError> => (options.client ?? client).get<ReadLotResponses, ReadLotErrors, ThrowOnError>({ url: '/api/lots/{lot_number}', ...options });
 
 /**
  * Read Me
  */
 export const readMe = <ThrowOnError extends boolean = false>(options?: Options<ReadMeData, ThrowOnError>): RequestResult<ReadMeResponses, ReadMeErrors, ThrowOnError> => (options?.client ?? client).get<ReadMeResponses, ReadMeErrors, ThrowOnError>({ url: '/api/me', ...options });
+
+/**
+ * Read My Bids
+ */
+export const readMyBids = <ThrowOnError extends boolean = false>(options?: Options<ReadMyBidsData, ThrowOnError>): RequestResult<ReadMyBidsResponses, ReadMyBidsErrors, ThrowOnError> => (options?.client ?? client).get<ReadMyBidsResponses, ReadMyBidsErrors, ThrowOnError>({ url: '/api/my-bids', ...options });
+
+/**
+ * Read My Listings
+ */
+export const readMyListings = <ThrowOnError extends boolean = false>(options?: Options<ReadMyListingsData, ThrowOnError>): RequestResult<ReadMyListingsResponses, ReadMyListingsErrors, ThrowOnError> => (options?.client ?? client).get<ReadMyListingsResponses, ReadMyListingsErrors, ThrowOnError>({ url: '/api/my-listings', ...options });
+
+/**
+ * Read Order
+ */
+export const readOrder = <ThrowOnError extends boolean = false>(options: Options<ReadOrderData, ThrowOnError>): RequestResult<ReadOrderResponses, ReadOrderErrors, ThrowOnError> => (options.client ?? client).get<ReadOrderResponses, ReadOrderErrors, ThrowOnError>({ url: '/api/orders/{order_id}', ...options });
+
+/**
+ * Ask For Password Reset
+ *
+ * Emails a link if the address has an account. The answer never says whether it has.
+ */
+export const askForPasswordReset = <ThrowOnError extends boolean = false>(options: Options<AskForPasswordResetData, ThrowOnError>): RequestResult<AskForPasswordResetResponses, AskForPasswordResetErrors, ThrowOnError> => (options.client ?? client).post<AskForPasswordResetResponses, AskForPasswordResetErrors, ThrowOnError>({
+    url: '/api/password-resets',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Complete Password Reset
+ *
+ * Saves the new password and ends every session of the account.
+ */
+export const completePasswordReset = <ThrowOnError extends boolean = false>(options: Options<CompletePasswordResetData, ThrowOnError>): RequestResult<CompletePasswordResetResponses, CompletePasswordResetErrors, ThrowOnError> => (options.client ?? client).post<CompletePasswordResetResponses, CompletePasswordResetErrors, ThrowOnError>({
+    url: '/api/password-resets/complete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Start Payment
+ *
+ * Gives the address of the order's open payment page, making one if needed.
+ */
+export const startPayment = <ThrowOnError extends boolean = false>(options: Options<StartPaymentData, ThrowOnError>): RequestResult<StartPaymentResponses, StartPaymentErrors, ThrowOnError> => (options.client ?? client).post<StartPaymentResponses, StartPaymentErrors, ThrowOnError>({ url: '/api/orders/{order_id}/payment', ...options });
+
+/**
+ * Check Payment
+ *
+ * Asks the provider for the result, once the buyer is back from its page.
+ */
+export const checkPayment = <ThrowOnError extends boolean = false>(options: Options<CheckPaymentData, ThrowOnError>): RequestResult<CheckPaymentResponses, CheckPaymentErrors, ThrowOnError> => (options.client ?? client).post<CheckPaymentResponses, CheckPaymentErrors, ThrowOnError>({ url: '/api/orders/{order_id}/payment/check', ...options });
+
+/**
+ * Read Profile
+ */
+export const readProfile = <ThrowOnError extends boolean = false>(options: Options<ReadProfileData, ThrowOnError>): RequestResult<ReadProfileResponses, ReadProfileErrors, ThrowOnError> => (options.client ?? client).get<ReadProfileResponses, ReadProfileErrors, ThrowOnError>({ url: '/api/profiles/{account_id}', ...options });
+
+/**
+ * Rate
+ */
+export const rate = <ThrowOnError extends boolean = false>(options: Options<RateData, ThrowOnError>): RequestResult<RateResponses, RateErrors, ThrowOnError> => (options.client ?? client).post<RateResponses, RateErrors, ThrowOnError>({
+    url: '/api/orders/{order_id}/rating',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Read Receipt
+ */
+export const readReceipt = <ThrowOnError extends boolean = false>(options: Options<ReadReceiptData, ThrowOnError>): RequestResult<ReadReceiptResponses, ReadReceiptErrors, ThrowOnError> => (options.client ?? client).get<ReadReceiptResponses, ReadReceiptErrors, ThrowOnError>({ url: '/api/receipts/{code}', ...options });
+
+/**
+ * Read Saved Receipts
+ */
+export const readSavedReceipts = <ThrowOnError extends boolean = false>(options?: Options<ReadSavedReceiptsData, ThrowOnError>): RequestResult<ReadSavedReceiptsResponses, ReadSavedReceiptsErrors, ThrowOnError> => (options?.client ?? client).get<ReadSavedReceiptsResponses, ReadSavedReceiptsErrors, ThrowOnError>({ url: '/api/receipts', ...options });
+
+/**
+ * Read Session
+ */
+export const readSession = <ThrowOnError extends boolean = false>(options?: Options<ReadSessionData, ThrowOnError>): RequestResult<ReadSessionResponses, ReadSessionErrors, ThrowOnError> => (options?.client ?? client).get<ReadSessionResponses, ReadSessionErrors, ThrowOnError>({ url: '/api/session', ...options });
+
+/**
+ * Check Invite
+ *
+ * Refuses an invite link that has been used or has expired.
+ */
+export const checkInvite = <ThrowOnError extends boolean = false>(options: Options<CheckInviteData, ThrowOnError>): RequestResult<CheckInviteResponses, CheckInviteErrors, ThrowOnError> => (options.client ?? client).post<CheckInviteResponses, CheckInviteErrors, ThrowOnError>({
+    url: '/api/sign-up/check',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Sign Up
+ *
+ * Uses an invite to make an account, and signs the person in.
+ */
+export const signUp = <ThrowOnError extends boolean = false>(options: Options<SignUpData, ThrowOnError>): RequestResult<SignUpResponses, SignUpErrors, ThrowOnError> => (options.client ?? client).post<SignUpResponses, SignUpErrors, ThrowOnError>({
+    url: '/api/sign-up',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Receive Stripe Event
+ *
+ * Has no Origin or CSRF check, as Stripe is not a browser. It must verify Stripe's signature
+ * on the raw body before anything else.
+ */
+export const receiveStripeEvent = <ThrowOnError extends boolean = false>(options?: Options<ReceiveStripeEventData, ThrowOnError>): RequestResult<ReceiveStripeEventResponses, ReceiveStripeEventErrors, ThrowOnError> => (options?.client ?? client).post<ReceiveStripeEventResponses, ReceiveStripeEventErrors, ThrowOnError>({ url: '/api/stripe/webhook', ...options });
+
+/**
+ * Read Watches
+ */
+export const readWatches = <ThrowOnError extends boolean = false>(options?: Options<ReadWatchesData, ThrowOnError>): RequestResult<ReadWatchesResponses, ReadWatchesErrors, ThrowOnError> => (options?.client ?? client).get<ReadWatchesResponses, ReadWatchesErrors, ThrowOnError>({ url: '/api/watches', ...options });
+
+/**
+ * Stop Watching
+ */
+export const stopWatching = <ThrowOnError extends boolean = false>(options: Options<StopWatchingData, ThrowOnError>): RequestResult<StopWatchingResponses, StopWatchingErrors, ThrowOnError> => (options.client ?? client).delete<StopWatchingResponses, StopWatchingErrors, ThrowOnError>({ url: '/api/auctions/{auction_id}/watch', ...options });
+
+/**
+ * Watch
+ */
+export const watch = <ThrowOnError extends boolean = false>(options: Options<WatchData, ThrowOnError>): RequestResult<WatchResponses, WatchErrors, ThrowOnError> => (options.client ?? client).put<WatchResponses, WatchErrors, ThrowOnError>({ url: '/api/auctions/{auction_id}/watch', ...options });

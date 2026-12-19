@@ -1,0 +1,70 @@
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, BaseModel, Field
+
+from app.schemas.fields import says
+from app.schemas.listing_photos import PhotoOut
+
+Category = Literal[
+    "Cars",
+    "Watches",
+    "Cameras",
+    "Furniture",
+    "Audio",
+    "Instruments",
+    "Lighting",
+    "Bicycles",
+    "Art",
+    "Other",
+]
+LengthDays = Literal[1, 3, 5, 7]
+ListingStatus = Literal["scheduled", "live", "sold", "unsold", "cancelled"]
+
+Title = Annotated[
+    str,
+    Field(max_length=80, pattern=r"\S"),
+    says("Enter a title of up to 80 characters."),
+]
+Description = Annotated[
+    str,
+    Field(max_length=2000, pattern=r"\S"),
+    says("Enter a description of up to 2,000 characters."),
+]
+Location = Annotated[
+    str, Field(max_length=60, pattern=r"\S"), says("Enter the item's city and state.")
+]
+StartingPrice = Annotated[
+    int, Field(ge=100, le=1_000_000), says("Enter a price from $1 to $10,000.")
+]
+# The database's clock decides whether it is within 7 days.
+StartsAt = Annotated[AwareDatetime, says("Choose a time within the next 7 days.")]
+
+
+class ListingIn(BaseModel):
+    """Every field of a listing that is for sale. An empty start means now."""
+
+    title: Title
+    description: Description
+    category: Annotated[Category, says("Choose a category.")]
+    location: Location
+    starting_price_cents: StartingPrice
+    length_days: Annotated[LengthDays, says("Choose a length.")]
+    starts_at: StartsAt | None = None
+
+
+class ListingOut(BaseModel):
+    """A listing as its seller edits it. The price, length and start are locked once it is live."""
+
+    id: int
+    lot_number: int
+    status: ListingStatus
+    title: str
+    description: str
+    category: Category
+    location: str
+    starting_price_cents: int
+    length_days: LengthDays
+    starts_at: AwareDatetime
+    bid_count: int
+    terms_locked: bool
+    photos: list[PhotoOut]

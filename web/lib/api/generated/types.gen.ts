@@ -5,6 +5,563 @@ export type ClientOptions = {
 };
 
 /**
+ * AccountSearchIn
+ *
+ * A display name or an email. It comes in the body, because addresses are logged.
+ */
+export type AccountSearchIn = {
+    /**
+     * Search
+     */
+    search?: string;
+    /**
+     * Page
+     */
+    page?: number;
+};
+
+/**
+ * AdminAccountOut
+ */
+export type AdminAccountOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Display Name
+     */
+    display_name: string;
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Is Suspended
+     */
+    is_suspended: boolean;
+};
+
+/**
+ * AdminAccountsOut
+ */
+export type AdminAccountsOut = {
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Accounts
+     */
+    accounts: Array<AdminAccountOut>;
+};
+
+/**
+ * AdminListingOut
+ */
+export type AdminListingOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    /**
+     * Price Cents
+     */
+    price_cents: number;
+    /**
+     * Bid Count
+     */
+    bid_count: number;
+    /**
+     * Seller Name
+     */
+    seller_name: string;
+};
+
+/**
+ * AdminListingsOut
+ */
+export type AdminListingsOut = {
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Listings
+     */
+    listings: Array<AdminListingOut>;
+};
+
+/**
+ * AdminLogEntryOut
+ *
+ * One admin action. Names are looked up when it is read: a deleted account's is "Deleted
+ * user".
+ */
+export type AdminLogEntryOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Action
+     */
+    action: 'invite' | 'remove_listing' | 'remove_rating' | 'suspend' | 'restore';
+    /**
+     * Admin Name
+     */
+    admin_name: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    /**
+     * Account Name
+     */
+    account_name: string | null;
+    /**
+     * Lot Number
+     */
+    lot_number: number | null;
+    /**
+     * Invite State
+     */
+    invite_state: 'waiting' | 'used' | 'expired' | null;
+    /**
+     * Invited Email
+     */
+    invited_email: string | null;
+};
+
+/**
+ * AdminLogOut
+ */
+export type AdminLogOut = {
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Entries
+     */
+    entries: Array<AdminLogEntryOut>;
+};
+
+/**
+ * AdminRatingOut
+ *
+ * A rating an admin can remove, with or without a comment.
+ */
+export type AdminRatingOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Writer Name
+     */
+    writer_name: string;
+    /**
+     * Stars
+     */
+    stars: number;
+    /**
+     * Comment
+     */
+    comment: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * AdminRatingsOut
+ */
+export type AdminRatingsOut = {
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Ratings
+     */
+    ratings: Array<AdminRatingOut>;
+};
+
+/**
+ * BidIn
+ *
+ * A private maximum. A retry sends the same token and gets the first receipt back.
+ */
+export type BidIn = {
+    /**
+     * Maximum Cents
+     */
+    maximum_cents: number;
+    /**
+     * Client Token
+     */
+    client_token: string;
+};
+
+/**
+ * BidLogOut
+ *
+ * Part of a log, newest entry first.
+ */
+export type BidLogOut = {
+    /**
+     * Auction Id
+     */
+    auction_id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    /**
+     * Bid Count
+     */
+    bid_count: number;
+    /**
+     * Entries
+     */
+    entries: Array<LogEntryOut>;
+    /**
+     * Earlier Than
+     */
+    earlier_than: number | null;
+};
+
+/**
+ * BidOut
+ *
+ * The receipt of an accepted bid.
+ */
+export type BidOut = {
+    /**
+     * Bid Number
+     */
+    bid_number: number;
+    /**
+     * Receipt Code
+     */
+    receipt_code: string;
+    /**
+     * Maximum Cents
+     */
+    maximum_cents: number;
+    /**
+     * Price Cents
+     */
+    price_cents: number;
+    /**
+     * Bid Count
+     */
+    bid_count: number;
+    /**
+     * Is Leading
+     */
+    is_leading: boolean;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Extended
+     */
+    extended: boolean;
+};
+
+/**
+ * BuyerOrderOut
+ *
+ * An order as its buyer sees it. It says nothing of the fee.
+ */
+export type BuyerOrderOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    photo: PhotoCopiesOut;
+    /**
+     * Status
+     */
+    status: 'awaiting_payment' | 'paid' | 'unpaid';
+    /**
+     * Final Price Cents
+     */
+    final_price_cents: number;
+    /**
+     * Pay By At
+     */
+    pay_by_at: string;
+    /**
+     * Paid At
+     */
+    paid_at: string | null;
+    rating: RatingOut | null;
+    /**
+     * Role
+     */
+    role: 'buyer';
+    /**
+     * Seller Name
+     */
+    seller_name: string;
+};
+
+/**
+ * CheckoutOut
+ *
+ * The payment provider's page, where the card is entered.
+ */
+export type CheckoutOut = {
+    /**
+     * Url
+     */
+    url: string;
+};
+
+/**
+ * CommentOut
+ *
+ * A rating's comment. It says the month and not the lot, so that it ties no name to a bidder
+ * number.
+ */
+export type CommentOut = {
+    /**
+     * Writer Name
+     */
+    writer_name: string;
+    /**
+     * Stars
+     */
+    stars: number;
+    /**
+     * Comment
+     */
+    comment: string;
+    /**
+     * Month
+     */
+    month: string;
+};
+
+/**
+ * ConfirmationTokenIn
+ *
+ * The token of a confirmation link.
+ */
+export type ConfirmationTokenIn = {
+    /**
+     * Token
+     */
+    token: string;
+};
+
+/**
+ * DeleteAccountIn
+ */
+export type DeleteAccountIn = {
+    /**
+     * Password
+     */
+    password: string;
+};
+
+/**
+ * DraftIn
+ *
+ * What the seller has filled in so far. An empty field is null. Previewing and publishing
+ * refuse a draft with gaps.
+ */
+export type DraftIn = {
+    /**
+     * Title
+     */
+    title: string | null;
+    /**
+     * Description
+     */
+    description: string | null;
+    /**
+     * Category
+     */
+    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+    /**
+     * Location
+     */
+    location: string | null;
+    /**
+     * Starting Price Cents
+     */
+    starting_price_cents: number | null;
+    /**
+     * Length Days
+     */
+    length_days: 1 | 3 | 5 | 7 | null;
+    /**
+     * Starts At
+     */
+    starts_at: string | null;
+};
+
+/**
+ * DraftOut
+ */
+export type DraftOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Title
+     */
+    title: string | null;
+    /**
+     * Description
+     */
+    description: string | null;
+    /**
+     * Category
+     */
+    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+    /**
+     * Location
+     */
+    location: string | null;
+    /**
+     * Starting Price Cents
+     */
+    starting_price_cents: number | null;
+    /**
+     * Length Days
+     */
+    length_days: 1 | 3 | 5 | 7 | null;
+    /**
+     * Starts At
+     */
+    starts_at: string | null;
+    /**
+     * Photos
+     */
+    photos: Array<PhotoOut>;
+};
+
+/**
+ * EmailSettingsIn
+ *
+ * Every choice at once. A kind that is always sent is refused.
+ */
+export type EmailSettingsIn = {
+    /**
+     * Outbid
+     */
+    outbid: boolean;
+    /**
+     * Ending Soon
+     */
+    ending_soon: boolean;
+    /**
+     * Lost
+     */
+    lost: boolean;
+    /**
+     * Unsold
+     */
+    unsold: boolean;
+    /**
+     * Payment Received
+     */
+    payment_received: boolean;
+    /**
+     * Order Unpaid
+     */
+    order_unpaid: boolean;
+};
+
+/**
+ * EmailSettingsOut
+ *
+ * The emails a person can turn off, and whether each is on.
+ */
+export type EmailSettingsOut = {
+    /**
+     * Outbid
+     */
+    outbid: boolean;
+    /**
+     * Ending Soon
+     */
+    ending_soon: boolean;
+    /**
+     * Lost
+     */
+    lost: boolean;
+    /**
+     * Unsold
+     */
+    unsold: boolean;
+    /**
+     * Payment Received
+     */
+    payment_received: boolean;
+    /**
+     * Order Unpaid
+     */
+    order_unpaid: boolean;
+};
+
+/**
  * ErrorOut
  *
  * Every error the API explains. `code` never changes; `message` is shown to the person.
@@ -21,13 +578,37 @@ export type ErrorOut = {
 };
 
 /**
- * HTTPValidationError
+ * FeaturedOut
+ *
+ * The live lots with the most bids, at most three.
  */
-export type HttpValidationError = {
+export type FeaturedOut = {
     /**
-     * Detail
+     * Lots
      */
-    detail?: Array<ValidationError>;
+    lots: Array<LotCardOut>;
+};
+
+/**
+ * FieldErrorsOut
+ *
+ * An error about what was typed: each wrong field's name, and the message beside it.
+ */
+export type FieldErrorsOut = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Fields
+     */
+    fields: {
+        [key: string]: string;
+    };
 };
 
 /**
@@ -38,6 +619,381 @@ export type HealthOut = {
      * Status
      */
     status: 'ok' | 'failing';
+};
+
+/**
+ * InviteIn
+ */
+export type InviteIn = {
+    /**
+     * Email
+     */
+    email: string;
+};
+
+/**
+ * InviteOut
+ */
+export type InviteOut = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Expires At
+     */
+    expires_at: string;
+};
+
+/**
+ * InviteTokenIn
+ *
+ * The token of an invite link.
+ */
+export type InviteTokenIn = {
+    /**
+     * Token
+     */
+    token: string;
+};
+
+export type JsonValue = unknown;
+
+/**
+ * ListingIn
+ *
+ * Every field of a listing that is for sale. An empty start means now.
+ */
+export type ListingIn = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Category
+     */
+    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    /**
+     * Location
+     */
+    location: string;
+    /**
+     * Starting Price Cents
+     */
+    starting_price_cents: number;
+    /**
+     * Length Days
+     */
+    length_days: 1 | 3 | 5 | 7;
+    /**
+     * Starts At
+     */
+    starts_at?: string | null;
+};
+
+/**
+ * ListingOut
+ *
+ * A listing as its seller edits it. The price, length and start are locked once it is live.
+ */
+export type ListingOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Category
+     */
+    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    /**
+     * Location
+     */
+    location: string;
+    /**
+     * Starting Price Cents
+     */
+    starting_price_cents: number;
+    /**
+     * Length Days
+     */
+    length_days: 1 | 3 | 5 | 7;
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    /**
+     * Bid Count
+     */
+    bid_count: number;
+    /**
+     * Terms Locked
+     */
+    terms_locked: boolean;
+    /**
+     * Photos
+     */
+    photos: Array<PhotoOut>;
+};
+
+/**
+ * LiveTicketOut
+ *
+ * Works once, as the live connection's first message and never in an address.
+ */
+export type LiveTicketOut = {
+    /**
+     * Ticket
+     */
+    ticket: string;
+    /**
+     * Expires At
+     */
+    expires_at: string;
+};
+
+/**
+ * LogEntryOut
+ *
+ * One entry of an auction's public log. `hash` covers everything above it.
+ */
+export type LogEntryOut = {
+    /**
+     * Seq
+     */
+    seq: number;
+    /**
+     * Kind
+     */
+    kind: 'opened' | 'bid' | 'extended' | 'revealed' | 'closed' | 'cancelled';
+    /**
+     * Data
+     */
+    data: {
+        [key: string]: JsonValue;
+    };
+    /**
+     * Previous
+     */
+    previous: string;
+    /**
+     * Hash
+     */
+    hash: string;
+};
+
+/**
+ * LotCardOut
+ *
+ * A lot in a list. The price is the starting price until there is a bid.
+ */
+export type LotCardOut = {
+    /**
+     * Auction Id
+     */
+    auction_id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    photo: PhotoCopiesOut;
+    /**
+     * Price Cents
+     */
+    price_cents: number;
+    /**
+     * Bid Count
+     */
+    bid_count: number;
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Is Watched
+     */
+    is_watched: boolean;
+};
+
+/**
+ * LotOut
+ */
+export type LotOut = {
+    /**
+     * Auction Id
+     */
+    auction_id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    photo: PhotoCopiesOut;
+    /**
+     * Price Cents
+     */
+    price_cents: number;
+    /**
+     * Bid Count
+     */
+    bid_count: number;
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Is Watched
+     */
+    is_watched: boolean;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Category
+     */
+    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    /**
+     * Location
+     */
+    location: string;
+    /**
+     * Photos
+     */
+    photos: Array<PhotoCopiesOut>;
+    /**
+     * Seller Id
+     */
+    seller_id: number | null;
+    /**
+     * Seller Name
+     */
+    seller_name: string;
+    /**
+     * Starting Price Cents
+     */
+    starting_price_cents: number;
+    /**
+     * Increment Cents
+     */
+    increment_cents: number;
+    /**
+     * Closed At
+     */
+    closed_at: string | null;
+    /**
+     * Winner Bidder Number
+     */
+    winner_bidder_number: number | null;
+    /**
+     * Removed By Admin
+     */
+    removed_by_admin: boolean;
+    viewer: LotViewerOut | null;
+};
+
+/**
+ * LotViewerOut
+ *
+ * What a lot shows only to the signed-in person looking at it.
+ */
+export type LotViewerOut = {
+    /**
+     * Is Seller
+     */
+    is_seller: boolean;
+    /**
+     * Standing
+     */
+    standing: 'leading' | 'outbid' | 'won' | 'lost' | null;
+    /**
+     * Bidder Number
+     */
+    bidder_number: number | null;
+    /**
+     * Maximum Cents
+     */
+    maximum_cents: number | null;
+    /**
+     * Minimum Cents
+     */
+    minimum_cents: number;
+    /**
+     * Suggested Cents
+     */
+    suggested_cents: number;
+    /**
+     * Raise May Add Cents
+     */
+    raise_may_add_cents: number | null;
+    /**
+     * Order Id
+     */
+    order_id: number | null;
+};
+
+/**
+ * LotsOut
+ */
+export type LotsOut = {
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Lots
+     */
+    lots: Array<LotCardOut>;
+    /**
+     * Total
+     */
+    total: number;
 };
 
 /**
@@ -53,31 +1009,613 @@ export type MeOut = {
 };
 
 /**
- * ValidationError
+ * MyBidOut
+ *
+ * A lot the person bid on, with their own highest maximum.
  */
-export type ValidationError = {
+export type MyBidOut = {
     /**
-     * Location
+     * Auction Id
      */
-    loc: Array<string | number>;
+    auction_id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    photo: PhotoCopiesOut;
+    /**
+     * Standing
+     */
+    standing: 'leading' | 'outbid' | 'won' | 'lost' | 'cancelled';
+    /**
+     * Price Cents
+     */
+    price_cents: number;
+    /**
+     * Maximum Cents
+     */
+    maximum_cents: number;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Order Id
+     */
+    order_id: number | null;
+};
+
+/**
+ * MyBidsOut
+ */
+export type MyBidsOut = {
+    /**
+     * Bids
+     */
+    bids: Array<MyBidOut>;
+};
+
+/**
+ * MyListingOut
+ *
+ * A listing the person published.
+ */
+export type MyListingOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    photo: PhotoCopiesOut;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    /**
+     * Price Cents
+     */
+    price_cents: number;
+    /**
+     * Bid Count
+     */
+    bid_count: number;
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Can Change
+     */
+    can_change: boolean;
+    /**
+     * Order Id
+     */
+    order_id: number | null;
+    /**
+     * Order Status
+     */
+    order_status: 'awaiting_payment' | 'paid' | 'unpaid' | null;
+};
+
+/**
+ * MyListingsOut
+ */
+export type MyListingsOut = {
+    /**
+     * Listings
+     */
+    listings: Array<MyListingOut>;
+};
+
+/**
+ * NewPasswordWithTokenIn
+ */
+export type NewPasswordWithTokenIn = {
+    /**
+     * Password
+     */
+    password: string;
+    /**
+     * Password Again
+     */
+    password_again: string;
+    /**
+     * Token
+     */
+    token: string;
+};
+
+/**
+ * PasswordResetIn
+ */
+export type PasswordResetIn = {
+    /**
+     * Email
+     */
+    email: string;
+};
+
+/**
+ * PasswordResetOut
+ *
+ * The same for every email, so it does not show which have accounts.
+ */
+export type PasswordResetOut = {
     /**
      * Message
      */
-    msg: string;
+    message: string;
+};
+
+/**
+ * PaymentOut
+ *
+ * How a payment stands once the buyer is back from the provider's page.
+ */
+export type PaymentOut = {
     /**
-     * Error Type
+     * State
      */
-    type: string;
+    state: 'confirming' | 'paid' | 'not_paid';
+};
+
+/**
+ * PhotoCopiesOut
+ *
+ * The addresses of a photo's copies, 400, 800 and 1,600 pixels wide.
+ */
+export type PhotoCopiesOut = {
     /**
-     * Input
+     * Small Url
      */
-    input?: unknown;
+    small_url: string;
     /**
-     * Context
+     * Medium Url
      */
-    ctx?: {
-        [key: string]: unknown;
-    };
+    medium_url: string;
+    /**
+     * Large Url
+     */
+    large_url: string;
+};
+
+/**
+ * PhotoIn
+ *
+ * A file the seller wants to upload. The stored file is checked again.
+ */
+export type PhotoIn = {
+    /**
+     * Content Type
+     */
+    content_type: 'image/jpeg' | 'image/png' | 'image/heic';
+    /**
+     * Size Bytes
+     */
+    size_bytes: number;
+};
+
+/**
+ * PhotoOut
+ *
+ * A photo as its seller sees it. `copies` is there once `state` is `ready`.
+ */
+export type PhotoOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * State
+     */
+    state: 'checking' | 'ready' | 'refused';
+    copies: PhotoCopiesOut | null;
+};
+
+/**
+ * PhotoUploadOut
+ *
+ * Where the browser sends the file, with PUT and the content type it named.
+ */
+export type PhotoUploadOut = {
+    photo: PhotoOut;
+    /**
+     * Upload Url
+     */
+    upload_url: string;
+};
+
+/**
+ * PhotosOut
+ */
+export type PhotosOut = {
+    /**
+     * Photos
+     */
+    photos: Array<PhotoOut>;
+};
+
+/**
+ * ProfileListingOut
+ */
+export type ProfileListingOut = {
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    photo: PhotoCopiesOut;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    /**
+     * Price Cents
+     */
+    price_cents: number;
+    /**
+     * Bid Count
+     */
+    bid_count: number;
+};
+
+/**
+ * ProfileOut
+ *
+ * What everyone can see of an account.
+ */
+export type ProfileOut = {
+    /**
+     * Account Id
+     */
+    account_id: number;
+    /**
+     * Display Name
+     */
+    display_name: string;
+    /**
+     * Average Stars
+     */
+    average_stars: number | null;
+    /**
+     * Rating Count
+     */
+    rating_count: number;
+    /**
+     * Unpaid Order Count
+     */
+    unpaid_order_count: number;
+    /**
+     * Comments
+     */
+    comments: Array<CommentOut>;
+    /**
+     * Listings
+     */
+    listings: Array<ProfileListingOut>;
+};
+
+/**
+ * PublishedOut
+ *
+ * A listing just after it was published.
+ */
+export type PublishedOut = {
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    /**
+     * Starts At
+     */
+    starts_at: string;
+};
+
+/**
+ * RatingIn
+ */
+export type RatingIn = {
+    /**
+     * Stars
+     */
+    stars: number;
+    /**
+     * Comment
+     */
+    comment?: string;
+};
+
+/**
+ * RatingOut
+ */
+export type RatingOut = {
+    /**
+     * Stars
+     */
+    stars: number;
+    /**
+     * Comment
+     */
+    comment: string | null;
+};
+
+/**
+ * ReasonIn
+ *
+ * Why an admin did something. It is kept for good, so it names nobody.
+ */
+export type ReasonIn = {
+    /**
+     * Reason
+     */
+    reason: string;
+};
+
+/**
+ * ReceiptOut
+ *
+ * The bid a receipt code belongs to.
+ */
+export type ReceiptOut = {
+    /**
+     * Auction Id
+     */
+    auction_id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Bid Number
+     */
+    bid_number: number;
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Accepted At
+     */
+    accepted_at: string;
+    entry: LogEntryOut;
+    /**
+     * Maximum Cents
+     */
+    maximum_cents: number | null;
+};
+
+/**
+ * SavedLogOut
+ *
+ * A whole log, oldest entry first, with the recorded result: what **Save log** downloads and
+ * the verifier reads.
+ */
+export type SavedLogOut = {
+    /**
+     * Lot
+     */
+    lot: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Status
+     */
+    status: 'scheduled' | 'live' | 'sold' | 'unsold' | 'cancelled';
+    /**
+     * Saved At
+     */
+    saved_at: string;
+    /**
+     * Winner
+     */
+    winner: number | null;
+    /**
+     * Price
+     */
+    price: number | null;
+    /**
+     * Public Copy Url
+     */
+    public_copy_url: string | null;
+    /**
+     * Entries
+     */
+    entries: Array<LogEntryOut>;
+};
+
+/**
+ * SavedReceiptOut
+ */
+export type SavedReceiptOut = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * SavedReceiptsOut
+ *
+ * The signed-in bidder's own receipts, newest first.
+ */
+export type SavedReceiptsOut = {
+    /**
+     * Receipts
+     */
+    receipts: Array<SavedReceiptOut>;
+};
+
+/**
+ * SellerOrderOut
+ */
+export type SellerOrderOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Title
+     */
+    title: string;
+    photo: PhotoCopiesOut;
+    /**
+     * Status
+     */
+    status: 'awaiting_payment' | 'paid' | 'unpaid';
+    /**
+     * Final Price Cents
+     */
+    final_price_cents: number;
+    /**
+     * Pay By At
+     */
+    pay_by_at: string;
+    /**
+     * Paid At
+     */
+    paid_at: string | null;
+    rating: RatingOut | null;
+    /**
+     * Role
+     */
+    role: 'seller';
+    /**
+     * Buyer Name
+     */
+    buyer_name: string;
+    /**
+     * Fee Cents
+     */
+    fee_cents: number;
+    /**
+     * Seller Amount Cents
+     */
+    seller_amount_cents: number;
+};
+
+/**
+ * SessionOut
+ *
+ * Who is signed in, for the menus, and the token their changes must carry in an
+ * `X-CSRF-Token` header.
+ */
+export type SessionOut = {
+    /**
+     * Account Id
+     */
+    account_id: number;
+    /**
+     * Display Name
+     */
+    display_name: string;
+    /**
+     * Is Admin
+     */
+    is_admin: boolean;
+    /**
+     * Email Confirmed
+     */
+    email_confirmed: boolean;
+    /**
+     * Is Suspended
+     */
+    is_suspended: boolean;
+    /**
+     * Csrf Token
+     */
+    csrf_token: string;
+};
+
+/**
+ * SignInIn
+ */
+export type SignInIn = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Password
+     */
+    password: string;
+};
+
+/**
+ * SignUpIn
+ */
+export type SignUpIn = {
+    /**
+     * Password
+     */
+    password: string;
+    /**
+     * Password Again
+     */
+    password_again: string;
+    /**
+     * Token
+     */
+    token: string;
+    /**
+     * Display Name
+     */
+    display_name: string;
+    /**
+     * Email
+     */
+    email: string;
 };
 
 /**
@@ -89,6 +1627,647 @@ export type VersionOut = {
      */
     commit: string;
 };
+
+/**
+ * WatchesOut
+ */
+export type WatchesOut = {
+    /**
+     * Lots
+     */
+    lots: Array<LotCardOut>;
+};
+
+export type DeleteAccountData = {
+    body: DeleteAccountIn;
+    path?: never;
+    query?: never;
+    url: '/api/account/delete';
+};
+
+export type DeleteAccountErrors = {
+    /**
+     * Response 4Xx Delete Account
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type DeleteAccountError = DeleteAccountErrors[keyof DeleteAccountErrors];
+
+export type DeleteAccountResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteAccountResponse = DeleteAccountResponses[keyof DeleteAccountResponses];
+
+export type FindAccountsData = {
+    body: AccountSearchIn;
+    path?: never;
+    query?: never;
+    url: '/api/admin/accounts/search';
+};
+
+export type FindAccountsErrors = {
+    /**
+     * Response 4Xx Find Accounts
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type FindAccountsError = FindAccountsErrors[keyof FindAccountsErrors];
+
+export type FindAccountsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminAccountsOut;
+};
+
+export type FindAccountsResponse = FindAccountsResponses[keyof FindAccountsResponses];
+
+export type SuspendAccountData = {
+    body: ReasonIn;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/admin/accounts/{account_id}/suspend';
+};
+
+export type SuspendAccountErrors = {
+    /**
+     * Response 4Xx Suspend Account
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type SuspendAccountError = SuspendAccountErrors[keyof SuspendAccountErrors];
+
+export type SuspendAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminAccountOut;
+};
+
+export type SuspendAccountResponse = SuspendAccountResponses[keyof SuspendAccountResponses];
+
+export type RestoreAccountData = {
+    body: ReasonIn;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/admin/accounts/{account_id}/restore';
+};
+
+export type RestoreAccountErrors = {
+    /**
+     * Response 4Xx Restore Account
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type RestoreAccountError = RestoreAccountErrors[keyof RestoreAccountErrors];
+
+export type RestoreAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminAccountOut;
+};
+
+export type RestoreAccountResponse = RestoreAccountResponses[keyof RestoreAccountResponses];
+
+export type InviteData = {
+    body: InviteIn;
+    path?: never;
+    query?: never;
+    url: '/api/admin/invites';
+};
+
+export type InviteErrors = {
+    /**
+     * Response 4Xx Invite
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type InviteError = InviteErrors[keyof InviteErrors];
+
+export type InviteResponses = {
+    /**
+     * Successful Response
+     */
+    201: InviteOut;
+};
+
+export type InviteResponse = InviteResponses[keyof InviteResponses];
+
+export type FindListingsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Search
+         */
+        search?: string;
+        /**
+         * Page
+         */
+        page?: number;
+    };
+    url: '/api/admin/listings';
+};
+
+export type FindListingsErrors = {
+    /**
+     * Response 4Xx Find Listings
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type FindListingsError = FindListingsErrors[keyof FindListingsErrors];
+
+export type FindListingsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminListingsOut;
+};
+
+export type FindListingsResponse = FindListingsResponses[keyof FindListingsResponses];
+
+export type RemoveListingData = {
+    body: ReasonIn;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/admin/listings/{listing_id}/remove';
+};
+
+export type RemoveListingErrors = {
+    /**
+     * Response 4Xx Remove Listing
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type RemoveListingError = RemoveListingErrors[keyof RemoveListingErrors];
+
+export type RemoveListingResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminListingOut;
+};
+
+export type RemoveListingResponse = RemoveListingResponses[keyof RemoveListingResponses];
+
+export type ReadAdminLogData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+    };
+    url: '/api/admin/log';
+};
+
+export type ReadAdminLogErrors = {
+    /**
+     * Response 4Xx Read Admin Log
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadAdminLogError = ReadAdminLogErrors[keyof ReadAdminLogErrors];
+
+export type ReadAdminLogResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminLogOut;
+};
+
+export type ReadAdminLogResponse = ReadAdminLogResponses[keyof ReadAdminLogResponses];
+
+export type ReadRatingsOfAccountData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+    };
+    url: '/api/admin/accounts/{account_id}/ratings';
+};
+
+export type ReadRatingsOfAccountErrors = {
+    /**
+     * Response 4Xx Read Ratings Of Account
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadRatingsOfAccountError = ReadRatingsOfAccountErrors[keyof ReadRatingsOfAccountErrors];
+
+export type ReadRatingsOfAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminRatingsOut;
+};
+
+export type ReadRatingsOfAccountResponse = ReadRatingsOfAccountResponses[keyof ReadRatingsOfAccountResponses];
+
+export type RemoveRatingData = {
+    body: ReasonIn;
+    path: {
+        /**
+         * Rating Id
+         */
+        rating_id: number;
+    };
+    query?: never;
+    url: '/api/admin/ratings/{rating_id}/remove';
+};
+
+export type RemoveRatingErrors = {
+    /**
+     * Response 4Xx Remove Rating
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type RemoveRatingError = RemoveRatingErrors[keyof RemoveRatingErrors];
+
+export type RemoveRatingResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveRatingResponse = RemoveRatingResponses[keyof RemoveRatingResponses];
+
+export type SignInData = {
+    body: SignInIn;
+    path?: never;
+    query?: never;
+    url: '/api/auth/sign-in';
+};
+
+export type SignInErrors = {
+    /**
+     * Response 4Xx Sign In
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type SignInError = SignInErrors[keyof SignInErrors];
+
+export type SignInResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SignInResponse = SignInResponses[keyof SignInResponses];
+
+export type SignOutData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/sign-out';
+};
+
+export type SignOutErrors = {
+    /**
+     * Response 4Xx Sign Out
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type SignOutError = SignOutErrors[keyof SignOutErrors];
+
+export type SignOutResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
+
+export type ReadBidLogData = {
+    body?: never;
+    path: {
+        /**
+         * Auction Id
+         */
+        auction_id: number;
+    };
+    query?: {
+        /**
+         * Before
+         */
+        before?: number | null;
+    };
+    url: '/api/auctions/{auction_id}/log';
+};
+
+export type ReadBidLogErrors = {
+    /**
+     * Response 4Xx Read Bid Log
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadBidLogError = ReadBidLogErrors[keyof ReadBidLogErrors];
+
+export type ReadBidLogResponses = {
+    /**
+     * Successful Response
+     */
+    200: BidLogOut;
+};
+
+export type ReadBidLogResponse = ReadBidLogResponses[keyof ReadBidLogResponses];
+
+export type ReadSavedLogData = {
+    body?: never;
+    path: {
+        /**
+         * Auction Id
+         */
+        auction_id: number;
+    };
+    query?: never;
+    url: '/api/auctions/{auction_id}/log/file';
+};
+
+export type ReadSavedLogErrors = {
+    /**
+     * Response 4Xx Read Saved Log
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadSavedLogError = ReadSavedLogErrors[keyof ReadSavedLogErrors];
+
+export type ReadSavedLogResponses = {
+    /**
+     * Successful Response
+     */
+    200: SavedLogOut;
+};
+
+export type ReadSavedLogResponse = ReadSavedLogResponses[keyof ReadSavedLogResponses];
+
+export type PlaceBidData = {
+    body: BidIn;
+    path: {
+        /**
+         * Auction Id
+         */
+        auction_id: number;
+    };
+    query?: never;
+    url: '/api/auctions/{auction_id}/bids';
+};
+
+export type PlaceBidErrors = {
+    /**
+     * Response 4Xx Place Bid
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type PlaceBidError = PlaceBidErrors[keyof PlaceBidErrors];
+
+export type PlaceBidResponses = {
+    /**
+     * Successful Response
+     */
+    201: BidOut;
+};
+
+export type PlaceBidResponse = PlaceBidResponses[keyof PlaceBidResponses];
+
+export type ConfirmEmailData = {
+    body: ConfirmationTokenIn;
+    path?: never;
+    query?: never;
+    url: '/api/email-confirmations/complete';
+};
+
+export type ConfirmEmailErrors = {
+    /**
+     * Response 4Xx Confirm Email
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ConfirmEmailError = ConfirmEmailErrors[keyof ConfirmEmailErrors];
+
+export type ConfirmEmailResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ConfirmEmailResponse = ConfirmEmailResponses[keyof ConfirmEmailResponses];
+
+export type ResendEmailConfirmationData = {
+    body: ConfirmationTokenIn;
+    path?: never;
+    query?: never;
+    url: '/api/email-confirmations/resend';
+};
+
+export type ResendEmailConfirmationErrors = {
+    /**
+     * Response 4Xx Resend Email Confirmation
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ResendEmailConfirmationError = ResendEmailConfirmationErrors[keyof ResendEmailConfirmationErrors];
+
+export type ResendEmailConfirmationResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ResendEmailConfirmationResponse = ResendEmailConfirmationResponses[keyof ResendEmailConfirmationResponses];
+
+export type SendEmailConfirmationData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/email-confirmations';
+};
+
+export type SendEmailConfirmationErrors = {
+    /**
+     * Response 4Xx Send Email Confirmation
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type SendEmailConfirmationError = SendEmailConfirmationErrors[keyof SendEmailConfirmationErrors];
+
+export type SendEmailConfirmationResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SendEmailConfirmationResponse = SendEmailConfirmationResponses[keyof SendEmailConfirmationResponses];
+
+export type ReadEmailSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/email-settings';
+};
+
+export type ReadEmailSettingsErrors = {
+    /**
+     * Response 4Xx Read Email Settings
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadEmailSettingsError = ReadEmailSettingsErrors[keyof ReadEmailSettingsErrors];
+
+export type ReadEmailSettingsResponses = {
+    /**
+     * Successful Response
+     */
+    200: EmailSettingsOut;
+};
+
+export type ReadEmailSettingsResponse = ReadEmailSettingsResponses[keyof ReadEmailSettingsResponses];
+
+export type SaveEmailSettingsData = {
+    body: EmailSettingsIn;
+    path?: never;
+    query?: never;
+    url: '/api/email-settings';
+};
+
+export type SaveEmailSettingsErrors = {
+    /**
+     * Response 4Xx Save Email Settings
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type SaveEmailSettingsError = SaveEmailSettingsErrors[keyof SaveEmailSettingsErrors];
+
+export type SaveEmailSettingsResponses = {
+    /**
+     * Successful Response
+     */
+    200: EmailSettingsOut;
+};
+
+export type SaveEmailSettingsResponse = SaveEmailSettingsResponses[keyof SaveEmailSettingsResponses];
+
+export type ReadFeaturedData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/featured';
+};
+
+export type ReadFeaturedErrors = {
+    /**
+     * Response 4Xx Read Featured
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadFeaturedError = ReadFeaturedErrors[keyof ReadFeaturedErrors];
+
+export type ReadFeaturedResponses = {
+    /**
+     * Successful Response
+     */
+    200: FeaturedOut;
+};
+
+export type ReadFeaturedResponse = ReadFeaturedResponses[keyof ReadFeaturedResponses];
 
 export type ReadHealthData = {
     body?: never;
@@ -102,6 +2281,12 @@ export type ReadHealthErrors = {
      * Service Unavailable
      */
     503: HealthOut;
+    /**
+     * Response 4Xx Read Health
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
 };
 
 export type ReadHealthError = ReadHealthErrors[keyof ReadHealthErrors];
@@ -127,6 +2312,12 @@ export type ReadWorkerHealthErrors = {
      * Service Unavailable
      */
     503: HealthOut;
+    /**
+     * Response 4Xx Read Worker Health
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
 };
 
 export type ReadWorkerHealthError = ReadWorkerHealthErrors[keyof ReadWorkerHealthErrors];
@@ -147,6 +2338,17 @@ export type ReadVersionData = {
     url: '/version';
 };
 
+export type ReadVersionErrors = {
+    /**
+     * Response 4Xx Read Version
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadVersionError = ReadVersionErrors[keyof ReadVersionErrors];
+
 export type ReadVersionResponses = {
     /**
      * Successful Response
@@ -155,6 +2357,508 @@ export type ReadVersionResponses = {
 };
 
 export type ReadVersionResponse = ReadVersionResponses[keyof ReadVersionResponses];
+
+export type StartDraftData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/listing-drafts';
+};
+
+export type StartDraftErrors = {
+    /**
+     * Response 4Xx Start Draft
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type StartDraftError = StartDraftErrors[keyof StartDraftErrors];
+
+export type StartDraftResponses = {
+    /**
+     * Successful Response
+     */
+    200: DraftOut;
+};
+
+export type StartDraftResponse = StartDraftResponses[keyof StartDraftResponses];
+
+export type ReadDraftData = {
+    body?: never;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listing-drafts/{listing_id}';
+};
+
+export type ReadDraftErrors = {
+    /**
+     * Response 4Xx Read Draft
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadDraftError = ReadDraftErrors[keyof ReadDraftErrors];
+
+export type ReadDraftResponses = {
+    /**
+     * Successful Response
+     */
+    200: DraftOut;
+};
+
+export type ReadDraftResponse = ReadDraftResponses[keyof ReadDraftResponses];
+
+export type SaveDraftData = {
+    body: DraftIn;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listing-drafts/{listing_id}';
+};
+
+export type SaveDraftErrors = {
+    /**
+     * Response 4Xx Save Draft
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type SaveDraftError = SaveDraftErrors[keyof SaveDraftErrors];
+
+export type SaveDraftResponses = {
+    /**
+     * Successful Response
+     */
+    200: DraftOut;
+};
+
+export type SaveDraftResponse = SaveDraftResponses[keyof SaveDraftResponses];
+
+export type PreviewDraftData = {
+    body?: never;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listing-drafts/{listing_id}/preview';
+};
+
+export type PreviewDraftErrors = {
+    /**
+     * Response 4Xx Preview Draft
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type PreviewDraftError = PreviewDraftErrors[keyof PreviewDraftErrors];
+
+export type PreviewDraftResponses = {
+    /**
+     * Successful Response
+     */
+    200: DraftOut;
+};
+
+export type PreviewDraftResponse = PreviewDraftResponses[keyof PreviewDraftResponses];
+
+export type PublishDraftData = {
+    body?: never;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listing-drafts/{listing_id}/publish';
+};
+
+export type PublishDraftErrors = {
+    /**
+     * Response 4Xx Publish Draft
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type PublishDraftError = PublishDraftErrors[keyof PublishDraftErrors];
+
+export type PublishDraftResponses = {
+    /**
+     * Successful Response
+     */
+    200: PublishedOut;
+};
+
+export type PublishDraftResponse = PublishDraftResponses[keyof PublishDraftResponses];
+
+export type ReadPhotosData = {
+    body?: never;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listings/{listing_id}/photos';
+};
+
+export type ReadPhotosErrors = {
+    /**
+     * Response 4Xx Read Photos
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadPhotosError = ReadPhotosErrors[keyof ReadPhotosErrors];
+
+export type ReadPhotosResponses = {
+    /**
+     * Successful Response
+     */
+    200: PhotosOut;
+};
+
+export type ReadPhotosResponse = ReadPhotosResponses[keyof ReadPhotosResponses];
+
+export type AddPhotoData = {
+    body: PhotoIn;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listings/{listing_id}/photos';
+};
+
+export type AddPhotoErrors = {
+    /**
+     * Response 4Xx Add Photo
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type AddPhotoError = AddPhotoErrors[keyof AddPhotoErrors];
+
+export type AddPhotoResponses = {
+    /**
+     * Successful Response
+     */
+    201: PhotoUploadOut;
+};
+
+export type AddPhotoResponse = AddPhotoResponses[keyof AddPhotoResponses];
+
+export type FinishPhotoData = {
+    body?: never;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+        /**
+         * Photo Id
+         */
+        photo_id: number;
+    };
+    query?: never;
+    url: '/api/listings/{listing_id}/photos/{photo_id}/uploaded';
+};
+
+export type FinishPhotoErrors = {
+    /**
+     * Response 4Xx Finish Photo
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type FinishPhotoError = FinishPhotoErrors[keyof FinishPhotoErrors];
+
+export type FinishPhotoResponses = {
+    /**
+     * Successful Response
+     */
+    200: PhotoOut;
+};
+
+export type FinishPhotoResponse = FinishPhotoResponses[keyof FinishPhotoResponses];
+
+export type RemovePhotoData = {
+    body?: never;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+        /**
+         * Photo Id
+         */
+        photo_id: number;
+    };
+    query?: never;
+    url: '/api/listings/{listing_id}/photos/{photo_id}';
+};
+
+export type RemovePhotoErrors = {
+    /**
+     * Response 4Xx Remove Photo
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type RemovePhotoError = RemovePhotoErrors[keyof RemovePhotoErrors];
+
+export type RemovePhotoResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemovePhotoResponse = RemovePhotoResponses[keyof RemovePhotoResponses];
+
+export type ReadListingData = {
+    body?: never;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listings/{listing_id}';
+};
+
+export type ReadListingErrors = {
+    /**
+     * Response 4Xx Read Listing
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadListingError = ReadListingErrors[keyof ReadListingErrors];
+
+export type ReadListingResponses = {
+    /**
+     * Successful Response
+     */
+    200: ListingOut;
+};
+
+export type ReadListingResponse = ReadListingResponses[keyof ReadListingResponses];
+
+export type SaveListingData = {
+    body: ListingIn;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listings/{listing_id}';
+};
+
+export type SaveListingErrors = {
+    /**
+     * Response 4Xx Save Listing
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type SaveListingError = SaveListingErrors[keyof SaveListingErrors];
+
+export type SaveListingResponses = {
+    /**
+     * Successful Response
+     */
+    200: ListingOut;
+};
+
+export type SaveListingResponse = SaveListingResponses[keyof SaveListingResponses];
+
+export type CancelListingData = {
+    body?: never;
+    path: {
+        /**
+         * Listing Id
+         */
+        listing_id: number;
+    };
+    query?: never;
+    url: '/api/listings/{listing_id}/cancel';
+};
+
+export type CancelListingErrors = {
+    /**
+     * Response 4Xx Cancel Listing
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type CancelListingError = CancelListingErrors[keyof CancelListingErrors];
+
+export type CancelListingResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type CancelListingResponse = CancelListingResponses[keyof CancelListingResponses];
+
+export type MakeLiveTicketData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/live-tickets';
+};
+
+export type MakeLiveTicketErrors = {
+    /**
+     * Response 4Xx Make Live Ticket
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type MakeLiveTicketError = MakeLiveTicketErrors[keyof MakeLiveTicketErrors];
+
+export type MakeLiveTicketResponses = {
+    /**
+     * Successful Response
+     */
+    201: LiveTicketOut;
+};
+
+export type MakeLiveTicketResponse = MakeLiveTicketResponses[keyof MakeLiveTicketResponses];
+
+export type ReadLotsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Show
+         */
+        show?: 'live' | 'ending_soon' | 'scheduled' | 'closed';
+        /**
+         * Sort
+         */
+        sort?: 'ending_soon' | 'newest' | 'most_bids' | 'lowest_price' | 'highest_price';
+        /**
+         * Category
+         */
+        category?: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+        /**
+         * Lowest Price Cents
+         */
+        lowest_price_cents?: number | null;
+        /**
+         * Highest Price Cents
+         */
+        highest_price_cents?: number | null;
+        /**
+         * Search
+         */
+        search?: string;
+        /**
+         * Page
+         */
+        page?: number;
+    };
+    url: '/api/lots';
+};
+
+export type ReadLotsErrors = {
+    /**
+     * Response 4Xx Read Lots
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadLotsError = ReadLotsErrors[keyof ReadLotsErrors];
+
+export type ReadLotsResponses = {
+    /**
+     * Successful Response
+     */
+    200: LotsOut;
+};
+
+export type ReadLotsResponse = ReadLotsResponses[keyof ReadLotsResponses];
+
+export type ReadLotData = {
+    body?: never;
+    path: {
+        /**
+         * Lot Number
+         */
+        lot_number: number;
+    };
+    query?: never;
+    url: '/api/lots/{lot_number}';
+};
+
+export type ReadLotErrors = {
+    /**
+     * Response 4Xx Read Lot
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadLotError = ReadLotErrors[keyof ReadLotErrors];
+
+export type ReadLotResponses = {
+    /**
+     * Successful Response
+     */
+    200: LotOut;
+};
+
+export type ReadLotResponse = ReadLotResponses[keyof ReadLotResponses];
 
 export type ReadMeData = {
     body?: never;
@@ -169,9 +2873,11 @@ export type ReadMeErrors = {
      */
     401: ErrorOut;
     /**
-     * Validation Error
+     * Response 4Xx Read Me
+     *
+     * Refused
      */
-    422: HttpValidationError;
+    '4XX': ErrorOut | FieldErrorsOut;
 };
 
 export type ReadMeError = ReadMeErrors[keyof ReadMeErrors];
@@ -184,3 +2890,535 @@ export type ReadMeResponses = {
 };
 
 export type ReadMeResponse = ReadMeResponses[keyof ReadMeResponses];
+
+export type ReadMyBidsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/my-bids';
+};
+
+export type ReadMyBidsErrors = {
+    /**
+     * Response 4Xx Read My Bids
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadMyBidsError = ReadMyBidsErrors[keyof ReadMyBidsErrors];
+
+export type ReadMyBidsResponses = {
+    /**
+     * Successful Response
+     */
+    200: MyBidsOut;
+};
+
+export type ReadMyBidsResponse = ReadMyBidsResponses[keyof ReadMyBidsResponses];
+
+export type ReadMyListingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/my-listings';
+};
+
+export type ReadMyListingsErrors = {
+    /**
+     * Response 4Xx Read My Listings
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadMyListingsError = ReadMyListingsErrors[keyof ReadMyListingsErrors];
+
+export type ReadMyListingsResponses = {
+    /**
+     * Successful Response
+     */
+    200: MyListingsOut;
+};
+
+export type ReadMyListingsResponse = ReadMyListingsResponses[keyof ReadMyListingsResponses];
+
+export type ReadOrderData = {
+    body?: never;
+    path: {
+        /**
+         * Order Id
+         */
+        order_id: number;
+    };
+    query?: never;
+    url: '/api/orders/{order_id}';
+};
+
+export type ReadOrderErrors = {
+    /**
+     * Response 4Xx Read Order
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadOrderError = ReadOrderErrors[keyof ReadOrderErrors];
+
+export type ReadOrderResponses = {
+    /**
+     * Response Read Order
+     *
+     * Successful Response
+     */
+    200: ({
+        role: 'buyer';
+    } & BuyerOrderOut) | ({
+        role: 'seller';
+    } & SellerOrderOut);
+};
+
+export type ReadOrderResponse = ReadOrderResponses[keyof ReadOrderResponses];
+
+export type AskForPasswordResetData = {
+    body: PasswordResetIn;
+    path?: never;
+    query?: never;
+    url: '/api/password-resets';
+};
+
+export type AskForPasswordResetErrors = {
+    /**
+     * Response 4Xx Ask For Password Reset
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type AskForPasswordResetError = AskForPasswordResetErrors[keyof AskForPasswordResetErrors];
+
+export type AskForPasswordResetResponses = {
+    /**
+     * Successful Response
+     */
+    200: PasswordResetOut;
+};
+
+export type AskForPasswordResetResponse = AskForPasswordResetResponses[keyof AskForPasswordResetResponses];
+
+export type CompletePasswordResetData = {
+    body: NewPasswordWithTokenIn;
+    path?: never;
+    query?: never;
+    url: '/api/password-resets/complete';
+};
+
+export type CompletePasswordResetErrors = {
+    /**
+     * Response 4Xx Complete Password Reset
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type CompletePasswordResetError = CompletePasswordResetErrors[keyof CompletePasswordResetErrors];
+
+export type CompletePasswordResetResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type CompletePasswordResetResponse = CompletePasswordResetResponses[keyof CompletePasswordResetResponses];
+
+export type StartPaymentData = {
+    body?: never;
+    path: {
+        /**
+         * Order Id
+         */
+        order_id: number;
+    };
+    query?: never;
+    url: '/api/orders/{order_id}/payment';
+};
+
+export type StartPaymentErrors = {
+    /**
+     * Response 4Xx Start Payment
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type StartPaymentError = StartPaymentErrors[keyof StartPaymentErrors];
+
+export type StartPaymentResponses = {
+    /**
+     * Successful Response
+     */
+    200: CheckoutOut;
+};
+
+export type StartPaymentResponse = StartPaymentResponses[keyof StartPaymentResponses];
+
+export type CheckPaymentData = {
+    body?: never;
+    path: {
+        /**
+         * Order Id
+         */
+        order_id: number;
+    };
+    query?: never;
+    url: '/api/orders/{order_id}/payment/check';
+};
+
+export type CheckPaymentErrors = {
+    /**
+     * Response 4Xx Check Payment
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type CheckPaymentError = CheckPaymentErrors[keyof CheckPaymentErrors];
+
+export type CheckPaymentResponses = {
+    /**
+     * Successful Response
+     */
+    200: PaymentOut;
+};
+
+export type CheckPaymentResponse = CheckPaymentResponses[keyof CheckPaymentResponses];
+
+export type ReadProfileData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/profiles/{account_id}';
+};
+
+export type ReadProfileErrors = {
+    /**
+     * Response 4Xx Read Profile
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadProfileError = ReadProfileErrors[keyof ReadProfileErrors];
+
+export type ReadProfileResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProfileOut;
+};
+
+export type ReadProfileResponse = ReadProfileResponses[keyof ReadProfileResponses];
+
+export type RateData = {
+    body: RatingIn;
+    path: {
+        /**
+         * Order Id
+         */
+        order_id: number;
+    };
+    query?: never;
+    url: '/api/orders/{order_id}/rating';
+};
+
+export type RateErrors = {
+    /**
+     * Response 4Xx Rate
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type RateError = RateErrors[keyof RateErrors];
+
+export type RateResponses = {
+    /**
+     * Successful Response
+     */
+    201: RatingOut;
+};
+
+export type RateResponse = RateResponses[keyof RateResponses];
+
+export type ReadReceiptData = {
+    body?: never;
+    path: {
+        /**
+         * Code
+         */
+        code: string;
+    };
+    query?: never;
+    url: '/api/receipts/{code}';
+};
+
+export type ReadReceiptErrors = {
+    /**
+     * Response 4Xx Read Receipt
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadReceiptError = ReadReceiptErrors[keyof ReadReceiptErrors];
+
+export type ReadReceiptResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReceiptOut;
+};
+
+export type ReadReceiptResponse = ReadReceiptResponses[keyof ReadReceiptResponses];
+
+export type ReadSavedReceiptsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/receipts';
+};
+
+export type ReadSavedReceiptsErrors = {
+    /**
+     * Response 4Xx Read Saved Receipts
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadSavedReceiptsError = ReadSavedReceiptsErrors[keyof ReadSavedReceiptsErrors];
+
+export type ReadSavedReceiptsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SavedReceiptsOut;
+};
+
+export type ReadSavedReceiptsResponse = ReadSavedReceiptsResponses[keyof ReadSavedReceiptsResponses];
+
+export type ReadSessionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/session';
+};
+
+export type ReadSessionErrors = {
+    /**
+     * Response 4Xx Read Session
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadSessionError = ReadSessionErrors[keyof ReadSessionErrors];
+
+export type ReadSessionResponses = {
+    /**
+     * Successful Response
+     */
+    200: SessionOut;
+};
+
+export type ReadSessionResponse = ReadSessionResponses[keyof ReadSessionResponses];
+
+export type CheckInviteData = {
+    body: InviteTokenIn;
+    path?: never;
+    query?: never;
+    url: '/api/sign-up/check';
+};
+
+export type CheckInviteErrors = {
+    /**
+     * Response 4Xx Check Invite
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type CheckInviteError = CheckInviteErrors[keyof CheckInviteErrors];
+
+export type CheckInviteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type CheckInviteResponse = CheckInviteResponses[keyof CheckInviteResponses];
+
+export type SignUpData = {
+    body: SignUpIn;
+    path?: never;
+    query?: never;
+    url: '/api/sign-up';
+};
+
+export type SignUpErrors = {
+    /**
+     * Response 4Xx Sign Up
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type SignUpError = SignUpErrors[keyof SignUpErrors];
+
+export type SignUpResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SignUpResponse = SignUpResponses[keyof SignUpResponses];
+
+export type ReceiveStripeEventData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/stripe/webhook';
+};
+
+export type ReceiveStripeEventErrors = {
+    /**
+     * Response 4Xx Receive Stripe Event
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReceiveStripeEventError = ReceiveStripeEventErrors[keyof ReceiveStripeEventErrors];
+
+export type ReceiveStripeEventResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReceiveStripeEventResponse = ReceiveStripeEventResponses[keyof ReceiveStripeEventResponses];
+
+export type ReadWatchesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/watches';
+};
+
+export type ReadWatchesErrors = {
+    /**
+     * Response 4Xx Read Watches
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadWatchesError = ReadWatchesErrors[keyof ReadWatchesErrors];
+
+export type ReadWatchesResponses = {
+    /**
+     * Successful Response
+     */
+    200: WatchesOut;
+};
+
+export type ReadWatchesResponse = ReadWatchesResponses[keyof ReadWatchesResponses];
+
+export type StopWatchingData = {
+    body?: never;
+    path: {
+        /**
+         * Auction Id
+         */
+        auction_id: number;
+    };
+    query?: never;
+    url: '/api/auctions/{auction_id}/watch';
+};
+
+export type StopWatchingErrors = {
+    /**
+     * Response 4Xx Stop Watching
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type StopWatchingError = StopWatchingErrors[keyof StopWatchingErrors];
+
+export type StopWatchingResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type StopWatchingResponse = StopWatchingResponses[keyof StopWatchingResponses];
+
+export type WatchData = {
+    body?: never;
+    path: {
+        /**
+         * Auction Id
+         */
+        auction_id: number;
+    };
+    query?: never;
+    url: '/api/auctions/{auction_id}/watch';
+};
+
+export type WatchErrors = {
+    /**
+     * Response 4Xx Watch
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type WatchError = WatchErrors[keyof WatchErrors];
+
+export type WatchResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type WatchResponse = WatchResponses[keyof WatchResponses];

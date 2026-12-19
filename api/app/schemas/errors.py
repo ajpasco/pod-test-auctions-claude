@@ -6,3 +6,9 @@ class ErrorOut(BaseModel):
 
     code: str
     message: str
+
+
+class FieldErrorsOut(ErrorOut):
+    """An error about what was typed: each wrong field's name, and the message beside it."""
+
+    fields: dict[str, str]
