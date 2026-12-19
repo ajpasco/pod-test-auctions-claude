@@ -12,3 +12,5 @@ Found by: .pod/reports/STR-0-review-20261219T180904Z.md, finding 1
 Fix: move the page's styles into a component and remove the `app/` exception. The founder decides whether the test and generator exceptions go into the rules file or are removed.
 
 Also, from .pod/reports/STR-3-review-20261219T204008Z.md, finding 1: `web/app/(account)/sign-in/page.module.css` is a second stylesheet in `web/app/`. Move its styles in the same fix.
+
+Also, from .pod/reports/STR-7-review-20261219T224818Z.md, finding 5: `web/app/(account)/join/page.tsx:13` imports the sign-in page's stylesheet, where rule 1 puts shared code in `components/`. Move it in the same fix.

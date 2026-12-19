@@ -83,6 +83,23 @@ class NameTaken(AccountsError):
     field = "display_name"
 
 
+class EmailTaken(AccountsError):
+    """Another account has the email. Only someone with an invite is told."""
+
+    status = 409
+    code = "email_taken"
+    message = "That email already has an account. Sign in instead."
+    field = "email"
+
+
+class InviteExpired(AccountsError):
+    """The link's token matches no invite that can be used: it was used, expired or made up."""
+
+    status = 410
+    code = "invite_expired"
+    message = "This invite link has been used or has expired. Ask for a new one."
+
+
 class HasAccount(AccountsError):
     """The person to invite has joined already."""
 

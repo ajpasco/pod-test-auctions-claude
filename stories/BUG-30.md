@@ -11,3 +11,5 @@ Found by: .pod/reports/STR-6-review-20261219T220945Z.md, finding 1
 - One `@` allows only one recipient. The loose pattern is older than STR-6.
 
 Fix: refuse angle brackets and other characters an address cannot hold.
+
+Also, from .pod/reports/STR-7-review-20261219T224818Z.md, finding 4: sign-up (STR-7) uses the same pattern, so such an address gets past the taken-email check too. The same fix covers it.
