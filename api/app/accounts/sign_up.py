@@ -4,9 +4,10 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.accounts import passwords, sessions
+from app.accounts import email_confirmation, passwords, sessions
 from app.accounts.errors import EmailTaken, InviteExpired, NameTaken
 from app.db.models import Invite, User
+from app.jobs import Job
 
 
 async def check_invite(db: AsyncSession, token: str) -> None:
@@ -17,8 +18,9 @@ async def check_invite(db: AsyncSession, token: str) -> None:
 
 async def sign_up(
     db: AsyncSession, token: str, display_name: str, email: str, password: str
-) -> str:
-    """Uses the invite to make an account. Returns the token of its first session."""
+) -> tuple[str, Job]:
+    """Uses the invite to make an account. Returns the token of its first session, and the job that
+    emails the link to confirm its address."""
     # Before the password's slow hash, and before saying whether anyone has the name or email.
     await check_invite(db, token)
     await _refuse_taken(db, display_name, email)
@@ -42,8 +44,9 @@ async def sign_up(
     invite.used_at = func.clock_timestamp()
     invite.new_user_id = user.id
     invite.email = None
-    # This commits the account, the used invite and the session together.
-    return await sessions.start(db, user.id)
+    job = await email_confirmation.add_link(db, user.id)
+    # This commits the account, the used invite, the email and the session together.
+    return await sessions.start(db, user.id), job
 
 
 def _open_invite(token: str) -> Select[Invite]:

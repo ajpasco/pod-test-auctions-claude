@@ -100,6 +100,22 @@ class InviteExpired(AccountsError):
     message = "This invite link has been used or has expired. Ask for a new one."
 
 
+class ConfirmationExpired(AccountsError):
+    """The link's token matches no confirmation that can be used: it was used, expired or made up."""
+
+    status = 410
+    code = "confirmation_expired"
+    message = "This confirmation link has been used or has expired."
+
+
+class TooManyConfirmations(AccountsError):
+    """One account has asked for an hour's worth of confirmation emails."""
+
+    status = 429
+    code = "too_many_confirmations"
+    message = "You've asked for 5 links in an hour. Try again later."
+
+
 class HasAccount(AccountsError):
     """The person to invite has joined already."""
 
