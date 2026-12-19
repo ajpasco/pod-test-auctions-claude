@@ -19,7 +19,10 @@ install_tools() {
             env UV_UNMANAGED_INSTALL="$tools/uv" sh
         PATH=$tools/uv:$PATH
     fi
-    if ! right_node; then install_node; fi
+    if ! right_node; then
+        install_node
+        PATH=$tools/node/bin:$PATH
+    fi
     hash -r
 }
 
