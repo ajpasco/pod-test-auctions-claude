@@ -120,7 +120,7 @@ test('an invited person creates an account and is signed in', async ({ page, con
   await checkScreens(page)
 
   await send(page, good)
-  await expect(page).toHaveURL('/')
+  await expect(page).toHaveURL('/check-email')
   await expect(profileMenu(page)).toHaveAccessibleName('Profile menu, Marcus Oyelaran')
 
   // The link is used, whoever opens it next.
@@ -155,7 +155,7 @@ test('each field shows its message and the others keep their text', async ({ pag
 
   // None of that used the invite up.
   await send(page, good)
-  await expect(page).toHaveURL('/')
+  await expect(page).toHaveURL('/check-email')
   expect(accounts()).toBe(before + 1)
 })
 
