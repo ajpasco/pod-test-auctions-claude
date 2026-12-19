@@ -1,0 +1,33 @@
+.message {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-block: 16px;
+  padding: 12px 16px;
+  border-radius: var(--radius-small);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plain {
+  background: var(--soft);
+}
+
+.good {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.warning {
+  background: var(--orange-bg);
+  color: var(--orange);
+}
+
+.bad {
+  background: var(--red-bg);
+  color: var(--red);
+}

@@ -1,0 +1,12 @@
+.time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hot {
+  color: var(--red);
+}
+
+.hotOnNight {
+  color: var(--red-on-night);
+}

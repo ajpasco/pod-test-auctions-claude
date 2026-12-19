@@ -1,0 +1,60 @@
+'use client'
+
+import { type ReactNode, type SyntheticEvent, useId, useLayoutEffect, useRef } from 'react'
+import { IconButton } from '@/components/button/icon-button'
+import styles from './dialog.module.css'
+import { holdFocus } from './hold-focus'
+
+interface Props {
+  /** Its name, shown at the top. A lot's dialog shows its own heading instead. */
+  title: string
+  /** Small is at most 472 pixels wide, a lot 970. */
+  size?: 'small' | 'lot'
+  /** Asked for with Escape or the close button. Stop rendering the dialog to close it. */
+  onClose: () => void
+  children: ReactNode
+}
+
+/** A dialog over the page, open for as long as it is rendered. Focus returns when it goes. */
+export function Dialog({ title, size = 'small', onClose, children }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+
+  // A layout effect, because focus returns only if the dialog closes while still on the page.
+  useLayoutEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+
+  function cancel(event: SyntheticEvent) {
+    // A file field inside the dialog sends this event too, when no file is chosen.
+    if (event.target !== event.currentTarget) return
+    event.preventDefault()
+    onClose()
+  }
+
+  function closed({ currentTarget }: SyntheticEvent<HTMLDialogElement>) {
+    // The browser closed it without asking, as a second Escape can.
+    if (currentTarget.isConnected && !currentTarget.open) onClose()
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className={`${styles.dialog} ${styles[size]}`}
+      aria-labelledby={titleId}
+      onCancel={cancel}
+      onClose={closed}
+      onKeyDown={holdFocus}
+    >
+      <div className={styles.close}>
+        <IconButton icon="x" label="Close" onClick={onClose} />
+      </div>
+      <h2 id={titleId} className={styles.title} hidden={size === 'lot'}>
+        {title}
+      </h2>
+      <div className={styles.content}>{children}</div>
+    </dialog>
+  )
+}

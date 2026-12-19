@@ -1,0 +1,38 @@
+// Every price, time and time left is written here, as REQ-13 says.
+
+const dollars = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  trailingZeroDisplay: 'stripIfInteger',
+})
+
+/** Cents as dollars: $1,234.50, and $129,500 when there are no cents. */
+export function formatPrice(cents: number) {
+  return dollars.format(cents / 100)
+}
+
+/** A time like Dec 20, 7:05 PM EST. The zone is this device's own unless one is named. */
+export function formatTime(time: string, timeZone?: string) {
+  const text = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+    timeZone,
+  }).format(new Date(time))
+  // Some engines put a narrow space before AM and PM.
+  return text.replaceAll('\u202f', ' ')
+}
+
+/** Whole seconds as 2d 4h, 3h 20m, 12m 30s or 45s. */
+export function formatTimeLeft(seconds: number) {
+  if (seconds <= 0) return '0s'
+  const days = Math.floor(seconds / 86_400)
+  const hours = Math.floor(seconds / 3600) % 24
+  const minutes = Math.floor(seconds / 60) % 60
+  if (days > 0) return `${days}d ${hours}h`
+  if (hours > 0) return `${hours}h ${minutes}m`
+  if (minutes > 0) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
+  return `${seconds}s`
+}
