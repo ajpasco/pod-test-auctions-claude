@@ -69,6 +69,12 @@ A story that only wants rows another feature makes seeds them itself and does no
 
 > Yes, that looks right. Four at once.
 
+2026-12-20, at the batch 2 stop, asked whether to keep the limit STR-8 added, 5 new confirmation links an hour for each account:
+
+> Keep the limit, as you recommend.
+
+REQ-1 AC3 now names it.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -177,7 +183,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 - AC1: Only someone with an unused invite link can sign up. A link works once and expires after 7 days. A used or expired link shows "This invite link has been used or has expired. Ask for a new one."
 - AC2: The sign-up fields follow the table below. Each shows its message beside the field when it is empty or wrong.
-- AC3: An account cannot bid or sell until its email is confirmed. Until then the app shows "Confirm your email to bid or sell." with a **Send again** button. The confirmation link works once, for 24 hours. A used or expired link shows "This confirmation link has been used or has expired." with **Send again**, which emails a new link.
+- AC3: An account cannot bid or sell until its email is confirmed. Until then the app shows "Confirm your email to bid or sell." with a **Send again** button. The confirmation link works once, for 24 hours. A used or expired link shows "This confirmation link has been used or has expired." with **Send again**, which emails a new link. Each account gets at most 5 new links an hour. Past that, **Send again** on a signed-in account shows "You've asked for 5 links in an hour. Try again later."
 - AC4: A forgotten password can be reset with an emailed link that works for 1 hour and once. Asking for a link shows the same message whether or not the email has an account: "If that email has an account, a reset link is on its way." A used or expired link shows "This link has expired" with a button to ask for a new one.
 - AC5: After 5 wrong passwords in 15 minutes, sign-in for that email pauses for 15 minutes: "Too many tries. Sign in again in 15 minutes, or reset your password." A completed password reset ends the pause.
 - AC6: A wrong email or password shows "That email and password don't match." without saying which is wrong.
