@@ -2,6 +2,7 @@
 
 Severity: critical
 Category: security
+Status: fixed
 
 Found by: .pod/reports/selling-batch-review-20261220T053425Z.md, finding 1; .pod/reports/STR-5-review-20261220T023431Z.md, finding 1; measured in .pod/reports/STR-5-qa-20261220T023835Z.md
 
@@ -51,3 +52,5 @@ QA's second run hit its 120 minute limit and wrote no report (.pod/reports/BUG-7
 - Judge for yourself whether that data can be used, and say so in the report. Repeat only what you need.
 - Keep all new timing runs under 50 minutes together, and start writing the report by minute 80.
 - With about 60 comparisons, a few will fall outside their 95% range by chance. Re-test any that does in a fresh run before calling it a leak, and give both results.
+
+Fixed by the pull request from `story/BUG-72`. QA met the finish line on one computer, with 50,000 finished jobs (.pod/reports/BUG-72-qa-20261220T105036Z.md). No real network was tested.
