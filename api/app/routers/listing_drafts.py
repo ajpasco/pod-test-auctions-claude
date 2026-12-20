@@ -44,14 +44,22 @@ async def read_draft(listing_id: Id, db: DbSession, user: CurrentUser) -> DraftO
 
 
 @router.put("/{listing_id}", dependencies=[Depends(csrf_check)])
-async def save_draft(listing_id: Id, draft: DraftIn) -> DraftOut:
-    raise NotAvailable
+async def save_draft(
+    listing_id: Id, draft: DraftIn, db: DbSession, user: CurrentUser
+) -> DraftOut:
+    """Saves what is filled in so far, gaps and all."""
+    return await _shown(
+        db, await drafts.save(db, user.id, listing_id, draft.model_dump())
+    )
 
 
 @router.get("/{listing_id}/preview")
-async def preview_draft(listing_id: Id) -> DraftOut:
+async def preview_draft(listing_id: Id, db: DbSession, user: CurrentUser) -> DraftOut:
     """The draft, once it has no gaps. Otherwise each missing field's message."""
-    raise NotAvailable
+    draft = await drafts.read(db, user.id, listing_id)
+    shown = await _shown(db, draft)
+    await drafts.check(db, draft, {photo.state for photo in shown.photos})
+    return shown
 
 
 @router.post("/{listing_id}/publish", dependencies=[Depends(csrf_check)])

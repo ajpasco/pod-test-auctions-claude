@@ -20,10 +20,14 @@ interface Props {
   photos: PhotoOut[]
   /** The session's. */
   csrfToken: string
+  /** What the form says is wrong with the photos. */
+  error?: string
+  /** Called when a photo is added or removed. */
+  onChange?: () => void
 }
 
 /** Adds and removes a listing's photos. Each change is saved at once. */
-export function PhotoPicker({ listingId, photos: saved, csrfToken }: Props) {
+export function PhotoPicker({ listingId, photos: saved, csrfToken, error, onChange }: Props) {
   const router = useRouter()
   const id = useId()
   const [photos, setPhotos] = useState(saved)
@@ -83,6 +87,7 @@ export function PhotoPicker({ listingId, photos: saved, csrfToken }: Props) {
   }
 
   async function add(chosen: File[]) {
+    onChange?.()
     setBusy(true)
     setProblems([])
     const found = new Set<string>()
@@ -98,6 +103,7 @@ export function PhotoPicker({ listingId, photos: saved, csrfToken }: Props) {
   }
 
   async function remove(photo: PhotoOut) {
+    onChange?.()
     setProblems([])
     const answer = await call((options) =>
       removePhoto({ ...options, headers, path: photoPath(photo) }),
@@ -111,7 +117,7 @@ export function PhotoPicker({ listingId, photos: saved, csrfToken }: Props) {
   }
 
   const refused = photos.some(({ state }) => state === 'refused')
-  const shown = [...new Set(refused ? [wrongFile, ...problems] : problems)]
+  const shown = [...new Set([...(refused ? [wrongFile] : []), ...problems, ...(error ? [error] : [])])]
   return (
     <fieldset className={styles.field}>
       <legend className={styles.legend}>Photos</legend>

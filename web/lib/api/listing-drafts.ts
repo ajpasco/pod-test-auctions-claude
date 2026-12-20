@@ -1,6 +1,7 @@
+import { type Answer, call } from './client.ts'
 import { createClient } from './generated/client/index.ts'
-import { startDraft as callStartDraft } from './generated/sdk.gen.ts'
-import type { DraftOut, ErrorOut } from './generated/types.gen.ts'
+import { saveDraft as callSaveDraft, startDraft as callStartDraft } from './generated/sdk.gen.ts'
+import type { DraftIn, DraftOut, ErrorOut } from './generated/types.gen.ts'
 
 interface Asking {
   apiUrl: string
@@ -28,4 +29,31 @@ export async function startDraft({ apiUrl, origin, cookie, csrfToken }: Asking):
   throw new Error(`The API did not give the draft: ${response?.status ?? 'no answer'}`, {
     cause: error,
   })
+}
+
+/**
+ * Saves a draft from the browser. The API refuses a whole draft for one wrong field, so the draft
+ * is then saved with those fields empty. `wrong` has the message for each of them.
+ */
+export async function saveDraft(
+  listingId: number,
+  csrfToken: string,
+  draft: DraftIn,
+): Promise<{ answer: Answer<DraftOut>; wrong: Record<string, string> }> {
+  const send = (body: DraftIn) =>
+    call((options) =>
+      callSaveDraft({
+        ...options,
+        headers: { 'X-CSRF-Token': csrfToken },
+        path: { listing_id: listingId },
+        body,
+      }),
+    )
+  const answer = await send(draft)
+  if (answer.ok) return { answer, wrong: {} }
+  const wrong = Object.fromEntries(Object.entries(answer.fields).filter(([name]) => name in draft))
+  const names = Object.keys(wrong)
+  if (names.length === 0) return { answer, wrong }
+  const rest = { ...draft, ...Object.fromEntries(names.map((name) => [name, null])) }
+  return { answer: await send(rest), wrong }
 }
