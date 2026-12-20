@@ -37,7 +37,17 @@ export function LotDialog({ lot, session, closeTo }: Props) {
             </span>
           </div>
           <h2 className={`${styles.title} ${lot.title.length > 40 ? styles.long : ''}`}>{lot.title}</h2>
-          <p className={styles.quiet}>Sold by {lot.seller_name}</p>
+          <p className={styles.quiet}>
+            Sold by{' '}
+            {lot.seller_id === null ? (
+              lot.seller_name
+            ) : (
+              // Not a `Link`: the dialog's slot would stay open over the profile.
+              <a className={styles.seller} href={`/profiles/${lot.seller_id}`}>
+                {lot.seller_name}
+              </a>
+            )}
+          </p>
           <dl className={styles.terms}>
             <div>
               <dt>{priceLabel(lot)}</dt>

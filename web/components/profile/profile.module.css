@@ -1,0 +1,123 @@
+.middle {
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.who h1 {
+  overflow-wrap: anywhere;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  font-weight: 600;
+}
+
+.rate {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.who .rate {
+  display: flex;
+  margin-top: 4px;
+}
+
+.rate svg {
+  fill: currentcolor;
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.middle h2 {
+  margin-top: 32px;
+  font-size: var(--size-lead);
+  font-weight: 600;
+}
+
+.comment,
+.listing {
+  display: grid;
+  gap: 16px;
+  align-items: center;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.comment {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.comment p {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.listing {
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+}
+
+.listing img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-small);
+  background: var(--soft);
+  object-fit: cover;
+}
+
+.what h3 {
+  font-size: var(--size-body);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* Tall enough to press, while the words take only their own room. */
+.what a {
+  display: block;
+  padding-block: 13px;
+  margin-block: -13px;
+}
+
+.what p,
+.none {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+@media (max-width: 740px) {
+  .comment {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .listing {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+
+  .listing > :last-child {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
