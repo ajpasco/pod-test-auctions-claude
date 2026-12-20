@@ -1,8 +1,8 @@
+import { BidForm } from '@/components/bid-form/bid-form'
 import { ButtonLink } from '@/components/button/button'
 import { ConfirmEmailNotice } from '@/components/confirm-email/confirm-email-notice'
 import { Message } from '@/components/message/message'
 import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
-import { formatPrice } from '@/lib/format'
 
 interface Props {
   lot: LotOut
@@ -31,6 +31,17 @@ export function BidPanel({ lot, session }: Props) {
     return <Message icon="lock">You can&apos;t bid on your own listing.</Message>
   }
   if (!session.email_confirmed) return <ConfirmEmailNotice csrfToken={session.csrf_token} />
-  // STR-25 puts the form here.
-  return <Message>The next bid must be {formatPrice(lot.viewer.minimum_cents)} or more.</Message>
+  // The API refuses a late bid, and STR-32 closes the lot.
+  if (Date.parse(lot.now) >= Date.parse(lot.ends_at)) {
+    return <Message icon="clock">This auction has ended.</Message>
+  }
+  return (
+    // A new answer from the API starts the field again from its new amount.
+    <BidForm
+      key={`${lot.bid_count} ${lot.viewer.suggested_cents}`}
+      lot={lot}
+      viewer={lot.viewer}
+      csrfToken={session.csrf_token}
+    />
+  )
 }

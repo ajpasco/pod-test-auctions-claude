@@ -1,0 +1,89 @@
+.form {
+  margin-top: 12px;
+}
+
+/* Gaps of 8 pixels, because the focus outline reaches 6 pixels out of the control (BUG-5). */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+
+.label {
+  display: block;
+  width: fit-content;
+  font-weight: 600;
+}
+
+.standing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: var(--radius-small);
+  font-weight: 600;
+}
+
+.leading {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.outbid {
+  background: var(--orange-bg);
+  color: var(--orange);
+}
+
+.money {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.control {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-small);
+  background-color: var(--bg);
+  font-size: var(--size-lead);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.control:hover {
+  border-color: var(--text);
+}
+
+.control[aria-invalid] {
+  padding: 7px 11px;
+  border: 2px solid var(--red);
+}
+
+.hint,
+.error {
+  margin-top: 8px;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--red);
+  font-weight: 500;
+}
+
+.actions {
+  margin-top: 12px;
+}

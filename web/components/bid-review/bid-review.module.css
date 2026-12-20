@@ -1,0 +1,46 @@
+.quiet {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.terms {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.terms dt,
+.left dt {
+  color: var(--muted);
+}
+
+.big {
+  font-size: var(--size-title);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.left {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.most {
+  margin: 16px 0 4px;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
