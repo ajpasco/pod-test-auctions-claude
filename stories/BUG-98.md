@@ -10,3 +10,5 @@ Found by: .pod/reports/STR-18-review-20261220T220040Z.md, finding 1
 - In Safari a chip click does not take focus. With a price typed, the field's blur and the chip each ask the API, and whichever answer arrives last wins, so the category choice can be lost.
 
 Fix: do nothing when leaving a price field if the typed prices equal the view's. Add a browser test with these steps.
+
+QA confirmed it in Chromium at 1280 and 390 pixels wide (.pod/reports/STR-18-qa-20261220T220649Z.md, defect 1): from /?sort=most_bids&page=2, click Lowest price, then a blank part of the page, and the page goes to /?sort=most_bids. Sort and filters stay. The Safari case was not tried.
