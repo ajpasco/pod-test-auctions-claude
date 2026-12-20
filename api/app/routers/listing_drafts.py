@@ -3,11 +3,14 @@
 from fastapi import APIRouter, Depends
 
 from app.dependencies import (
+    CurrentUser,
+    DbSession,
     csrf_check,
     current_user,
     require_confirmed_email,
     require_not_suspended,
 )
+from app.listings import drafts, photos
 from app.ops.errors import NotAvailable
 from app.schemas.fields import Id
 from app.schemas.listing_drafts import DraftIn, DraftOut, PublishedOut
@@ -23,15 +26,21 @@ router = APIRouter(
 )
 
 
+async def _shown(db: DbSession, draft: drafts.Draft) -> DraftOut:
+    fields = {name: getattr(draft, name, None) for name in DraftOut.model_fields}
+    fields["photos"] = await photos.of_listing(db, draft.id)
+    return DraftOut.model_validate(fields, from_attributes=True)
+
+
 @router.post("", dependencies=[Depends(csrf_check)])
-async def start_draft() -> DraftOut:
+async def start_draft(db: DbSession, user: CurrentUser) -> DraftOut:
     """Gives the seller their draft, making one if they have none."""
-    raise NotAvailable
+    return await _shown(db, await drafts.start(db, user.id))
 
 
 @router.get("/{listing_id}")
-async def read_draft(listing_id: Id) -> DraftOut:
-    raise NotAvailable
+async def read_draft(listing_id: Id, db: DbSession, user: CurrentUser) -> DraftOut:
+    return await _shown(db, await drafts.read(db, user.id, listing_id))
 
 
 @router.put("/{listing_id}", dependencies=[Depends(csrf_check)])
