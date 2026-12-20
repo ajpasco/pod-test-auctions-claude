@@ -21,3 +21,4 @@ Showing the new end to other viewers at once (STR-29).
 | Server clock an hour wrong | edge | The database clock decides |
 ## Notes
 Needs STR-25.
+A retry must return the same receipt as the first answer: keep each bid's own end time and whether it extended the auction (BUG-85).

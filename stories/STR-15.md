@@ -27,4 +27,3 @@ Opening a lot (STR-16), search and filters (STR-18, STR-19), the banner (STR-20)
 Needs STR-14.
 Today the countdown uses the device's clock once the page has loaded (`web/components/countdown/countdown.tsx`). The time the page took to load must not put it off by more than 1 second.
 The countdown test in `web/e2e/frame.spec.ts` is locked and moves only the browser's clock, so it needs a `Test-change:` with its two lines. Keep its checks on the ticking and the red colour.
-The local database `lotline_dev` is shared by every worktree and may hold sample lots from before BUG-67, which loading again does not correct. Before comparing with the mockup or counting lots, set `POD_DATABASE` to a new name and load the sample data there.
