@@ -3,17 +3,26 @@
 import asyncio
 import os
 import re
+import statistics
+import time
 from datetime import timedelta
+from typing import Any
 
+import httpx
 import pytest
 from httpx import AsyncClient, Response
+from procrastinate.exceptions import ConnectorException
 from procrastinate.testing import InMemoryConnector
+from psycopg_pool import PoolTimeout
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.types import Message, Receive, Scope, Send
 
 from app import tasks
 from app.accounts import csrf, passwords
+from app.accounts.rate_limits import count as count_request
 from app.db.models import AccountToken, Notification, RateLimit, Session, User
+from app.main import app
 from app.notify.messages import KINDS
 from tests.accounts import test_email_confirmation as confirmations
 from tests.accounts.test_sign_in import (
@@ -445,3 +454,105 @@ async def test_a_request_from_another_site_is_refused(
         for send in (ask, check, complete):
             assert (await send(client, headers=headers)).status_code == 403
     assert await every_row(db) == before
+
+
+class SlowQueue(InMemoryConnector):
+    """A queue that takes a second to open, each time."""
+
+    async def open_async(self, pool: object = None) -> None:
+        await asyncio.sleep(1)
+
+
+class ShutQueue(InMemoryConnector):
+    """A queue that cannot be opened."""
+
+    async def open_async(self, pool: object = None) -> None:
+        raise PoolTimeout("failed on purpose")
+
+
+class RefusingQueue(InMemoryConnector):
+    """A queue that opens and then takes no job."""
+
+    async def defer_jobs_all(self, **_given: object) -> list[dict[str, object]]:
+        raise ConnectorException("failed on purpose")
+
+
+async def seconds_to_answer(email: str) -> float:
+    """From sending the request to the last of its answer. Work the app does after that is left out,
+    as a browser does not wait for it."""
+    answered = 0.0
+
+    async def noting(scope: Scope, receive: Receive, send: Send) -> None:
+        async def note(message: Message) -> None:
+            nonlocal answered
+            await send(message)
+            answered = time.perf_counter()
+
+        await app(scope, receive, note)
+
+    async with AsyncClient(
+        transport=httpx.ASGITransport(app=noting), base_url="http://test"
+    ) as browser:
+        started = time.perf_counter()
+        assert answer(await ask(browser, email)) == ON_ITS_WAY
+        return answered - started
+
+
+async def test_the_time_an_answer_takes_hides_whether_an_email_has_an_account(
+    client: AsyncClient,
+    db: AsyncSession,
+    priya: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    theo = await add_person(db, "Theo Lind")
+    # Theo has had their 5 links.
+    db.add(
+        RateLimit(
+            key=f"reset_password:{theo.id}", window_started_at=func.now(), count=5
+        )
+    )
+    await db.commit()
+
+    async def count_slowly(*args: Any) -> bool:
+        """Only an email with an account is counted. This makes the difference plain."""
+        await asyncio.sleep(0.1)
+        return await count_request(*args)
+
+    monkeypatch.setattr("app.accounts.rate_limits.count", count_slowly)
+    await ask(client, UNKNOWN)  # The first request also opens a database connection.
+
+    taken: dict[str, list[float]] = {
+        EMAIL: [],
+        "theo.lind@example.com": [],
+        UNKNOWN: [],
+    }
+    with tasks.app.replace_connector(SlowQueue()):
+        for _ in range(3):
+            for email, times in taken.items():
+                times.append(await seconds_to_answer(email))
+    # Priya's were sent, and Theo's were not.
+    assert await count(db, Notification) == 3
+    medians = [statistics.median(times) for times in taken.values()]
+    assert max(medians) - min(medians) < 0.05, taken
+
+
+@pytest.mark.parametrize("queue", [ShutQueue, RefusingQueue])
+async def test_a_queue_that_fails_changes_no_answer_and_the_sweep_sends_the_email(
+    queue: type[InMemoryConnector],
+    client: AsyncClient,
+    sessions: Sessions,
+    postmark: Postmark,
+    priya: User,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with tasks.app.replace_connector(queue()):
+        assert answer(await ask(client)) == ON_ITS_WAY
+        assert answer(await ask(client, UNKNOWN)) == ON_ITS_WAY
+    # Only a line at the error level goes to Sentry.
+    written = capsys.readouterr().out
+    assert written.count('"level": "error"') == 1
+    assert EMAIL not in written
+
+    token = await emailed_token(sessions, postmark)
+    assert [message["To"] for message in postmark.messages] == [EMAIL]
+    assert (await check(client, token)).status_code == 204
