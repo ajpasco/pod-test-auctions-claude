@@ -132,7 +132,8 @@ async def remove(
     db: AsyncSession, seller_id: int, listing_id: int, photo_id: int
 ) -> None:
     """Removes a photo and its files. Raises PhotoNotFound."""
-    await drafts.read(db, seller_id, listing_id)
+    # Locked, so a listing being published never loses a photo that was counted.
+    await drafts.read(db, seller_id, listing_id, lock=True)
     key = await db.scalar(
         delete(ListingPhoto)
         .where(ListingPhoto.id == photo_id, ListingPhoto.listing_id == listing_id)

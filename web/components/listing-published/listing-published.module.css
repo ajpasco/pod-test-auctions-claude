@@ -1,0 +1,9 @@
+.lot {
+  margin-top: 8px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  margin-top: 20px;
+}

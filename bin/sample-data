@@ -6,4 +6,16 @@ cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 . bin/tools.sh
 # shellcheck source=bin/local-env.sh
 . bin/local-env.sh
-exec uv run --quiet --directory api python -m app.seed.sample "$@"
+
+# The photos go to the stand-in for R2, which keeps its files. bin/dev runs it. When nothing does, it
+# runs here until the data is loaded.
+answers() { curl --silent --fail --output /dev/null "$LOCAL_SERVICES_URL/healthz"; }
+if [[ -n ${LOCAL_SERVICES_URL:-} ]] && ! answers; then
+    (cd api && exec uv run --quiet python -m local) &
+    trap 'kill "$!" 2>/dev/null || true' EXIT
+    for _ in {1..100}; do
+        if answers; then break; fi
+        sleep 0.1
+    done
+fi
+uv run --quiet --directory api python -m app.seed.sample "$@"

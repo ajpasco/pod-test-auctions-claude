@@ -17,3 +17,7 @@ class NoMaximums(Exception):
 
 class BelowStartingPrice(Exception):
     """A maximum is below the starting price, so it should never have been accepted."""
+
+
+class ListingHasGaps(Exception):
+    """A listing with no price or length was published, which its check should have refused."""
