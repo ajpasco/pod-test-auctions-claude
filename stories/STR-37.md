@@ -2,7 +2,7 @@
 Requirements: REQ-10
 Visible: yes
 Product: yes
-Files: api/app/log/publishing.py, api/app/log/due.py, api/app/log/public_log.py, api/local/github.py, api/tests/log/test_publishing.py, web/components/verify-result/**, web/e2e/published-copy.spec.ts
+Files: api/app/log/publishing.py, api/app/log/due.py, api/app/log/public_log.py, api/local/github.py, api/tests/log/test_publishing.py, web/components/verify-result/**, api/app/log/errors.py, web/e2e/published-copy.spec.ts
 ## What
 - After each auction closes, the worker commits its final fingerprint and full log to the public GitHub repository, one commit for each auction.
 - [Result verified](../docs/mockup.html#v-result) then links to that copy with **Compare with the public copy**. Until it is there, it says "Not published yet."

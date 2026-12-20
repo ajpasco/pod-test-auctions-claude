@@ -2,7 +2,7 @@
 Requirements: REQ-9, REQ-11
 Visible: yes
 Product: yes
-Files: api/app/routers/admin_ratings.py, api/app/admin/ratings.py, api/tests/admin/test_remove_rating.py, web/app/(public)/profiles/**, web/components/profile/**, web/components/remove-rating/**, web/e2e/admin-ratings.spec.ts
+Files: api/app/routers/admin_ratings.py, api/app/admin/ratings.py, api/tests/admin/test_remove_rating.py, web/app/(public)/profiles/**, web/components/profile/**, web/components/remove-rating/**, web/lib/api/admin-ratings.ts, api/app/admin/actions.py, api/app/admin/errors.py, web/e2e/admin-ratings.spec.ts
 ## What
 - On a [profile](../docs/mockup.html#a-rating), an admin sees **Remove** beside each rating. Nobody else does.
 - [The dialog](../docs/mockup.html#a-rating-remove) needs a reason of up to 500 characters.

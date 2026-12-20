@@ -2,7 +2,7 @@
 Requirements: REQ-11, REQ-7, REQ-10
 Visible: yes
 Product: yes
-Files: api/app/routers/admin_listings.py, api/app/admin/listings.py, api/app/auctions/cancelling.py, api/app/notify/messages/listing_removed.py, api/tests/admin/test_remove_listing.py, web/app/admin/listings/**, web/components/admin-listings/**, web/components/reason-dialog/**, web/components/bid-panel/**, web/lib/features/admin.ts, web/e2e/admin-listings.spec.ts
+Files: api/app/routers/admin_listings.py, api/app/admin/listings.py, api/app/auctions/cancelling.py, api/app/notify/messages/listing_removed.py, api/tests/admin/test_remove_listing.py, web/app/admin/listings/**, web/components/admin-listings/**, web/components/reason-dialog/**, web/components/bid-panel/**, web/lib/features/admin.ts, web/lib/api/admin-listings.ts, api/app/admin/actions.py, api/app/admin/errors.py, api/app/listings/lot_view.py, web/e2e/admin-listings.spec.ts
 ## What
 - An admin finds a listing by title or lot number on [Listings](../docs/mockup.html#a-listings) and selects **Remove**.
 - [The dialog](../docs/mockup.html#a-remove) says what will happen and needs a reason of up to 500 characters.
@@ -24,4 +24,4 @@ Removing a closed lot, and undoing a removal.
 | Search by lot number, part of a title, and nothing | edge | The right listings, or a plain message when none match |
 | Reason with accents and quotes | edge | The public log still verifies as unbroken |
 ## Notes
-Needs STR-9 and STR-28.
+Needs STR-9, STR-23 and STR-28.

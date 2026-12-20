@@ -63,6 +63,8 @@ The stack is the one in `idea/tech-spec.md`: Next.js front end, FastAPI (Python)
 
 The 46 stories are STR-5, STR-10, STR-11, STR-14 to STR-39 and STR-41 to STR-57. The other 12 are built, and their files stay as they are. In each of the 46, only the `Files:` line and the `Needs` line under `## Notes` may change: no story is added, removed, renumbered or reworded.
 
+The first draft of these lines is in `stories/`. `./run-role --steps 4` refused it: "STR-5 needs STR-7, which is not earlier in the one-by-one order". A story may need only lower-numbered stories, and STR-7 is already built. Check every other need the draft added against the rule too. A story that only wants rows another feature makes, such as the sample orders behind STR-46's sample ratings, seeds them itself and does not need that story. Keep a need where the story calls the other's code.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.

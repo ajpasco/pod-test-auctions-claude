@@ -2,7 +2,7 @@
 Requirements: REQ-3, REQ-10
 Visible: yes
 Product: yes
-Files: api/app/routers/receipts.py, api/app/log/receipts.py, api/tests/log/test_receipts.py, web/app/(public)/verify/**, web/components/receipt-check/**, web/components/bid-receipt/**, web/components/bid-log/**, web/lib/features/verify.ts, web/e2e/verify-bid.spec.ts
+Files: api/app/routers/receipts.py, api/app/log/receipts.py, api/tests/log/test_receipts.py, web/app/(public)/verify/**, web/components/receipt-check/**, web/components/bid-receipt/**, web/components/bid-log/**, web/lib/features/verify.ts, web/lib/api/receipts.ts, api/app/log/errors.py, web/e2e/verify-bid.spec.ts
 ## What
 - Anyone opens [Verify a bid](../docs/mockup.html#v-verify) and enters a receipt code. A signed-in bidder can [pick a saved receipt](../docs/mockup.html#b-verify) instead.
 - For a closed auction, [Receipt found](../docs/mockup.html#v-receipt) shows whether the fingerprint matches the log and the maximum matches its seal, and marks the bid in the log.
@@ -24,5 +24,5 @@ Receipts saved outside the account.
 | Code from a cancelled auction | edge | Found; the fingerprint passes and the maximum stays sealed |
 | Receipt whose log entry was tampered with | fails properly | The failed check is shown |
 ## Notes
-Needs STR-25 and STR-33.
+Needs STR-33.
 Label the receipt code and space it from the row above (BUG-4).

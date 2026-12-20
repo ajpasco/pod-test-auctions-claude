@@ -22,5 +22,5 @@ Deploy settings: this setup is for tests only. New app behaviour: a failure beco
 | Run every auction proof on a fresh clone | works | One command, a result file and exit 0 |
 | Break an expected result on purpose | fails properly | The run exits 1 and the result file says which test failed |
 ## Notes
-Needs STR-35 and STR-42.
+Needs STR-34, STR-35 and STR-42.
 These run before launch, not on every pull request.

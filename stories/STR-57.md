@@ -19,5 +19,5 @@ A hired penetration test. A finding becomes a bug story.
 | Compare ZAP's address list with the app's routes | edge | Every page and endpoint was reached |
 | Read the published reports | edge | No token, cookie or password |
 ## Notes
-Needs STR-51 and STR-53.
+Needs STR-5, STR-36, STR-38, STR-49, STR-50, STR-51 and STR-53.
 This runs last, on the finished app and only against the local `proof/` setup.

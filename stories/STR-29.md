@@ -2,7 +2,7 @@
 Requirements: REQ-5, REQ-16
 Visible: yes
 Product: yes
-Files: api/app/main.py, api/app/routers/live.py, api/app/live/**, api/tests/live/test_live.py, web/lib/live.ts, web/tests/live.test.ts, web/components/live-provider/**, web/components/lot-dialog/**, web/components/lot-card/**, web/components/featured-banner/**, web/e2e/live.spec.ts
+Files: api/app/main.py, api/app/routers/live.py, api/app/live/**, api/tests/live/test_live.py, web/lib/live.ts, web/tests/live.test.ts, web/components/live-provider/**, web/components/lot-dialog/**, web/components/lot-card/**, web/components/featured-banner/**, web/app/layout.tsx, web/e2e/live.spec.ts
 ## What
 - On every open page, a lot's price, bid count, status and end time change within 1 second of a bid, without a reload: on [cards and the banner](../docs/mockup.html#v-browse) and in the [lot](../docs/mockup.html#v-lot).
 - Everyone watching sees the same price and end.

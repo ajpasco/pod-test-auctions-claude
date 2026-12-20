@@ -2,7 +2,7 @@
 Requirements: REQ-3, REQ-4, REQ-11, REQ-12, REQ-16
 Visible: yes
 Product: yes
-Files: api/app/listings/lot_view.py, api/tests/listings/test_raise_warning.py, web/components/bid-panel/**, web/components/bid-review/**, web/components/bid-refused/**, web/e2e/bid-refused.spec.ts
+Files: api/app/listings/lot_view.py, api/tests/listings/test_raise_warning.py, web/components/bid-panel/**, web/components/bid-review/**, web/components/bid-refused/**, web/components/bid-form/**, web/lib/api/bids.ts, web/e2e/bid-refused.spec.ts
 ## What
 - If the price passed the maximum before confirming, [The price has moved](../docs/mockup.html#b-moved) shows the new minimum with the amount kept.
 - If the auction ended, [Bid not accepted](../docs/mockup.html#b-ended) says "This auction has ended." and that there is no receipt.

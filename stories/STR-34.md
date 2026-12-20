@@ -2,7 +2,7 @@
 Requirements: REQ-10
 Visible: yes
 Product: yes
-Files: api/local/tamper.py, api/tests/log/test_tampered.py, web/components/verify-result/**, web/components/bid-log/**, web/e2e/verify-failed.spec.ts
+Files: api/local/tamper.py, api/tests/log/test_tampered.py, web/components/verify-result/**, web/components/bid-log/**, bin/tamper*, README.md, web/e2e/verify-failed.spec.ts
 ## What
 - When any check fails, the page shows ["Check failed"](../docs/mockup.html#v-mismatch), says that the log and the recorded result disagree, and names the entry.
 - Each check shows Pass or Fail in words.

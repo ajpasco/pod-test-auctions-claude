@@ -2,7 +2,7 @@
 Requirements: REQ-2, REQ-3, REQ-14
 Visible: yes
 Product: yes
-Files: api/app/routers/lots.py, api/app/listings/lot_view.py, api/tests/listings/test_lot_view.py, web/app/(public)/layout.tsx, web/app/(public)/@dialog/**, web/app/(public)/lots/**, web/components/lot-dialog/**, web/components/lot-card/**, web/components/bid-panel/**, web/e2e/lot.spec.ts
+Files: api/app/routers/lots.py, api/app/listings/lot_view.py, api/tests/listings/test_lot_view.py, web/app/(public)/layout.tsx, web/app/(public)/@dialog/**, web/app/(public)/lots/**, web/components/lot-dialog/**, web/components/lot-card/**, web/components/bid-panel/**, web/lib/api/lots.ts, api/app/listings/errors.py, web/e2e/lot.spec.ts
 ## What
 - Selecting a card opens the [lot in a dialog](../docs/mockup.html#v-lot) over the catalog. Its own web address shows the same dialog over the catalog.
 - The dialog shows the first photo, description, location, status, lot number, category, title, seller, price, bid count, countdown, end time and increment.
@@ -22,5 +22,5 @@ Photo buttons and zoom (STR-17), the bid form (STR-25), the log (STR-28) and clo
 | 2,000-character description at 390 by 700 pixels | edge | The dialog scrolls inside and stays under 90% of the height |
 | Read the API's answer as a visitor | edge | No maximum, leader or email |
 ## Notes
-Needs STR-8 and STR-15.
+Needs STR-13 and STR-15.
 Keep the bid area high enough to see at 390 by 700 without scrolling (BUG-1), and the close button level with the heart's place (BUG-4).

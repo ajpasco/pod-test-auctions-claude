@@ -2,7 +2,7 @@
 Requirements: REQ-8, REQ-7
 Visible: yes
 Product: yes
-Files: api/app/routers/orders.py, api/app/payments/orders.py, api/app/listings/my_listings.py, api/app/auctions/my_bids.py, api/app/notify/messages/won.py, api/app/notify/messages/sold.py, api/app/seed/orders.py, api/tests/payments/test_orders.py, web/app/(account)/orders/**, web/components/order/**, web/components/my-bids/**, web/components/my-listings/**, web/components/closed-result/**, web/e2e/order.spec.ts
+Files: api/app/routers/orders.py, api/app/payments/orders.py, api/app/listings/my_listings.py, api/app/auctions/my_bids.py, api/app/notify/messages/won.py, api/app/notify/messages/sold.py, api/app/seed/orders.py, api/tests/payments/test_orders.py, web/app/(account)/orders/**, web/components/order/**, web/components/my-bids/**, web/components/my-listings/**, web/components/closed-result/**, web/lib/api/orders.ts, api/app/listings/lot_view.py, api/app/payments/errors.py, web/e2e/order.spec.ts
 ## What
 - The buyer opens their [order](../docs/mockup.html#b-order) from the won lot, My bids or the won email: item, seller, final price, status and deadline.
 - The seller opens [theirs](../docs/mockup.html#s-order-wait) from My listings or the sold email, and also sees the 5% fee and the amount owed.
@@ -20,5 +20,5 @@ Files: api/app/routers/orders.py, api/app/payments/orders.py, api/app/listings/m
 | Each status, for buyer and seller | edge | The right words, with no status by colour alone |
 | Suspended buyer | edge | They can still open it |
 ## Notes
-Needs STR-39 and STR-42.
+Needs STR-21, STR-39 and STR-42.
 Keep the place for **Pay** in view at 1280 by 720 and 390 by 700: make the photo smaller (BUG-1). Space the price rows from the line above (BUG-4).

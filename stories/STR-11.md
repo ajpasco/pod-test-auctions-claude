@@ -2,7 +2,7 @@
 Requirements: REQ-2
 Visible: yes
 Product: yes
-Files: api/app/routers/listing_drafts.py, api/app/listings/drafts.py, api/app/listings/rules.py, api/tests/listings/test_drafts.py, web/app/(sell)/sell/**, web/components/listing-form/**, web/components/listing-preview/**, web/e2e/sell-form.spec.ts
+Files: api/app/routers/listing_drafts.py, api/app/listings/drafts.py, api/app/listings/rules.py, api/tests/listings/test_drafts.py, web/app/(sell)/sell/**, web/components/listing-form/**, web/components/listing-preview/**, web/lib/api/listing-drafts.ts, api/app/listings/errors.py, web/e2e/sell-form.spec.ts
 ## What
 - Below the photos, the seller fills in title, description, category, location, starting price, length and start on [Sell an item](../docs/mockup.html#s-sell).
 - Start is **Now** or **At a set time** within the next 7 days, in the seller's own time zone.

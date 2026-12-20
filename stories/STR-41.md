@@ -2,7 +2,7 @@
 Requirements: REQ-7, REQ-3
 Visible: yes
 Product: yes
-Files: api/app/auctions/bidding.py, api/app/notify/due.py, api/app/notify/messages/outbid.py, api/app/notify/messages/ending_soon.py, api/tests/notify/test_bidding_emails.py
+Files: api/app/auctions/bidding.py, api/app/routers/bids.py, api/app/notify/due.py, api/app/notify/messages/outbid.py, api/app/notify/messages/ending_soon.py, api/tests/notify/test_bidding_emails.py
 ## What
 - A bidder whose maximum is passed gets an [outbid email](../docs/mockup.html#m-outbid) with the price, their maximum and the end, and a button to raise.
 - Anyone who watches or bid on a lot gets an [ending-soon email](../docs/mockup.html#m-ending) once, when it has an hour or less left.
@@ -22,4 +22,4 @@ Emails at the close (STR-42).
 | The worker is down for the last hour | edge | None is sent after the close |
 | Either email turned off | edge | Not sent |
 ## Notes
-Needs STR-24, STR-38 and STR-40.
+Needs STR-27 and STR-40.

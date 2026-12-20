@@ -2,7 +2,7 @@
 Requirements: REQ-8, REQ-7
 Visible: yes
 Product: yes
-Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/checkout.py, api/app/notify/messages/order_unpaid.py, api/tests/payments/test_deadline.py, web/components/order/**, web/e2e/unpaid.spec.ts
+Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/checkout.py, api/app/notify/messages/order_unpaid.py, api/tests/payments/test_deadline.py, web/components/order/**, api/app/payments/settle.py, api/app/payments/errors.py, api/local/stripe.py, web/e2e/unpaid.spec.ts
 ## What
 - When 48 hours pass without payment, the order becomes Unpaid, for good.
 - The [buyer's order](../docs/mockup.html#b-unpaid) says the time ended, that it can't be paid now and that it counts on their profile.

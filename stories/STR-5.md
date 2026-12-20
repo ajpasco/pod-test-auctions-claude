@@ -2,7 +2,7 @@
 Requirements: REQ-1
 Visible: yes
 Product: yes
-Files: api/app/routers/password_resets.py, api/app/accounts/password_reset.py, api/app/notify/messages/password_reset.py, api/tests/accounts/test_password_reset.py, web/app/(account)/forgot-password/**, web/app/(account)/reset-password/**, web/components/password-reset/**, web/components/sign-in-form/**, web/e2e/password-reset.spec.ts
+Files: api/app/routers/password_resets.py, api/app/accounts/password_reset.py, api/app/notify/messages/password_reset.py, api/tests/accounts/test_password_reset.py, web/app/(account)/forgot-password/**, web/app/(account)/reset-password/**, web/components/password-reset/**, web/components/sign-in-form/**, web/app/(account)/sign-in/**, web/lib/api/password-resets.ts, api/app/accounts/errors.py, api/app/accounts/sessions.py, api/app/accounts/sign_in.py, web/e2e/password-reset.spec.ts
 ## What
 - **Forgot password?** on the sign-in page opens [Reset your password](../docs/mockup.html#v-forgot). Any email gets the same answer: "If that email has an account, a reset link is on its way."
 - The [email](../docs/mockup.html#m-reset) links to [Choose a new password](../docs/mockup.html#v-reset), typed twice. The link works once, for 1 hour from the request.
@@ -22,6 +22,6 @@ Changing a password while signed in, which the PRD does not ask for.
 | Reset during a sign-in pause | edge | Sign-in works at once |
 | Account made by the seed, with no password | edge | It can set one and sign in |
 ## Notes
-Needs STR-3 and STR-4.
+Needs STR-3, STR-4 and STR-7.
 The token is a query value on the page, and the page posts it in the request body.
 Show the Lotline header on every page reached from an email (BUG-3).

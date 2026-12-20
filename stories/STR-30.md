@@ -2,7 +2,7 @@
 Requirements: REQ-5
 Visible: yes
 Product: yes
-Files: api/app/routers/live.py, api/app/routers/live_tickets.py, api/app/live/**, api/tests/live/test_own_status.py, web/lib/live.ts, web/components/live-provider/**, web/components/outbid-notice/**, web/components/bid-panel/**, web/app/layout.tsx, web/e2e/outbid.spec.ts
+Files: api/app/routers/live.py, api/app/routers/live_tickets.py, api/app/live/**, api/tests/live/test_own_status.py, web/lib/live.ts, web/components/live-provider/**, web/components/outbid-notice/**, web/components/bid-panel/**, web/app/layout.tsx, web/lib/api/live-tickets.ts, web/e2e/outbid.spec.ts
 ## What
 - A signed-in bidder's own status on a lot, ["You're winning"](../docs/mockup.html#b-leading) or ["You've been outbid"](../docs/mockup.html#b-outbid), changes within 1 second.
 - When someone outbids them, a notice on whatever page they are on names the lot. Selecting it opens the lot, with the bid field filled in to raise.

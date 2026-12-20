@@ -2,7 +2,7 @@
 Requirements: REQ-2, REQ-10
 Visible: yes
 Product: yes
-Files: api/app/routers/listing_drafts.py, api/app/auctions/scheduling.py, api/app/auctions/opening.py, api/app/auctions/clock.py, api/app/seed/listings.py, api/tests/auctions/test_opening.py, web/components/listing-preview/**, web/components/listing-published/**, web/e2e/publish.spec.ts
+Files: api/app/routers/listing_drafts.py, api/app/auctions/scheduling.py, api/app/auctions/opening.py, api/app/auctions/clock.py, api/app/seed/listings.py, api/tests/auctions/test_opening.py, web/components/listing-preview/**, web/components/listing-published/**, web/lib/api/listing-drafts.ts, api/app/listings/drafts.py, api/app/listings/errors.py, api/app/auctions/errors.py, api/app/seed/photos/**, web/e2e/publish.spec.ts
 ## What
 - **Publish** on the [preview](../docs/mockup.html#s-preview) makes the listing public and shows [Your listing is published](../docs/mockup.html#s-published) with its lot number and status.
 - A listing set to start later is Scheduled. The worker opens it at its start, by the database clock. One set to **Now** is Live at once.
