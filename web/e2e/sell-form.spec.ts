@@ -171,8 +171,7 @@ test('a seller fills in every field, previews the lot and goes back to edit', as
   await expect
     .poll(() => photo.evaluate((image) => (image as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0)
-  // Publishing comes with STR-14.
-  await expect(lot.getByRole('button', { name: 'Publish' })).toHaveCount(0)
+  await expect(lot.getByRole('button', { name: 'Publish' })).toBeVisible()
   await checkScreens(page)
 
   await lot.getByRole('button', { name: 'Edit' }).click()
