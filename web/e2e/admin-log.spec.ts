@@ -108,15 +108,15 @@ test('each kind of entry says what was done, to whom and why', async ({
   runSql(
     `INSERT INTO listings (seller_id, lot_number) VALUES (${theo}, 1277);
      INSERT INTO auctions (listing_id, status, starts_at, ends_at, current_price_cents)
-       SELECT id, 'sold', now(), now(), 100 FROM listings;
+       SELECT id, 'sold', now(), now(), 100 FROM listings WHERE lot_number = 1277;
      INSERT INTO orders (auction_id, buyer_id, seller_id, final_price_cents, fee_cents,
          seller_amount_cents, pay_by_at)
        SELECT id, (SELECT id FROM users WHERE email = 'priya@example.com'), ${theo}, 100, 5, 95, now()
-       FROM auctions;
+       FROM auctions WHERE listing_id = (SELECT id FROM listings WHERE lot_number = 1277);
      INSERT INTO ratings (order_id, rater_id, rated_id, stars)
        SELECT id, buyer_id, seller_id, 1 FROM orders`,
   )
-  const lot = '(SELECT id FROM listings)'
+  const lot = '(SELECT id FROM listings WHERE lot_number = 1277)'
   const rating = '(SELECT id FROM ratings)'
   runSql(
     entry('remove_listing', '2026-12-06T17:00Z', `, listing_id${why}`, `, ${lot}, 'The maker could not be confirmed.'`),
