@@ -1,0 +1,18 @@
+# BUG-72: Asking for a password reset shows by its timing whether an email has an account
+
+Severity: critical
+Category: security
+
+Found by: .pod/reports/selling-batch-review-20261220T053425Z.md, finding 1; .pod/reports/STR-5-review-20261220T023431Z.md, finding 1; measured in .pod/reports/STR-5-qa-20261220T023835Z.md
+
+- Steps: ask for a reset link many times for an email with an account and for one without, and compare how long the answers take.
+- Expected: no difference. REQ-1 AC4 hides whether an email has an account, and STR-3 already gives sign-in "similar timing".
+- Actual: medians of 8.1 ms for a known email and 4.9 ms for an unknown one, and 4.2 and 3.2 ms past the 5-link limit. An unknown email costs one lookup. A known one also counts the request, saves a link and a notification, and queues a job (`api/app/accounts/password_reset.py:21-39`). Unknown emails have no limit, so anyone can repeat it.
+- If queueing fails after the save, only a known email gets an error. When the queue cannot open, only a known email waits up to 30 seconds first (`api/app/routers/password_resets.py:22-24`, `api/app/tasks.py:40-45`).
+
+Fix:
+
+- Hold every answer from this endpoint to one minimum time, counted from the start of the request. It must also hold when the queue is slow to open, for example by queueing the email after the answer.
+- After the commit, catch a failed `tasks.start`, log it and give the usual answer. The sweep sends the email.
+- Add a timing test like the one STR-3 has in `api/tests/accounts/test_sign_in.py:144`, and a test for a queue that fails.
+- `api/tests/accounts/test_password_reset.py` is locked by STR-5. Only adding tests needs `Test-change: STR-5 <reason>` and `Why:`.
