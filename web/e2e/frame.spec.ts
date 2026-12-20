@@ -170,6 +170,11 @@ test('a countdown ticks by itself and is red only below 15 minutes', async ({ pa
   const ends = Date.parse('2030-01-01T00:00:00Z')
   const at = (seconds: number) => page.clock.setFixedTime(ends - seconds * 1000)
   const [text, onBackground] = [page.getByTestId('countdown'), page.getByTestId('countdown-on-night')]
+  // The server's clock, which the countdown follows, agrees with this device's when the page opens.
+  const now = new Date(ends - 900 * 1000).toISOString()
+  await page.route('**/api/lots*', (route) =>
+    route.fulfill({ json: { now, lots: [], total: 0, page: 1, pages: 1 } }),
+  )
   const ink = await at(900).then(async () => {
     await openParts(page, 1280, '/?ends=2030-01-01T00:00:00Z')
     return text.evaluate((element) => getComputedStyle(element).color)
