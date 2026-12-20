@@ -10,3 +10,5 @@ Found by: .pod/reports/foundation-batch-review-20261219T211628Z.md, finding 7
 - It is not certain that the PRD means any 60 seconds rather than a fixed minute.
 
 Fix: settle which is meant before STR-24 limits bids, then use one limiter for both.
+
+Also, from .pod/reports/members-batch-review-20261220T000604Z.md, finding 6: there are now three ways to count a limit. Invites count their own rows over any 24 hours (`api/app/accounts/invites.py:26-41`). Confirmation links use the shared window (`api/app/accounts/email_confirmation.py:33`), so 10 can go out within moments. Use one way for all.
