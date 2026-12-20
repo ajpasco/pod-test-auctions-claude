@@ -31,3 +31,4 @@ When a leader enters their own maximum or less, the range message starts at the 
 The Review bid button must be in view at 390 by 700 pixels: make the photo smaller if needed (BUG-1).
 Give every receipt code its label and space (BUG-4).
 Read the bidder and the auction in one snapshot, so that a first bid saved during the read is never shown as "outbid" with no maximum (BUG-92).
+Do not offer the bid form on a lot past its end, even before STR-32 closes it (BUG-92).
