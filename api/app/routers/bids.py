@@ -2,13 +2,15 @@
 
 from fastapi import APIRouter, Depends
 
+from app.auctions import bidding
 from app.dependencies import (
+    CurrentUser,
+    DbSession,
     csrf_check,
     current_user,
     require_confirmed_email,
     require_not_suspended,
 )
-from app.ops.errors import NotAvailable
 from app.schemas.bids import BidIn, BidOut
 from app.schemas.fields import Id
 
@@ -28,5 +30,12 @@ router = APIRouter(
         Depends(csrf_check),
     ],
 )
-async def place_bid(auction_id: Id, bid: BidIn) -> BidOut:
-    raise NotAvailable
+async def place_bid(
+    auction_id: Id, bid: BidIn, db: DbSession, user: CurrentUser
+) -> BidOut:
+    receipt = await bidding.place(
+        db, auction_id, user.id, bid.maximum_cents, bid.client_token
+    )
+    # Only a saved bid has a receipt.
+    await db.commit()
+    return BidOut.model_validate(receipt, from_attributes=True)

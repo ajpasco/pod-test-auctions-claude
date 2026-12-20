@@ -20,7 +20,7 @@ You need macOS or Linux, with `git`, `curl` and Docker running. `bin/setup` inst
 ```
 bin/setup          # dependencies, git hooks, PostgreSQL and its tables, and a browser for the tests
 bin/sample-admin   # a sample admin
-bin/sample-data    # a bidder, three sellers, 13 lots and some entries in the admin log
+bin/sample-data    # a bidder, three sellers, 13 lots with their bids and some entries in the admin log
 bin/dev            # starts everything; Ctrl+C stops it
 ```
 
@@ -44,7 +44,7 @@ To choose which emails an account gets, sign in and choose **Settings** in the p
 
 To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each shows once the worker has made its smaller copies. A file that is not a JPEG, PNG or HEIC, or is over 10 MB, is refused. Fill in the other fields and choose **Preview** to see the lot as others will. Each empty or wrong field shows what it needs. What you type is saved by itself, so the draft is still there after a reload. A wrong value is not saved: the last right one stays in the draft. Only Theo can see it until they choose **Publish** on the preview. It then gets its lot number, from 2001 up. With **Now** it is Live at once. With a set time it is Scheduled, and the worker, which `bin/dev` runs, opens it at that time. The pages that show published lots come with later stories.
 
-The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day later. The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. Their photos are drawings. Loading the data again adds no lots and puts back any missing photo file.
+The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day later. The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
 
 To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
 
