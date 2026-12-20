@@ -44,3 +44,10 @@ For QA's measurements against the finish line:
 - A result well below 50% is a leak too. Say how many comparisons each figure rests on.
 - Leave at least 7 seconds between rounds, so that one round's email is not sent during the next.
 - Also time requests 1 to 6 seconds after asking, when the worker sends the email. That is for the founder to know and is not part of the finish line.
+
+QA's second run hit its 120 minute limit and wrote no report (.pod/reports/BUG-72-qa-20261220T084911Z.md). Its scripts and data are in `.pod/screenshots/BUG-72/timing/`, untracked. The app code has not changed since.
+
+- `main.jsonl` is a finished run: 780 rounds over 100 minutes, with the finished jobs in the table. `confirm.jsonl` is an unfinished second run of one measure, requests to `/version` during the wait: 114 rounds.
+- Judge for yourself whether that data can be used, and say so in the report. Repeat only what you need.
+- Keep all new timing runs under 50 minutes together, and start writing the report by minute 80.
+- With about 60 comparisons, a few will fall outside their 95% range by chance. Re-test any that does in a fresh run before calling it a leak, and give both results.
