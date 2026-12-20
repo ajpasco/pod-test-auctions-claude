@@ -39,6 +39,11 @@ app = make_app(get_settings().database_url.get_secret_value())
 async def start(job: Job) -> None:
     """Queues a job, unless the same one is already waiting. Call it after the commit that wrote
     the job's row. The sweep calls it for rows whose job was lost."""
+    await _open()
+    await _defer(job)
+
+
+async def _open() -> None:
     # The API opens the queue the first time it needs it, so it can start with no database. When it is
     # open, this does nothing.
     try:
@@ -48,22 +53,52 @@ async def start(job: Job) -> None:
         # Letting go of it makes the next job open a new one.
         await app.close_async()
         raise
-    same = ":".join([job.task, *map(str, job.ids.values())])
-    task = app.configure_task(job.task, allow_unknown=False, queueing_lock=same)
+
+
+def _lock(job: Job) -> str:
+    """The same for the same job, so that it waits only once."""
+    return ":".join([job.task, *map(str, job.ids.values())])
+
+
+async def _defer(
+    job: Job, connection: psycopg.AsyncConnection | None = None, wait: int = 0
+) -> None:
+    task = app.configure_task(
+        job.task,
+        allow_unknown=False,
+        queueing_lock=_lock(job),
+        connection=connection,
+        schedule_in={"seconds": wait} if wait else None,
+    )
     try:
         await task.defer_async(**job.ids)
     except AlreadyEnqueued:
         pass
 
 
-async def start_or_leave(job: Job, seconds: float) -> None:
+async def start_or_leave(job: Job, seconds: float, *, wanted: bool, wait: int) -> None:
     """Like `start`, but a queue that fails, or takes longer than `seconds`, is only reported to
-    Sentry. The job's row is saved, so the next sweep starts the job."""
+    Sentry. The job's row is saved, so the next sweep starts the job. A job that is not wanted
+    gives the queue the same work, and is deleted before the commit. The worker leaves the job
+    alone for `wait` seconds."""
     try:
         async with asyncio.timeout(seconds):
-            await start(job)
+            await _open()
+            if isinstance(app.connector, PsycopgConnector):
+                # Leaving this block commits.
+                async with app.connector.pool.connection() as connection:
+                    await _defer(job, connection, wait)
+                    await connection.execute(
+                        "DELETE FROM procrastinate_jobs WHERE queueing_lock = %s AND %s",
+                        (_lock(job), not wanted),
+                    )
+            elif wanted:
+                # The tests' queue in memory, which has no transactions.
+                await _defer(job, wait=wait)
     except TimeoutError, psycopg.Error, ProcrastinateException:
-        _logger.exception("a job was not queued, and is left to the sweep")
+        # Only an error goes to Sentry. Nothing is lost with a job that is not wanted.
+        level = logging.ERROR if wanted else logging.WARNING
+        _logger.log(level, "a job was not queued", exc_info=True)
 
 
 def _sessions(context: JobContext) -> async_sessionmaker[AsyncSession]:

@@ -18,12 +18,16 @@ from app.schemas.password_resets import (
 
 public = APIRouter(prefix="/api/password-resets", tags=["password resets"])
 
-# Every answer to a request for a link takes at least this long. An email with an account needs more
-# work than one without, so this must stay well above what that work takes.
+# Every answer to a request for a link takes at least this long. Every email is given the same work,
+# and this hides what differs by chance, so it must stay well above what that work takes.
 ANSWER_SECONDS = 0.5
-# Only an email with an account is queued. Work after the answer would slow the next request, which
-# shows that too, so a queue that has not taken the email by this time is left to the sweep.
+# Work after the answer would slow the next request, so a queue that has not taken the email by this
+# time is left to the sweep.
 QUEUE_SECONDS = 0.4
+# The worker sends an email only to an account, which slows requests too when it shares a computer
+# with the API. So it starts well after the answer, and the next request. It looks for such jobs
+# every 5 seconds.
+EMAIL_WAIT_SECONDS = 1
 
 
 async def arrived_at() -> float:
@@ -41,10 +45,13 @@ async def ask_for_password_reset(
     """Emails a link if the address has an account. The answer never says whether it has."""
     queueing = None
     try:
-        if job := await password_reset.ask(db, form.email):
+        if asked := await password_reset.ask(db, form.email):
+            job, wanted = asked
             left = arrived + QUEUE_SECONDS - time.monotonic()
             # It runs beside the wait, as closing a queue that never replies can outlast the answer.
-            queueing = asyncio.create_task(tasks.start_or_leave(job, left))
+            queueing = asyncio.create_task(
+                tasks.start_or_leave(job, left, wanted=wanted, wait=EMAIL_WAIT_SECONDS)
+            )
     finally:
         await asyncio.sleep(arrived + ANSWER_SECONDS - time.monotonic())
     if queueing and not queueing.done():
