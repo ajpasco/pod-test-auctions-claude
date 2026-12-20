@@ -6,5 +6,5 @@ export const admin: Feature[] = [
   { label: 'Listings', href: '/admin/listings', place: 'admin', audience: 'admins', ready: false },
   { label: 'Accounts', href: '/admin/accounts', place: 'admin', audience: 'admins', ready: false },
   { label: 'Invites', href: '/admin/invites', place: 'admin', audience: 'admins', ready: true },
-  { label: 'Admin log', href: '/admin/log', place: 'admin', audience: 'admins', ready: false },
+  { label: 'Admin log', href: '/admin/log', place: 'admin', audience: 'admins', ready: true },
 ]

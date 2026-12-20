@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Depends
 
-from app.dependencies import require_admin
-from app.ops.errors import NotAvailable
+from app.admin import log_view
+from app.dependencies import DbSession, require_admin
 from app.schemas.admin_log import AdminLogOut
 from app.schemas.pages import Page
 
@@ -13,5 +13,7 @@ router = APIRouter(
 
 
 @router.get("")
-async def read_admin_log(page: Page = 1) -> AdminLogOut:
-    raise NotAvailable
+async def read_admin_log(db: DbSession, page: Page = 1) -> AdminLogOut:
+    return AdminLogOut.model_validate(
+        await log_view.read(db, page), from_attributes=True
+    )
