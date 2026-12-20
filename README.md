@@ -20,7 +20,7 @@ You need macOS or Linux, with `git`, `curl` and Docker running. `bin/setup` inst
 ```
 bin/setup          # dependencies, git hooks, PostgreSQL and its tables, and a browser for the tests
 bin/sample-admin   # a sample admin
-bin/sample-data    # a bidder, three sellers, 13 lots and some entries in the admin log
+bin/sample-data    # a bidder, three sellers, 13 lots with their bids and some entries in the admin log
 bin/dev            # starts everything; Ctrl+C stops it
 ```
 
@@ -46,7 +46,7 @@ To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each 
 
 To see what an account has published, choose **My listings** in the profile menu. Theo has 11 sample lots, live and scheduled. Priya has none, so the page offers **Sell an item**. Sold, unsold and cancelled lots, and the page each title opens, come with later stories.
 
-The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day later. The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. It shows 24 to a page, so publish 13 more to see a second page. To see all 12 again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. Loading the data again adds no lots and puts back any missing photo file.
+The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day later. The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. It shows 24 to a page, so publish 13 more to see a second page. To see all 12 again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
 
 To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
 

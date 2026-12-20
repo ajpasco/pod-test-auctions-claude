@@ -1,0 +1,239 @@
+"""Accepting a maximum bid."""
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auctions import opening
+from app.auctions.clock import db_now, in_ms
+from app.auctions.errors import (
+    AuctionEnded,
+    AuctionNotFound,
+    BiddingNotOpen,
+    LimitReached,
+    ListingHasGaps,
+    MaximumAlreadyHighest,
+    MaximumOutOfRange,
+    OwnListing,
+    TooManyBids,
+)
+from app.auctions.price import Maximum, lowest_next, standing
+from app.db.models import Auction, AuctionBidder, Bid, BidSeal, Listing, User
+from app.log import entries, seals
+from app.log.fingerprints import receipt_code
+from app.settings import get_settings
+
+HIGHEST_CENTS = 1_000_000_00
+# An account's bids in any window of this length, on all lots together.
+LIMIT, WINDOW = 20, timedelta(seconds=60)
+# The PostgreSQL channel that tells each copy of the API which auction has changed.
+CHANNEL = "auction_events"
+
+
+@dataclass(frozen=True)
+class Receipt:
+    """What the bidder is told about an accepted bid, as things stood just after it."""
+
+    bid_number: int
+    receipt_code: str
+    maximum_cents: int
+    price_cents: int
+    bid_count: int
+    is_leading: bool
+    ends_at: datetime
+    extended: bool
+
+
+async def place(
+    db: AsyncSession,
+    auction_id: int,
+    user_id: int,
+    maximum_cents: int,
+    client_token: UUID,
+) -> Receipt:
+    """Accepts a maximum, or raises the refusal that says why not. A token this person has used in
+    this auction gives its first receipt again. The caller commits."""
+    # One account's bids go one at a time, whichever lots they are on, so that their count is right.
+    await db.execute(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
+    auction, starting_price = await _locked(db, auction_id)
+    # Read after the wait for the lock, which can outlast the auction.
+    now = await db_now(db)
+    number = await db.scalar(
+        select(AuctionBidder.bidder_number).where(
+            AuctionBidder.auction_id == auction_id, AuctionBidder.user_id == user_id
+        )
+    )
+    if number == opening.SELLER:
+        raise OwnListing
+    if number is not None and (
+        earlier := await db.scalar(
+            select(Bid).where(
+                Bid.auction_id == auction_id,
+                Bid.bidder_number == number,
+                Bid.client_token == client_token,
+            )
+        )
+    ):
+        until_then = await _maximums(db, auction_id, earlier.sequence)
+        return _receipt(auction, earlier, until_then, starting_price)
+
+    if auction.status == "scheduled":
+        raise BiddingNotOpen
+    if auction.status != "live" or now >= auction.ends_at:
+        raise AuctionEnded
+    await _check_pace(db, user_id, now)
+    maximums = await _maximums(db, auction_id, auction.bid_count)
+    _check_maximum(maximums, starting_price, number, maximum_cents)
+
+    if number is None:
+        number = await _add_bidder(db, auction_id, user_id)
+    maximums.append(Maximum(number, maximum_cents))
+    result = standing(maximums, starting_price)
+    auction.current_price_cents = result.price_cents
+    auction.bid_count += 1
+    # Written before the log entry, which makes the log's check of the lock a quick one.
+    await db.flush()
+    salt = seals.new_salt()
+    entry = await entries.add(
+        db,
+        auction_id,
+        "bid",
+        {
+            "bid": auction.bid_count,
+            "bidder": number,
+            "time": in_ms(now),
+            "seal": seals.seal(maximum_cents, salt),
+        },
+    )
+    bid = Bid(
+        auction_id=auction_id,
+        bidder_number=number,
+        maximum_cents=maximum_cents,
+        sequence=auction.bid_count,
+        client_token=client_token,
+        receipt_code=receipt_code(auction.bid_count, entry.fingerprint),
+        accepted_at=now,
+    )
+    db.add(bid)
+    await db.flush()
+    encrypted = seals.encrypt_salt(salt, get_settings().seal_key)
+    db.add(BidSeal(bid_id=bid.id, encrypted_salt=encrypted))
+    if result.leader == number:
+        auction.leading_bid_id = bid.id
+    await db.flush()
+    # PostgreSQL sends it when the transaction commits, and never if it does not.
+    notice = json.dumps({"auction_id": auction_id})
+    await db.execute(select(func.pg_notify(CHANNEL, notice)))
+    return _receipt(auction, bid, maximums, starting_price)
+
+
+async def _locked(db: AsyncSession, auction_id: int) -> tuple[Auction, int]:
+    """The auction, locked until the caller commits, and its starting price."""
+    found = (
+        await db.execute(
+            select(Auction, Listing.starting_price_cents)
+            .join(Listing, Listing.id == Auction.listing_id)
+            .where(Auction.id == auction_id)
+            .with_for_update(of=Auction)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    if found is None:
+        raise AuctionNotFound
+    auction, starting_price = found
+    if starting_price is None:
+        raise ListingHasGaps
+    return auction, starting_price
+
+
+async def _check_pace(db: AsyncSession, user_id: int, now: datetime) -> None:
+    """Counts the account's accepted bids themselves, so refused ones and retries cost nothing."""
+    recent = await db.scalar(
+        select(func.count())
+        .select_from(Bid)
+        .join(
+            AuctionBidder,
+            (AuctionBidder.auction_id == Bid.auction_id)
+            & (AuctionBidder.bidder_number == Bid.bidder_number),
+        )
+        .where(AuctionBidder.user_id == user_id, Bid.accepted_at > now - WINDOW)
+    )
+    if recent is not None and recent >= LIMIT:
+        raise TooManyBids
+
+
+async def _maximums(
+    db: AsyncSession, auction_id: int, last_sequence: int
+) -> list[Maximum]:
+    """Each bidder's highest maximum up to a bid, in the order they were accepted. No one can lower
+    or repeat theirs, so a bidder's highest is also their latest."""
+    rows = await db.execute(
+        select(Bid.bidder_number, func.max(Bid.maximum_cents))
+        .where(Bid.auction_id == auction_id, Bid.sequence <= last_sequence)
+        .group_by(Bid.bidder_number)
+        .order_by(func.max(Bid.sequence))
+    )
+    return [Maximum(bidder, maximum) for bidder, maximum in rows]
+
+
+def _check_maximum(
+    maximums: list[Maximum],
+    starting_price_cents: int,
+    bidder: int | None,
+    maximum_cents: int,
+) -> None:
+    if (
+        maximums
+        and standing(maximums, starting_price_cents).leader == bidder
+        and Maximum(bidder, HIGHEST_CENTS) in maximums
+    ):
+        raise MaximumAlreadyHighest
+    lowest = lowest_next(maximums, starting_price_cents, bidder)
+    if lowest > HIGHEST_CENTS:
+        raise LimitReached
+    if not lowest <= maximum_cents <= HIGHEST_CENTS:
+        raise MaximumOutOfRange(
+            f"Enter {_dollars(lowest)} to {_dollars(HIGHEST_CENTS)}."
+        )
+
+
+def _dollars(cents: int) -> str:
+    """$1,234.50, and $129,500 when there are no cents (REQ-13 AC1)."""
+    return f"${cents // 100:,}" + (f".{cents % 100:02}" if cents % 100 else "")
+
+
+async def _add_bidder(db: AsyncSession, auction_id: int, user_id: int) -> int:
+    """Gives the person the auction's next number. The seller has 0, so bidders count from 1."""
+    last = await db.scalar(
+        select(func.max(AuctionBidder.bidder_number)).where(
+            AuctionBidder.auction_id == auction_id
+        )
+    )
+    number = (last or opening.SELLER) + 1
+    db.add(AuctionBidder(auction_id=auction_id, bidder_number=number, user_id=user_id))
+    await db.flush()
+    return number
+
+
+def _receipt(
+    auction: Auction, bid: Bid, maximums: list[Maximum], starting_price_cents: int
+) -> Receipt:
+    """`maximums` are those up to and including the bid."""
+    result = standing(maximums, starting_price_cents)
+    return Receipt(
+        bid_number=bid.sequence,
+        receipt_code=bid.receipt_code,
+        maximum_cents=bid.maximum_cents,
+        price_cents=result.price_cents,
+        bid_count=bid.sequence,
+        is_leading=result.leader == bid.bidder_number,
+        ends_at=auction.ends_at,
+        # STR-27 moves the end for a late bid.
+        extended=False,
+    )

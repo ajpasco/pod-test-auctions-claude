@@ -1,12 +1,23 @@
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, ValidationError, WrapValidator
+from pydantic_core.core_schema import ValidatorFunctionWrapHandler
+
+
+def _zero_when_wrong(value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+    """Turns an amount that is not whole cents into 0. That is below every lot's minimum, so
+    `bidding.place` refuses it with the lot's range, which is not known here."""
+    try:
+        return handler(value)
+    except ValidationError:
+        return 0
 
 
 class BidIn(BaseModel):
     """A private maximum. A retry sends the same token and gets the first receipt back."""
 
-    maximum_cents: int
+    maximum_cents: Annotated[int, WrapValidator(_zero_when_wrong)]
     client_token: UUID
 
 

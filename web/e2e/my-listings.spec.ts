@@ -63,8 +63,8 @@ test('a seller opens the page from the profile menu and reads a listing in each 
   giveToPriya(1268, 1, "current_price_cents = 287500, bid_count = 19, ends_at = now() + interval '341 minutes 59 seconds'")
   giveToPriya(1312, 2, "starts_at = '2099-12-21T00:05Z', ends_at = '2099-12-24T00:05Z'")
   giveToPriya(1309, 3, "status = 'sold', current_price_cents = 78000, bid_count = 1")
-  giveToPriya(1310, 4, "status = 'unsold', current_price_cents = 4500")
-  giveToPriya(1302, 5, "status = 'cancelled', current_price_cents = 6000")
+  giveToPriya(1310, 4, "status = 'unsold', current_price_cents = 4500, bid_count = 0")
+  giveToPriya(1302, 5, "status = 'cancelled', current_price_cents = 6000, bid_count = 0")
   runSql(
     `INSERT INTO orders (auction_id, buyer_id, seller_id, final_price_cents, fee_cents,
          seller_amount_cents, status, pay_by_at)

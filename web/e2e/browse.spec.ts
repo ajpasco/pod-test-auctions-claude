@@ -131,8 +131,8 @@ test('anyone sees the live auctions, ending soonest first', async ({ page, conte
   await expect(pager(page)).toHaveCount(0)
 
   const first = cards(page).first()
-  await expect(first).toContainText('$5,000')
-  await expect(first).toContainText('0 bids')
+  await expect(first).toContainText('$14,200')
+  await expect(first).toContainText('31 bids')
   for (const photo of await cards(page).getByRole('img').all()) {
     await photo.scrollIntoViewIfNeeded()
     await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
@@ -176,6 +176,7 @@ test('there are 24 lots to a page, with previous and next', async ({ page }) => 
   await pager(page).getByRole('link', { name: 'Next' }).click()
   await expect(pager(page)).toContainText('Page 2 of 2')
   await expect(cards(page).getByRole('heading')).toHaveText(['Extra lot 13'])
+  await expect(cards(page)).toContainText(' 0 bids')
   await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
   await checkScreens(page)
   await pager(page).getByRole('link', { name: 'Previous' }).click()

@@ -11,3 +11,5 @@ Found by: .pod/reports/BUG-22-review-20261220T031358Z.md, finding 1
 - It is read from the code and not measured.
 
 Fix: measure it in STR-24's parallel test and in STR-32. Release the savepoint if it matters.
+
+Measured in STR-24 with 100 bids at once: the check's median is 0.33 ms and its 95th percentile 0.47 ms, 1% of the time (.pod/reports/STR-24-qa-20261220T160956Z.md). A bid writes the auction's row first, so it skips the savepoint; with the savepoint the build measured 1.6 ms. It does not matter for bids. Measure closing in STR-32.

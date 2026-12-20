@@ -113,10 +113,11 @@ def in_ms(time: datetime) -> int:
     return (time - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
 
 
-def assert_opened(entry: LogEntry, auction: Auction) -> None:
-    """Checks that an auction's first entry says what its row does, and nothing more."""
+def assert_opened(entry: LogEntry, auction: Auction, start: int | None = None) -> None:
+    """Checks that an auction's first entry says what its row does, and nothing more. `start` is
+    the starting price once a bid may have moved the row's price."""
     data = {
-        "start": auction.current_price_cents,
+        "start": auction.current_price_cents if start is None else start,
         "starts": in_ms(auction.starts_at),
         "ends": in_ms(auction.ends_at),
         "seller": 0,
@@ -434,8 +435,9 @@ async def test_the_sample_data_has_the_mockups_lots(db: AsyncSession) -> None:
     assert [(listing.title, listing.category) for listing, _ in live] == [
         (title, category) for title, category, _ in LIVE
     ]
-    log = {entry.auction_id: entry for entry in await entries(db)}
-    assert len(log) == len(LIVE)
+    opened = [entry for entry in await entries(db) if entry.kind == "opened"]
+    log = {entry.auction_id: entry for entry in opened}
+    assert len(opened) == len(log) == len(LIVE)
     for (listing, auction), (_, _, left) in zip(live, LIVE, strict=True):
         assert auction.status == "live"
         assert began + timedelta(minutes=left, seconds=-1) <= auction.ends_at
@@ -444,7 +446,7 @@ async def test_the_sample_data_has_the_mockups_lots(db: AsyncSession) -> None:
             days=listing.length_days
         )
         assert auction.starts_at < ended
-        assert_opened(log[auction.id], auction)
+        assert_opened(log[auction.id], auction, listing.starting_price_cents)
 
     masi, scheduled = found[-1]
     assert (masi.title, masi.lot_number) == ("1982 Masi Gran Criterium", 1312)
