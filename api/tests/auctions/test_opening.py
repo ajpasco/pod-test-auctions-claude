@@ -462,6 +462,22 @@ async def test_the_sample_data_has_the_mockups_lots(db: AsyncSession) -> None:
     assert await every_row(db) == before
 
 
+async def test_the_sample_chair_and_print_are_as_the_mockup_shows_them(
+    db: AsyncSession,
+) -> None:
+    assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
+    lots = {listing.title: listing for listing in await db.scalars(select(Listing))}
+    chair = lots["Eames lounge chair and ottoman"]
+    assert (chair.lot_number, chair.location) == (1291, "Chicago, IL")
+    assert chair.description == (
+        "Rosewood shells with the original black leather. One button replaced."
+    )
+    assert lots["Signed abstract screen print, 1969"].lot_number == 1302
+    # The mockup shows no number for the Gibson, and gives these to other lots.
+    taken = {1241, 1249, 1254, 1268, 1277, 1291, 1302, 1308, 1312}
+    assert lots["1964 Gibson ES-335"].lot_number not in taken
+
+
 async def test_the_sample_photos_can_be_seen(db: AsyncSession) -> None:
     """The command runs before `bin/dev`, so nothing else was there to take the files."""
     assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
