@@ -22,3 +22,4 @@ Cancelling (STR-23).
 | Remove every photo and save | fails properly | "Add 1 to 8 photos." |
 ## Notes
 Needs STR-16, STR-19 and STR-21.
+A published listing's photos can change here for the first time. The start page, the lot page and My listings must all cope with a first photo that is not ready yet (BUG-93).

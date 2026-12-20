@@ -3,9 +3,10 @@
 Severity: low
 Category: prd
 
-Found by: .pod/reports/STR-24-review-20261220T160458Z.md, findings 3 and 4
+Found by: .pod/reports/STR-24-review-20261220T160458Z.md, findings 3 and 4; .pod/reports/catalog-batch-review-20261220T195753Z.md, finding 5
 
 - The PRD gives no text for a bid on a cancelled lot, so the API uses the ended message (`api/app/auctions/errors.py:32`). The bid is refused correctly. The founder decides whether to word it differently.
 - `api/app/schemas/bids.py:13` turns an unreadable amount into 0 instead of raising, which rule 26 of `rules/fastapi.md` does not allow for. 0 is never accepted as a bid, so the person still gets the lot's range.
+- Two more handlers bend rule 26 the same way, by catching a named error and carrying on with a value: `api/app/storage.py:106` stores a missing file (BUG-73), and `api/app/schemas/pages.py:12-14` uses the last page for a page number that is too large (STR-15). None misbehaves today, but the pattern is there to copy.
 
-Fix: give cancelled lots their own message if the founder wants one, before STR-23 builds cancelling. Handle the unreadable amount as rule 26 says.
+Fix: give cancelled lots their own message if the founder wants one, before STR-23 builds cancelling. Make all three handlers follow rule 26, or ask the founder to let the rule allow a handler that turns a named, expected error into a defined value.
