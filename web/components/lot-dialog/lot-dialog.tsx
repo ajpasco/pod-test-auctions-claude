@@ -2,6 +2,8 @@
 
 import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
 import { BidPanel } from '@/components/bid-panel/bid-panel'
+import { BidLog } from '@/components/bid-log/bid-log'
+import { BidCount } from '@/components/bid-log/bid-count'
 import { Countdown } from '@/components/countdown/countdown'
 import { Dialog } from '@/components/dialog/dialog'
 import { Icon } from '@/components/icon/icon'
@@ -42,7 +44,7 @@ export function LotDialog({ lot, session, closeTo }: Props) {
               <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
               {lot.status !== 'scheduled' && (
                 <dd>
-                  {lot.bid_count} {lot.bid_count === 1 ? 'bid' : 'bids'}
+                  <BidCount lot={lot} />
                 </dd>
               )}
             </div>
@@ -70,6 +72,9 @@ export function LotDialog({ lot, session, closeTo }: Props) {
             <p className={styles.increment}>Bids rise by {formatPrice(lot.increment_cents)}.</p>
           )}
           <BidPanel lot={lot} session={session} />
+          {lot.status === 'cancelled' && (
+            <BidLog auctionId={lot.auction_id} lotNumber={lot.lot_number} first={2} counts="entries" />
+          )}
         </div>
         <div className={styles.text}>
           <p className={styles.description}>{lot.description}</p>

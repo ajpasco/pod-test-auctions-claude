@@ -1,0 +1,77 @@
+.about,
+.count {
+  color: var(--muted);
+}
+
+.log {
+  margin-top: 16px;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The code is always on the left and the time on the right, in every entry (BUG-4). */
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.end {
+  text-align: right;
+  font-weight: 600;
+}
+
+.code {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.time {
+  justify-self: end;
+  color: var(--muted);
+}
+
+.all {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  margin-top: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.failed {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/* The bid count opens the bid log. */
+.bids {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  /* Large enough to touch, without moving the price above it. */
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-block: -12px;
+}
