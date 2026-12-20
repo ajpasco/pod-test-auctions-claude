@@ -1,0 +1,94 @@
+.field {
+  margin-top: 16px;
+}
+
+.legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 670px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.photo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-medium);
+  background: var(--soft);
+  overflow: hidden;
+}
+
+.photo > img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Clear of the remove button, which is 44 pixels and 8 from the corner. */
+.photo > p {
+  padding: 52px 8px 8px;
+  text-align: center;
+}
+
+.remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+}
+
+/* The same with and without an error (BUG-5). */
+.add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-medium);
+  background: var(--bg);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add:hover {
+  background: var(--soft);
+}
+
+.add[aria-busy] {
+  cursor: progress;
+}
+
+/* 8 pixels, because the focus outline reaches 6 out of the button above (BUG-5). */
+.hint,
+.error {
+  margin-top: 8px;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--red);
+  font-weight: 500;
+}

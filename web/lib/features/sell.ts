@@ -5,5 +5,5 @@ export const sell: Feature = {
   href: '/sell',
   place: 'main',
   audience: 'signed-in',
-  ready: false,
+  ready: true,
 }
