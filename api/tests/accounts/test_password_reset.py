@@ -3,17 +3,29 @@
 import asyncio
 import os
 import re
+import statistics
+import time
+from collections.abc import AsyncIterator
 from datetime import timedelta
+from typing import Any
 
+import httpx
+import psycopg
 import pytest
 from httpx import AsyncClient, Response
+from procrastinate.exceptions import ConnectorException
 from procrastinate.testing import InMemoryConnector
+from psycopg.rows import tuple_row
+from psycopg_pool import PoolTimeout
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.types import Message, Receive, Scope, Send
 
 from app import tasks
 from app.accounts import csrf, passwords
+from app.accounts.rate_limits import count as count_request
 from app.db.models import AccountToken, Notification, RateLimit, Session, User
+from app.main import app
 from app.notify.messages import KINDS
 from tests.accounts import test_email_confirmation as confirmations
 from tests.accounts.test_sign_in import (
@@ -445,3 +457,265 @@ async def test_a_request_from_another_site_is_refused(
         for send in (ask, check, complete):
             assert (await send(client, headers=headers)).status_code == 403
     assert await every_row(db) == before
+
+
+class SlowQueue(InMemoryConnector):
+    """A queue that takes a second to open, each time."""
+
+    async def open_async(self, pool: object = None) -> None:
+        await asyncio.sleep(1)
+
+
+class ShutQueue(InMemoryConnector):
+    """A queue that cannot be opened."""
+
+    async def open_async(self, pool: object = None) -> None:
+        raise PoolTimeout("failed on purpose")
+
+
+class RefusingQueue(InMemoryConnector):
+    """A queue that opens and then takes no job."""
+
+    async def defer_jobs_all(self, **_given: object) -> list[dict[str, object]]:
+        raise ConnectorException("failed on purpose")
+
+
+async def seconds_to_answer(email: str) -> float:
+    """From sending the request to the last of its answer. Work the app does after that is left out,
+    as a browser does not wait for it."""
+    answered = 0.0
+
+    async def noting(scope: Scope, receive: Receive, send: Send) -> None:
+        async def note(message: Message) -> None:
+            nonlocal answered
+            await send(message)
+            answered = time.perf_counter()
+
+        await app(scope, receive, note)
+
+    async with AsyncClient(
+        transport=httpx.ASGITransport(app=noting), base_url="http://test"
+    ) as browser:
+        started = time.perf_counter()
+        assert answer(await ask(browser, email)) == ON_ITS_WAY
+        return answered - started
+
+
+async def test_the_time_an_answer_takes_hides_whether_an_email_has_an_account(
+    client: AsyncClient,
+    db: AsyncSession,
+    priya: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    theo = await add_person(db, "Theo Lind")
+    # Theo has had their 5 links.
+    db.add(
+        RateLimit(
+            key=f"reset_password:{theo.id}", window_started_at=func.now(), count=5
+        )
+    )
+    await db.commit()
+
+    async def count_slowly(*args: Any) -> bool:
+        """Only an email with an account is counted. This makes the difference plain."""
+        await asyncio.sleep(0.1)
+        return await count_request(*args)
+
+    monkeypatch.setattr("app.accounts.rate_limits.count", count_slowly)
+    await ask(client, UNKNOWN)  # The first request also opens a database connection.
+
+    taken: dict[str, list[float]] = {
+        EMAIL: [],
+        "theo.lind@example.com": [],
+        UNKNOWN: [],
+    }
+    with tasks.app.replace_connector(SlowQueue()):
+        for _ in range(3):
+            for email, times in taken.items():
+                times.append(await seconds_to_answer(email))
+    # Priya's were sent, and Theo's were not.
+    assert await count(db, Notification) == 3
+    medians = [statistics.median(times) for times in taken.values()]
+    assert max(medians) - min(medians) < 0.05, taken
+
+
+@pytest.mark.parametrize("queue", [ShutQueue, RefusingQueue])
+async def test_a_queue_that_fails_changes_no_answer_and_the_sweep_sends_the_email(
+    queue: type[InMemoryConnector],
+    client: AsyncClient,
+    sessions: Sessions,
+    postmark: Postmark,
+    priya: User,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with tasks.app.replace_connector(queue()):
+        assert answer(await ask(client)) == ON_ITS_WAY
+        assert answer(await ask(client, UNKNOWN)) == ON_ITS_WAY
+    # Only a line at the error level goes to Sentry.
+    written = capsys.readouterr().out
+    assert written.count('"level": "error"') == 1
+    assert EMAIL not in written
+
+    token = await emailed_token(sessions, postmark)
+    assert [message["To"] for message in postmark.messages] == [EMAIL]
+    assert (await check(client, token)).status_code == 204
+
+
+class TimedQueue(InMemoryConnector):
+    """A queue that notes when it last did anything."""
+
+    opening = 0.0
+    last = 0.0
+
+    async def open_async(self, pool: object = None) -> None:
+        try:
+            await asyncio.sleep(self.opening)
+        finally:
+            self.last = time.perf_counter()
+
+    async def defer_jobs_all(self, *args: Any, **given: Any) -> Any:
+        self.last = time.perf_counter()
+        return await super().defer_jobs_all(*args, **given)
+
+
+class StuckQueue(TimedQueue):
+    """A queue that takes longer to open than an answer takes."""
+
+    opening = 2.0
+
+
+@pytest.mark.parametrize(("queue", "jobs"), [(TimedQueue, 1), (StuckQueue, 0)])
+async def test_the_queue_is_left_alone_once_the_answer_is_sent(
+    queue: type[TimedQueue], jobs: int, client: AsyncClient, priya: User
+) -> None:
+    """Only an email with an account is queued. Work after the answer would slow the next request,
+    which shows that it has one."""
+    connector = queue()
+    with tasks.app.replace_connector(connector):
+        started = time.perf_counter()
+        took = await seconds_to_answer(EMAIL)
+    assert len(connector.jobs) == jobs
+    assert 0 < connector.last - started < took
+
+
+@pytest.fixture
+def ran(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The first word of everything the app sends PostgreSQL, for its own rows and for the queue."""
+    words: list[str] = []
+    really_execute = psycopg.AsyncCursor.execute
+    really_command = psycopg.AsyncConnection._exec_command
+
+    def note(query: object) -> None:
+        sent = query.decode() if isinstance(query, bytes) else str(query)
+        words.append((sent.split() or ["nothing"])[0].upper())
+
+    async def execute(cursor: Any, query: Any, *args: Any, **given: Any) -> Any:
+        note(query)
+        return await really_execute(cursor, query, *args, **given)
+
+    def command(connection: Any, query: Any, *args: Any, **given: Any) -> Any:
+        note(query)
+        return really_command(connection, query, *args, **given)
+
+    monkeypatch.setattr(psycopg.AsyncCursor, "execute", execute)
+    monkeypatch.setattr(psycopg.AsyncConnection, "_exec_command", command)
+    return words
+
+
+async def test_every_email_costs_the_database_and_the_queue_the_same_work(
+    client: AsyncClient, db: AsyncSession, priya: User, ran: list[str]
+) -> None:
+    """Other requests are slowed by this work, so their times would show a difference."""
+    theo = await add_person(db, "Theo Lind")
+    theos = "theo.lind@example.com"
+    # Theo has had their 5 links.
+    db.add(
+        RateLimit(
+            key=f"reset_password:{theo.id}", window_started_at=func.now(), count=5
+        )
+    )
+    # Jobs left by other tests, which can have the same notification's ID.
+    await (await db.connection()).exec_driver_sql("DELETE FROM procrastinate_jobs")
+    await db.commit()
+    await ask(client, UNKNOWN)  # The first request also opens the connections.
+
+    work: dict[str, list[str]] = {}
+    saved: dict[str, tuple[int, ...]] = {}
+    tables = ("account_tokens", "notifications", "rate_limits", "procrastinate_jobs")
+    for email in (EMAIL, theos, UNKNOWN):
+        before = [await rows_in(db, table) for table in tables]
+        ran.clear()
+        assert await seconds_to_answer(email) > 0.49
+        work[email] = ran.copy()
+        after = [await rows_in(db, table) for table in tables]
+        saved[email] = tuple(new - old for new, old in zip(after, before, strict=True))
+
+    assert work[theos] == work[EMAIL]
+    assert work[UNKNOWN] == work[EMAIL]
+    # One for the count, one for the link and its notification, and one for the job.
+    assert work[EMAIL].count("COMMIT") == 3
+    assert saved == {EMAIL: (1, 1, 1, 1), theos: (0,) * 4, UNKNOWN: (0,) * 4}
+
+
+async def rows_in(db: AsyncSession, table: str) -> int:
+    await db.rollback()
+    connection = await db.connection()
+    found = await connection.exec_driver_sql(f"SELECT count(*) FROM {table}")
+    return int(found.scalar_one())
+
+
+async def test_the_worker_leaves_the_email_until_well_after_the_answer(
+    client: AsyncClient, db: AsyncSession, priya: User
+) -> None:
+    """Sending it slows other requests too, and only an email with an account is sent one."""
+    queue = InMemoryConnector()
+    with tasks.app.replace_connector(queue):
+        await ask(client)
+    answered = await db.scalar(select(func.clock_timestamp()))
+    (job,) = queue.jobs.values()
+    assert answered and job["scheduled_at"]
+    assert timedelta(0) < job["scheduled_at"] - answered < timedelta(seconds=1)
+
+
+@pytest.fixture
+async def finished_jobs(db: AsyncSession) -> AsyncIterator[None]:
+    """Many finished jobs, as the worker keeps every one."""
+    connection = await db.connection()
+    # The same table is used by every test, so nothing is left in it.
+    empty = "TRUNCATE procrastinate_jobs CASCADE"
+    await connection.exec_driver_sql(empty)
+    await connection.exec_driver_sql(
+        "INSERT INTO procrastinate_jobs (queue_name, task_name, queueing_lock, status)"
+        " SELECT 'default', 'sweep', 'sweep', 'succeeded' FROM generate_series(1, 20000)"
+    )
+    await connection.exec_driver_sql("ANALYZE procrastinate_jobs")
+    await db.commit()
+    yield
+    await db.rollback()
+    await (await db.connection()).exec_driver_sql(empty)
+    await db.commit()
+
+
+async def test_deleting_an_unwanted_job_does_not_read_every_finished_job(
+    client: AsyncClient,
+    priya: User,
+    finished_jobs: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only an email with no account, or past its limit, has its job deleted. Reading the whole table
+    for that would slow the requests beside it, and more each day."""
+    plans: list[str] = []
+    really_execute = psycopg.AsyncCursor.execute
+
+    async def execute(cursor: Any, query: Any, *args: Any, **given: Any) -> Any:
+        if "DELETE FROM procrastinate_jobs" in str(query):
+            async with cursor.connection.cursor(row_factory=tuple_row) as other:
+                await really_execute(other, f"EXPLAIN {query}", *args)
+                plans.append("\n".join([line for (line,) in await other.fetchall()]))
+        return await really_execute(cursor, query, *args, **given)
+
+    monkeypatch.setattr(psycopg.AsyncCursor, "execute", execute)
+    assert answer(await ask(client, UNKNOWN)) == ON_ITS_WAY
+    (plan,) = plans
+    assert "Index Scan" in plan, plan
+    assert "Seq Scan" not in plan, plan
