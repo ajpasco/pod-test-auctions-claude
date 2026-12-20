@@ -12,24 +12,48 @@ from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
 
 Kind = Literal["opened", "bid", "extended", "revealed", "closed", "cancelled"]
 
-# PostgreSQL marks a row with the transaction that wrote it (xmin) and the one that locked it
-# (xmax). A lock taken inside a savepoint has another number, so it is refused. Adding a row that
-# points to the auction, such as a new bidder's, also marks it, with a weaker lock this check cannot
-# tell apart. If two writers ever got past it, the table's primary key would refuse the second.
-_LOCK_HELD = text(
-    "SELECT pg_current_xact_id_if_assigned()::xid IN (xmin, xmax)"
+# A row's xmin is the transaction, or the savepoint, that wrote it, and xmax marks who locked it.
+# If the writer is still in progress it is this transaction, because no other could see the row yet.
+_ROW = text(
+    "SELECT xmax, pg_xact_status("
+    "(pg_current_xact_id()::text::bigint - age(xmin))::text::xid8"
+    ") = 'in progress' AS written_here"
     " FROM auctions WHERE id = :auction_id"
 )
+_TRY_LOCK = text(
+    "SELECT id FROM auctions WHERE id = :auction_id FOR UPDATE SKIP LOCKED"
+)
+_LOCK_MARK = text("SELECT xmax FROM auctions WHERE id = :auction_id")
+
+
+async def _lock_held(db: AsyncSession, auction_id: int) -> bool:
+    """Whether this transaction has written the auction's row or locked it with
+    `with_for_update()`. Both keep every other writer out; weaker locks do not.
+
+    PostgreSQL does not say how strong a lock is. So this takes the full lock again inside a
+    savepoint: that leaves the row's mark alone only when the transaction already had it."""
+    auction = {"auction_id": auction_id}
+    row = (await db.execute(_ROW, auction)).one_or_none()
+    if row is None:
+        return False
+    if row.written_here:
+        return True
+    connection = await db.connection()
+    async with connection.begin_nested() as savepoint:
+        locked = await connection.scalar(_TRY_LOCK, auction)
+        mark = await connection.scalar(_LOCK_MARK, auction)
+        await savepoint.rollback()
+    return locked is not None and mark == row.xmax
 
 
 async def add(
     db: AsyncSession, auction_id: int, kind: Kind, data: dict[str, Any]
 ) -> LogEntry:
     """Adds the auction's next entry. First lock its row with `with_for_update()`, in the same
-    transaction and outside any savepoint. The caller commits."""
+    transaction. The caller commits."""
     if kind not in get_args(Kind):
         raise UnknownKind
-    if not await db.scalar(_LOCK_HELD, {"auction_id": auction_id}):
+    if not await _lock_held(db, auction_id):
         raise LockNotHeld
     last = (
         await db.execute(

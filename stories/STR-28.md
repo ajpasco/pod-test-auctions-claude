@@ -2,7 +2,7 @@
 Requirements: REQ-10
 Visible: yes
 Product: yes
-Files: api/app/routers/bid_logs.py, api/app/log/public_log.py, api/tests/log/test_public_log.py, web/app/(public)/lots/**, web/app/(public)/@dialog/**, web/components/bid-log/**, web/components/lot-dialog/**, web/components/save-log/**, web/e2e/bid-log.spec.ts
+Files: api/app/routers/bid_logs.py, api/app/log/public_log.py, api/tests/log/test_public_log.py, web/app/(public)/lots/**, web/app/(public)/@dialog/**, web/components/bid-log/**, web/components/lot-dialog/**, web/components/save-log/**, web/lib/api/bid-logs.ts, api/app/log/errors.py, web/e2e/bid-log.spec.ts
 ## What
 - Anyone selects the bid count on a lot and reads its [bid log](../docs/mockup.html#v-log-live), newest first: bid number, bidder number, "Sealed", receipt code and time. **Show earlier bids** loads more.
 - Opened, extended and cancelled entries appear in their place.
@@ -22,6 +22,6 @@ Revealed maximums (STR-33) and checking a receipt (STR-36).
 | Log of an unknown lot or a draft | fails properly | Not found |
 | The log fails to load | fails properly | The shared message with a way to try again |
 ## Notes
-Needs STR-23 and STR-24.
+Needs STR-16 and STR-24.
 A test pins the JSON shape, because the verifier depends on it.
 The code and time keep their sides in every entry (BUG-4).

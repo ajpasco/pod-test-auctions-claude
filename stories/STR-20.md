@@ -2,7 +2,7 @@
 Requirements: REQ-5, REQ-6, REQ-14
 Visible: yes
 Product: yes
-Files: api/app/listings/featured.py, api/app/routers/featured.py, api/tests/listings/test_featured.py, web/app/(public)/page.tsx, web/components/featured-banner/**, web/e2e/featured.spec.ts
+Files: api/app/listings/featured.py, api/app/routers/featured.py, api/tests/listings/test_featured.py, web/app/(public)/page.tsx, web/components/featured-banner/**, web/lib/api/featured.ts, web/e2e/featured.spec.ts
 ## What
 - The browse page opens with a [banner](../docs/mockup.html#v-browse) showing the three live auctions with the most bids, one at a time, with previous and next buttons.
 - It shows the title, current bid, countdown and **View auction**, over the dark left side of the photo.
@@ -21,4 +21,4 @@ The heart (STR-38), live updates (STR-29) and choosing lots by hand.
 | 12 minutes left on the dark banner | edge | The lighter red, at 4.5:1 or more |
 | 1280 and 390 pixels | works | Text over the photo, then under it, with no sideways scroll |
 ## Notes
-Needs STR-16 and STR-18.
+Needs STR-19.

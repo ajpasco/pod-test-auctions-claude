@@ -2,7 +2,7 @@
 Requirements: REQ-2, REQ-10
 Visible: yes
 Product: yes
-Files: api/app/routers/listings.py, api/app/auctions/cancelling.py, api/tests/auctions/test_cancelling.py, web/app/(sell)/my-listings/**, web/components/my-listings/**, web/components/cancel-listing/**, web/components/bid-panel/**, web/e2e/cancel-listing.spec.ts
+Files: api/app/routers/listings.py, api/app/auctions/cancelling.py, api/tests/auctions/test_cancelling.py, web/app/(sell)/my-listings/**, web/components/my-listings/**, web/components/cancel-listing/**, web/components/bid-panel/**, web/lib/api/listings.ts, api/app/auctions/errors.py, web/e2e/cancel-listing.spec.ts
 ## What
 - A seller chooses **Cancel** on a listing with no bids and confirms in [Cancel this listing?](../docs/mockup.html#s-cancel)
 - The listing shows as Cancelled, leaves the live and scheduled views, and keeps its page, where nobody can bid. It cannot be reopened.

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { startParts } from './support/parts-app.ts'
 import { checkScreen, screenProblems } from './support/screen-check.ts'
@@ -67,6 +68,24 @@ test('a signed-in person also sees the features meant for them', async ({ page, 
   await openParts(page, 390)
   await menuButton(page).click()
   await expect(menu(page).getByRole('link')).toHaveText([...main, 'Profile feature'])
+  await checkScreen(page)
+})
+
+test('a short header link is at least 44 pixels wide, with its text in the middle', async ({ page, context }) => {
+  loadSampleData()
+  execFileSync('../bin/sample-admin')
+  await signIn(context, parts.url, 'admin@example.com')
+  await openParts(page)
+  const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Sell', exact: true })
+  const box = (await link.boundingBox())!
+  expect(box.width).toBeGreaterThanOrEqual(44)
+  const textMiddle = await link.evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const text = range.getBoundingClientRect()
+    return text.x + text.width / 2
+  })
+  expect(Math.abs(textMiddle - (box.x + box.width / 2))).toBeLessThan(0.5)
   await checkScreen(page)
 })
 

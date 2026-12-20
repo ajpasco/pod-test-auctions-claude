@@ -2,7 +2,7 @@
 Requirements: REQ-15, REQ-8, REQ-9
 Visible: yes
 Product: yes
-Files: api/app/routers/profiles.py, api/app/accounts/profiles.py, api/app/seed/ratings.py, api/tests/accounts/test_profiles.py, web/app/(public)/profiles/**, web/components/profile/**, web/components/lot-dialog/**, web/lib/features/profile.ts, web/e2e/profile.spec.ts
+Files: api/app/routers/profiles.py, api/app/accounts/profiles.py, api/app/seed/ratings.py, api/tests/accounts/test_profiles.py, web/app/(public)/profiles/**, web/components/profile/**, web/components/lot-dialog/**, web/lib/features/profile.ts, web/lib/api/profiles.ts, web/e2e/profile.spec.ts
 ## What
 - Anyone opens a user's [profile](../docs/mockup.html#v-profile) from "Sold by" on a lot. A user opens their own from the profile menu.
 - It shows the display name, average rating, number of ratings, number of orders left unpaid, the latest 20 comments and their listings.

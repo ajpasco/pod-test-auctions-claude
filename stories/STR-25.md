@@ -2,7 +2,7 @@
 Requirements: REQ-3, REQ-14
 Visible: yes
 Product: yes
-Files: api/app/routers/lots.py, api/app/listings/lot_view.py, api/tests/listings/test_own_bid.py, web/components/bid-panel/**, web/components/bid-form/**, web/components/bid-review/**, web/components/bid-receipt/**, web/components/copy-code/**, web/e2e/bid.spec.ts
+Files: api/app/routers/lots.py, api/app/listings/lot_view.py, api/tests/listings/test_own_bid.py, web/components/bid-panel/**, web/components/bid-form/**, web/components/bid-review/**, web/components/bid-receipt/**, web/components/copy-code/**, web/lib/api/bids.ts, web/e2e/bid.spec.ts
 ## What
 - A bidder enters a maximum on the [lot](../docs/mockup.html#b-lot). The field starts one increment above the higher of the price and their last maximum, and plus and minus move it by one increment.
 - A wrong amount stays in the field with ["Enter $129,000 to $1,000,000."](../docs/mockup.html#b-invalid), using that lot's minimum.

@@ -20,4 +20,4 @@ Running this on the founder's host. They can repeat it there with the same scrip
 | The release adds a column, then is rolled back | edge | The older release runs on the newer schema |
 | An auction ends during the deploy | edge | Closed once, with one set of emails |
 ## Notes
-Needs STR-52 and STR-53.
+Needs STR-31, STR-52 and STR-53.

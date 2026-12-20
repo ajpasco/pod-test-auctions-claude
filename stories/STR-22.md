@@ -2,7 +2,7 @@
 Requirements: REQ-2
 Visible: yes
 Product: yes
-Files: api/app/routers/listings.py, api/app/listings/editing.py, api/app/auctions/scheduling.py, api/tests/listings/test_editing.py, web/app/(sell)/my-listings/**, web/components/my-listings/**, web/components/listing-form/**, web/e2e/edit-listing.spec.ts
+Files: api/app/routers/listings.py, api/app/listings/editing.py, api/app/auctions/scheduling.py, api/tests/listings/test_editing.py, web/app/(sell)/my-listings/**, web/components/my-listings/**, web/components/listing-form/**, web/components/photo-picker/**, web/lib/api/listings.ts, api/app/listings/photos.py, api/app/listings/errors.py, api/app/auctions/errors.py, web/e2e/edit-listing.spec.ts
 ## What
 - A seller chooses **Edit** on a listing with no bids and changes it on [Edit listing](../docs/mockup.html#s-edit), with the same rules and messages as a new one.
 - A Scheduled listing can change everything. Once Live, the starting price, start and length are locked, and the page says why.
@@ -21,4 +21,4 @@ Cancelling (STR-23).
 | Another seller edits it | fails properly | Refused |
 | Remove every photo and save | fails properly | "Add 1 to 8 photos." |
 ## Notes
-Needs STR-21.
+Needs STR-16, STR-19 and STR-21.

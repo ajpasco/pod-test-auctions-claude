@@ -2,7 +2,7 @@
 Requirements: REQ-6, REQ-14
 Visible: yes
 Product: yes
-Files: api/app/routers/lots.py, api/app/listings/browse.py, api/tests/listings/test_browse.py, web/app/(public)/page.tsx, web/app/(public)/loading.tsx, web/app/(public)/error.tsx, web/components/catalog/**, web/components/lot-card/**, web/components/pager/**, web/lib/features/browse.ts, web/e2e/browse.spec.ts
+Files: api/app/routers/lots.py, api/app/listings/browse.py, api/tests/listings/test_browse.py, web/app/(public)/page.tsx, web/app/(public)/loading.tsx, web/app/(public)/error.tsx, web/components/catalog/**, web/components/lot-card/**, web/components/pager/**, web/lib/features/browse.ts, web/lib/api/lots.ts, web/app/(public)/page.module.css, web/e2e/browse.spec.ts
 ## What
 - Anyone opens [Live auctions](../docs/mockup.html#v-browse) and sees cards with a photo, a ticking countdown, title, price and bid count, ending soonest first.
 - There are 24 to a page, with previous and next.

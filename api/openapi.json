@@ -1348,6 +1348,7 @@
           "listing drafts"
         ],
         "summary": "Save Draft",
+        "description": "Saves what is filled in so far, gaps and all.",
         "operationId": "save_draft",
         "parameters": [
           {
@@ -2390,6 +2391,49 @@
                     }
                   ],
                   "title": "Response 4Xx Ask For Password Reset"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-resets/check": {
+      "post": {
+        "tags": [
+          "password resets"
+        ],
+        "summary": "Check Password Reset",
+        "description": "Refuses a reset link that has been used or has expired.",
+        "operationId": "check_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Check Password Reset"
                 }
               }
             }
@@ -4977,7 +5021,8 @@
           "password_again",
           "token"
         ],
-        "title": "NewPasswordWithTokenIn"
+        "title": "NewPasswordWithTokenIn",
+        "description": "A new password, and the link that allows it."
       },
       "PasswordResetIn": {
         "properties": {
@@ -5419,6 +5464,21 @@
         ],
         "title": "ReceiptOut",
         "description": "The bid a receipt code belongs to."
+      },
+      "ResetTokenIn": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "ResetTokenIn",
+        "description": "The token of a reset link."
       },
       "SavedLogOut": {
         "properties": {

@@ -2,7 +2,7 @@
 Requirements: REQ-6, REQ-14, REQ-16
 Visible: yes
 Product: yes
-Files: api/app/listings/search.py, api/app/listings/browse.py, api/app/seed/load_test.py, api/tests/listings/test_search.py, web/app/(public)/page.tsx, web/components/search-box/**, web/components/site-header/**, web/components/catalog-controls/**, web/e2e/search.spec.ts
+Files: api/app/listings/search.py, api/app/listings/browse.py, api/app/seed/load_test.py, api/tests/listings/test_search.py, web/app/(public)/page.tsx, web/components/search-box/**, web/components/site-header/**, web/components/catalog-controls/**, web/lib/api/lots.ts, api/app/seed/__main__.py, README.md, web/e2e/search.spec.ts
 ## What
 - The header has a search box from 741 pixels, and a search icon that opens it below that.
 - A search looks in title, description, category, lot number and location, within the view being browsed, and combines with the filters.

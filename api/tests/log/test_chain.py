@@ -253,6 +253,45 @@ async def test_a_lock_someone_else_holds_does_not_count(
     assert await saved(db, auction) == []
 
 
+LOCK = "SELECT 1 FROM auctions WHERE id = :id FOR UPDATE"
+WRITE = "UPDATE auctions SET current_price_cents = 200 WHERE id = :id"
+ADD_BIDDER = "INSERT INTO auction_bidders (auction_id, bidder_number) VALUES (:id, 1)"
+BEGIN, KEEP, UNDO = "SAVEPOINT a", "RELEASE SAVEPOINT a", "ROLLBACK TO SAVEPOINT a"
+
+
+@pytest.mark.parametrize(
+    ("steps", "held"),
+    [
+        pytest.param([LOCK.replace("UPDATE", "SHARE")], False, id="share"),
+        pytest.param([LOCK.replace("UPDATE", "KEY SHARE")], False, id="key share"),
+        pytest.param([ADD_BIDDER], False, id="only a new bidder"),
+        pytest.param([BEGIN, LOCK, UNDO], False, id="a lock undone"),
+        pytest.param([BEGIN, WRITE, UNDO], False, id="a write undone"),
+        pytest.param([LOCK, ADD_BIDDER], True, id="lock, new bidder"),
+        pytest.param([ADD_BIDDER, LOCK], True, id="new bidder, lock"),
+        pytest.param([LOCK, WRITE], True, id="lock, write"),
+        pytest.param([LOCK, BEGIN, WRITE, KEEP], True, id="lock, write kept"),
+        pytest.param([LOCK, BEGIN, WRITE, UNDO], True, id="lock, write undone"),
+        pytest.param([BEGIN, LOCK, KEEP], True, id="a lock kept"),
+        pytest.param([BEGIN, LOCK, WRITE, KEEP], True, id="a lock and write kept"),
+    ],
+)
+async def test_only_the_full_lock_counts(
+    steps: list[str], held: bool, db: AsyncSession, auction: int
+) -> None:
+    for step in steps:
+        await db.execute(text(step), {"id": auction} if ":id" in step else {})
+    if held:
+        await entries.add(db, auction, "opened", {})
+        await entries.add(db, auction, "bid", {"bidder": 1})
+    else:
+        with pytest.raises(LockNotHeld):
+            await entries.add(db, auction, "opened", {})
+    await db.commit()
+    log = await saved(db, auction)
+    assert [entry.kind for entry in log] == (["opened", "bid"] if held else [])
+
+
 # Salts
 
 

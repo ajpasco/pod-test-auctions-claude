@@ -2,7 +2,7 @@
 Requirements: REQ-4, REQ-10
 Visible: yes
 Product: yes
-Files: web/lib/verify/**, web/tests/verify.test.ts, tests/vectors/auctions/**, api/app/log/public_log.py, api/app/log/checks.py, api/tests/log/test_checks.py, web/app/(public)/lots/**, web/app/(public)/@dialog/**, web/components/verify-result/**, web/components/closed-result/**, web/components/bid-log/**, web/e2e/verify-result.spec.ts
+Files: web/lib/verify/**, web/tests/verify.test.ts, tests/vectors/auctions/**, api/app/log/public_log.py, api/app/log/checks.py, api/tests/log/test_checks.py, web/app/(public)/lots/**, web/app/(public)/@dialog/**, web/components/verify-result/**, web/components/closed-result/**, web/components/bid-log/**, web/lib/api/bid-logs.ts, web/e2e/verify-result.spec.ts
 ## What
 - Anyone selects **Verify result** on a closed lot. The [checks run in their browser](../docs/mockup.html#v-checking).
 - [Result verified](../docs/mockup.html#v-result) shows the winner, final price, winning and runner-up maximums, the increment and the final fingerprint, and a pass for each check: entries unbroken and in order, maximums match their seals, the rules give the same winner and price, no bids after the end, and no bids from the seller.

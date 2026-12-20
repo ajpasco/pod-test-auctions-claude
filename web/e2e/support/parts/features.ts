@@ -10,4 +10,6 @@ export const features: Feature[] = [
   { ...ready, label: 'Unfinished feature', href: '/unfinished', ready: false },
   { ...ready, label: 'Signed-in feature', href: '/signed-in', audience: 'signed-in' },
   { ...ready, label: 'Profile feature', href: '/own', audience: 'signed-in', place: 'profile' },
+  // As short as a real label gets. Only an admin sees it, so the other tests' menus stay as they are.
+  { ...ready, label: 'Sell', href: '/sell', audience: 'admins' },
 ]

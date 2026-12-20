@@ -21,4 +21,4 @@ Payment emails (STR-44, STR-45). Won and sold emails link to the lot until the o
 | Lost and unsold turned off | edge | Not sent; won and sold still are |
 | Cancelled auction | edge | None of these |
 ## Notes
-Needs STR-33 and STR-40.
+Needs STR-32 and STR-40.

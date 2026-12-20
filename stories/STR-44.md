@@ -2,7 +2,7 @@
 Requirements: REQ-8, REQ-7, REQ-11
 Visible: yes
 Product: yes
-Files: api/app/routers/payments.py, api/app/routers/stripe_webhook.py, api/app/payments/checkout.py, api/app/payments/settle.py, api/app/payments/events.py, api/app/notify/messages/payment_received.py, api/local/stripe.py, api/tests/payments/test_payment.py, web/app/(account)/orders/**, web/components/order/**, web/e2e/pay.spec.ts
+Files: api/app/routers/payments.py, api/app/routers/stripe_webhook.py, api/app/payments/checkout.py, api/app/payments/settle.py, api/app/payments/events.py, api/app/notify/messages/payment_received.py, api/local/stripe.py, api/tests/payments/test_payment.py, web/app/(account)/orders/**, web/components/order/**, web/lib/api/payments.ts, api/app/payments/due.py, api/app/payments/errors.py, api/pyproject.toml, api/uv.lock, web/e2e/pay.spec.ts
 ## What
 - The buyer selects **Pay** on the [order](../docs/mockup.html#b-order) and pays by card on Stripe's page, in a sandbox. No real money moves, and card details never reach the app.
 - Back in the app, the order says ["Confirming your payment"](../docs/mockup.html#b-confirming) until Stripe reports the result, then [Paid](../docs/mockup.html#b-paid).

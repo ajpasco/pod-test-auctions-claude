@@ -13,5 +13,11 @@ class PasswordResetOut(BaseModel):
     message: str
 
 
-class NewPasswordWithTokenIn(NewPasswordIn):
+class ResetTokenIn(BaseModel):
+    """The token of a reset link."""
+
     token: str = Field(max_length=200)
+
+
+class NewPasswordWithTokenIn(ResetTokenIn, NewPasswordIn):
+    """A new password, and the link that allows it."""

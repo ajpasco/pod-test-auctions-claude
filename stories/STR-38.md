@@ -2,7 +2,7 @@
 Requirements: REQ-7, REQ-6, REQ-14
 Visible: yes
 Product: yes
-Files: api/app/routers/watches.py, api/app/listings/watches.py, api/app/listings/browse.py, api/app/listings/lot_view.py, api/tests/listings/test_watches.py, web/app/(account)/watchlist/**, web/components/watch-heart/**, web/components/lot-card/**, web/components/featured-banner/**, web/components/lot-dialog/**, web/lib/features/watchlist.ts, web/e2e/watchlist.spec.ts
+Files: api/app/routers/watches.py, api/app/listings/watches.py, api/app/listings/browse.py, api/app/listings/lot_view.py, api/tests/listings/test_watches.py, web/app/(account)/watchlist/**, web/components/watch-heart/**, web/components/lot-card/**, web/components/featured-banner/**, web/components/lot-dialog/**, web/lib/features/watchlist.ts, web/lib/api/watches.ts, api/app/listings/featured.py, web/e2e/watchlist.spec.ts
 ## What
 - A heart on every [card and the banner](../docs/mockup.html#b-browse), and on the [lot](../docs/mockup.html#b-lot), watches or unwatches it without opening it.
 - The heart shows the same state everywhere at once and after a reload.
@@ -23,5 +23,5 @@ The ending-soon email (STR-41).
 | Another account reads or changes this watchlist | fails properly | Refused |
 | Keyboard and screen reader | edge | The name says "Watch" or "Stop watching" and the lot |
 ## Notes
-Needs STR-20.
+Needs STR-16 and STR-20.
 On a phone the heart and close button sit level and inside the photo (BUG-4).

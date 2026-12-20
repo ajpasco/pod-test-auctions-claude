@@ -2,7 +2,7 @@
 Requirements: REQ-16
 Visible: no
 Product: no
-Files: api/app/ops/backup.py, api/app/ops/restore_test.py, api/app/ops/due.py, api/app/storage.py, api/tests/ops/**, bin/backup, docs/deploy.md, README.md
+Files: api/app/ops/backup.py, api/app/ops/restore_test.py, api/app/ops/due.py, api/app/storage.py, api/app/tasks.py, api/tests/ops/**, bin/backup, docs/deploy.md, README.md
 ## What
 - The worker writes a database dump to the private bucket when the newest is 24 hours old, and keeps the latest 30.
 - When the last passed restore test is 30 days old, it restores the latest dump into a temporary database, checks every closed auction's log and drops it.

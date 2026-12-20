@@ -20,4 +20,4 @@ The web security scan (STR-57).
 | An endpoint in `openapi.json` with no probe | fails properly | The run fails and names it |
 | Run both on a fresh clone | works | One command, with result files |
 ## Notes
-Needs STR-51 and STR-53.
+Needs STR-5, STR-36, STR-38, STR-49, STR-50, STR-51 and STR-53.

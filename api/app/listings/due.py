@@ -3,8 +3,9 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.jobs import Job
+from app.listings import photos
 
 
-async def due(_db: AsyncSession) -> list[Job]:
-    """A check for each photo still waiting for one (STR-10)."""
-    return []
+async def due(db: AsyncSession) -> list[Job]:
+    """A check for each photo still waiting for one."""
+    return await photos.unchecked(db)

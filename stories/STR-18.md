@@ -2,7 +2,7 @@
 Requirements: REQ-6
 Visible: yes
 Product: yes
-Files: api/app/routers/lots.py, api/app/listings/browse.py, api/tests/listings/test_filters.py, web/app/(public)/page.tsx, web/components/catalog/**, web/components/catalog-controls/**, web/components/lot-card/**, web/e2e/filters.spec.ts
+Files: api/app/routers/lots.py, api/app/listings/browse.py, api/tests/listings/test_filters.py, web/app/(public)/page.tsx, web/components/catalog/**, web/components/catalog-controls/**, web/components/lot-card/**, web/components/pager/**, web/lib/api/lots.ts, web/e2e/filters.spec.ts
 ## What
 - Above the [catalog](../docs/mockup.html#v-browse) are a category row, **Show**, **Sort by**, lowest price and highest price, the same for everyone on every view.
 - **Show** offers Live, Ending soon (within the hour), [Scheduled](../docs/mockup.html#b-scheduled-list) and [Closed](../docs/mockup.html#b-closed-list). Scheduled cards show their start, and closed cards their status.

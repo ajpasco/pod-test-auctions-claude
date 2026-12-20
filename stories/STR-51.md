@@ -2,7 +2,7 @@
 Requirements: REQ-15, REQ-11
 Visible: yes
 Product: yes
-Files: api/app/routers/account.py, api/app/accounts/deletion.py, api/app/listings/lot_view.py, api/app/payments/orders.py, api/app/accounts/profiles.py, api/app/admin/log_view.py, api/tests/accounts/test_deletion.py, web/app/(account)/settings/**, web/components/delete-account/**, web/components/lot-dialog/**, web/e2e/delete-account.spec.ts
+Files: api/app/routers/account.py, api/app/accounts/deletion.py, api/app/listings/lot_view.py, api/app/payments/orders.py, api/app/accounts/profiles.py, api/app/admin/log_view.py, api/tests/accounts/test_deletion.py, web/app/(account)/settings/**, web/components/delete-account/**, web/components/lot-dialog/**, web/lib/api/account.ts, api/app/accounts/errors.py, api/app/accounts/sessions.py, web/e2e/delete-account.spec.ts
 ## What
 - In [Settings](../docs/mockup.html#b-settings), **Delete account** opens a [dialog](../docs/mockup.html#b-delete) that says what is erased and asks for the password.
 - The email, display name and password are erased, and the person is signed out everywhere. Their listings without bids are cancelled.
@@ -24,4 +24,4 @@ Undoing a deletion.
 | An email still waiting to be sent to them | edge | Never sent |
 | Another account calls the API for them | fails properly | Refused |
 ## Notes
-Needs STR-33, STR-40, STR-47 and STR-49.
+Needs STR-9, STR-23, STR-33, STR-43 and STR-46.

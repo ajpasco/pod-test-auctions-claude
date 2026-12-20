@@ -2,7 +2,7 @@
 Requirements: REQ-3, REQ-4, REQ-10, REQ-11, REQ-12, REQ-16
 Visible: no
 Product: no
-Files: api/app/routers/bids.py, api/app/auctions/bidding.py, api/app/auctions/errors.py, api/app/seed/bids.py, api/tests/auctions/test_bidding.py, api/tests/auctions/test_bidding_parallel.py
+Files: api/app/routers/bids.py, api/app/auctions/bidding.py, api/app/auctions/errors.py, api/app/auctions/clock.py, api/app/seed/bids.py, api/tests/auctions/test_bidding.py, api/tests/auctions/test_bidding_parallel.py
 ## What
 - The API takes a maximum bid on a live lot and answers with a receipt: bid number, code, the bidder's maximum, the public price, leading or outbid, and the end time.
 - One transaction locks the auction, reads the database clock, checks the rules, saves the bid, its sealed log entry and the new price, and sends the live notice.
