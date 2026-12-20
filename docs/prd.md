@@ -135,6 +135,26 @@ Asked whether six story edits from batch 4's reviews, and the new build order th
 
 > Yes, those story edits and the new order look right. Merge them into the batch through a pull request, as you recommend.
 
+Asked at the batch 4 stop which differences from the mockup to fix now (BUG-82, BUG-84 and BUG-89):
+
+> Fix critical and high; the rest go on the bug list.
+
+None of the three is critical or high, so all stay on the bug list.
+
+Asked whether to accept the batch 4 review's three founder findings: the rule-file and PRD changes of this batch, the placeholder cards marked as a group rather than a status, and the one-line `.gitleaksignore` exception for a made-up bid token in a test:
+
+> Yes, I accept all three of the batch review's points, as you recommend.
+
+That secret-scan exception was approved first for pull request #38:
+
+> Yes, add that one-line exception and merge #38 once all five checks pass, as you recommend.
+
+Asked whether to record three wordings: no bid count on a scheduled lot in My listings, "This auction was cancelled." for a bid on a cancelled lot, and "No live auctions right now." for an empty catalog:
+
+> Yes, record those three wordings as you recommend.
+
+REQ-2 AC6, REQ-4 AC3 and REQ-6 AC5 now say so.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -263,7 +283,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC3: A listing shows one status: Scheduled, Live, Sold, Unsold or Cancelled. Unsold means it closed with no bids.
 - AC4: The seller sees a preview before publishing. Nothing is public until they publish. One exception: the resized copies of a draft's photos open for anyone who has their exact address, which only the seller is given.
 - AC5: Each listing gets a unique lot number from the app, shown with it everywhere.
-- AC6: My listings shows every listing the seller made, with status, price and bid count. When empty: "You haven't listed anything yet." with a **Sell an item** button.
+- AC6: My listings shows every listing the seller made, with status, price and bid count. A Scheduled listing shows no bid count. When empty: "You haven't listed anything yet." with a **Sell an item** button.
 - AC7: Cancelling asks for confirmation. A cancelled listing keeps its page, marked Cancelled, and cannot be reopened.
 
 | Field | Rule | Message |
@@ -309,7 +329,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 - AC1: A bid accepted in the last 2 minutes moves the end to 2 minutes after that bid. There is no limit on extensions. The receipt shows the new end.
 - AC2: The server's clock decides. A bid counts only if the server accepts it before the end.
-- AC3: A bid that arrives after the end is refused with "This auction has ended." and no receipt.
+- AC3: A bid that arrives after the end is refused with "This auction has ended." and no receipt. A bid on a cancelled lot is refused with "This auction was cancelled." and no receipt.
 - AC4: An auction closes exactly once, within 1 second of its end time, even if the app restarts around that moment. If the app is down at the end time, it closes the auction as soon as it is back.
 - AC5: At the close, the highest maximum wins (the earlier one on a tie), and the price follows REQ-3.
 - AC6: At the close, the lot replaces bid entry with the winning price, the winner (as Bidder and a number) and **Verify result**. An Unsold lot instead shows its starting price, closing time, "No bids, so there is no winner.", its log and **Verify result**.
@@ -328,7 +348,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC2: Filters combine: one category, a lowest and highest price, and status (Live, Ending soon, Scheduled). Ending soon means ending within the next hour. A separate view shows closed lots, chosen with **Closed** in the same status list. Visitors and signed-in users get the same controls on every view: a category row, **Show** (status), **Sort by**, lowest price and highest price. A price bound that is not a number, or a lowest above the highest, shows "Enter a lowest price below the highest."
 - AC3: Sort by Ending soon (first by default), Newest, Most bids, Lowest price or Highest price.
 - AC4: Results show 24 to a page, with next and previous pages.
-- AC5: With no results: "No auctions match. Try fewer words or another category." with **Clear filters**.
+- AC5: With no results: "No auctions match. Try fewer words or another category." with **Clear filters**. With no live auctions at all, and no search or filter: "No live auctions right now."
 - AC6: Each card shows a photo, a heart, the countdown, title, public price and bid count. Scheduled lots show their start time, and closed lots their status.
 - AC7: The browse page opens with a featured banner that shows three live auctions, one at a time, with previous and next buttons. It shows the title, current bid, countdown, **View auction** and a heart. It is hidden while searching, filtering or browsing closed lots.
 - AC8: Worked example: with the sample lots, the Cameras category and a highest price of $2,600 leave only the Hasselblad 500C/M.
