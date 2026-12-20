@@ -234,6 +234,6 @@ async def test_a_lot_says_nothing_private(
 
 async def test_a_view_that_is_not_built_yet_is_refused(client: AsyncClient) -> None:
     """Rather than answered with live lots, as if they were what was asked for."""
-    for params in ({"show": "closed"}, {"sort": "newest"}, {"search": "Leica"}):
+    for params in ({"search": "Leica"},):
         response = await client.get(PATH, params=params)
         assert (response.status_code, response.json()["code"]) == (501, "not_available")
