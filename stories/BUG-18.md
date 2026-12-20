@@ -2,6 +2,7 @@
 
 Severity: low
 Category: prd
+Status: fixed
 
 Found by: .pod/reports/STR-2-review-20261219T193715Z.md, finding 1
 
@@ -9,3 +10,5 @@ Found by: .pod/reports/STR-2-review-20261219T193715Z.md, finding 1
 - Nothing shows it today, because no real feature is ready. STR-10 marks Sell ready, so its screen check at 1280 should then fail, and its `Files:` leave out the header.
 
 Fix: add `min-width: 44px` and centre the text. Do it before STR-10.
+
+Fixed in pull request #22 (d9d59bc).
