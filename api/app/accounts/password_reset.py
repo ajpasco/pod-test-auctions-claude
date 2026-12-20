@@ -28,6 +28,8 @@ async def ask(db: AsyncSession, email: str) -> Job | None:
         )
     )
     if user_id is None:
+        # This gives the connection back, as the caller waits before it answers.
+        await db.commit()
         return None
     if not await rate_limits.count(db, f"{KIND}:{user_id}", LIMIT, WINDOW):
         return None

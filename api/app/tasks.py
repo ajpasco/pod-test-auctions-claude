@@ -2,10 +2,12 @@
 package and gives the same result when run twice."""
 
 import asyncio
+import logging
 from types import ModuleType
 
+import psycopg
 from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
-from procrastinate.exceptions import AlreadyEnqueued
+from procrastinate.exceptions import AlreadyEnqueued, ProcrastinateException
 from psycopg_pool import PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -29,6 +31,8 @@ def make_app(database_url: str) -> App:
     return App(connector=PsycopgConnector(conninfo=database_url))
 
 
+_logger = logging.getLogger(__name__)
+
 app = make_app(get_settings().database_url.get_secret_value())
 
 
@@ -49,6 +53,15 @@ async def start(job: Job) -> None:
         await task.defer_async(**job.ids)
     except AlreadyEnqueued:
         pass
+
+
+async def start_or_leave(job: Job) -> None:
+    """Like `start`, but a queue that fails is only reported to Sentry. The job's row is saved, so
+    the next sweep starts the job."""
+    try:
+        await start(job)
+    except psycopg.Error, ProcrastinateException:
+        _logger.exception("a job was not queued, and is left to the sweep")
 
 
 def _sessions(context: JobContext) -> async_sessionmaker[AsyncSession]:
