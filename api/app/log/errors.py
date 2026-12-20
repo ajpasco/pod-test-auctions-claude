@@ -25,3 +25,11 @@ class LockNotHeld(Exception):
 
 class WrongSealKey(Exception):
     """SEAL_KEY is not the key that encrypted this salt, or the stored salt is damaged."""
+
+
+class LogNotFound(LogError):
+    """No published lot has this auction. A draft has none."""
+
+    status = 404
+    code = "log_not_found"
+    message = "There's no such lot."

@@ -50,6 +50,8 @@ The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day
 
 To open a lot, choose its card on the start page, or go to its own address, such as <http://localhost:3000/lots/1308>. Below the price it says what you can do: a visitor is asked to sign in, Theo cannot bid on their own lots, Priya sees the lowest next bid, and an account that has not confirmed its email can ask for a new link. The bid form comes with a later story. <http://localhost:3000/lots/1312> is the scheduled lot.
 
+To read a lot's bid log, choose its number of bids, such as **47 bids** on lot 1308. The log lists the newest entry first, with each bid's number, bidder number, "Sealed" in place of its maximum, receipt code and time. **Show earlier bids** goes back to the opened entry, and **Save log** downloads the whole log as `lotline-1308.json`, with no maximum or salt while the lot is live. The sample data has no cancelled lot yet: admin removal comes with a later story.
+
 To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
 
 Five wrong passwords in 15 minutes pause sign-in for that email for 15 minutes. A password reset ends the pause. `bin/sample-session priya@example.com` still signs in without the page: it prints a value for a cookie named `lotline_session`.
