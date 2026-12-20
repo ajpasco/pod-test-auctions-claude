@@ -1,4 +1,4 @@
-"""Sample listings: the mockup's 12 live lots and a scheduled one. All are the sample seller's."""
+"""Sample listings: the mockup's 12 live lots and a scheduled one."""
 
 import asyncio
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ from app.listings.photos import WIDTHS
 from app.settings import Settings, get_settings
 from app.storage import store_missing_copies
 
+# The mockup names no seller for most lots. Those are Theo's.
 SELLER = "theo@example.com"
 # The mockup's drawings, in the sizes the app makes of every photo.
 PHOTOS = Path(__file__).with_name("photos")
@@ -30,6 +31,7 @@ class Lot:
     length_days: int
     photos: tuple[str, ...]
     description: str
+    seller: str = SELLER
     # How long after the data is loaded it ends, for a live lot.
     ends_in: timedelta | None = None
     # How long after that it starts, for a scheduled one.
@@ -57,6 +59,7 @@ LOTS = (
         3,
         ("chair",),
         "Rosewood shells with the original black leather. One button replaced.",
+        seller="maximiliana.f@example.com",
         ends_in=timedelta(minutes=48, seconds=5),
     ),
     Lot(
@@ -69,6 +72,7 @@ LOTS = (
         ("car", "car-front-wheel", "car-rear-wheel", "car-cabin"),
         "G50 five-speed, matching numbers, Guards Red over black leather. 61,400 miles with"
         " service records from 1991.",
+        seller="garage@example.com",
         ends_in=timedelta(hours=3, minutes=20),
     ),
     Lot(
@@ -195,15 +199,15 @@ async def load(db: AsyncSession) -> None:
             select(Listing.lot_number).where(Listing.lot_number.in_(numbers))
         )
     )
-    seller_id = (
-        await db.scalars(select(User.id).where(func.lower(User.email) == SELLER))
-    ).one()
     for lot in LOTS:
         if lot.number not in loaded:
-            await _publish(db, seller_id, lot)
+            await _publish(db, lot)
 
 
-async def _publish(db: AsyncSession, seller_id: int, lot: Lot) -> None:
+async def _publish(db: AsyncSession, lot: Lot) -> None:
+    seller_id = (
+        await db.scalars(select(User.id).where(func.lower(User.email) == lot.seller))
+    ).one()
     now = await db_now(db)
     listing = Listing(
         seller_id=seller_id,
