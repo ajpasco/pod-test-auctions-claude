@@ -19,3 +19,5 @@ See also BUG-48, which would make this common. One fix covers the four callers: 
 Also, from .pod/reports/selling-batch-review-20261220T053425Z.md, finding 1: `api/app/routers/password_resets.py:24` is a fifth caller. There the failure also shows that an email has an account, so BUG-72 fixes that caller first.
 
 Also, from .pod/reports/BUG-72-review-20261220T073102Z.md, finding 3: a password reset gives up on a slow queue after 0.4 seconds and closes the pool that the whole process shares (`api/app/tasks.py:46-50`). A sign-up or invite waiting on that opening then gets an error after its data is saved. It needs the process's first job to be a reset, a slow opening and another job at the same moment. Workaround: sign in with the email and password just typed.
+
+Also, from .pod/reports/selling-batch-review-20261220T115427Z.md, finding 8: BUG-72 built this fix for password resets only. `start_or_leave` in `api/app/tasks.py` gives the usual answer and leaves a failed queueing to the sweep. Use it for the four callers above.
