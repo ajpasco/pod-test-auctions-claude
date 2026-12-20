@@ -5,5 +5,5 @@ export const myListings: Feature = {
   href: '/my-listings',
   place: 'profile',
   audience: 'signed-in',
-  ready: false,
+  ready: true,
 }
