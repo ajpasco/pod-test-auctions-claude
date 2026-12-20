@@ -1136,6 +1136,8 @@ export type MyListingsOut = {
 
 /**
  * NewPasswordWithTokenIn
+ *
+ * A new password, and the link that allows it.
  */
 export type NewPasswordWithTokenIn = {
     /**
@@ -1432,6 +1434,18 @@ export type ReceiptOut = {
      * Maximum Cents
      */
     maximum_cents: number | null;
+};
+
+/**
+ * ResetTokenIn
+ *
+ * The token of a reset link.
+ */
+export type ResetTokenIn = {
+    /**
+     * Token
+     */
+    token: string;
 };
 
 /**
@@ -3048,6 +3062,33 @@ export type AskForPasswordResetResponses = {
 };
 
 export type AskForPasswordResetResponse = AskForPasswordResetResponses[keyof AskForPasswordResetResponses];
+
+export type CheckPasswordResetData = {
+    body: ResetTokenIn;
+    path?: never;
+    query?: never;
+    url: '/api/password-resets/check';
+};
+
+export type CheckPasswordResetErrors = {
+    /**
+     * Response 4Xx Check Password Reset
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type CheckPasswordResetError = CheckPasswordResetErrors[keyof CheckPasswordResetErrors];
+
+export type CheckPasswordResetResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type CheckPasswordResetResponse = CheckPasswordResetResponses[keyof CheckPasswordResetResponses];
 
 export type CompletePasswordResetData = {
     body: NewPasswordWithTokenIn;

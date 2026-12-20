@@ -28,8 +28,29 @@ async def sign_in(db: AsyncSession, email: str, password: str) -> str:
     right = await passwords.matches(password, user.password_hash if user else None)
     if not user or not right or user.deleted_at:
         raise WrongCredentials
+    # A reset may have replaced the password since it was read. Until this commits, the lock makes
+    # a reset wait, so the reset then ends this session too.
+    unchanged = select(User.id).where(
+        User.id == user.id, User.password_hash == user.password_hash
+    )
+    if await db.scalar(unchanged.with_for_update(read=True)) is None:
+        raise WrongCredentials
     await db.execute(delete(RateLimit).where(RateLimit.key == this_try))
     return await sessions.start(db, user.id)
+
+
+async def end_pause(db: AsyncSession, email: str) -> None:
+    """Forgets an email's wrong passwords, in the caller's own transaction."""
+    keys = _try_keys(_hash_email(email.lower()))
+    await db.execute(delete(RateLimit).where(RateLimit.key.in_(keys)))
+
+
+def _hash_email(email: str) -> str:
+    return hashlib.sha256(email.encode()).hexdigest()
+
+
+def _try_keys(email_hash: str) -> list[str]:
+    return [f"sign-in:{email_hash}:{number}" for number in range(TRIES)]
 
 
 async def _count_try(db: AsyncSession, email: str) -> str:
@@ -40,8 +61,8 @@ async def _count_try(db: AsyncSession, email: str) -> str:
     This keeps the times of the last five instead. Sign-in is paused while the newest is under 15
     minutes old, if all five came within 15 minutes.
     """
-    email_hash = hashlib.sha256(email.encode()).hexdigest()
-    keys = [f"sign-in:{email_hash}:{number}" for number in range(TRIES)]
+    email_hash = _hash_email(email)
+    keys = _try_keys(email_hash)
     # One at a time for each email, until the caller commits.
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(email_hash))))
     now: datetime = (await db.execute(select(func.clock_timestamp()))).scalar_one()
