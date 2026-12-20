@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.dependencies import DbSession, Viewer
-from app.listings import browse
+from app.listings import browse, lot_view
 from app.ops.errors import NotAvailable
 from app.schemas.fields import Id
 from app.schemas.lots import LotOut, LotsOut, LotsQueryIn
@@ -26,5 +26,7 @@ async def read_lots(
 
 
 @public.get("/{lot_number}")
-async def read_lot(viewer: Viewer, lot_number: Id) -> LotOut:
-    raise NotAvailable
+async def read_lot(db: DbSession, viewer: Viewer, lot_number: Id) -> LotOut:
+    return LotOut.model_validate(
+        await lot_view.read(db, lot_number, viewer), from_attributes=True
+    )

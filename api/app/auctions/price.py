@@ -48,3 +48,16 @@ def lowest_next(
     own = [each.maximum_cents for each in maximums if each.bidder == bidder]
     # A bidder must also go above their own highest maximum, which matters only to the leader.
     return max(price + increment(price), max(own, default=0) + 1)
+
+
+def suggested_next(
+    maximums: Sequence[Maximum], starting_price_cents: int, bidder: int | None
+) -> int:
+    """The maximum this bidder's field starts with: one increment above the higher of the price and
+    their own highest (REQ-3 AC8)."""
+    if not maximums:
+        return starting_price_cents
+    price = standing(maximums, starting_price_cents).price_cents
+    own = [each.maximum_cents for each in maximums if each.bidder == bidder]
+    highest = max(price, max(own, default=0))
+    return highest + increment(highest)

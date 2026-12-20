@@ -80,7 +80,7 @@ async def place(
             )
         )
     ):
-        until_then = await _maximums(db, auction_id, earlier.sequence)
+        until_then = await highest_maximums(db, auction_id, earlier.sequence)
         return _receipt(auction, earlier, until_then, starting_price)
 
     if auction.status == "scheduled":
@@ -88,7 +88,7 @@ async def place(
     if auction.status != "live" or now >= auction.ends_at:
         raise AuctionEnded
     await _check_pace(db, user_id, now)
-    maximums = await _maximums(db, auction_id, auction.bid_count)
+    maximums = await highest_maximums(db, auction_id, auction.bid_count)
     _check_maximum(maximums, starting_price, number, maximum_cents)
 
     if number is None:
@@ -168,7 +168,7 @@ async def _check_pace(db: AsyncSession, user_id: int, now: datetime) -> None:
         raise TooManyBids
 
 
-async def _maximums(
+async def highest_maximums(
     db: AsyncSession, auction_id: int, last_sequence: int
 ) -> list[Maximum]:
     """Each bidder's highest maximum up to a bid, in the order they were accepted. No one can lower

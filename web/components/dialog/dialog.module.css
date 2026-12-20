@@ -55,6 +55,14 @@
   padding-top: 8px;
 }
 
+/* Here a lot's photo is at the top, and the button is as far inside its corner as the heart. */
+@media (max-width: 740px) {
+  .lot .close {
+    top: calc(var(--inset) + 8px);
+    right: calc(var(--inset) + 8px);
+  }
+}
+
 @media (max-width: 670px) {
   .dialog {
     --inset: 16px;

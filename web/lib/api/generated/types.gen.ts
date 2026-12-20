@@ -943,6 +943,10 @@ export type LotOut = {
      * Removed By Admin
      */
     removed_by_admin: boolean;
+    /**
+     * Now
+     */
+    now: string;
     viewer: LotViewerOut | null;
 };
 

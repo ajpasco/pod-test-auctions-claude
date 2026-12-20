@@ -4628,6 +4628,11 @@
             "type": "boolean",
             "title": "Removed By Admin"
           },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Now"
+          },
           "viewer": {
             "anyOf": [
               {
@@ -4662,6 +4667,7 @@
           "closed_at",
           "winner_bidder_number",
           "removed_by_admin",
+          "now",
           "viewer"
         ],
         "title": "LotOut"

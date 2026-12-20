@@ -1,6 +1,6 @@
-import { notFound } from 'next/navigation'
+import { Lot } from '@/components/lot-dialog/lot'
 
-/** Not there until STR-16 builds it. */
-export default function LotDialogPage() {
-  notFound()
+/** A lot opened from a page of the app, which stays behind it. */
+export default async function LotOverPage({ params }: { params: Promise<{ lot: string }> }) {
+  return <Lot number={(await params).lot} />
 }

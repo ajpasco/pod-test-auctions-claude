@@ -1,0 +1,101 @@
+'use client'
+
+import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
+import { BidPanel } from '@/components/bid-panel/bid-panel'
+import { Countdown } from '@/components/countdown/countdown'
+import { Dialog } from '@/components/dialog/dialog'
+import { Icon } from '@/components/icon/icon'
+import { StatusTag } from '@/components/tag/status-tag'
+import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
+import { formatPrice } from '@/lib/format'
+import styles from './lot-dialog.module.css'
+import { useClose } from './use-close'
+
+interface Props {
+  lot: LotOut
+  /** Null for a visitor. */
+  session: SessionOut | null
+  closeTo?: string
+}
+
+/** A lot, over the catalog. */
+export function LotDialog({ lot, session, closeTo }: Props) {
+  const close = useClose(closeTo)
+  return (
+    <Dialog size="lot" title={lot.title} onClose={close}>
+      <div className={styles.lot}>
+        <div className={styles.photo}>
+          <img src={lot.photo.large_url} alt={lot.title} />
+        </div>
+        <div className={styles.side}>
+          <div className={styles.labels}>
+            <StatusTag status={lot.status} />
+            <span>
+              Lot {lot.lot_number} · {lot.category}
+            </span>
+          </div>
+          <h2 className={`${styles.title} ${lot.title.length > 40 ? styles.long : ''}`}>{lot.title}</h2>
+          <p className={styles.quiet}>Sold by {lot.seller_name}</p>
+          <dl className={styles.terms}>
+            <div>
+              <dt>{priceLabel(lot)}</dt>
+              <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
+              {lot.status !== 'scheduled' && (
+                <dd>
+                  {lot.bid_count} {lot.bid_count === 1 ? 'bid' : 'bids'}
+                </dd>
+              )}
+            </div>
+            {lot.status === 'live' && (
+              <div>
+                <dt>Ends in</dt>
+                <dd className={styles.big}>
+                  <Countdown endsAt={lot.ends_at} now={Date.parse(lot.now)} />
+                </dd>
+                <dd className={styles.quiet}>
+                  <LocalTime time={lot.ends_at} />
+                </dd>
+              </div>
+            )}
+            {lot.status === 'scheduled' && (
+              <div>
+                <dt>Starts</dt>
+                <dd>
+                  <Start time={lot.starts_at} />
+                </dd>
+              </div>
+            )}
+          </dl>
+          {lot.status === 'live' && (
+            <p className={styles.increment}>Bids rise by {formatPrice(lot.increment_cents)}.</p>
+          )}
+          <BidPanel lot={lot} session={session} />
+        </div>
+        <div className={styles.text}>
+          <p className={styles.description}>{lot.description}</p>
+          <p className={styles.location}>
+            <Icon name="pin" />
+            {lot.location}
+          </p>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
+function priceLabel({ status, bid_count: bids }: LotOut) {
+  if (bids === 0) return 'Starting price'
+  // STR-32 gives a closed lot its result.
+  return status === 'live' ? 'Current bid' : 'Last price'
+}
+
+/** The day a lot starts, with the hour under it. */
+function Start({ time }: { time: string }) {
+  const [day, hour] = useLocalTime(time).split(', ')
+  return (
+    <time dateTime={time} className={styles.start}>
+      <span className={styles.big}>{day}</span>
+      <span className={styles.quiet}>{hour}</span>
+    </time>
+  )
+}
