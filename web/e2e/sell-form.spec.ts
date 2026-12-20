@@ -284,6 +284,71 @@ test('a wrong field shows its message, and the others are still saved', async ({
   await expect(field(page, 'Starting price')).toHaveValue('$2,425.50')
 })
 
+test('a wrong value never replaces the last right one', async ({ page }) => {
+  await open(page)
+  await saving(page, () => fill(page))
+  for (const [label, wrong] of [
+    ['Title', 'a'.repeat(81)],
+    ['Description', 'a'.repeat(2001)],
+    ['Location', 'a'.repeat(61)],
+    ['Starting price', '$5.005'],
+  ] as const) {
+    await saving(page, () => field(page, label).fill(wrong))
+    await expect(field(page, label)).toHaveAccessibleDescription(messages[label])
+    await expect(field(page, label)).toHaveValue(wrong)
+  }
+  await page.reload()
+  await expectFilled(page)
+
+  // An emptied field is a gap, not a wrong value, so it is saved empty.
+  await page.waitForLoadState('networkidle')
+  await saving(page, () => field(page, 'Description').fill(''))
+  await page.reload()
+  await expect(field(page, 'Description')).toHaveValue('')
+  await expect(field(page, 'Title')).toHaveValue('Leica M6 Classic')
+})
+
+test('a message stays until its field is right', async ({ page }) => {
+  await open(page)
+  // The form asks for the page again once it has dealt with the answer to a save.
+  const settled = async (change: () => Promise<unknown>) => {
+    const refreshed = page.waitForResponse((response) => response.url().includes('/sell?_rsc='))
+    await saving(page, change)
+    await refreshed
+  }
+  await field(page, 'Starting price').fill('abc')
+  await previewButton(page).click()
+  await expect(alert(page)).toHaveText(messages.photos)
+  for (const price of ['$5.005', '']) {
+    await settled(() => field(page, 'Starting price').fill(price))
+    await expect(field(page, 'Starting price')).toHaveAccessibleDescription(
+      messages['Starting price'],
+    )
+  }
+  await settled(() => field(page, 'Starting price').fill('$5'))
+  await expect(field(page, 'Starting price')).not.toHaveAttribute('aria-invalid')
+})
+
+test('the message to wait for a photo goes once the photo is ready', async ({ page }) => {
+  await open(page)
+  // Its file never comes, so the worker leaves it waiting.
+  runSql(
+    'INSERT INTO listing_photos (listing_id, position, upload_key) ' +
+      "SELECT listings.id, 1, 'uploads/waiting' FROM listings JOIN users ON users.id = seller_id " +
+      "WHERE email = 'theo@example.com' AND status = 'draft'",
+  )
+  await open(page)
+  await previewButton(page).click()
+  await expect(alert(page)).toHaveText('Wait until every photo is added.')
+  runSql(
+    "UPDATE listing_photos SET checked_at = now(), small_key = 'a', medium_key = 'b', " +
+      "large_key = 'c' WHERE upload_key = 'uploads/waiting'",
+  )
+  await expect(main(page).getByRole('img', { name: 'Photo 1' })).toHaveCount(1)
+  await expect(alert(page)).toHaveCount(0)
+  await expect(field(page, 'Title')).toHaveAttribute('aria-invalid', 'true')
+})
+
 test('a set start must be within the next 7 days', async ({ page }) => {
   await open(page)
   await addPhotos(page, 'front.jpg')
