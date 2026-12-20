@@ -1,25 +1,66 @@
-import { headers } from 'next/headers'
+import { ButtonLink } from '@/components/button/button'
+import { isChosen, isFiltered, type View, viewHref, viewTitle } from '@/components/catalog-controls/view'
 import { EmptyState } from '@/components/empty-state/empty-state'
 import { LotCard } from '@/components/lot-card/lot-card'
 import { Pager } from '@/components/pager/pager'
-import { getLots } from '@/lib/api/lots'
-import { env } from '@/lib/env'
+import type { LotsOut } from '@/lib/api/generated/types.gen'
 import styles from './catalog.module.css'
 
-/** One page of the live lots, ending soonest first. Show `CatalogLoading` until it is there. */
-export async function Catalog({ page }: { page: number }) {
-  const cookie = (await headers()).get('cookie') ?? ''
-  const found = await getLots(env().API_INTERNAL_URL, cookie, page)
-  if (found.lots.length === 0) return <EmptyState icon="clock" text="No live auctions right now." />
-  const now = Date.parse(found.now)
+interface Props {
+  view: View
+  /** The page of lots, which this and `CatalogHeading` both wait for. */
+  found: Promise<LotsOut>
+}
+
+const clearFilters = (
+  <ButtonLink href="/" scroll={false}>
+    Clear filters
+  </ButtonLink>
+)
+
+/** The view's name, or how many lots a filtered view holds, with Clear filters. */
+export async function CatalogHeading({ view, found }: Props) {
+  if (!isFiltered(view)) return <CatalogTitle view={view} />
+  const { total } = await found
+  return (
+    <div className={styles.heading}>
+      <h1 className={styles.title}>
+        {total} {total === 1 ? 'auction' : 'auctions'}
+      </h1>
+      {/* With none, the empty state has it. */}
+      {total > 0 && clearFilters}
+    </div>
+  )
+}
+
+/** The view's name, while its lots load. */
+export function CatalogTitle({ view }: { view: View }) {
+  return (
+    <div className={styles.heading}>
+      <h1 className={styles.title}>{viewTitle(view)}</h1>
+    </div>
+  )
+}
+
+/** One page of the view's lots. Show `CatalogLoading` until it is there. */
+export async function Catalog({ view, found }: Props) {
+  const { lots, page, pages, now } = await found
+  if (lots.length === 0) {
+    if (!isChosen(view)) return <EmptyState icon="clock" text="No live auctions right now." />
+    return (
+      <EmptyState icon="search" text="No auctions match. Try fewer words or another category.">
+        {clearFilters}
+      </EmptyState>
+    )
+  }
   return (
     <>
       <div className={styles.grid}>
-        {found.lots.map((lot) => (
-          <LotCard key={lot.auction_id} lot={lot} now={now} />
+        {lots.map((lot) => (
+          <LotCard key={lot.auction_id} lot={lot} now={Date.parse(now)} />
         ))}
       </div>
-      <Pager page={found.page} pages={found.pages} href={(to) => `/?page=${to}`} />
+      <Pager page={page} pages={pages} href={(to) => viewHref({ ...view, page: to })} />
     </>
   )
 }
