@@ -12,9 +12,19 @@ from app.db.models import RateLimit
 async def count(db: AsyncSession, key: str, limit: int, window: timedelta) -> bool:
     """Counts one request against a key, and returns False when it is over the limit.
 
+    The count is committed at once, so it stands whatever the request does next: call this before
+    any other write.
+    """
+    counted = await add(db, key, limit, window)
+    await db.commit()
+    return counted
+
+
+async def add(db: AsyncSession, key: str, limit: int, window: timedelta) -> bool:
+    """Like `count`, in the caller's own transaction.
+
     A window begins with a key's first request. The next begins with the first request after it
-    ends. The count is committed at once, so it stands whatever the request does next: call this
-    before any other write. A key never holds an email or a name: hash one first.
+    ends. A key never holds an email or a name: hash one first.
     """
     now = func.clock_timestamp()
     ended = RateLimit.window_started_at <= now - window
@@ -33,5 +43,4 @@ async def count(db: AsyncSession, key: str, limit: int, window: timedelta) -> bo
         )
         .returning(RateLimit.count)
     )
-    await db.commit()
     return counted is not None
