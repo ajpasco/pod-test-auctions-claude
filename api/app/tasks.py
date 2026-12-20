@@ -88,8 +88,11 @@ async def start_or_leave(job: Job, seconds: float, *, wanted: bool, wait: int) -
                 # Leaving this block commits.
                 async with app.connector.pool.connection() as connection:
                     await _defer(job, connection, wait)
+                    # The index on this lock holds only waiting jobs. Without the status, PostgreSQL
+                    # would read every finished job too.
                     await connection.execute(
-                        "DELETE FROM procrastinate_jobs WHERE queueing_lock = %s AND %s",
+                        "DELETE FROM procrastinate_jobs"
+                        " WHERE queueing_lock = %s AND status = 'todo' AND %s",
                         (_lock(job), not wanted),
                     )
             elif wanted:
