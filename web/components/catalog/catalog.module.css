@@ -33,3 +33,17 @@
 .line:last-child {
   width: 60%;
 }
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.title {
+  flex: 1;
+  min-width: 200px;
+}
