@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
 
 It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
 
-So far the repository holds the frame: one start page, signing in and out, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
 
 | Folder | What it holds |
 | --- | --- |
@@ -40,7 +40,9 @@ To read what admins have done, choose **Admin log** on the admin pages. The samp
 
 To choose which emails an account gets, sign in and choose **Settings** in the profile menu. The emails it lists come with later stories.
 
-Five wrong passwords in 15 minutes pause sign-in for that email for 15 minutes. `bin/sample-session priya@example.com` still signs in without the page: it prints a value for a cookie named `lotline_session`.
+To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
+
+Five wrong passwords in 15 minutes pause sign-in for that email for 15 minutes. A password reset ends the pause. `bin/sample-session priya@example.com` still signs in without the page: it prints a value for a cookie named `lotline_session`.
 
 No real keys are needed. `bin/dev` runs small stand-ins for the outside services, from `api/local/`. `bin/sent-mail` prints the messages the app has sent since `bin/dev` started. These stand-ins and every command above that reads or adds sample data refuse to run with production settings.
 

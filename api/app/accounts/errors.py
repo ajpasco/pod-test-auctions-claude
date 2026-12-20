@@ -116,6 +116,15 @@ class TooManyConfirmations(AccountsError):
     message = "You've asked for 5 links in an hour. Try again later."
 
 
+class ResetExpired(AccountsError):
+    """The link's token matches no password reset that can be used: it was used, expired or made
+    up."""
+
+    status = 410
+    code = "reset_expired"
+    message = "This link has expired"
+
+
 class HasAccount(AccountsError):
     """The person to invite has joined already."""
 
