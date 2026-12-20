@@ -265,6 +265,8 @@ export const readDraft = <ThrowOnError extends boolean = false>(options: Options
 
 /**
  * Save Draft
+ *
+ * Saves what is filled in so far, gaps and all.
  */
 export const saveDraft = <ThrowOnError extends boolean = false>(options: Options<SaveDraftData, ThrowOnError>): RequestResult<SaveDraftResponses, SaveDraftErrors, ThrowOnError> => (options.client ?? client).put<SaveDraftResponses, SaveDraftErrors, ThrowOnError>({
     url: '/api/listing-drafts/{listing_id}',

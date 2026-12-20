@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { ConfirmEmailNotice } from '@/components/confirm-email/confirm-email-notice'
+import { ListingForm } from '@/components/listing-form/listing-form'
 import { Message } from '@/components/message/message'
-import { PhotoPicker } from '@/components/photo-picker/photo-picker'
 import { SiteHeader } from '@/components/site-header/site-header'
 import { startDraft } from '@/lib/api/listing-drafts'
 import { getSession } from '@/lib/api/session'
@@ -38,6 +38,5 @@ async function Draft({ cookie, csrfToken }: { cookie: string; csrfToken: string 
   const started = await startDraft({ apiUrl, origin: appOrigin(), cookie, csrfToken })
   // A suspended account cannot sell.
   if ('refusal' in started) return <Message kind="bad">{started.refusal}</Message>
-  const { id, photos } = started.draft
-  return <PhotoPicker listingId={id} photos={photos} csrfToken={csrfToken} />
+  return <ListingForm draft={started.draft} csrfToken={csrfToken} />
 }

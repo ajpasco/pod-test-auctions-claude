@@ -27,3 +27,10 @@ class TooManyPhotos(ListingsError):
     status = 409
     code = "too_many_photos"
     message = "Add 1 to 8 photos."
+
+
+class DraftNotReady(ListingsError):
+    """The draft has empty or wrong fields. Give it `fields`, with each one's message."""
+
+    status = 422
+    code = "draft_not_ready"

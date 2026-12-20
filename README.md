@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
 
 It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
 
-So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, adding photos to a draft listing, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, describing an item with photos and previewing it, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
 
 | Folder | What it holds |
 | --- | --- |
@@ -40,7 +40,7 @@ To read what admins have done, choose **Admin log** on the admin pages. The samp
 
 To choose which emails an account gets, sign in and choose **Settings** in the profile menu. The emails it lists come with later stories.
 
-To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each shows once the worker has made its smaller copies. A file that is not a JPEG, PNG or HEIC, or is over 10 MB, is refused. The draft is still there after a reload. Its other fields and publishing come with later stories.
+To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each shows once the worker has made its smaller copies. A file that is not a JPEG, PNG or HEIC, or is over 10 MB, is refused. Fill in the other fields and choose **Preview** to see the lot as others will. Each empty or wrong field shows what it needs. What you type is saved by itself, so the draft is still there after a reload. A wrong value is not saved: the last right one stays in the draft. Only Theo can see it. Publishing comes with a later story.
 
 To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
 

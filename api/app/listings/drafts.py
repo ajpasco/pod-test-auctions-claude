@@ -1,10 +1,13 @@
 """A seller's draft: a listing with gaps that only they can see (REQ-2 AC4)."""
 
+from collections.abc import Collection
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Listing, User
-from app.listings.errors import DraftNotFound
+from app.listings import rules
+from app.listings.errors import DraftNotFound, DraftNotReady
 
 type Draft = Listing
 
@@ -44,3 +47,23 @@ async def read(
     if draft is None:
         raise DraftNotFound
     return draft
+
+
+async def save(
+    db: AsyncSession, seller_id: int, listing_id: int, values: dict[str, object]
+) -> Draft:
+    """Replaces what the seller has filled in. A start outside the next 7 days is kept, so the seller
+    sees it again, and `check` refuses it. Raises DraftNotFound or DraftNotReady."""
+    if wrong := rules.unstorable(values):
+        raise DraftNotReady(fields=wrong)
+    draft = await read(db, seller_id, listing_id, lock=True)
+    for name, value in values.items():
+        setattr(draft, name, value)
+    await db.commit()
+    return draft
+
+
+async def check(db: AsyncSession, draft: Draft, photo_states: Collection[str]) -> None:
+    """Raises DraftNotReady, with each field's message, unless the draft could be published."""
+    if found := await rules.problems(db, draft, photo_states):
+        raise DraftNotReady(fields=found)

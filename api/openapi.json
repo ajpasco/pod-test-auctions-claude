@@ -1348,6 +1348,7 @@
           "listing drafts"
         ],
         "summary": "Save Draft",
+        "description": "Saves what is filled in so far, gaps and all.",
         "operationId": "save_draft",
         "parameters": [
           {
