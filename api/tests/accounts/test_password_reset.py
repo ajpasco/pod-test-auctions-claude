@@ -5,6 +5,7 @@ import os
 import re
 import statistics
 import time
+from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
 
@@ -14,6 +15,7 @@ import pytest
 from httpx import AsyncClient, Response
 from procrastinate.exceptions import ConnectorException
 from procrastinate.testing import InMemoryConnector
+from psycopg.rows import tuple_row
 from psycopg_pool import PoolTimeout
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -673,3 +675,47 @@ async def test_the_worker_leaves_the_email_until_well_after_the_answer(
     (job,) = queue.jobs.values()
     assert answered and job["scheduled_at"]
     assert timedelta(0) < job["scheduled_at"] - answered < timedelta(seconds=1)
+
+
+@pytest.fixture
+async def finished_jobs(db: AsyncSession) -> AsyncIterator[None]:
+    """Many finished jobs, as the worker keeps every one."""
+    connection = await db.connection()
+    # The same table is used by every test, so nothing is left in it.
+    empty = "TRUNCATE procrastinate_jobs CASCADE"
+    await connection.exec_driver_sql(empty)
+    await connection.exec_driver_sql(
+        "INSERT INTO procrastinate_jobs (queue_name, task_name, queueing_lock, status)"
+        " SELECT 'default', 'sweep', 'sweep', 'succeeded' FROM generate_series(1, 20000)"
+    )
+    await connection.exec_driver_sql("ANALYZE procrastinate_jobs")
+    await db.commit()
+    yield
+    await db.rollback()
+    await (await db.connection()).exec_driver_sql(empty)
+    await db.commit()
+
+
+async def test_deleting_an_unwanted_job_does_not_read_every_finished_job(
+    client: AsyncClient,
+    priya: User,
+    finished_jobs: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only an email with no account, or past its limit, has its job deleted. Reading the whole table
+    for that would slow the requests beside it, and more each day."""
+    plans: list[str] = []
+    really_execute = psycopg.AsyncCursor.execute
+
+    async def execute(cursor: Any, query: Any, *args: Any, **given: Any) -> Any:
+        if "DELETE FROM procrastinate_jobs" in str(query):
+            async with cursor.connection.cursor(row_factory=tuple_row) as other:
+                await really_execute(other, f"EXPLAIN {query}", *args)
+                plans.append("\n".join([line for (line,) in await other.fetchall()]))
+        return await really_execute(cursor, query, *args, **given)
+
+    monkeypatch.setattr(psycopg.AsyncCursor, "execute", execute)
+    assert answer(await ask(client, UNKNOWN)) == ON_ITS_WAY
+    (plan,) = plans
+    assert "Index Scan" in plan, plan
+    assert "Seq Scan" not in plan, plan
