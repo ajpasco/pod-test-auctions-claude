@@ -3,6 +3,7 @@
 Severity: medium
 Category: core-flow
 Workaround: sign in with the email and password just typed; restart the API.
+Status: fixed
 
 Found by: .pod/reports/STR-4-review-20261219T192056Z.md, finding 4, and .pod/reports/members-batch-review-20261220T000604Z.md, finding 5
 
@@ -11,3 +12,5 @@ Found by: .pod/reports/STR-4-review-20261219T192056Z.md, finding 4, and .pod/rep
 - It needs the database to fail, or run out of connections, at that process's first job. It is read from the code, not reproduced.
 
 Fix: call `app.close_async()` when opening fails, then raise again, so the next job opens it afresh. Do it before STR-5.
+
+Fixed in pull request #21 (d8be817).

@@ -2,6 +2,7 @@
 
 Severity: high
 Category: deploy
+Status: fixed
 
 Found by: .pod/reports/STR-11-review-20261220T035016Z.md, finding C
 
@@ -9,3 +10,5 @@ Found by: .pod/reports/STR-11-review-20261220T035016Z.md, finding C
 - The app is right. Only the test's margin is too small.
 
 Fix: use a margin of over an hour past 7 days, such as `week + 62` minutes. The API test already covers 7 days and 1 minute exactly. The file is locked by STR-11, so the commit needs `Test-change: STR-11 <reason>` with `Why:` and `To pass as written:`.
+
+Fixed in pull request #27 (717b8a2).
