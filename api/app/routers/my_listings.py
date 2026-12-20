@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Depends
 
-from app.dependencies import current_user
-from app.ops.errors import NotAvailable
+from app.dependencies import CurrentUser, DbSession, current_user
+from app.listings import my_listings
 from app.schemas.my_listings import MyListingsOut
 
 router = APIRouter(
@@ -14,5 +14,7 @@ router = APIRouter(
 
 
 @router.get("")
-async def read_my_listings() -> MyListingsOut:
-    raise NotAvailable
+async def read_my_listings(db: DbSession, user: CurrentUser) -> MyListingsOut:
+    return MyListingsOut.model_validate(
+        {"listings": await my_listings.of_seller(db, user.id)}, from_attributes=True
+    )

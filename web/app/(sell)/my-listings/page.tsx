@@ -1,6 +1,25 @@
-import { notFound } from 'next/navigation'
+import type { Metadata } from 'next'
+import { headers } from 'next/headers'
+import { redirect } from 'next/navigation'
+import { MyListings } from '@/components/my-listings/my-listings'
+import { SiteHeader } from '@/components/site-header/site-header'
+import { getMyListings } from '@/lib/api/my-listings'
+import { getSession } from '@/lib/api/session'
+import { env } from '@/lib/env'
 
-/** Not there until STR-21 builds it. */
-export default function MyListingsPage() {
-  notFound()
+export const metadata: Metadata = { title: 'My listings · Lotline' }
+
+export default async function MyListingsPage() {
+  const cookie = (await headers()).get('cookie') ?? ''
+  const session = await getSession(env().API_INTERNAL_URL, cookie)
+  if (!session) redirect('/sign-in')
+  const { listings, now } = await getMyListings(env().API_INTERNAL_URL, cookie)
+  return (
+    <>
+      <SiteHeader />
+      <main>
+        <MyListings listings={listings} now={now} />
+      </main>
+    </>
+  )
 }
