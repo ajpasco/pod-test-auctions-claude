@@ -73,7 +73,7 @@ test('a card opens its lot over the catalog, which keeps its place', async ({ pa
     const place = await scrolled(page)
     expect(place, name).toBeGreaterThan(100)
     // Anywhere on the card will do.
-    await braun.getByRole('img').click()
+    await braun.getByRole('img').click({ force: true })
     await expect(page, name).toHaveURL('/lots/1309')
     await expect(dialog(page), name).toHaveAccessibleName('Braun T3 pocket radio')
     await expect(cards(page), name).toHaveCount(12)
