@@ -2,7 +2,7 @@
 Requirements: REQ-5, REQ-16
 Visible: yes
 Product: yes
-Files: api/app/main.py, api/app/routers/live.py, api/app/live/**, api/tests/live/test_live.py, web/lib/live.ts, web/tests/live.test.ts, web/components/live-provider/**, web/components/lot-dialog/**, web/components/lot-card/**, web/components/featured-banner/**, web/app/layout.tsx, web/e2e/live.spec.ts
+Files: api/app/main.py, api/app/routers/live.py, api/app/live/**, api/tests/live/test_live.py, web/lib/live.ts, web/tests/live.test.ts, web/components/live-provider/**, web/components/lot-dialog/**, web/components/lot-card/**, web/components/featured-banner/**, web/app/layout.tsx, web/e2e/live.spec.ts, web/components/my-listings/**
 ## What
 - On every open page, a lot's price, bid count, status and end time change within 1 second of a bid, without a reload: on [cards and the banner](../docs/mockup.html#v-browse) and in the [lot](../docs/mockup.html#v-lot).
 - Everyone watching sees the same price and end.
@@ -24,3 +24,4 @@ The viewer's own status and notices (STR-30), and "Reconnecting" (STR-31).
 | Leave the page | edge | The server drops the connection and keeps no state |
 ## Notes
 Needs STR-20 and STR-27.
+My listings updates live too (REQ-5 AC1): price, bids, status and time left.

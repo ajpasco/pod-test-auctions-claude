@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import boto3
 import httpx
 import pytest
 from httpx import AsyncClient, Response
@@ -19,7 +20,9 @@ from app.auctions import clock, opening
 from app.db.engine import make_engine, make_sessions
 from app.db.models import Auction, AuctionBidder, Listing, ListingPhoto, LogEntry, User
 from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.seed import sample
 from app.settings import get_settings
+from local.storage import file_of
 from tests.listings.test_drafts import NOT_FOUND, Seller, add_photo, seller_for
 from tests.support.accounts import add_user
 from tests.support.rows import every_row
@@ -110,10 +113,11 @@ def in_ms(time: datetime) -> int:
     return (time - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
 
 
-def assert_opened(entry: LogEntry, auction: Auction) -> None:
-    """Checks that an auction's first entry says what its row does, and nothing more."""
+def assert_opened(entry: LogEntry, auction: Auction, start: int | None = None) -> None:
+    """Checks that an auction's first entry says what its row does, and nothing more. `start` is
+    the starting price once a bid may have moved the row's price."""
     data = {
-        "start": auction.current_price_cents,
+        "start": auction.current_price_cents if start is None else start,
         "starts": in_ms(auction.starts_at),
         "ends": in_ms(auction.ends_at),
         "seller": 0,
@@ -431,8 +435,9 @@ async def test_the_sample_data_has_the_mockups_lots(db: AsyncSession) -> None:
     assert [(listing.title, listing.category) for listing, _ in live] == [
         (title, category) for title, category, _ in LIVE
     ]
-    log = {entry.auction_id: entry for entry in await entries(db)}
-    assert len(log) == len(LIVE)
+    opened = [entry for entry in await entries(db) if entry.kind == "opened"]
+    log = {entry.auction_id: entry for entry in opened}
+    assert len(opened) == len(log) == len(LIVE)
     for (listing, auction), (_, _, left) in zip(live, LIVE, strict=True):
         assert auction.status == "live"
         assert began + timedelta(minutes=left, seconds=-1) <= auction.ends_at
@@ -441,7 +446,7 @@ async def test_the_sample_data_has_the_mockups_lots(db: AsyncSession) -> None:
             days=listing.length_days
         )
         assert auction.starts_at < ended
-        assert_opened(log[auction.id], auction)
+        assert_opened(log[auction.id], auction, listing.starting_price_cents)
 
     masi, scheduled = found[-1]
     assert (masi.title, masi.lot_number) == ("1982 Masi Gran Criterium", 1312)
@@ -457,6 +462,42 @@ async def test_the_sample_data_has_the_mockups_lots(db: AsyncSession) -> None:
     before = await every_row(db)
     assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
     assert await every_row(db) == before
+
+
+async def test_the_sample_chair_and_print_are_as_the_mockup_shows_them(
+    db: AsyncSession,
+) -> None:
+    assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
+    lots = {listing.title: listing for listing in await db.scalars(select(Listing))}
+    chair = lots["Eames lounge chair and ottoman"]
+    assert (chair.lot_number, chair.location) == (1291, "Chicago, IL")
+    assert chair.description == (
+        "Rosewood shells with the original black leather. One button replaced."
+    )
+    assert lots["Signed abstract screen print, 1969"].lot_number == 1302
+    # The mockup shows no number for the Gibson, and gives these to other lots.
+    taken = {1241, 1249, 1254, 1268, 1277, 1291, 1302, 1308, 1312}
+    assert lots["1964 Gibson ES-335"].lot_number not in taken
+
+
+async def test_the_sample_lots_have_the_mockups_sellers(db: AsyncSession) -> None:
+    assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
+    rows = await db.execute(
+        select(Listing.title, User.display_name, User.email).join(
+            User, User.id == Listing.seller_id
+        )
+    )
+    sellers = {title: (name, email) for title, name, email in rows}
+    name, email = sellers.pop("Eames lounge chair and ottoman")
+    assert (name, email) == (
+        "Maximiliana Featherstonehaugh",
+        "maximiliana.f@example.com",
+    )
+    # The mockup shows no email for this one.
+    assert sellers.pop("1989 Porsche 911 Turbo")[0] == "Stuttgart Garage"
+    # The mockup names Theo on the Leica and the Masi, and nobody on the others.
+    assert len(sellers) == len(LIVE) - 1
+    assert set(sellers.values()) == {("Theo Lindqvist", "theo@example.com")}
 
 
 async def test_the_sample_photos_can_be_seen(db: AsyncSession) -> None:
@@ -475,6 +516,48 @@ async def test_the_sample_photos_can_be_seen(db: AsyncSession) -> None:
                     )
                     assert shown.status_code == 200
                     assert shown.content[8:12] == b"WEBP"
+
+
+async def test_loading_again_stores_only_the_photo_files_that_are_missing(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stand-in for R2 keeps its files where the computer may clear them."""
+    connect, connections = boto3.session.Session.client, []
+
+    def count(*arguments: Any, **options: Any) -> Any:
+        connections.append(arguments)
+        return connect(*arguments, **options)
+
+    monkeypatch.setattr(boto3.session.Session, "client", count)
+    with running("local"):
+        wait_until(lambda: status(f"http://127.0.0.1:{port(2)}/healthz") == 200)
+        await sample.main()
+        files = {
+            key: file_of(os.environ["R2_PUBLIC_BUCKET"], key)
+            for photo in await db.scalars(select(ListingPhoto))
+            for key in (photo.small_key, photo.medium_key, photo.large_key)
+            if key
+        }
+        assert files
+        keys = list(files)
+        # All of them lost, then every other one.
+        for lost, kept in ((keys, []), (keys[::2], keys[1::2])):
+            for key in lost:
+                files[key].unlink()
+            for key in kept:
+                os.utime(files[key], (0, 0))
+            connections.clear()
+            await sample.main()
+            async with httpx.AsyncClient() as browser:
+                for key in keys:
+                    shown = await browser.get(
+                        f"{os.environ['R2_PUBLIC_BASE_URL']}/{key}"
+                    )
+                    assert shown.status_code == 200
+                    assert shown.content[8:12] == b"WEBP"
+            # A file stored again would have the time it was written.
+            assert [key for key in kept if files[key].stat().st_mtime] == []
+            assert len(connections) == 1
 
 
 async def test_the_sample_data_leaves_the_sellers_own_draft_alone(

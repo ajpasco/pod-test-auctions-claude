@@ -37,6 +37,7 @@ For everything under `web/`, and for `tools/verifier/`. Based on the Next.js pro
 
 20. Unit tests for `lib/` live in `web/tests/` and run with Node's test runner. Browser tests live in `web/e2e/` and run with Playwright in the engine `PLAYWRIGHT_BROWSER` names, Chromium by default [35].
 21. The cases in `tests/vectors/` run in both Node's test runner and pytest, so the two copies of the price rule cannot drift apart (tech spec, "How the hard parts work"). A change to the price rule, the increment table, fingerprints or seals changes a vector in the same pull request.
+22. Stop only the servers you started, by process id. Never stop programs by name: other worktrees run the same ones.
 
 Reviewers check rules 2, 4, 6, 10, 16, 18, 19, 20 and 21, and the last sentence of rule 17.
 

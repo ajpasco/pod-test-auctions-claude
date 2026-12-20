@@ -13,10 +13,12 @@ from app.settings import get_settings
 
 # Every sample account has this password. README.md gives it, and only local mode loads them.
 PASSWORD = "sample-password"  # noqa: S105
-# A bidder and a seller.
+# A bidder and the mockup's sellers.
 ACCOUNTS = {
     "priya@example.com": "Priya Raman",
-    "theo@example.com": "Theo Lind",
+    "theo@example.com": "Theo Lindqvist",
+    "maximiliana.f@example.com": "Maximiliana Featherstonehaugh",
+    "garage@example.com": "Stuttgart Garage",
 }
 ADMIN = ("admin@example.com", "Dana Whitfield")
 

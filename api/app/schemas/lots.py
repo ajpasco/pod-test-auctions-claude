@@ -54,6 +54,8 @@ class LotCardOut(BaseModel):
 class LotsOut(PageOut):
     lots: list[LotCardOut]
     total: int
+    # The database's clock, which countdowns follow.
+    now: AwareDatetime
 
 
 class LotViewerOut(BaseModel):
@@ -85,5 +87,7 @@ class LotOut(LotCardOut):
     closed_at: AwareDatetime | None
     winner_bidder_number: int | None
     removed_by_admin: bool
+    # The database's clock, which the countdown follows.
+    now: AwareDatetime
     # Null for a visitor.
     viewer: LotViewerOut | None

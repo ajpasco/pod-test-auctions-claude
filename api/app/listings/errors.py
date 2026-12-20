@@ -7,6 +7,14 @@ class ListingsError(Refusal):
     """Any refusal with a listing."""
 
 
+class LotNotFound(ListingsError):
+    """No published lot has this number. It never says that a draft does."""
+
+    status = 404
+    code = "lot_not_found"
+    message = "There's no such lot."
+
+
 class DraftNotFound(ListingsError):
     """There is no such draft, or it is another account's. It never says which."""
 

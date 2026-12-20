@@ -6,7 +6,7 @@ Files: api/app/listings/lot_view.py, api/tests/listings/test_raise_warning.py, w
 ## What
 - If the price passed the maximum before confirming, [The price has moved](../docs/mockup.html#b-moved) shows the new minimum with the amount kept.
 - If the auction ended, [Bid not accepted](../docs/mockup.html#b-ended) says "This auction has ended." and that there is no receipt.
-- Over 20 bids a minute shows ["You're bidding too fast. Wait a minute and try again."](../docs/mockup.html#b-fast)
+- Over 20 bids in 60 seconds shows ["You're bidding too fast. Wait a minute and try again."](../docs/mockup.html#b-fast)
 - A failure, or no answer in 10 seconds, shows ["That didn't go through. Try again."](../docs/mockup.html#b-failed) Trying again never places a second bid.
 - A leader whose maximum is holding the price down is [warned in the review](../docs/mockup.html#b-raise) that raising it may move the price.
 - A [suspended account](../docs/mockup.html#b-suspended) sees why it can't bid, in place of the form.

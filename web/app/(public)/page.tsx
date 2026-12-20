@@ -1,17 +1,22 @@
 import { headers } from 'next/headers'
+import { Suspense } from 'react'
 import { ButtonLink } from '@/components/button/button'
+import { Catalog, CatalogLoading } from '@/components/catalog/catalog'
 import { Message } from '@/components/message/message'
 import { getSession } from '@/lib/api/session'
 import { env } from '@/lib/env'
 import styles from './page.module.css'
 
 interface Props {
-  searchParams: Promise<{ email?: string | string[] }>
+  searchParams: Promise<{ email?: string | string[]; page?: string | string[] }>
 }
 
-export default async function StartPage({ searchParams }: Props) {
+export default async function BrowsePage({ searchParams }: Props) {
+  const { email, page: asked } = await searchParams
+  // The API reads anything that is not a page number as the first page.
+  const page = Number(asked ?? 1)
   // An emailed link leads here once it has confirmed an address.
-  const isFromLink = (await searchParams).email === 'confirmed'
+  const isFromLink = email === 'confirmed'
   const cookie = (await headers()).get('cookie') ?? ''
   const session = isFromLink ? await getSession(env().API_INTERNAL_URL, cookie) : null
   return (
@@ -27,7 +32,12 @@ export default async function StartPage({ searchParams }: Props) {
           )}
         </div>
       )}
-      <h1 className={styles.title}>Auctions that end fairly and that anyone can check.</h1>
+      <h1 className={styles.title}>Live auctions</h1>
+      {/* Not a `loading` file, which would stand in for every public page. The key shows the
+          placeholder again for another page of lots. */}
+      <Suspense key={page} fallback={<CatalogLoading />}>
+        <Catalog page={page} />
+      </Suspense>
     </main>
   )
 }

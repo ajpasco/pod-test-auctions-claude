@@ -28,7 +28,7 @@ test('each account sees only its own name', async ({ browser, baseURL }) => {
   loadSampleData()
   const people = [
     ['priya@example.com', 'Priya Raman'],
-    ['theo@example.com', 'Theo Lind'],
+    ['theo@example.com', 'Theo Lindqvist'],
   ]
   for (const [email, name] of people) {
     const context = await browser.newContext({ baseURL })

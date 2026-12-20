@@ -1,4 +1,4 @@
-"""Sample listings: the mockup's 12 live lots and a scheduled one. All are the sample seller's."""
+"""Sample listings: the mockup's 12 live lots and a scheduled one."""
 
 import asyncio
 from dataclasses import dataclass
@@ -13,8 +13,9 @@ from app.db.models import Listing, ListingPhoto, User
 from app.listings import drafts
 from app.listings.photos import WIDTHS
 from app.settings import Settings, get_settings
-from app.storage import store_copy
+from app.storage import store_missing_copies
 
+# The mockup names no seller for most lots. Those are Theo's.
 SELLER = "theo@example.com"
 # The mockup's drawings, in the sizes the app makes of every photo.
 PHOTOS = Path(__file__).with_name("photos")
@@ -30,6 +31,7 @@ class Lot:
     length_days: int
     photos: tuple[str, ...]
     description: str
+    seller: str = SELLER
     # How long after the data is loaded it ends, for a live lot.
     ends_in: timedelta | None = None
     # How long after that it starts, for a scheduled one.
@@ -49,14 +51,15 @@ LOTS = (
         ends_in=timedelta(minutes=12, seconds=30),
     ),
     Lot(
-        1305,
+        1291,
         "Eames lounge chair and ottoman",
         "Furniture",
-        "Grand Rapids, MI",
+        "Chicago, IL",
         1_500_00,
         3,
         ("chair",),
-        "Rosewood shells and black leather. Both shock mounts replaced.",
+        "Rosewood shells with the original black leather. One button replaced.",
+        seller="maximiliana.f@example.com",
         ends_in=timedelta(minutes=48, seconds=5),
     ),
     Lot(
@@ -69,6 +72,7 @@ LOTS = (
         ("car", "car-front-wheel", "car-rear-wheel", "car-cabin"),
         "G50 five-speed, matching numbers, Guards Red over black leather. 61,400 miles with"
         " service records from 1991.",
+        seller="garage@example.com",
         ends_in=timedelta(hours=3, minutes=20),
     ),
     Lot(
@@ -83,7 +87,7 @@ LOTS = (
         ends_in=timedelta(hours=5, minutes=41),
     ),
     Lot(
-        1302,
+        1305,
         "1964 Gibson ES-335",
         "Instruments",
         "Nashville, TN",
@@ -160,7 +164,7 @@ LOTS = (
         ends_in=timedelta(days=4, hours=6),
     ),
     Lot(
-        1311,
+        1302,
         "Signed abstract screen print, 1969",
         "Art",
         "Chicago, IL",
@@ -195,15 +199,15 @@ async def load(db: AsyncSession) -> None:
             select(Listing.lot_number).where(Listing.lot_number.in_(numbers))
         )
     )
-    seller_id = (
-        await db.scalars(select(User.id).where(func.lower(User.email) == SELLER))
-    ).one()
     for lot in LOTS:
         if lot.number not in loaded:
-            await _publish(db, seller_id, lot)
+            await _publish(db, lot)
 
 
-async def _publish(db: AsyncSession, seller_id: int, lot: Lot) -> None:
+async def _publish(db: AsyncSession, lot: Lot) -> None:
+    seller_id = (
+        await db.scalars(select(User.id).where(func.lower(User.email) == lot.seller))
+    ).one()
     now = await db_now(db)
     listing = Listing(
         seller_id=seller_id,
@@ -217,8 +221,8 @@ async def _publish(db: AsyncSession, seller_id: int, lot: Lot) -> None:
     )
     db.add(listing)
     await db.flush()
-    for position in range(1, len(lot.photos) + 1):
-        small, medium, large = _keys(lot.number, position)
+    for position, name in enumerate(lot.photos, 1):
+        small, medium, large = _keys(lot.number, position, name)
         db.add(
             ListingPhoto(
                 listing_id=listing.id,
@@ -237,13 +241,17 @@ async def _publish(db: AsyncSession, seller_id: int, lot: Lot) -> None:
         await drafts.publish(db, listing, {"ready"}, lot.number)
 
 
-def _keys(number: int, position: int) -> list[str]:
-    return [f"photos/sample-{number}-{position}/{width}.webp" for width in WIDTHS]
+def _keys(number: int, position: int, name: str) -> list[str]:
+    # Named for the drawing too, because a file already stored under a key is never replaced.
+    folder = f"photos/sample-{number}-{position}-{name}"
+    return [f"{folder}/{width}.webp" for width in WIDTHS]
 
 
 def _store_photos(settings: Settings) -> None:
-    for lot in LOTS:
-        for position, name in enumerate(lot.photos, 1):
-            for width, key in zip(WIDTHS, _keys(lot.number, position), strict=True):
-                file = PHOTOS / name / f"{width}.webp"
-                store_copy(settings, key, file.read_bytes())
+    files = {
+        key: PHOTOS / name / f"{width}.webp"
+        for lot in LOTS
+        for position, name in enumerate(lot.photos, 1)
+        for width, key in zip(WIDTHS, _keys(lot.number, position, name), strict=True)
+    }
+    store_missing_copies(settings, files)

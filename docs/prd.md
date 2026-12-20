@@ -75,6 +75,86 @@ A story that only wants rows another feature makes seeds them itself and does no
 
 REQ-1 AC3 now names it.
 
+2026-12-20, at the batch 3 stop, asked whether to accept that the resized copies of a draft's photos open for anyone with their exact address:
+
+> Yes, I accept it, as you recommend. Add the exception to the PRD when you plan the next batch.
+
+REQ-2 AC4 now names it.
+
+Asked whether to accept what the BUG-72 fix costs, a half-second wait on every reset request with no limit by address:
+
+> Yes, I accept them for now, as you recommend, with the limit and the timing check due before the first release.
+
+BUG-77 holds both.
+
+Asked whether to keep the limit STR-5 added, 5 reset links an hour for each account:
+
+> Keep it, as you recommend, and add it to the PRD in batch 4 planning.
+
+REQ-1 AC4 now names it.
+
+Asked whether to accept that a saved new password can look like a failure when the answer is lost:
+
+> Yes, accept it for now, as you recommend, and fix it together with BUG-36.
+
+Asked whether to name the two link checks in rule 19 of `rules/fastapi.md`:
+
+> Yes, I approve adding these two endpoints to rule 19, as you recommend.
+
+Asked whether to fix BUG-73, the slow sample data, first in batch 4:
+
+> Yes, fix BUG-73 first in batch 4, as you recommend. Keep the story order otherwise.
+
+Asked whether to add the rule "Stop only the servers you started, by process id. Never stop programs by name: other worktrees run the same ones." to `rules/fastapi.md` and `rules/nextjs.md`:
+
+> Yes, I approve adding that line to both rule files, as you recommend.
+
+2026-12-20, at the start of batch 4, asked whether "20 bids a minute" means 20 bids in any 60 seconds (BUG-28):
+
+> Yes, 20 bids in any 60 seconds, as you recommend.
+
+REQ-16 AC2 now says so.
+
+Asked whether bidding should stop at the $1,000,000 limit with two messages, and the price rules stay as they are (BUG-29):
+
+> Yes, stop at the limit with those two messages, as you recommend.
+
+REQ-3 AC9 now gives both messages.
+
+Asked whether the countdown should follow the server's clock, so that a wrong device clock does not mislead a bidder:
+
+> Yes, follow the server's clock, as you recommend.
+
+REQ-5 AC4 now says so.
+
+Asked "does this look right, and are you ready for the next step?", after seeing these three changes to the plan:
+
+> Yes, that looks right. Go on.
+
+Asked whether six story edits from batch 4's reviews, and the new build order they bring, look right, and whether to merge them into the batch. The edits are to STR-15, 16, 25, 27, 29 and 49. STR-23, 48, 51 and 56 move to later steps:
+
+> Yes, those story edits and the new order look right. Merge them into the batch through a pull request, as you recommend.
+
+Asked at the batch 4 stop which differences from the mockup to fix now (BUG-82, BUG-84 and BUG-89):
+
+> Fix critical and high; the rest go on the bug list.
+
+None of the three is critical or high, so all stay on the bug list.
+
+Asked whether to accept the batch 4 review's three founder findings: the rule-file and PRD changes of this batch, the placeholder cards marked as a group rather than a status, and the one-line `.gitleaksignore` exception for a made-up bid token in a test:
+
+> Yes, I accept all three of the batch review's points, as you recommend.
+
+That secret-scan exception was approved first for pull request #38:
+
+> Yes, add that one-line exception and merge #38 once all five checks pass, as you recommend.
+
+Asked whether to record three wordings: no bid count on a scheduled lot in My listings, "This auction was cancelled." for a bid on a cancelled lot, and "No live auctions right now." for an empty catalog:
+
+> Yes, record those three wordings as you recommend.
+
+REQ-2 AC6, REQ-4 AC3 and REQ-6 AC5 now say so.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -184,7 +264,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC1: Only someone with an unused invite link can sign up. A link works once and expires after 7 days. A used or expired link shows "This invite link has been used or has expired. Ask for a new one."
 - AC2: The sign-up fields follow the table below. Each shows its message beside the field when it is empty or wrong.
 - AC3: An account cannot bid or sell until its email is confirmed. Until then the app shows "Confirm your email to bid or sell." with a **Send again** button. The confirmation link works once, for 24 hours. A used or expired link shows "This confirmation link has been used or has expired." with **Send again**, which emails a new link. Each account gets at most 5 new links an hour. Past that, **Send again** on a signed-in account shows "You've asked for 5 links in an hour. Try again later."
-- AC4: A forgotten password can be reset with an emailed link that works for 1 hour and once. Asking for a link shows the same message whether or not the email has an account: "If that email has an account, a reset link is on its way." A used or expired link shows "This link has expired" with a button to ask for a new one.
+- AC4: A forgotten password can be reset with an emailed link that works for 1 hour and once. Asking for a link shows the same message whether or not the email has an account: "If that email has an account, a reset link is on its way." A used or expired link shows "This link has expired" with a button to ask for a new one. Each account gets at most 5 reset links an hour. Past that, the page shows the same message and sends nothing.
 - AC5: After 5 wrong passwords in 15 minutes, sign-in for that email pauses for 15 minutes: "Too many tries. Sign in again in 15 minutes, or reset your password." A completed password reset ends the pause.
 - AC6: A wrong email or password shows "That email and password don't match." without saying which is wrong.
 - AC7: A session ends after 30 days or at sign-out. Sign-out ends it on the server too. A password reset ends every session of that account.
@@ -201,9 +281,9 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC1: The listing fields follow the table below. Each shows its message beside the field when it is empty or wrong.
 - AC2: A seller can edit or cancel a listing until its first bid, except that the starting price, start time and length lock once it is Live (see the "Once a listing is Live" assumption). After the first bid, only an admin can cancel it. An edit or cancel that arrives after the first bid is refused with "This auction has a bid, so it can't be changed."
 - AC3: A listing shows one status: Scheduled, Live, Sold, Unsold or Cancelled. Unsold means it closed with no bids.
-- AC4: The seller sees a preview before publishing. Nothing is public until they publish.
+- AC4: The seller sees a preview before publishing. Nothing is public until they publish. One exception: the resized copies of a draft's photos open for anyone who has their exact address, which only the seller is given.
 - AC5: Each listing gets a unique lot number from the app, shown with it everywhere.
-- AC6: My listings shows every listing the seller made, with status, price and bid count. When empty: "You haven't listed anything yet." with a **Sell an item** button.
+- AC6: My listings shows every listing the seller made, with status, price and bid count. A Scheduled listing shows no bid count. When empty: "You haven't listed anything yet." with a **Sell an item** button.
 - AC7: Cancelling asks for confirmation. A cancelled listing keeps its page, marked Cancelled, and cannot be reopened.
 
 | Field | Rule | Message |
@@ -238,7 +318,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC6: A seller cannot bid on their own listing, whether through the page or by calling the server directly. The page shows "You can't bid on your own listing." in place of the form.
 - AC7: Bids cannot be withdrawn. The review step says so.
 - AC8: The bid field is filled in with one increment above the higher of the current price and the bidder's last maximum (the starting price when there are no bids). Plus and minus move it by one increment.
-- AC9: A maximum is required, in dollars with up to two decimals, up to $1,000,000. An empty or wrong amount stays in the field, with "Enter $129,000 to $1,000,000." beside it (using that lot's minimum).
+- AC9: A maximum is required, in dollars with up to two decimals, up to $1,000,000. An empty or wrong amount stays in the field, with "Enter $129,000 to $1,000,000." beside it (using that lot's minimum). When the lowest amount allowed next is above $1,000,000, the message is "Bidding has reached the $1,000,000 limit, so no higher bid is possible." A leader whose own maximum is $1,000,000 sees "Your maximum is already $1,000,000, the highest allowed."
 - AC10: Before confirming, the bidder sees the lot, current bid, their private maximum, the time left, "The most you could pay is $131,000." and "Test mode: no real money moves." **Edit bid** returns with the amount kept. Only **Confirm bid** submits, and it is disabled while pending.
 - AC11: If the price has passed the maximum by the time it is confirmed, the bid is refused with the new minimum, and the amount is kept.
 - AC12: An accepted bid returns a receipt with its bid number and code, the bidder's maximum and the public price shown separately. It offers **View lot** when leading or **Raise bid** when outbid, and **Check receipt** in both cases.
@@ -249,7 +329,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 - AC1: A bid accepted in the last 2 minutes moves the end to 2 minutes after that bid. There is no limit on extensions. The receipt shows the new end.
 - AC2: The server's clock decides. A bid counts only if the server accepts it before the end.
-- AC3: A bid that arrives after the end is refused with "This auction has ended." and no receipt.
+- AC3: A bid that arrives after the end is refused with "This auction has ended." and no receipt. A bid on a cancelled lot is refused with "This auction was cancelled." and no receipt.
 - AC4: An auction closes exactly once, within 1 second of its end time, even if the app restarts around that moment. If the app is down at the end time, it closes the auction as soon as it is back.
 - AC5: At the close, the highest maximum wins (the earlier one on a tie), and the price follows REQ-3.
 - AC6: At the close, the lot replaces bid entry with the winning price, the winner (as Bidder and a number) and **Verify result**. An Unsold lot instead shows its starting price, closing time, "No bids, so there is no winner.", its log and **Verify result**.
@@ -259,7 +339,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC1: Price, bid count, end time and the viewer's own status ("You're winning" or "You've been outbid") update on every open page within 1 second, without reloading.
 - AC2: If the connection drops, the page says "Reconnecting" and catches up when it returns. Until then the price is marked as the last known one, and bidding is disabled.
 - AC3: Every viewer sees the same price and end time once updates arrive.
-- AC4: Countdowns tick every second and turn red below 15 minutes. On the dark banner the red is a lighter one that meets the contrast minimum.
+- AC4: Countdowns tick every second and turn red below 15 minutes. They follow the server's clock to within 1 second, even when the device's clock is wrong. On the dark banner the red is a lighter one that meets the contrast minimum.
 - AC5: When a signed-in bidder is outbid while using the app, a notice names the lot. Selecting it opens the lot.
 
 ### REQ-6 · Search and browse (JRN-3)
@@ -268,7 +348,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC2: Filters combine: one category, a lowest and highest price, and status (Live, Ending soon, Scheduled). Ending soon means ending within the next hour. A separate view shows closed lots, chosen with **Closed** in the same status list. Visitors and signed-in users get the same controls on every view: a category row, **Show** (status), **Sort by**, lowest price and highest price. A price bound that is not a number, or a lowest above the highest, shows "Enter a lowest price below the highest."
 - AC3: Sort by Ending soon (first by default), Newest, Most bids, Lowest price or Highest price.
 - AC4: Results show 24 to a page, with next and previous pages.
-- AC5: With no results: "No auctions match. Try fewer words or another category." with **Clear filters**.
+- AC5: With no results: "No auctions match. Try fewer words or another category." with **Clear filters**. With no live auctions at all, and no search or filter: "No live auctions right now."
 - AC6: Each card shows a photo, a heart, the countdown, title, public price and bid count. Scheduled lots show their start time, and closed lots their status.
 - AC7: The browse page opens with a featured banner that shows three live auctions, one at a time, with previous and next buttons. It shows the title, current bid, countdown, **View auction** and a heart. It is hidden while searching, filtering or browsing closed lots.
 - AC8: Worked example: with the sample lots, the Cameras category and a highest price of $2,600 leave only the Hasselblad 500C/M.
@@ -358,7 +438,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 ### REQ-16 · Production standards (all journeys)
 
 - AC1: The server checks the signed-in user's rights on every action, not just the page.
-- AC2: Each account can place at most 20 bids a minute ("You're bidding too fast. Wait a minute and try again.") and send at most 20 invites a day ("You've sent 20 invites today. Try again tomorrow.").
+- AC2: Each account can place at most 20 bids in any 60 seconds ("You're bidding too fast. Wait a minute and try again.") and send at most 20 invites a day ("You've sent 20 invites today. Try again tomorrow.").
 - AC3: No secrets are in code, logs or the browser. Dependency and security scans run on every change, with no high-severity findings at release.
 - AC4: Pages load within 2 seconds and a bid is accepted or refused within 500 ms, both for 95% of requests. Search answers within 1 second with 100,000 listings, for 95% of searches.
 - AC5: With 1,000 people watching one auction and 50 bids a second at its close, no bid is lost and updates still arrive within 1 second.

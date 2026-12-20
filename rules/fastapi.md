@@ -31,7 +31,7 @@ For everything under `api/`: the API, the worker and their PostgreSQL database. 
 
 ## Access and settings
 
-19. Each router module makes `router = APIRouter(dependencies=[Depends(current_user)])` for private data, and its endpoints filter by that user. Admin modules depend on `require_admin` instead (REQ-16 AC1) [16]. An endpoint with no signed-in user goes on a second router named `public`, and returns only what the PRD's privacy table gives everyone. The public endpoints are: browse and search, a lot, a bid log, a receipt lookup, a profile, sign-up with an invite, sign-in, asking for and completing a password reset, confirming an email, the Stripe webhook and the four paths in rule 2.
+19. Each router module makes `router = APIRouter(dependencies=[Depends(current_user)])` for private data, and its endpoints filter by that user. Admin modules depend on `require_admin` instead (REQ-16 AC1) [16]. An endpoint with no signed-in user goes on a second router named `public`, and returns only what the PRD's privacy table gives everyone. The public endpoints are: browse and search, a lot, a bid log, a receipt lookup, a profile, sign-up with an invite and checking its link, sign-in, asking for and completing a password reset and checking its link, confirming an email, the Stripe webhook and the four paths in rule 2.
 20. Every endpoint that changes data depends on `csrf_check`. The Stripe webhook is the one exception, and it verifies Stripe's signature on the raw body [13][37].
 21. Read environment variables only in `app/settings.py` [17].
 22. Send email only by inserting a notification row (REQ-7 AC3). A link token is made in the send task. It is never stored unhashed, logged or passed as a task argument (REQ-1 AC1, AC3, AC4).
@@ -50,6 +50,7 @@ For everything under `api/`: the API, the worker and their PostgreSQL database. 
 ## Tests
 
 28. Tests live in `api/tests/`, in folders named like the `app/` packages. They use `pytest.mark.anyio` and HTTPX's `AsyncClient` against a real PostgreSQL [20]. Task tests use Procrastinate's in-memory connector and run each task twice [29].
+29. Stop only the servers you started, by process id. Never stop programs by name: other worktrees run the same ones.
 
 Reviewers check rules 1, 2, 4, 5, 7 to 11, 13, 14, 17, 20 and 22 to 28. They also check that no merged revision is edited (rule 15) and that each new `public` endpoint is on rule 19's list.
 

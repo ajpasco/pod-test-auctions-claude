@@ -2,7 +2,7 @@
 Requirements: REQ-11
 Visible: yes
 Product: yes
-Files: api/app/routers/admin_accounts.py, api/app/admin/accounts.py, api/tests/admin/test_accounts.py, web/app/admin/accounts/**, web/app/(sell)/sell/**, web/components/admin-accounts/**, web/components/reason-dialog/**, web/lib/features/admin.ts, web/app/admin/layout.tsx, web/lib/api/admin-accounts.ts, api/app/admin/actions.py, api/app/admin/errors.py, web/e2e/admin-accounts.spec.ts
+Files: api/app/routers/admin_accounts.py, api/app/admin/accounts.py, api/tests/admin/test_accounts.py, web/app/admin/accounts/**, web/app/(sell)/sell/**, web/components/admin-accounts/**, web/components/reason-dialog/**, web/lib/features/admin.ts, web/app/admin/layout.tsx, web/lib/api/admin-accounts.ts, api/app/admin/actions.py, api/app/admin/errors.py, web/e2e/admin-accounts.spec.ts, api/app/auctions/bidding.py
 ## What
 - An admin finds an account by display name or email on [Accounts](../docs/mockup.html#a-accounts).
 - [Suspend](../docs/mockup.html#a-suspend) and [Restore](../docs/mockup.html#a-restore) each need a reason and go into the admin log.
@@ -26,3 +26,4 @@ Making someone an admin. Admins cannot suspend themselves.
 ## Notes
 Needs STR-26, STR-44, STR-47 and STR-48.
 Show emails in the normal typeface, not the one for receipt codes (BUG-5).
+Check the suspension again in `place`, under the account's lock, so that a bid already waiting when the admin suspends is refused (BUG-85).

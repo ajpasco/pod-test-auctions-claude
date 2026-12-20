@@ -1,0 +1,350 @@
+import { execFileSync } from 'node:child_process'
+import { expect, type Page, test } from '@playwright/test'
+import { FrontEnd, port } from './support/front-end.ts'
+import { checkScreen } from './support/screen-check.ts'
+import { loadSampleData, signIn } from './support/session.ts'
+
+const signInToBid = 'Sign in to bid or watch. Lotline is invite-only.'
+const ownListing = "You can't bid on your own listing."
+const confirmFirst = 'Confirm your email to bid or sell.'
+const notOpenYet = 'Bidding opens when the auction starts.'
+const nextBid = 'The next bid must be $2,900 or more.'
+
+const dialog = (page: Page) => page.getByRole('dialog')
+const cards = (page: Page) => page.getByRole('article', { includeHidden: true })
+const card = (page: Page, title: string) => page.getByRole('article').filter({ hasText: title })
+/** The part of the dialog that scrolls. */
+const content = (page: Page) => dialog(page).locator(':scope > div').last()
+
+// The sample lots' times are written for a reader in New York.
+test.use({ timezoneId: 'America/New_York' })
+
+/** Runs a statement on the tests' own database. */
+function sql(statement: string) {
+  const code =
+    'import os, psycopg, sys\n' +
+    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
+  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
+}
+
+/** Screens are checked at each width, in light and dark. */
+async function checkScreens(page: Page) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    for (const width of [1280, 768, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      await checkScreen(page)
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+
+async function open(page: Page, address: string) {
+  const response = await page.goto(address)
+  await page.waitForLoadState('networkidle')
+  return response
+}
+
+const scrolled = (page: Page) => page.evaluate(() => scrollY)
+
+test.beforeEach(() => {
+  sql('TRUNCATE users, rate_limits CASCADE')
+  loadSampleData()
+})
+
+test('a card opens its lot over the catalog, which keeps its place', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  const closings = {
+    Back: () => page.goBack(),
+    Escape: () => page.keyboard.press('Escape'),
+    // The browser itself closes a dialog at the second one.
+    'Escape twice': async () => {
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Escape')
+    },
+    Close: () => dialog(page).getByRole('button', { name: 'Close' }).click(),
+  }
+  await page.goto('/sign-in')
+  await open(page, '/')
+  for (const [name, close] of Object.entries(closings)) {
+    const braun = card(page, 'Braun T3 pocket radio')
+    await braun.scrollIntoViewIfNeeded()
+    const place = await scrolled(page)
+    expect(place, name).toBeGreaterThan(100)
+    // Anywhere on the card will do.
+    await braun.getByRole('img').click()
+    await expect(page, name).toHaveURL('/lots/1309')
+    await expect(dialog(page), name).toHaveAccessibleName('Braun T3 pocket radio')
+    await expect(cards(page), name).toHaveCount(12)
+    expect(await scrolled(page), name).toBe(place)
+
+    await close()
+    await expect(dialog(page), name).toHaveCount(0)
+    await expect(page, name).toHaveURL('/')
+    await expect(cards(page), name).toHaveCount(12)
+    expect(await scrolled(page), name).toBe(place)
+    await expect(braun.getByRole('link'), name).toBeFocused()
+  }
+})
+
+test('the lot keeps the page of the catalog it was opened from', async ({ page }) => {
+  sql(
+    'WITH lots AS (INSERT INTO listings (seller_id, lot_number, title, description, category, ' +
+      'location, starting_price_cents, length_days, status, published_at) ' +
+      "SELECT seller_id, 3000 + n, 'Extra lot ' || n, description, category, location, " +
+      "starting_price_cents, length_days, 'published', now() FROM listings, " +
+      'generate_series(1, 13) n WHERE lot_number = 1268 RETURNING id, lot_number), ' +
+      'photos AS (INSERT INTO listing_photos (listing_id, position, upload_key, small_key, ' +
+      "medium_key, large_key, checked_at) SELECT lots.id, 1, 'uploads/extra-' || lots.id, " +
+      'small_key, medium_key, large_key, now() FROM lots, listing_photos JOIN listings leica ' +
+      'ON leica.id = listing_id WHERE leica.lot_number = 1268) ' +
+      'INSERT INTO auctions (listing_id, status, starts_at, ends_at, current_price_cents) ' +
+      "SELECT id, 'live', now(), now() + interval '6 days' + lot_number * interval '1 second', " +
+      '10000 FROM lots',
+  )
+  await open(page, '/?page=2')
+  await page.getByRole('link', { name: 'Extra lot 13' }).click()
+  await expect(dialog(page)).toContainText('Lot 3013')
+  await expect(dialog(page)).toContainText('Starting price')
+  await expect(dialog(page)).toContainText('0 bids')
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL('/?page=2')
+  await expect(page.getByRole('article')).toHaveCount(1)
+})
+
+test("the lot's own address shows the same dialog, also after a reload", async ({ page }) => {
+  await open(page, '/')
+  await page.getByRole('link', { name: '1989 Porsche 911 Turbo' }).click()
+  await expect(dialog(page)).toContainText('47 bids')
+  // The time left differs from one moment to the next.
+  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m/g, 'TIME')
+  const opened = await words()
+
+  await page.reload()
+  for (const visit of ['reloaded', 'opened directly']) {
+    await expect(page, visit).toHaveURL('/lots/1308')
+    await expect(dialog(page), visit).toHaveCount(1)
+    await expect(cards(page), visit).toHaveCount(12)
+    await expect.poll(words, visit).toBe(opened)
+    await page.goto('about:blank')
+    expect((await open(page, '/lots/1308'))?.status()).toBe(200)
+  }
+  // Nothing in the app is behind it, so closing it leads to the catalog.
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL('/')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.getByRole('article')).toHaveCount(12)
+})
+
+test('a lot opened from My listings is over the catalog and closes to My listings', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signIn(context, baseURL!, 'theo@example.com')
+  await open(page, '/my-listings')
+  await page.getByRole('link', { name: 'Leica M6 Classic' }).click()
+  await expect(dialog(page)).toContainText(ownListing)
+  await expect(cards(page)).toHaveCount(12)
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL('/my-listings')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'My listings' })).toBeVisible()
+})
+
+test('the dialog shows everything about a live lot', async ({ page }) => {
+  await open(page, '/lots/1308')
+  const lot = dialog(page)
+  for (const text of [
+    'Live',
+    'Lot 1308 · Cars',
+    'Sold by Stuttgart Garage',
+    'Current bid',
+    '$128,500',
+    '47 bids',
+    'Ends in',
+    'Bids rise by $500.',
+    'G50 five-speed, matching numbers, Guards Red over black leather.',
+    'Scottsdale, AZ',
+  ]) {
+    await expect(lot).toContainText(text)
+  }
+  await expect(lot.getByRole('heading', { name: '1989 Porsche 911 Turbo' })).toBeVisible()
+  await expect(lot.locator('time').first()).toHaveText(/^3h (19|20)m$/)
+  await expect(lot.locator('time').last()).toHaveText(/^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M E[SD]T$/)
+  const photo = lot.getByRole('img', { name: '1989 Porsche 911 Turbo' })
+  await expect
+    .poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0)
+  expect((await lot.boundingBox())!.width).toBe(970)
+
+  // The countdown ticks here too.
+  await open(page, '/lots/1304')
+  const left = lot.locator('time').first()
+  await expect(left).toHaveText(/^1[12]m \d\ds$/)
+  const before = await left.textContent()
+  await expect(left).not.toHaveText(before!)
+})
+
+test('each person sees their own message where the bidding is', async ({ browser, baseURL }) => {
+  sql("UPDATE users SET email_confirmed_at = NULL WHERE email = 'garage@example.com'")
+  const messages = [signInToBid, ownListing, confirmFirst, nextBid]
+  const people = [
+    [null, signInToBid],
+    ['theo@example.com', ownListing],
+    ['garage@example.com', confirmFirst],
+    ['priya@example.com', nextBid],
+  ] as const
+  for (const [email, message] of people) {
+    const context = await browser.newContext({ baseURL })
+    if (email) await signIn(context, baseURL!, email)
+    const page = await context.newPage()
+    await open(page, '/lots/1268')
+    const lot = dialog(page)
+    for (const each of messages) {
+      await expect(lot.getByText(each), `${email}: ${each}`).toHaveCount(each === message ? 1 : 0)
+    }
+    await expect(lot.getByRole('textbox')).toHaveCount(0)
+    await checkScreens(page)
+
+    const signInLink = lot.getByRole('link', { name: 'Sign in' })
+    const sendAgain = lot.getByRole('button', { name: 'Send again' })
+    await expect(signInLink).toHaveCount(message === signInToBid ? 1 : 0)
+    await expect(sendAgain).toHaveCount(message === confirmFirst ? 1 : 0)
+    if (message === confirmFirst) {
+      await sendAgain.click()
+      await expect(lot).toContainText('We sent a new link.')
+    }
+    if (message === signInToBid) {
+      await signInLink.click()
+      await expect(page).toHaveURL('/sign-in')
+      await expect(dialog(page)).toHaveCount(0)
+    }
+    await context.close()
+  }
+})
+
+test('a scheduled lot shows its start and starting price, and no countdown', async ({ page }) => {
+  sql(
+    "UPDATE auctions SET starts_at = '2099-12-21T00:05Z', ends_at = '2099-12-24T00:05Z' " +
+      "WHERE status = 'scheduled'",
+  )
+  await open(page, '/lots/1312')
+  const lot = dialog(page)
+  for (const text of ['Scheduled', 'Lot 1312 · Bicycles', 'Starting price', '$900', 'Starts', notOpenYet]) {
+    await expect(lot).toContainText(text)
+  }
+  await expect(lot.locator('time')).toHaveText('Dec 207:05 PM EST')
+  await expect(lot.getByText('Ends in')).toHaveCount(0)
+  await expect(lot.getByText('Current bid')).toHaveCount(0)
+  await checkScreens(page)
+})
+
+test('an unknown lot or a draft is not found, with a link to the auctions', async ({ page }) => {
+  sql("INSERT INTO listings (seller_id, title, lot_number) SELECT id, 'A draft', 3001 FROM users LIMIT 1")
+  for (const number of ['9999', '3001', 'x', '99999999999999999999']) {
+    expect((await open(page, `/lots/${number}`))?.status(), number).toBe(404)
+    await expect(page.getByRole('heading', { name: 'Lot not found', level: 1 })).toBeVisible()
+    await expect(page.getByRole('banner')).toHaveCount(1)
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(page.getByText('A draft')).toHaveCount(0)
+  }
+  await checkScreens(page)
+  await page.getByRole('link', { name: 'See live auctions' }).click()
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('article')).toHaveCount(12)
+})
+
+test('a lot that cannot be loaded says so over the catalog, and can be tried again', async ({
+  page,
+}) => {
+  // This front end reaches the API until the test moves it away.
+  const { createServer } = await import('node:http')
+  let down = false
+  const api = createServer(async (request, response) => {
+    if (down && request.url === '/api/lots/1308') return response.destroy()
+    const answer = await fetch(`${process.env.API_INTERNAL_URL}${request.url}`)
+    response.writeHead(answer.status, { 'content-type': 'application/json' })
+    response.end(await answer.text())
+  })
+  await new Promise<void>((resolve) => api.listen(port(4), '127.0.0.1', resolve))
+  const frontEnd = new FrontEnd(port(3), { API_INTERNAL_URL: `http://127.0.0.1:${port(4)}` })
+  try {
+    await frontEnd.ready()
+    await open(page, frontEnd.url)
+    down = true
+    await page.getByRole('link', { name: '1989 Porsche 911 Turbo' }).click()
+    await expect(dialog(page)).toContainText("That didn't go through. Try again.")
+    await expect(cards(page)).toHaveCount(12)
+    await checkScreens(page)
+    down = false
+    await dialog(page).getByRole('button', { name: 'Try again' }).click()
+    await expect(dialog(page)).toContainText('Lot 1308')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(page).toHaveURL(`${frontEnd.url}/`)
+  } finally {
+    await frontEnd.stop()
+    api.closeAllConnections()
+    api.close()
+  }
+})
+
+test('a long description scrolls inside the dialog on a phone', async ({ page }) => {
+  sql(`UPDATE listings SET description = '${'Original paint. '.repeat(125)}' WHERE lot_number = 1308`)
+  await page.setViewportSize({ width: 390, height: 700 })
+  await open(page, '/lots/1308')
+  const box = (await dialog(page).boundingBox())!
+  expect(box.height).toBeLessThanOrEqual(630)
+  const place = dialog(page).getByText('Scottsdale, AZ')
+  await expect(place).not.toBeInViewport()
+  const { inside, shown } = await content(page).evaluate((element) => ({
+    inside: element.scrollHeight,
+    shown: element.clientHeight,
+  }))
+  expect(inside).toBeGreaterThan(shown)
+  await place.scrollIntoViewIfNeeded()
+  await expect(place).toBeInViewport()
+  // The way out stays in reach.
+  await expect(dialog(page).getByRole('button', { name: 'Close' })).toBeInViewport()
+  await checkScreen(page)
+})
+
+test('on a phone the photo comes first, then the bidding, then the description', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  const tops = (lot: ReturnType<typeof dialog>, message: string) =>
+    Promise.all(
+      [lot.getByRole('img'), lot.getByText(message), lot.getByText('Original paint.')].map(
+        async (part) => (await part.boundingBox())!.y,
+      ),
+    )
+  sql("UPDATE listings SET description = 'Original paint.'")
+  sql("UPDATE users SET email_confirmed_at = NULL WHERE email = 'garage@example.com'")
+  for (const [email, message, button] of [
+    [null, signInToBid, 'Sign in'],
+    ['garage@example.com', confirmFirst, 'Send again'],
+  ] as const) {
+    if (email) await signIn(context, baseURL!, email)
+    // The second has the longest title of the sample lots.
+    for (const number of [1268, 1301]) {
+      await open(page, `/lots/${number}`)
+      const lot = dialog(page)
+      const [photo, bidding, description] = await tops(lot, message)
+      expect(photo).toBeLessThan(bidding)
+      expect(bidding).toBeLessThan(description)
+      // All of it is in view before any scrolling (BUG-1).
+      const last = lot.getByRole(email ? 'button' : 'link', { name: button })
+      await expect(last, `${number} ${button}`).toBeInViewport({ ratio: 1 })
+    }
+  }
+  // The close button is over the photo's corner, as far in as the heart will be (BUG-4).
+  const photo = (await dialog(page).getByRole('img').boundingBox())!
+  const close = (await dialog(page).getByRole('button', { name: 'Close' }).boundingBox())!
+  expect(close.y - photo.y).toBeCloseTo(8, 0)
+  expect(photo.x + photo.width - close.x - close.width).toBeCloseTo(8, 0)
+})
