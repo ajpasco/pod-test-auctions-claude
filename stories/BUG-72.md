@@ -31,7 +31,7 @@ Fix for round 3: make the request's database and queue work match for known, pas
 Finish line:
 
 - With a healthy database and queue, neither the answer, nor a request sent right after it, nor requests sent during it pick out a known or past-limit email clearly more often than chance. QA measures all three.
-- Accepted for this batch: a difference that needs a flood of requests, or a database or queue that is failing or not replying (finding 2 of the same review).
+- Not covered: a difference that needs a flood of requests, or a database or queue that is failing or not replying (finding 2 of the same review). The founder had not accepted it when this line was written. See the correction at the end.
 - No row is saved for an unknown email, as `api/tests/accounts/test_password_reset.py` already checks. If matching work cannot be done without one, hand back `blocked`.
 
 Round 4, from .pod/reports/BUG-72-review-20261220T083042Z.md, finding 1: the DELETE of an unwanted job (`api/app/tasks.py:91-94`) reads the whole jobs table, and only for unknown and past-limit emails. The table grows every day.
@@ -54,3 +54,12 @@ QA's second run hit its 120 minute limit and wrote no report (.pod/reports/BUG-7
 - With about 60 comparisons, a few will fall outside their 95% range by chance. Re-test any that does in a fresh run before calling it a leak, and give both results.
 
 Fixed by the pull request from `story/BUG-72`. QA met the finish line on one computer, with 50,000 finished jobs (.pod/reports/BUG-72-qa-20261220T105036Z.md). No real network was tested.
+
+2026-12-20, the founder's correction. The notes above had listed finding 2 as accepted under "Fix it now", which it was not:
+
+> One correction: my 'Fix it now' was about the timing leak only. On the other leaks rated for the founder, I take your recommendation.
+
+So these are accepted for this batch by that answer, as recommended, and BUG-76 holds what is due before the first release:
+
+- .pod/reports/BUG-72-review-20261220T073102Z.md, finding 2: floods, and a failing database or queue
+- .pod/reports/selling-batch-review-20261220T115427Z.md, finding 2: the reset email sent 1 to 6 seconds later
