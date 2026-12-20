@@ -24,4 +24,3 @@ Photo buttons and zoom (STR-17), the bid form (STR-25), the log (STR-28) and clo
 ## Notes
 Needs STR-13 and STR-15.
 Keep the bid area high enough to see at 390 by 700 without scrolling (BUG-1), and the close button level with the heart's place (BUG-4).
-The local database `lotline_dev` is shared by every worktree and may hold sample lots from before BUG-67 and BUG-79, with the old numbers and sellers, which loading again does not correct. Before comparing with the mockup, set `POD_DATABASE` to a new name and load the sample data there.
