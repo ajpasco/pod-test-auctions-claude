@@ -156,7 +156,8 @@ test('odd text gives no error and lists nothing unexpected', async ({ page }) =>
 })
 
 test('a search from another page opens the catalog', async ({ page }) => {
-  await page.goto('/lots/1308')
+  // Not a lot's own address: its dialog is modal, so the header behind it takes no typing.
+  await page.goto('/verify')
   await search(page, 'hasselblad')
   await expect(page).toHaveURL(/\/\?q=hasselblad$/)
   await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
