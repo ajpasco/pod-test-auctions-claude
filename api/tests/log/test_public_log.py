@@ -251,7 +251,11 @@ async def test_neither_the_log_nor_the_file_names_anybody(
         assert {"user_id", "account", "account_id", "email", "name"}.isdisjoint(fields)
         assert {"seller_id", "seller_name", "display_name"}.isdisjoint(fields)
     # Bidders are numbers in the auction, from 1; the seller is 0.
-    numbers = {entry["data"]["bidder"] for entry in page.json()["entries"]}
+    numbers = {
+        entry["data"]["bidder"]
+        for entry in page.json()["entries"]
+        if entry["kind"] == "bid"
+    }
     assert numbers == {1, 2, 3, 4}
 
 
