@@ -49,14 +49,14 @@ LOTS = (
         ends_in=timedelta(minutes=12, seconds=30),
     ),
     Lot(
-        1305,
+        1291,
         "Eames lounge chair and ottoman",
         "Furniture",
-        "Grand Rapids, MI",
+        "Chicago, IL",
         1_500_00,
         3,
         ("chair",),
-        "Rosewood shells and black leather. Both shock mounts replaced.",
+        "Rosewood shells with the original black leather. One button replaced.",
         ends_in=timedelta(minutes=48, seconds=5),
     ),
     Lot(
@@ -83,7 +83,7 @@ LOTS = (
         ends_in=timedelta(hours=5, minutes=41),
     ),
     Lot(
-        1302,
+        1305,
         "1964 Gibson ES-335",
         "Instruments",
         "Nashville, TN",
@@ -160,7 +160,7 @@ LOTS = (
         ends_in=timedelta(days=4, hours=6),
     ),
     Lot(
-        1311,
+        1302,
         "Signed abstract screen print, 1969",
         "Art",
         "Chicago, IL",
@@ -217,8 +217,8 @@ async def _publish(db: AsyncSession, seller_id: int, lot: Lot) -> None:
     )
     db.add(listing)
     await db.flush()
-    for position in range(1, len(lot.photos) + 1):
-        small, medium, large = _keys(lot.number, position)
+    for position, name in enumerate(lot.photos, 1):
+        small, medium, large = _keys(lot.number, position, name)
         db.add(
             ListingPhoto(
                 listing_id=listing.id,
@@ -237,8 +237,10 @@ async def _publish(db: AsyncSession, seller_id: int, lot: Lot) -> None:
         await drafts.publish(db, listing, {"ready"}, lot.number)
 
 
-def _keys(number: int, position: int) -> list[str]:
-    return [f"photos/sample-{number}-{position}/{width}.webp" for width in WIDTHS]
+def _keys(number: int, position: int, name: str) -> list[str]:
+    # Named for the drawing too, because a file already stored under a key is never replaced.
+    folder = f"photos/sample-{number}-{position}-{name}"
+    return [f"{folder}/{width}.webp" for width in WIDTHS]
 
 
 def _store_photos(settings: Settings) -> None:
@@ -246,6 +248,6 @@ def _store_photos(settings: Settings) -> None:
         key: PHOTOS / name / f"{width}.webp"
         for lot in LOTS
         for position, name in enumerate(lot.photos, 1)
-        for width, key in zip(WIDTHS, _keys(lot.number, position), strict=True)
+        for width, key in zip(WIDTHS, _keys(lot.number, position, name), strict=True)
     }
     store_missing_copies(settings, files)
