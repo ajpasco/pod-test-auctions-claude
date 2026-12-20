@@ -33,12 +33,14 @@ export async function startDraft({ apiUrl, origin, cookie, csrfToken }: Asking):
 
 /**
  * Saves a draft from the browser. The API refuses a whole draft for one wrong field, so the draft
- * is then saved with those fields empty. `wrong` has the message for each of them.
+ * is then saved with those fields as they were in `last`, the draft as it was last saved. `wrong`
+ * has the message for each of them.
  */
 export async function saveDraft(
   listingId: number,
   csrfToken: string,
   draft: DraftIn,
+  last: DraftIn,
 ): Promise<{ answer: Answer<DraftOut>; wrong: Record<string, string> }> {
   const send = (body: DraftIn) =>
     call((options) =>
@@ -52,8 +54,8 @@ export async function saveDraft(
   const answer = await send(draft)
   if (answer.ok) return { answer, wrong: {} }
   const wrong = Object.fromEntries(Object.entries(answer.fields).filter(([name]) => name in draft))
-  const names = Object.keys(wrong)
+  const names = Object.keys(wrong) as (keyof DraftIn)[]
   if (names.length === 0) return { answer, wrong }
-  const rest = { ...draft, ...Object.fromEntries(names.map((name) => [name, null])) }
+  const rest = { ...draft, ...Object.fromEntries(names.map((name) => [name, last[name]])) }
   return { answer: await send(rest), wrong }
 }

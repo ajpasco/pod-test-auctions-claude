@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { IconButton } from '@/components/button/icon-button'
 import { Icon } from '@/components/icon/icon'
 import { call } from '@/lib/api/client'
@@ -22,7 +22,7 @@ interface Props {
   csrfToken: string
   /** What the form says is wrong with the photos. */
   error?: string
-  /** Called when a photo is added or removed. */
+  /** Called when a photo is added or removed, and when none is being checked any more. */
   onChange?: () => void
 }
 
@@ -58,6 +58,12 @@ export function PhotoPicker({ listingId, photos: saved, csrfToken, error, onChan
       clearInterval(timer)
     }
   }, [waiting, photos, listingId])
+
+  const checking = photos.some(({ state }) => state === 'checking')
+  const checked = useEffectEvent(() => onChange?.())
+  useEffect(() => {
+    if (!checking) checked()
+  }, [checking])
 
   /** Adds one file. Returns what went wrong, if anything did. */
   async function addOne(file: File): Promise<{ code?: string; message: string } | undefined> {

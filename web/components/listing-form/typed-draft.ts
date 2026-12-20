@@ -34,10 +34,14 @@ export function typedFrom(draft: DraftOut): Omit<Typed, 'time'> {
   }
 }
 
-/** Dollars, such as 2425, $2,425 or 2,425.50, as cents. Null when it is not a whole number of them. */
+/**
+ * Dollars, such as 2425, $2,425 or 2,425.50, as cents. Null when empty. Anything else is 0, so that
+ * the API refuses it.
+ */
 function cents(price: string) {
+  if (!price.trim()) return null
   const parts = /^\$?(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/.exec(price.trim())
-  if (!parts) return null
+  if (!parts) return 0
   const [, whole, part = ''] = parts
   return Number(whole.replaceAll(',', '')) * 100 + Number(part.padEnd(2, '0'))
 }

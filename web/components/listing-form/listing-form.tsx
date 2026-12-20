@@ -72,6 +72,8 @@ export function ListingForm({ draft, csrfToken }: Props) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** Saves go one at a time, so an older one never lands last. */
   const queue = useRef<Promise<unknown>>(Promise.resolve())
+  /** The draft as it was last saved. A wrong value never replaces what is in it. */
+  const last = useRef<DraftOut>(draft)
 
   // After the first render, because the server writes the page without knowing the time zone.
   const saved = useRef(draft.starts_at)
@@ -95,11 +97,14 @@ export function ListingForm({ draft, csrfToken }: Props) {
     clearTimeout(timer.current)
     const fields = changed.current
     changed.current = new Set()
-    const sent = queue.current.then(() =>
-      saveDraft(draft.id, csrfToken, draftFrom(latest.current)),
-    )
-    queue.current = sent
-    const { answer, wrong } = await sent
+    const saving = queue.current.then(async () => {
+      const sent = draftFrom(latest.current)
+      const result = await saveDraft(draft.id, csrfToken, sent, last.current)
+      if (result.answer.ok) last.current = result.answer.data
+      return { ...result, sent }
+    })
+    queue.current = saving
+    const { answer, wrong, sent } = await saving
     if (!answer.ok) {
       for (const name of fields) changed.current.add(name)
       setProblem(answer.message)
@@ -109,8 +114,10 @@ export function ListingForm({ draft, csrfToken }: Props) {
     setErrors((now) => {
       const next: Errors = { ...now }
       for (const name of fields) {
-        // A time not chosen yet is wrong only once the seller asks for the preview.
-        next[name] = name === 'starts_at' ? undefined : wrong[name]
+        // A gap is wrong only once the seller asks for the preview. Then its message stays until it
+        // is filled. A start with no time is a gap, and no start at all means now.
+        const gap = name === 'starts_at' ? name in wrong : sent[name] === null
+        next[name] = gap ? now[name] : wrong[name]
       }
       return next
     })
