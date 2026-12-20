@@ -131,6 +131,10 @@ Asked "does this look right, and are you ready for the next step?", after seeing
 
 > Yes, that looks right. Go on.
 
+Asked whether six story edits from batch 4's reviews, and the new build order they bring, look right, and whether to merge them into the batch. The edits are to STR-15, 16, 25, 27, 29 and 49. STR-23, 48, 51 and 56 move to later steps:
+
+> Yes, those story edits and the new order look right. Merge them into the batch through a pull request, as you recommend.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
