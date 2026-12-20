@@ -14,7 +14,7 @@ from app.db.models import Auction, Listing, LogEntry
 from app.log.errors import LogNotFound
 
 # Entries on one page of the log.
-PAGE = 20
+PAGE = 4
 
 
 @dataclass(frozen=True)
@@ -82,7 +82,9 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
         lot=_number(listing),
         title=listing.title or "",
         status=auction.status,
-        saved_at=await db_now(db),
+        # To the second: the file needs no finer time, and a fraction of a second like .650000 reads
+        # like an amount in cents.
+        saved_at=(await db_now(db)).replace(microsecond=0),
         # STR-32 records the result, and STR-37 publishes the copy.
         winner=None,
         price=None,
