@@ -66,7 +66,7 @@ async def test_sample_data_is_the_same_after_a_second_run(db: AsyncSession) -> N
     env = dict(os.environ)
     assert run("bin/sample-data", env=env).returncode == 0
     before = await rows(db)
-    assert len(before) == 2
+    assert len(before) == 4
     assert run("bin/sample-data", env=env).returncode == 0
     assert await rows(db) == before
     assert (
