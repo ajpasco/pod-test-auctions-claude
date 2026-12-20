@@ -1006,6 +1006,10 @@ export type LotsOut = {
      * Total
      */
     total: number;
+    /**
+     * Now
+     */
+    now: string;
 };
 
 /**
