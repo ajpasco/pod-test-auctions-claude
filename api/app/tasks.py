@@ -43,8 +43,9 @@ async def start(job: Job) -> None:
     # open, this does nothing.
     try:
         await app.open_async()
-    except PoolTimeout:
-        # The pool has closed itself for good. Letting go of it makes the next job open a new one.
+    except PoolTimeout, asyncio.CancelledError:
+        # The pool has closed itself for good, or is still trying to open for a caller that gave up.
+        # Letting go of it makes the next job open a new one.
         await app.close_async()
         raise
     same = ":".join([job.task, *map(str, job.ids.values())])
@@ -55,12 +56,13 @@ async def start(job: Job) -> None:
         pass
 
 
-async def start_or_leave(job: Job) -> None:
-    """Like `start`, but a queue that fails is only reported to Sentry. The job's row is saved, so
-    the next sweep starts the job."""
+async def start_or_leave(job: Job, seconds: float) -> None:
+    """Like `start`, but a queue that fails, or takes longer than `seconds`, is only reported to
+    Sentry. The job's row is saved, so the next sweep starts the job."""
     try:
-        await start(job)
-    except psycopg.Error, ProcrastinateException:
+        async with asyncio.timeout(seconds):
+            await start(job)
+    except TimeoutError, psycopg.Error, ProcrastinateException:
         _logger.exception("a job was not queued, and is left to the sweep")
 
 

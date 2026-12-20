@@ -21,6 +21,9 @@ public = APIRouter(prefix="/api/password-resets", tags=["password resets"])
 # Every answer to a request for a link takes at least this long. An email with an account needs more
 # work than one without, so this must stay well above what that work takes.
 ANSWER_SECONDS = 0.5
+# Only an email with an account is queued. Work after the answer would slow the next request, which
+# shows that too, so a queue that has not taken the email by this time is left to the sweep.
+QUEUE_SECONDS = 0.4
 
 
 async def arrived_at() -> float:
@@ -36,12 +39,16 @@ async def ask_for_password_reset(
     arrived: Annotated[float, Depends(arrived_at)],
 ) -> PasswordResetOut:
     """Emails a link if the address has an account. The answer never says whether it has."""
+    queueing = None
     try:
         if job := await password_reset.ask(db, form.email):
-            # The queue can be slow to open, and only an email with an account needs it.
-            after_answer.add_task(tasks.start_or_leave, job)
+            left = arrived + QUEUE_SECONDS - time.monotonic()
+            # It runs beside the wait, as closing a queue that never replies can outlast the answer.
+            queueing = asyncio.create_task(tasks.start_or_leave(job, left))
     finally:
         await asyncio.sleep(arrived + ANSWER_SECONDS - time.monotonic())
+    if queueing and not queueing.done():
+        after_answer.add_task(asyncio.wait, [queueing])
     return PasswordResetOut(
         message="If that email has an account, a reset link is on its way."
     )
