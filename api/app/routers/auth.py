@@ -17,10 +17,7 @@ router = APIRouter(
 COOKIE = "lotline_session"
 
 
-@public.post("/sign-in", status_code=204, dependencies=[Depends(csrf_check)])
-async def sign_in(credentials: SignInIn, db: DbSession, response: Response) -> None:
-    """Starts a session, in a cookie."""
-    token = await signing_in.sign_in(db, credentials.email, credentials.password)
+def set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         COOKIE,
         token,
@@ -29,6 +26,13 @@ async def sign_in(credentials: SignInIn, db: DbSession, response: Response) -> N
         secure=True,
         samesite="lax",
     )
+
+
+@public.post("/sign-in", status_code=204, dependencies=[Depends(csrf_check)])
+async def sign_in(credentials: SignInIn, db: DbSession, response: Response) -> None:
+    """Starts a session, in a cookie."""
+    token = await signing_in.sign_in(db, credentials.email, credentials.password)
+    set_session_cookie(response, token)
 
 
 @router.post("/sign-out", status_code=204, dependencies=[Depends(csrf_check)])

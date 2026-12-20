@@ -2,9 +2,10 @@
 
 from fastapi import APIRouter, Depends
 
-from app.dependencies import csrf_check, current_user
-from app.ops.errors import NotAvailable
-from app.schemas.email_confirmations import ConfirmationTokenIn
+from app import tasks
+from app.accounts import email_confirmation
+from app.dependencies import CurrentUser, DbSession, csrf_check, current_user
+from app.schemas.email_confirmations import ConfirmationTokenIn, EmailConfirmationOut
 
 public = APIRouter(prefix="/api/email-confirmations", tags=["email confirmations"])
 router = APIRouter(
@@ -14,19 +15,26 @@ router = APIRouter(
 )
 
 
+@router.get("")
+async def read_email_confirmation(user: CurrentUser) -> EmailConfirmationOut:
+    """The address the signed-in person's links go to."""
+    return EmailConfirmationOut(email=user.email or "")
+
+
 @router.post("", status_code=204, dependencies=[Depends(csrf_check)])
-async def send_email_confirmation() -> None:
+async def send_email_confirmation(db: DbSession, user: CurrentUser) -> None:
     """Emails the signed-in person a new link."""
-    raise NotAvailable
+    await tasks.start(await email_confirmation.send_again(db, user.id))
 
 
 @public.post("/complete", status_code=204, dependencies=[Depends(csrf_check)])
-async def confirm_email(link: ConfirmationTokenIn) -> None:
+async def confirm_email(link: ConfirmationTokenIn, db: DbSession) -> None:
     """Confirms the address a link was sent to."""
-    raise NotAvailable
+    await email_confirmation.confirm(db, link.token)
 
 
 @public.post("/resend", status_code=204, dependencies=[Depends(csrf_check)])
-async def resend_email_confirmation(link: ConfirmationTokenIn) -> None:
+async def resend_email_confirmation(link: ConfirmationTokenIn, db: DbSession) -> None:
     """Emails a new link to the account an old link was for. The answer is the same for a made-up one."""
-    raise NotAvailable
+    if job := await email_confirmation.send_again_for(db, link.token):
+        await tasks.start(job)

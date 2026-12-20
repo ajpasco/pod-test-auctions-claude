@@ -228,6 +228,7 @@
           "admin invites"
         ],
         "summary": "Invite",
+        "description": "Emails a link to join, which works once, for 7 days.",
         "operationId": "invite",
         "requestBody": {
           "content": {
@@ -919,6 +920,44 @@
       }
     },
     "/api/email-confirmations": {
+      "get": {
+        "tags": [
+          "email confirmations"
+        ],
+        "summary": "Read Email Confirmation",
+        "description": "The address the signed-in person's links go to.",
+        "operationId": "read_email_confirmation",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailConfirmationOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Email Confirmation"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "email confirmations"
@@ -3879,6 +3918,20 @@
         ],
         "title": "DraftOut"
       },
+      "EmailConfirmationOut": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "EmailConfirmationOut",
+        "description": "Where the signed-in person's confirmation links go."
+      },
       "EmailSettingsIn": {
         "properties": {
           "outbid": {
@@ -4043,7 +4096,7 @@
           "email": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "pattern": "^[^\\s@\\x00]+@[^\\s@.\\x00]+(\\.[^\\s@.\\x00]+)+$",
             "title": "Email"
           }
         },
@@ -4931,7 +4984,7 @@
           "email": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "pattern": "^[^\\s@\\x00]+@[^\\s@.\\x00]+(\\.[^\\s@.\\x00]+)+$",
             "title": "Email"
           }
         },
@@ -5664,7 +5717,7 @@
           "email": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$",
+            "pattern": "^[^\\s@\\x00]+@[^\\s@.\\x00]+(\\.[^\\s@.\\x00]+)+$",
             "title": "Email"
           }
         },

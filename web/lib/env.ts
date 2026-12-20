@@ -30,6 +30,11 @@ export function localServices(): string | undefined {
   return process.env.APP_ENV === 'local' ? process.env.LOCAL_SERVICES_URL : undefined
 }
 
+/** The app's own address, as a browser writes it in an Origin header. */
+export function appOrigin(): string {
+  return `${localServices() ? 'http' : 'https'}://${env().APP_HOST.toLowerCase()}`
+}
+
 /** Whether this is `next dev`, where React needs eval. */
 export const isDevelopment = process.env.NODE_ENV === 'development'
 

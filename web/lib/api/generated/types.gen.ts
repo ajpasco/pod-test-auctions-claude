@@ -498,6 +498,18 @@ export type DraftOut = {
 };
 
 /**
+ * EmailConfirmationOut
+ *
+ * Where the signed-in person's confirmation links go.
+ */
+export type EmailConfirmationOut = {
+    /**
+     * Email
+     */
+    email: string;
+};
+
+/**
  * EmailSettingsIn
  *
  * Every choice at once. A kind that is always sent is refused.
@@ -2160,6 +2172,33 @@ export type ResendEmailConfirmationResponses = {
 };
 
 export type ResendEmailConfirmationResponse = ResendEmailConfirmationResponses[keyof ResendEmailConfirmationResponses];
+
+export type ReadEmailConfirmationData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/email-confirmations';
+};
+
+export type ReadEmailConfirmationErrors = {
+    /**
+     * Response 4Xx Read Email Confirmation
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadEmailConfirmationError = ReadEmailConfirmationErrors[keyof ReadEmailConfirmationErrors];
+
+export type ReadEmailConfirmationResponses = {
+    /**
+     * Successful Response
+     */
+    200: EmailConfirmationOut;
+};
+
+export type ReadEmailConfirmationResponse = ReadEmailConfirmationResponses[keyof ReadEmailConfirmationResponses];
 
 export type SendEmailConfirmationData = {
     body?: never;

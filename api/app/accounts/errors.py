@@ -81,3 +81,53 @@ class NameTaken(AccountsError):
     code = "name_taken"
     message = "That name is taken. Try another."
     field = "display_name"
+
+
+class EmailTaken(AccountsError):
+    """Another account has the email. Only someone with an invite is told."""
+
+    status = 409
+    code = "email_taken"
+    message = "That email already has an account. Sign in instead."
+    field = "email"
+
+
+class InviteExpired(AccountsError):
+    """The link's token matches no invite that can be used: it was used, expired or made up."""
+
+    status = 410
+    code = "invite_expired"
+    message = "This invite link has been used or has expired. Ask for a new one."
+
+
+class ConfirmationExpired(AccountsError):
+    """The link's token matches no confirmation that can be used: it was used, expired or made up."""
+
+    status = 410
+    code = "confirmation_expired"
+    message = "This confirmation link has been used or has expired."
+
+
+class TooManyConfirmations(AccountsError):
+    """One account has asked for an hour's worth of confirmation emails."""
+
+    status = 429
+    code = "too_many_confirmations"
+    message = "You've asked for 5 links in an hour. Try again later."
+
+
+class HasAccount(AccountsError):
+    """The person to invite has joined already."""
+
+    status = 409
+    code = "has_account"
+    message = "That person already has an account."
+    field = "email"
+
+
+class TooManyInvites(AccountsError):
+    """One admin has sent a day's worth of invites (REQ-16 AC2)."""
+
+    status = 429
+    code = "too_many_invites"
+    message = "You've sent 20 invites today. Try again tomorrow."

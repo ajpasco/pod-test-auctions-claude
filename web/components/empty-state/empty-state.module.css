@@ -10,6 +10,11 @@
   color: var(--muted);
 }
 
+.empty > h1 + p {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
