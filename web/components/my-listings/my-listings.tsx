@@ -1,20 +1,11 @@
-import Link from 'next/link'
 import { LocalTime } from '@/components/admin-log/local-time'
 import { ButtonLink } from '@/components/button/button'
 import { Countdown } from '@/components/countdown/countdown'
 import { EmptyState } from '@/components/empty-state/empty-state'
-import { Tag } from '@/components/tag/tag'
+import { StatusTag } from '@/components/tag/status-tag'
 import type { MyListingOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import styles from './my-listings.module.css'
-
-const tags = {
-  scheduled: <Tag>Scheduled</Tag>,
-  live: <Tag kind="good">Live</Tag>,
-  sold: <Tag>Sold</Tag>,
-  unsold: <Tag>Unsold</Tag>,
-  cancelled: <Tag kind="bad">Cancelled</Tag>,
-} satisfies Record<MyListingOut['status'], unknown>
 
 const payments = {
   awaiting_payment: 'Awaiting payment',
@@ -52,7 +43,9 @@ export function MyListings({ listings, now }: Props) {
               <img src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
               <div className={styles.what}>
                 <h2>
-                  <Link href={`/lots/${listing.lot_number}`}>{listing.title}</Link>
+                  {/* Not a `Link`: it would open the lot over nothing, because this page's layout is
+                      not the catalog's. */}
+                  <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
                 </h2>
                 <p>
                   {formatPrice(listing.price_cents)} · {listing.bid_count}{' '}
@@ -60,7 +53,7 @@ export function MyListings({ listings, now }: Props) {
                   <When listing={listing} now={now} />
                 </p>
               </div>
-              {tags[listing.status]}
+              <StatusTag status={listing.status} />
             </li>
           ))}
         </ul>

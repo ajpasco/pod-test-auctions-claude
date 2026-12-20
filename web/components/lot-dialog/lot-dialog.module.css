@@ -1,0 +1,111 @@
+.lot {
+  display: grid;
+  grid-template: 'photo side' auto 'text side' 1fr / 1fr 1fr;
+  gap: 20px 32px;
+}
+
+.photo {
+  grid-area: photo;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-medium);
+  background: var(--soft);
+  overflow: hidden;
+}
+
+.photo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.side {
+  grid-area: side;
+  min-width: 0;
+}
+
+/* Clear of the close button. */
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-right: 52px;
+}
+
+.title {
+  margin: 12px 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.quiet {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.terms {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.terms dt {
+  color: var(--muted);
+}
+
+.big {
+  font-size: var(--size-title);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.start > span {
+  display: block;
+}
+
+.increment {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.text {
+  grid-area: text;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The seller's own line breaks. */
+.description {
+  white-space: pre-wrap;
+}
+
+.location {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 740px) {
+  .lot {
+    grid-template: 'photo' 'side' 'text' / minmax(0, 1fr);
+  }
+
+  /* A title that would push the bidding out of view. */
+  .long {
+    font-size: var(--size-lead);
+    line-height: 1.3;
+    letter-spacing: normal;
+  }
+
+  /* On a short screen the photo gives up height, so the bidding is in view without scrolling. */
+  .photo {
+    width: 100%;
+    max-height: max(120px, 90dvh - 490px);
+  }
+}

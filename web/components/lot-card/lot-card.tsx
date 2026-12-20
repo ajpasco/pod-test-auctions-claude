@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { Countdown } from '@/components/countdown/countdown'
 import type { LotCardOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
@@ -9,10 +10,11 @@ interface Props {
   now: number
 }
 
-/** A live lot in the catalog. */
+/** A live lot in the catalog. Choosing it anywhere opens the lot over the page, which stays where it
+ * was. */
 export function LotCard({ lot, now }: Props) {
   return (
-    <article>
+    <article className={styles.card}>
       <div className={styles.photo}>
         {/* The widths of the catalog's 4, 3 and 2 columns. */}
         <img
@@ -25,7 +27,12 @@ export function LotCard({ lot, now }: Props) {
           <Countdown endsAt={lot.ends_at} now={now} />
         </span>
       </div>
-      <h2 className={styles.title}>{lot.title}</h2>
+      <h2 className={styles.title}>
+        {/* Not fetched ahead: the price would be old by the time it is opened. */}
+        <Link href={`/lots/${lot.lot_number}`} scroll={false} prefetch={false}>
+          {lot.title}
+        </Link>
+      </h2>
       <p className={styles.price}>
         {formatPrice(lot.price_cents)}{' '}
         <span>

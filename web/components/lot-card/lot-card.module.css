@@ -1,3 +1,7 @@
+.card {
+  position: relative;
+}
+
 .photo {
   position: relative;
   aspect-ratio: 4 / 3;
@@ -24,13 +28,29 @@
 }
 
 .title {
-  min-height: 44px;
-  padding: 8px 0;
   font-size: var(--size-lead);
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: normal;
   overflow-wrap: anywhere;
+}
+
+.title > a {
+  display: block;
+  min-height: 44px;
+  padding: 8px 0;
+  text-decoration: none;
+}
+
+/* The link covers the whole card. */
+.title > a::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.card:hover .title > a {
+  text-decoration: underline;
 }
 
 .price {
