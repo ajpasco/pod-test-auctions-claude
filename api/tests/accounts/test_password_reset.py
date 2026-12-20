@@ -225,6 +225,7 @@ async def test_a_link_lasts_1_hour_from_the_request(
     assert answer(await complete(client, "late")) == EXPIRED
     assert await every_row(db) == before
 
+    await db.refresh(priya)
     await add_link(db, priya, "in time", timedelta(minutes=1))
     assert (await check(client, "in time")).status_code == 204
     assert (await complete(client, "in time")).status_code == 204

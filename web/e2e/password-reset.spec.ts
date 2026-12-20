@@ -101,6 +101,12 @@ test.beforeEach(() => {
   loadSampleData()
 })
 
+// The tests after these sign in with the sample password.
+test.afterAll(() => {
+  runSql('TRUNCATE users, rate_limits CASCADE')
+  loadSampleData()
+})
+
 test('a person asks for a link, sets a password and signs in with it', async ({ page }) => {
   await open(page, '/sign-in')
   await checkScreens(page)
