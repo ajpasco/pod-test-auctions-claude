@@ -130,10 +130,10 @@ test('each kind of entry says what was done, to whom and why', async ({
   const expected = [
     ['Removed a rating by Priya Raman', 'insult'.repeat(83), 'Dec 7'],
     ['Removed lot 1277', 'The maker could not be confirmed.', 'Dec 6'],
-    ['Restored Theo Lind', 'Sent proof of purchase.', 'Dec 5'],
+    ['Restored Theo Lindqvist', 'Sent proof of purchase.', 'Dec 5'],
     ['Suspended Deleted user', 'Sold fakes twice.', 'Dec 4'],
     ['Invited marcus@example.com', 'Invite not used yet.', 'Dec 3'],
-    ['Invited Theo Lind', 'Invite used.', 'Dec 2'],
+    ['Invited Theo Lindqvist', 'Invite used.', 'Dec 2'],
     ['Invited someone', 'Invite expired. The address has been erased.', 'Dec 1'],
   ]
   await expect(entries(page)).toHaveCount(expected.length)

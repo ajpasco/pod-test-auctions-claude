@@ -478,6 +478,26 @@ async def test_the_sample_chair_and_print_are_as_the_mockup_shows_them(
     assert lots["1964 Gibson ES-335"].lot_number not in taken
 
 
+async def test_the_sample_lots_have_the_mockups_sellers(db: AsyncSession) -> None:
+    assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
+    rows = await db.execute(
+        select(Listing.title, User.display_name, User.email).join(
+            User, User.id == Listing.seller_id
+        )
+    )
+    sellers = {title: (name, email) for title, name, email in rows}
+    name, email = sellers.pop("Eames lounge chair and ottoman")
+    assert (name, email) == (
+        "Maximiliana Featherstonehaugh",
+        "maximiliana.f@example.com",
+    )
+    # The mockup shows no email for this one.
+    assert sellers.pop("1989 Porsche 911 Turbo")[0] == "Stuttgart Garage"
+    # The mockup names Theo on the Leica and the Masi, and nobody on the others.
+    assert len(sellers) == len(LIVE) - 1
+    assert set(sellers.values()) == {("Theo Lindqvist", "theo@example.com")}
+
+
 async def test_the_sample_photos_can_be_seen(db: AsyncSession) -> None:
     """The command runs before `bin/dev`, so nothing else was there to take the files."""
     assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
