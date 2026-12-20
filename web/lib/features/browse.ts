@@ -5,5 +5,5 @@ export const browse: Feature = {
   href: '/',
   place: 'main',
   audience: 'everyone',
-  ready: false,
+  ready: true,
 }

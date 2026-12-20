@@ -54,6 +54,8 @@ class LotCardOut(BaseModel):
 class LotsOut(PageOut):
     lots: list[LotCardOut]
     total: int
+    # The database's clock, which countdowns follow.
+    now: AwareDatetime
 
 
 class LotViewerOut(BaseModel):
