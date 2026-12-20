@@ -556,3 +556,40 @@ async def test_a_queue_that_fails_changes_no_answer_and_the_sweep_sends_the_emai
     token = await emailed_token(sessions, postmark)
     assert [message["To"] for message in postmark.messages] == [EMAIL]
     assert (await check(client, token)).status_code == 204
+
+
+class TimedQueue(InMemoryConnector):
+    """A queue that notes when it last did anything."""
+
+    opening = 0.0
+    last = 0.0
+
+    async def open_async(self, pool: object = None) -> None:
+        try:
+            await asyncio.sleep(self.opening)
+        finally:
+            self.last = time.perf_counter()
+
+    async def defer_jobs_all(self, *args: Any, **given: Any) -> Any:
+        self.last = time.perf_counter()
+        return await super().defer_jobs_all(*args, **given)
+
+
+class StuckQueue(TimedQueue):
+    """A queue that takes longer to open than an answer takes."""
+
+    opening = 2.0
+
+
+@pytest.mark.parametrize(("queue", "jobs"), [(TimedQueue, 1), (StuckQueue, 0)])
+async def test_the_queue_is_left_alone_once_the_answer_is_sent(
+    queue: type[TimedQueue], jobs: int, client: AsyncClient, priya: User
+) -> None:
+    """Only an email with an account is queued. Work after the answer would slow the next request,
+    which shows that it has one."""
+    connector = queue()
+    with tasks.app.replace_connector(connector):
+        started = time.perf_counter()
+        took = await seconds_to_answer(EMAIL)
+    assert len(connector.jobs) == jobs
+    assert 0 < connector.last - started < took
