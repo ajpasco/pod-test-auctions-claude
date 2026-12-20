@@ -16,3 +16,19 @@ Fix:
 - After the commit, catch a failed `tasks.start`, log it and give the usual answer. The sweep sends the email.
 - Add a timing test like the one STR-3 has in `api/tests/accounts/test_sign_in.py:144`, and a test for a queue that fails.
 - `api/tests/accounts/test_password_reset.py` is locked by STR-5. Only adding tests needs `Test-change: STR-5 <reason>` and `Why:`.
+
+## Notes
+
+2026-12-20, after two rounds, asked whether to run one more round with the finish line below, or accept the bug for now and fix it before the first release:
+
+> Fix it now, in this batch.
+
+What is left, from .pod/reports/BUG-72-review-20261220T073102Z.md, finding 1: requests sent during the half second still show whether the email has an account, because a known email costs the server more work. The fix report measured 99 to 100% on one computer.
+
+Fix for round 3: make the request's database and queue work match for known, past-limit and unknown emails. One way is to run matching statements for the other two and roll them back. Keep the half second. Add a test that all three run the same number of statements and commits.
+
+Finish line:
+
+- With a healthy database and queue, neither the answer, nor a request sent right after it, nor requests sent during it pick out a known or past-limit email clearly more often than chance. QA measures all three.
+- Accepted for this batch: a difference that needs a flood of requests, or a database or queue that is failing or not replying (finding 2 of the same review).
+- No row is saved for an unknown email, as `api/tests/accounts/test_password_reset.py` already checks. If matching work cannot be done without one, hand back `blocked`.
