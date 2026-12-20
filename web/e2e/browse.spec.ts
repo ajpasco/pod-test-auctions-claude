@@ -58,12 +58,17 @@ class Gate {
   fails: (path: string) => boolean = () => false
   /** What the catalog's answer waits for. */
   hold: Promise<void> = Promise.resolve()
+  /** How many calls got no answer. */
+  failed = 0
   private server: Server
 
   constructor() {
     this.server = createServer(async (request, response) => {
       const path = request.url ?? ''
-      if (this.fails(path)) return void request.socket.destroy()
+      if (this.fails(path)) {
+        this.failed++
+        return void request.socket.destroy()
+      }
       if (path.startsWith('/api/lots')) await this.hold
       const { method, headers } = request
       const onward = send({ port: process.env.API_PORT, path, method, headers }, (answer) => {
@@ -147,6 +152,7 @@ test('anyone sees the live auctions, ending soonest first', async ({ page, conte
 
 test('the catalog has 4, 3 or 2 columns, and never scrolls sideways', async ({ page }) => {
   await page.goto('/')
+  await expect(cards(page)).toHaveCount(12)
   for (const [width, columns] of [[1440, 4], [961, 4], [960, 3], [768, 3], [741, 3], [740, 2], [390, 2]]) {
     await page.setViewportSize({ width, height: 800 })
     const boxes = await Promise.all((await cards(page).all()).map((card) => card.boundingBox()))
@@ -256,7 +262,9 @@ for (const [what, fails] of [
       await checkScreens(page)
 
       // Still down.
+      const before = gate.failed
       await tryAgain(page).click()
+      await expect.poll(() => gate.failed).toBeGreaterThan(before)
       await expect(page.getByRole('main')).toContainText(couldNotLoad)
       gate.fails = () => false
       await tryAgain(page).click()
