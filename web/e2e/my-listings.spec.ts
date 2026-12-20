@@ -106,6 +106,15 @@ test('a seller opens the page from the profile menu and reads a listing in each 
   }
   await checkScreens(page)
 
+  // A title on several lines stays clear of the price under it.
+  await page.setViewportSize({ width: 390, height: 800 })
+  const gap = await rows(page).last().evaluate((row) => {
+    const title = document.createRange()
+    title.selectNodeContents(row.querySelector('a')!)
+    return row.querySelector('p')!.getBoundingClientRect().top - title.getBoundingClientRect().bottom
+  })
+  expect(gap).toBeGreaterThanOrEqual(0)
+
   await rows(page).first().getByRole('link').click()
   await expect(page).toHaveURL('/lots/1268')
 })
