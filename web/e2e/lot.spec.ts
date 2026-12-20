@@ -8,7 +8,7 @@ const signInToBid = 'Sign in to bid or watch. Lotline is invite-only.'
 const ownListing = "You can't bid on your own listing."
 const confirmFirst = 'Confirm your email to bid or sell.'
 const notOpenYet = 'Bidding opens when the auction starts.'
-const nextBid = 'The next bid must be $2,900 or more.'
+const nextBid = 'Enter $2,900 or more.'
 
 const dialog = (page: Page) => page.getByRole('dialog')
 const cards = (page: Page) => page.getByRole('article', { includeHidden: true })
@@ -205,7 +205,7 @@ test('each person sees their own message where the bidding is', async ({ browser
     for (const each of messages) {
       await expect(lot.getByText(each), `${email}: ${each}`).toHaveCount(each === message ? 1 : 0)
     }
-    await expect(lot.getByRole('textbox')).toHaveCount(0)
+    await expect(lot.getByRole('textbox')).toHaveCount(message === nextBid ? 1 : 0)
     await checkScreens(page)
 
     const signInLink = lot.getByRole('link', { name: 'Sign in' })
