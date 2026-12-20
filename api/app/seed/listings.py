@@ -13,7 +13,7 @@ from app.db.models import Listing, ListingPhoto, User
 from app.listings import drafts
 from app.listings.photos import WIDTHS
 from app.settings import Settings, get_settings
-from app.storage import store_copy
+from app.storage import store_missing_copies
 
 SELLER = "theo@example.com"
 # The mockup's drawings, in the sizes the app makes of every photo.
@@ -242,8 +242,10 @@ def _keys(number: int, position: int) -> list[str]:
 
 
 def _store_photos(settings: Settings) -> None:
-    for lot in LOTS:
-        for position, name in enumerate(lot.photos, 1):
-            for width, key in zip(WIDTHS, _keys(lot.number, position), strict=True):
-                file = PHOTOS / name / f"{width}.webp"
-                store_copy(settings, key, file.read_bytes())
+    files = {
+        key: PHOTOS / name / f"{width}.webp"
+        for lot in LOTS
+        for position, name in enumerate(lot.photos, 1)
+        for width, key in zip(WIDTHS, _keys(lot.number, position), strict=True)
+    }
+    store_missing_copies(settings, files)
