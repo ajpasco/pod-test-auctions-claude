@@ -14,3 +14,5 @@ Fix: move the page's styles into a component and remove the `app/` exception. Th
 Also, from .pod/reports/STR-3-review-20261219T204008Z.md, finding 1: `web/app/(account)/sign-in/page.module.css` is a second stylesheet in `web/app/`. Move its styles in the same fix.
 
 Also, from .pod/reports/STR-7-review-20261219T224818Z.md, finding 5: `web/app/(account)/join/page.tsx:13` imports the sign-in page's stylesheet, where rule 1 puts shared code in `components/`. Move it in the same fix.
+
+Also, from .pod/reports/members-batch-review-20261220T000604Z.md, finding 8: `web/app/(account)/join/page.module.css` is a third stylesheet in `web/app/`, STR-8 added styles to `web/app/(public)/page.module.css`, and `web/components/admin-header/admin-header.tsx:3` borrows the site header's stylesheet. Rules 1 and 11 of `rules/nextjs.md` cover these.
