@@ -2,19 +2,33 @@
   position: relative;
 }
 
+.link {
+  display: block;
+  text-decoration: none;
+}
+
+/* The link covers the whole card, its price too. */
+.link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
 .photo {
-  position: relative;
+  display: block;
+  width: 100%;
   aspect-ratio: 4 / 3;
   border-radius: var(--radius-medium);
   background: var(--soft);
-  overflow: hidden;
+  object-fit: cover;
 }
 
-.photo > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+/* The photo's own area, for what lies on it. A press goes through to the link. */
+.over {
+  position: absolute;
+  inset: 0 0 auto;
+  aspect-ratio: 4 / 3;
+  pointer-events: none;
 }
 
 .time {
@@ -28,6 +42,8 @@
 }
 
 .title {
+  min-height: 44px;
+  padding: 8px 0;
   font-size: var(--size-lead);
   font-weight: 600;
   line-height: 1.3;
@@ -35,22 +51,18 @@
   overflow-wrap: anywhere;
 }
 
-.title > a {
-  display: block;
-  min-height: 44px;
-  padding: 8px 0;
-  text-decoration: none;
-}
-
-/* The link covers the whole card. */
-.title > a::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-}
-
-.card:hover .title > a {
+.card:hover .title {
   text-decoration: underline;
+}
+
+/* The focus ring is around the title alone. */
+.link:focus-visible {
+  outline: none;
+}
+
+.link:focus-visible .title {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
 }
 
 .price {
