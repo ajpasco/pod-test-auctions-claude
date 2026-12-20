@@ -10,7 +10,7 @@ const couldNotLoad = "We couldn't load auctions. Try again."
 
 const cards = (page: Page) => page.getByRole('main').getByRole('article')
 const pager = (page: Page) => page.getByRole('navigation', { name: 'Pages' })
-const placeholder = (page: Page) => page.getByRole('status', { name: 'Loading auctions' })
+const placeholder = (page: Page) => page.getByRole('group', { name: 'Loading auctions' })
 const tryAgain = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Try again' })
 
 /** Runs a statement on the tests' own database. */
