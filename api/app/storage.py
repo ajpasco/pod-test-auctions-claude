@@ -1,7 +1,7 @@
 """Cloudflare R2, through its S3-compatible API. The only module that talks to it. Every call
 blocks, so run it in a thread."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -91,12 +91,27 @@ def delete_upload(settings: StorageSettings, key: str) -> None:
 def store_copy(settings: Settings, key: str, data: bytes) -> None:
     """Writes a photo's WebP copy to the public bucket, where anyone with its address sees it."""
     with _failing_as(f"could not store {key}"):
-        _connect(settings).put_object(
-            Bucket=settings.r2_public_bucket,
-            Key=key,
-            Body=data,
-            ContentType="image/webp",
-        )
+        _put_copy(_connect(settings), settings, key, data)
+
+
+def store_missing_copies(settings: Settings, files: Mapping[str, Path]) -> None:
+    """Writes the WebP copies the public bucket lacks. One client does it all, because making one
+    takes far longer than a call."""
+    client = _connect(settings)
+    for key, path in files.items():
+        try:
+            with _failing_as(f"could not read {key}"):
+                found = client.get_object(Bucket=settings.r2_public_bucket, Key=key)
+                found["Body"].read()
+        except FileMissing:
+            with _failing_as(f"could not store {key}"):
+                _put_copy(client, settings, key, path.read_bytes())
+
+
+def _put_copy(client: Any, settings: Settings, key: str, data: bytes) -> None:
+    client.put_object(
+        Bucket=settings.r2_public_bucket, Key=key, Body=data, ContentType="image/webp"
+    )
 
 
 def delete_copy(settings: Settings, key: str) -> None:

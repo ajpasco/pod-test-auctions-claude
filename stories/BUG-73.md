@@ -2,6 +2,7 @@
 
 Severity: low
 Category: test
+Status: fixed
 
 Found by: .pod/reports/selling-batch-review-20261220T053425Z.md, finding 11
 
@@ -20,3 +21,5 @@ Measure before and after the fix, on the same computer with nothing else heavy r
 - All the browser tests, once before and once after.
 
 The photos must still show when the stand-in for R2 has lost its files, as the comment in `load` says. Test that case.
+
+Fixed by the pull request from `story/BUG-73`. QA measured one load at 0.47 to 0.58 seconds, from 2.49 to 2.55 before, and all the browser tests at 230 seconds, from 368, on one computer (.pod/reports/BUG-73-qa-20261220T141112Z.md). GitHub was not measured. The load stores 48 files, not 39.
