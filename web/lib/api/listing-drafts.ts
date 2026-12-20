@@ -1,7 +1,11 @@
 import { type Answer, call } from './client.ts'
 import { createClient } from './generated/client/index.ts'
-import { saveDraft as callSaveDraft, startDraft as callStartDraft } from './generated/sdk.gen.ts'
-import type { DraftIn, DraftOut, ErrorOut } from './generated/types.gen.ts'
+import {
+  publishDraft as callPublishDraft,
+  saveDraft as callSaveDraft,
+  startDraft as callStartDraft,
+} from './generated/sdk.gen.ts'
+import type { DraftIn, DraftOut, ErrorOut, PublishedOut } from './generated/types.gen.ts'
 
 interface Asking {
   apiUrl: string
@@ -58,4 +62,15 @@ export async function saveDraft(
   if (names.length === 0) return { answer, wrong }
   const rest = { ...draft, ...Object.fromEntries(names.map((name) => [name, last[name]])) }
   return { answer: await send(rest), wrong }
+}
+
+/** Publishes a draft from the browser. Trying again after no answer gives the same lot. */
+export function publishDraft(listingId: number, csrfToken: string): Promise<Answer<PublishedOut>> {
+  return call((options) =>
+    callPublishDraft({
+      ...options,
+      headers: { 'X-CSRF-Token': csrfToken },
+      path: { listing_id: listingId },
+    }),
+  )
 }

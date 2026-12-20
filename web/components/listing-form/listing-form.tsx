@@ -244,7 +244,13 @@ export function ListingForm({ draft, csrfToken }: Props) {
           </Button>
         </div>
       </form>
-      {preview && <ListingPreview draft={preview} onEdit={() => setPreview(undefined)} />}
+      {preview && (
+        <ListingPreview
+          draft={preview}
+          csrfToken={csrfToken}
+          onEdit={() => setPreview(undefined)}
+        />
+      )}
     </>
   )
 }
