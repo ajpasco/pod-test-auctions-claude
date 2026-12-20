@@ -29,8 +29,7 @@ from app.db.models import (
 from app.log import fingerprints, seals
 from app.settings import get_settings
 from tests.listings.test_drafts import seller_for
-from tests.log.test_chain import assert_unbroken
-from tests.log.test_chain import saved as saved_log
+from tests.log.test_chain import assert_unbroken, saved
 from tests.support.accounts import add_user
 from tests.support.rows import every_row
 from tests.support.servers import port, run, running, status, wait_until
@@ -122,15 +121,26 @@ async def add_lot(
     return auction.id
 
 
-async def auction_row(db: AsyncSession, auction_id: int) -> Auction:
+async def look_again(db: AsyncSession) -> None:
+    """Ends the test's transaction. Rows it has read stay as they were, and readable."""
+    db.expunge_all()
     await db.rollback()
+
+
+async def saved_log(db: AsyncSession, auction_id: int) -> list[LogEntry]:
+    await look_again(db)
+    return await saved(db, auction_id)
+
+
+async def auction_row(db: AsyncSession, auction_id: int) -> Auction:
+    await look_again(db)
     found = await db.get(Auction, auction_id, populate_existing=True)
     assert found
     return found
 
 
 async def bids(db: AsyncSession, auction_id: int) -> list[Bid]:
-    await db.rollback()
+    await look_again(db)
     found = await db.scalars(
         select(Bid)
         .where(Bid.auction_id == auction_id)

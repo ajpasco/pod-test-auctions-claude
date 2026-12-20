@@ -26,8 +26,9 @@ from tests.auctions.test_bidding import (
     bids,
     lot,
     people,
+    saved_log,
 )
-from tests.log.test_chain import assert_unbroken, saved
+from tests.log.test_chain import assert_unbroken
 
 __all__ = ["lot", "people"]
 
@@ -44,7 +45,7 @@ async def test_the_same_token_at_once_places_one_bid(
     )
     assert all(receipt == receipts[0] for receipt in receipts)
     assert len(await bids(db, lot)) == 1
-    assert len(await saved(db, lot)) == 2
+    assert len(await saved_log(db, lot)) == 2
 
 
 async def test_bids_on_several_lots_at_once_share_one_limit(
@@ -123,7 +124,7 @@ async def test_100_bids_from_20_accounts_at_once(
 
     placed = await bids(db, lot)
     assert len(placed) == 100
-    log = await saved(db, lot)
+    log = await saved_log(db, lot)
     assert_unbroken(log)
     assert [entry.kind for entry in log] == ["opened"] + ["bid"] * 100
     assert {bid.bidder_number for bid in placed} == set(range(1, 21))
