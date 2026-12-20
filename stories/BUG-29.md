@@ -10,3 +10,7 @@ Found by: .pod/reports/STR-13-review-20261219T220314Z.md
 - The PRD does not say what the message shows there.
 
 Fix: settle the message before STR-24 enforces the limit.
+
+Also, a leader whose own maximum is $1,000,000 cannot raise it, whatever the price is.
+
+Settled by the founder on 2026-12-20: the price rule stays, and REQ-3 AC9 gives a message for each case. STR-24 adds them to the API and STR-25 to the bid form.

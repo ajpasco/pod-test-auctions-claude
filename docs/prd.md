@@ -109,6 +109,24 @@ Asked whether to add the rule "Stop only the servers you started, by process id.
 
 > Yes, I approve adding that line to both rule files, as you recommend.
 
+2026-12-20, at the start of batch 4, asked whether "20 bids a minute" means 20 bids in any 60 seconds (BUG-28):
+
+> Yes, 20 bids in any 60 seconds, as you recommend.
+
+REQ-16 AC2 now says so.
+
+Asked whether bidding should stop at the $1,000,000 limit with two messages, and the price rules stay as they are (BUG-29):
+
+> Yes, stop at the limit with those two messages, as you recommend.
+
+REQ-3 AC9 now gives both messages.
+
+Asked whether the countdown should follow the server's clock, so that a wrong device clock does not mislead a bidder:
+
+> Yes, follow the server's clock, as you recommend.
+
+REQ-5 AC4 now says so.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -272,7 +290,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC6: A seller cannot bid on their own listing, whether through the page or by calling the server directly. The page shows "You can't bid on your own listing." in place of the form.
 - AC7: Bids cannot be withdrawn. The review step says so.
 - AC8: The bid field is filled in with one increment above the higher of the current price and the bidder's last maximum (the starting price when there are no bids). Plus and minus move it by one increment.
-- AC9: A maximum is required, in dollars with up to two decimals, up to $1,000,000. An empty or wrong amount stays in the field, with "Enter $129,000 to $1,000,000." beside it (using that lot's minimum).
+- AC9: A maximum is required, in dollars with up to two decimals, up to $1,000,000. An empty or wrong amount stays in the field, with "Enter $129,000 to $1,000,000." beside it (using that lot's minimum). When the lowest amount allowed next is above $1,000,000, the message is "Bidding has reached the $1,000,000 limit, so no higher bid is possible." A leader whose own maximum is $1,000,000 sees "Your maximum is already $1,000,000, the highest allowed."
 - AC10: Before confirming, the bidder sees the lot, current bid, their private maximum, the time left, "The most you could pay is $131,000." and "Test mode: no real money moves." **Edit bid** returns with the amount kept. Only **Confirm bid** submits, and it is disabled while pending.
 - AC11: If the price has passed the maximum by the time it is confirmed, the bid is refused with the new minimum, and the amount is kept.
 - AC12: An accepted bid returns a receipt with its bid number and code, the bidder's maximum and the public price shown separately. It offers **View lot** when leading or **Raise bid** when outbid, and **Check receipt** in both cases.
@@ -293,7 +311,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC1: Price, bid count, end time and the viewer's own status ("You're winning" or "You've been outbid") update on every open page within 1 second, without reloading.
 - AC2: If the connection drops, the page says "Reconnecting" and catches up when it returns. Until then the price is marked as the last known one, and bidding is disabled.
 - AC3: Every viewer sees the same price and end time once updates arrive.
-- AC4: Countdowns tick every second and turn red below 15 minutes. On the dark banner the red is a lighter one that meets the contrast minimum.
+- AC4: Countdowns tick every second and turn red below 15 minutes. They follow the server's clock to within 1 second, even when the device's clock is wrong. On the dark banner the red is a lighter one that meets the contrast minimum.
 - AC5: When a signed-in bidder is outbid while using the app, a notice names the lot. Selecting it opens the lot.
 
 ### REQ-6 · Search and browse (JRN-3)
@@ -392,7 +410,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 ### REQ-16 · Production standards (all journeys)
 
 - AC1: The server checks the signed-in user's rights on every action, not just the page.
-- AC2: Each account can place at most 20 bids a minute ("You're bidding too fast. Wait a minute and try again.") and send at most 20 invites a day ("You've sent 20 invites today. Try again tomorrow.").
+- AC2: Each account can place at most 20 bids in any 60 seconds ("You're bidding too fast. Wait a minute and try again.") and send at most 20 invites a day ("You've sent 20 invites today. Try again tomorrow.").
 - AC3: No secrets are in code, logs or the browser. Dependency and security scans run on every change, with no high-severity findings at release.
 - AC4: Pages load within 2 seconds and a bid is accepted or refused within 500 ms, both for 95% of requests. Search answers within 1 second with 100,000 listings, for 95% of searches.
 - AC5: With 1,000 people watching one auction and 50 bids a second at its close, no bid is lost and updates still arrive within 1 second.
