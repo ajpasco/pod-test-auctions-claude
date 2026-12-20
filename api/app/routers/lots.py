@@ -17,12 +17,11 @@ public = APIRouter(prefix="/api/lots", tags=["lots"])
 async def read_lots(
     db: DbSession, viewer: Viewer, query: Annotated[LotsQueryIn, Query()]
 ) -> LotsOut:
-    # STR-18 and STR-19 bring the other views, sorting, filters and search.
-    if query != LotsQueryIn(page=query.page):
+    # STR-19 brings search.
+    if query.search:
         raise NotAvailable
-    return LotsOut.model_validate(
-        await browse.live(db, query.page), from_attributes=True
-    )
+    view = browse.View(**query.model_dump(exclude={"search"}))
+    return LotsOut.model_validate(await browse.catalog(db, view), from_attributes=True)
 
 
 @public.get("/{lot_number}")

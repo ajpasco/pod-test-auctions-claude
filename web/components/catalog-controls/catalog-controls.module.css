@@ -1,0 +1,57 @@
+/* The row scrolls by itself when it is wider than the page. Its padding leaves room for the focus
+   outline. */
+.chips {
+  display: flex;
+  gap: 8px;
+  margin-inline: -8px;
+  padding: 8px;
+  overflow-x: auto;
+}
+
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--text);
+}
+
+.chip[aria-pressed='true'] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* Show, Sort by and the two prices, which stay side by side with or without an error (BUG-5). */
+.controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 176px));
+  align-items: start;
+  gap: 8px 16px;
+  margin: 8px 0 24px;
+}
+
+.prices {
+  display: contents;
+}
+
+.controls > div,
+.prices > div {
+  margin-top: 0;
+}
+
+@media (max-width: 740px) {
+  .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { LocalTime } from '@/components/admin-log/local-time'
 import { Countdown } from '@/components/countdown/countdown'
 import type { LotCardOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
@@ -10,7 +11,16 @@ interface Props {
   now: number
 }
 
-/** A live lot in the catalog. Choosing it anywhere opens the lot over the page, which stays where it
+const closed = { sold: 'Sold', unsold: 'Unsold', cancelled: 'Cancelled' }
+
+/** What lies on the photo: a live lot's time left, a scheduled one's start or a closed one's status. */
+function When({ lot, now }: Props) {
+  if (lot.status === 'live') return <Countdown endsAt={lot.ends_at} now={now} />
+  if (lot.status === 'scheduled') return <LocalTime time={lot.starts_at} />
+  return closed[lot.status]
+}
+
+/** A lot in the catalog. Choosing it anywhere opens the lot over the page, which stays where it
  * was. */
 export function LotCard({ lot, now }: Props) {
   const titleId = `lot-${lot.lot_number}`
@@ -39,13 +49,15 @@ export function LotCard({ lot, now }: Props) {
       {/* Over the photo but outside the link, whose name would otherwise change each second. */}
       <div className={styles.over}>
         <span className={styles.time}>
-          <Countdown endsAt={lot.ends_at} now={now} />
+          <When lot={lot} now={now} />
         </span>
       </div>
       <p className={styles.price}>
         {formatPrice(lot.price_cents)}{' '}
         <span>
-          {lot.bid_count} {lot.bid_count === 1 ? 'bid' : 'bids'}
+          {lot.status === 'scheduled'
+            ? 'Starting price'
+            : `${lot.bid_count} ${lot.bid_count === 1 ? 'bid' : 'bids'}`}
         </span>
       </p>
     </article>

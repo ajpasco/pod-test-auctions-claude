@@ -1,9 +1,10 @@
-"""The catalog of live lots, as everyone sees it (REQ-6 AC4, AC6)."""
+"""The catalog, as everyone sees it: one view, filtered and sorted (REQ-6 AC2 to AC4, AC6)."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.clock import db_now
@@ -11,6 +12,20 @@ from app.db.models import Auction, Listing, ListingPhoto
 from app.listings.photos import Copies, shown
 
 PAGE_SIZE = 24
+# What Ending soon looks ahead to.
+SOON = timedelta(hours=1)
+
+Show = Literal["live", "ending_soon", "scheduled", "closed"]
+Sort = Literal["ending_soon", "newest", "most_bids", "lowest_price", "highest_price"]
+
+# Each order ends with the auction's ID, so lots that tie keep one order on every load.
+_ORDERS = {
+    "ending_soon": (Auction.ends_at, Auction.id),
+    "newest": (Auction.starts_at.desc(), Auction.id),
+    "most_bids": (Auction.bid_count.desc(), Auction.id),
+    "lowest_price": (Auction.current_price_cents, Auction.id),
+    "highest_price": (Auction.current_price_cents.desc(), Auction.id),
+}
 
 
 @dataclass(frozen=True)
@@ -29,6 +44,18 @@ class Card:
 
 
 @dataclass(frozen=True)
+class View:
+    """What is being browsed. Prices are in cents, and either bound may be left open."""
+
+    show: Show = "live"
+    sort: Sort = "ending_soon"
+    category: str | None = None
+    lowest_price_cents: int | None = None
+    highest_price_cents: int | None = None
+    page: int = 1
+
+
+@dataclass(frozen=True)
 class CatalogPage:
     page: int
     pages: int
@@ -37,16 +64,42 @@ class CatalogPage:
     lots: list[Card]
 
 
-async def live(db: AsyncSession, page: int) -> CatalogPage:
-    """One page of the live lots, ending soonest first. A page past the end is the last one."""
+def _shown(view: View, now: datetime) -> list[ColumnElement[bool]]:
+    """Which auctions the view holds. One past its end is over, even before the worker has
+    closed it."""
+    conditions: list[ColumnElement[bool]]
+    if view.show == "scheduled":
+        conditions = [Auction.status == "scheduled"]
+    elif view.show == "closed":
+        conditions = [Auction.status.in_(("sold", "unsold", "cancelled"))]
+    else:
+        conditions = [Auction.status == "live", Auction.ends_at > now]
+    if view.show == "ending_soon":
+        conditions.append(Auction.ends_at <= now + SOON)
+    if view.category is not None:
+        conditions.append(Listing.category == view.category)
+    if view.lowest_price_cents is not None:
+        conditions.append(Auction.current_price_cents >= view.lowest_price_cents)
+    if view.highest_price_cents is not None:
+        conditions.append(Auction.current_price_cents <= view.highest_price_cents)
+    return conditions
+
+
+async def catalog(db: AsyncSession, view: View) -> CatalogPage:
+    """One page of the view. A page past the end is the last one."""
     now = await db_now(db)
-    # One past its end is over, even before the worker has closed it.
-    is_live = (Auction.status == "live", Auction.ends_at > now)
+    where = _shown(view, now)
     total = (
-        await db.scalar(select(func.count()).select_from(Auction).where(*is_live)) or 0
+        await db.scalar(
+            select(func.count())
+            .select_from(Auction)
+            .join(Listing, Listing.id == Auction.listing_id)
+            .where(*where)
+        )
+        or 0
     )
     pages = max(1, -(-total // PAGE_SIZE))
-    page = min(page, pages)
+    page = min(view.page, pages)
 
     first_photo = (
         select(ListingPhoto.id)
@@ -60,8 +113,8 @@ async def live(db: AsyncSession, page: int) -> CatalogPage:
         select(Auction, Listing, ListingPhoto)
         .join(Listing, Listing.id == Auction.listing_id)
         .join(ListingPhoto, ListingPhoto.id == first_photo)
-        .where(*is_live)
-        .order_by(Auction.ends_at, Auction.id)
+        .where(*where)
+        .order_by(*_ORDERS[view.sort])
         .limit(PAGE_SIZE)
         .offset((page - 1) * PAGE_SIZE)
     )

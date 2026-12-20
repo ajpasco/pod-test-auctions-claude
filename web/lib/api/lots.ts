@@ -1,13 +1,19 @@
+import { type Answer, call } from './client.ts'
 import { createClient } from './generated/client/index.ts'
 import { readLot, readLots } from './generated/sdk.gen.ts'
-import type { LotOut, LotsOut } from './generated/types.gen.ts'
+import type { LotOut, LotsOut, ReadLotsData } from './generated/types.gen.ts'
 
-/** One page of the live lots. For server components, which pass on the cookies of the person asking. */
-export async function getLots(apiUrl: string, cookie: string, page: number): Promise<LotsOut> {
+type LotsQuery = NonNullable<ReadLotsData['query']>
+
+/**
+ * One page of the lots the query chooses. For server components, which pass on the cookies of the
+ * person asking.
+ */
+export async function getLots(apiUrl: string, cookie: string, query: LotsQuery): Promise<LotsOut> {
   const { data, response, error } = await readLots({
     client: createClient({ baseUrl: apiUrl }),
     headers: { cookie },
-    query: { page },
+    query,
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000),
   })
@@ -15,6 +21,19 @@ export async function getLots(apiUrl: string, cookie: string, page: number): Pro
   throw new Error(`The API did not give the lots: ${response?.status ?? 'no answer'}`, {
     cause: error,
   })
+}
+
+/**
+ * Asks from the browser for the lots a query chooses, to learn whether the API takes it. A price
+ * bound may be the text that was typed, when it is not a price, so that the API refuses it.
+ */
+export function tryLots(
+  query: Omit<LotsQuery, 'lowest_price_cents' | 'highest_price_cents'> & {
+    lowest_price_cents: number | string | null
+    highest_price_cents: number | string | null
+  },
+): Promise<Answer<LotsOut>> {
+  return call((options) => readLots({ ...options, query: query as LotsQuery }))
 }
 
 /**
