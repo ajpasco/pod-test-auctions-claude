@@ -21,4 +21,4 @@ The heart (STR-38), live updates (STR-29) and choosing lots by hand.
 | 12 minutes left on the dark banner | edge | The lighter red, at 4.5:1 or more |
 | 1280 and 390 pixels | works | Text over the photo, then under it, with no sideways scroll |
 ## Notes
-Needs STR-18.
+Needs STR-19.

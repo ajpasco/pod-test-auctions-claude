@@ -22,6 +22,6 @@ Changing a password while signed in, which the PRD does not ask for.
 | Reset during a sign-in pause | edge | Sign-in works at once |
 | Account made by the seed, with no password | edge | It can set one and sign in |
 ## Notes
-Needs STR-3, STR-4 and STR-7.
+Needs STR-3 and STR-4.
 The token is a query value on the page, and the page posts it in the request body.
 Show the Lotline header on every page reached from an email (BUG-3).

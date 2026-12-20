@@ -22,4 +22,4 @@ Giving a rating (STR-47) and removing one (STR-50). Sample data supplies ratings
 | Read the API's answer | edge | No email |
 | Unknown or deleted account | fails properly | Not found |
 ## Notes
-Needs STR-43.
+Needs STR-16.

@@ -24,4 +24,4 @@ Undoing a deletion.
 | An email still waiting to be sent to them | edge | Never sent |
 | Another account calls the API for them | fails properly | Refused |
 ## Notes
-Needs STR-9, STR-23, STR-33 and STR-46.
+Needs STR-9, STR-23, STR-33, STR-43 and STR-46.

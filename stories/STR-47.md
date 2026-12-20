@@ -22,5 +22,5 @@ Editing or deleting a rating, and removal by an admin (STR-50).
 | A third or a suspended account calls the API | fails properly | Refused; the suspended one sees "Your account is suspended." |
 | A comment with HTML in it | edge | Shown as plain text |
 ## Notes
-Needs STR-46.
+Needs STR-43 and STR-46.
 Show stars, not numbered boxes (BUG-5).
