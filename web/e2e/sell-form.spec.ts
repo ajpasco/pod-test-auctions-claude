@@ -54,9 +54,9 @@ async function saving(page: Page, change: () => Promise<unknown>) {
 /** A time this many minutes from now, as New York's clock shows it: 2026-12-20T19:05. */
 const clock = (page: Page, minutes: number) =>
   page.evaluate((ahead) => {
-    const now = new Date()
-    const at = new Date(now.getTime() + (ahead - now.getTimezoneOffset()) * 60_000)
-    return at.toISOString().slice(0, 16)
+    const at = new Date(Date.now() + ahead * 60_000)
+    // That day's offset, because the clocks may change before then.
+    return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
   }, minutes)
 
 async function addPhotos(page: Page, ...names: string[]) {
