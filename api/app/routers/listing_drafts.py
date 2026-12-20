@@ -11,7 +11,6 @@ from app.dependencies import (
     require_not_suspended,
 )
 from app.listings import drafts, photos
-from app.ops.errors import NotAvailable
 from app.schemas.fields import Id
 from app.schemas.listing_drafts import DraftIn, DraftOut, PublishedOut
 
@@ -63,6 +62,12 @@ async def preview_draft(listing_id: Id, db: DbSession, user: CurrentUser) -> Dra
 
 
 @router.post("/{listing_id}/publish", dependencies=[Depends(csrf_check)])
-async def publish_draft(listing_id: Id) -> PublishedOut:
+async def publish_draft(
+    listing_id: Id, db: DbSession, user: CurrentUser
+) -> PublishedOut:
     """Makes the listing public and schedules its auction."""
-    raise NotAvailable
+    listing = await drafts.to_publish(db, user.id, listing_id)
+    # Read after the lock, so no photo changes between the check and the publishing.
+    states = {photo.state for photo in await photos.of_listing(db, listing.id)}
+    published = await drafts.publish(db, listing, states)
+    return PublishedOut.model_validate(published, from_attributes=True)
