@@ -127,6 +127,10 @@ Asked whether the countdown should follow the server's clock, so that a wrong de
 
 REQ-5 AC4 now says so.
 
+Asked "does this look right, and are you ready for the next step?", after seeing these three changes to the plan:
+
+> Yes, that looks right. Go on.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
