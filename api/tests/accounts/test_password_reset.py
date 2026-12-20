@@ -9,6 +9,7 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
 from httpx import AsyncClient, Response
 from procrastinate.exceptions import ConnectorException
@@ -593,3 +594,82 @@ async def test_the_queue_is_left_alone_once_the_answer_is_sent(
         took = await seconds_to_answer(EMAIL)
     assert len(connector.jobs) == jobs
     assert 0 < connector.last - started < took
+
+
+@pytest.fixture
+def ran(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The first word of everything the app sends PostgreSQL, for its own rows and for the queue."""
+    words: list[str] = []
+    really_execute = psycopg.AsyncCursor.execute
+    really_command = psycopg.AsyncConnection._exec_command
+
+    def note(query: object) -> None:
+        sent = query.decode() if isinstance(query, bytes) else str(query)
+        words.append((sent.split() or ["nothing"])[0].upper())
+
+    async def execute(cursor: Any, query: Any, *args: Any, **given: Any) -> Any:
+        note(query)
+        return await really_execute(cursor, query, *args, **given)
+
+    def command(connection: Any, query: Any, *args: Any, **given: Any) -> Any:
+        note(query)
+        return really_command(connection, query, *args, **given)
+
+    monkeypatch.setattr(psycopg.AsyncCursor, "execute", execute)
+    monkeypatch.setattr(psycopg.AsyncConnection, "_exec_command", command)
+    return words
+
+
+async def test_every_email_costs_the_database_and_the_queue_the_same_work(
+    client: AsyncClient, db: AsyncSession, priya: User, ran: list[str]
+) -> None:
+    """Other requests are slowed by this work, so their times would show a difference."""
+    theo = await add_person(db, "Theo Lind")
+    theos = "theo.lind@example.com"
+    # Theo has had their 5 links.
+    db.add(
+        RateLimit(
+            key=f"reset_password:{theo.id}", window_started_at=func.now(), count=5
+        )
+    )
+    # Jobs left by other tests, which can have the same notification's ID.
+    await (await db.connection()).exec_driver_sql("DELETE FROM procrastinate_jobs")
+    await db.commit()
+    await ask(client, UNKNOWN)  # The first request also opens the connections.
+
+    work: dict[str, list[str]] = {}
+    saved: dict[str, tuple[int, ...]] = {}
+    tables = ("account_tokens", "notifications", "rate_limits", "procrastinate_jobs")
+    for email in (EMAIL, theos, UNKNOWN):
+        before = [await rows_in(db, table) for table in tables]
+        ran.clear()
+        assert await seconds_to_answer(email) > 0.49
+        work[email] = ran.copy()
+        after = [await rows_in(db, table) for table in tables]
+        saved[email] = tuple(new - old for new, old in zip(after, before, strict=True))
+
+    assert work[theos] == work[EMAIL]
+    assert work[UNKNOWN] == work[EMAIL]
+    # One for the count, one for the link and its notification, and one for the job.
+    assert work[EMAIL].count("COMMIT") == 3
+    assert saved == {EMAIL: (1, 1, 1, 1), theos: (0,) * 4, UNKNOWN: (0,) * 4}
+
+
+async def rows_in(db: AsyncSession, table: str) -> int:
+    await db.rollback()
+    connection = await db.connection()
+    found = await connection.exec_driver_sql(f"SELECT count(*) FROM {table}")
+    return int(found.scalar_one())
+
+
+async def test_the_worker_leaves_the_email_until_well_after_the_answer(
+    client: AsyncClient, db: AsyncSession, priya: User
+) -> None:
+    """Sending it slows other requests too, and only an email with an account is sent one."""
+    queue = InMemoryConnector()
+    with tasks.app.replace_connector(queue):
+        await ask(client)
+    answered = await db.scalar(select(func.clock_timestamp()))
+    (job,) = queue.jobs.values()
+    assert answered and job["scheduled_at"]
+    assert timedelta(0) < job["scheduled_at"] - answered < timedelta(seconds=1)
