@@ -32,3 +32,15 @@ Finish line:
 - With a healthy database and queue, neither the answer, nor a request sent right after it, nor requests sent during it pick out a known or past-limit email clearly more often than chance. QA measures all three.
 - Accepted for this batch: a difference that needs a flood of requests, or a database or queue that is failing or not replying (finding 2 of the same review).
 - No row is saved for an unknown email, as `api/tests/accounts/test_password_reset.py` already checks. If matching work cannot be done without one, hand back `blocked`.
+
+Round 4, from .pod/reports/BUG-72-review-20261220T083042Z.md, finding 1: the DELETE of an unwanted job (`api/app/tasks.py:91-94`) reads the whole jobs table, and only for unknown and past-limit emails. The table grows every day.
+
+- Add `AND status = 'todo'` to that DELETE, so that Procrastinate's index on waiting jobs applies.
+- Add a test that the DELETE uses an index when the table holds many finished jobs.
+
+For QA's measurements against the finish line:
+
+- Put about 50,000 finished jobs in the table first.
+- A result well below 50% is a leak too. Say how many comparisons each figure rests on.
+- Leave at least 7 seconds between rounds, so that one round's email is not sent during the next.
+- Also time requests 1 to 6 seconds after asking, when the worker sends the email. That is for the founder to know and is not part of the finish line.
