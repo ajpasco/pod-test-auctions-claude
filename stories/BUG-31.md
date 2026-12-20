@@ -17,3 +17,5 @@ Also, from .pod/reports/STR-8-review-20261219T233113Z.md, finding 1: the same ha
 See also BUG-48, which would make this common. One fix covers the four callers: `api/app/routers/admin_invites.py:21`, `sign_up.py:26` and `email_confirmations.py:27, 40`.
 
 Also, from .pod/reports/selling-batch-review-20261220T053425Z.md, finding 1: `api/app/routers/password_resets.py:24` is a fifth caller. There the failure also shows that an email has an account, so BUG-72 fixes that caller first.
+
+Also, from .pod/reports/BUG-72-review-20261220T073102Z.md, finding 3: a password reset gives up on a slow queue after 0.4 seconds and closes the pool that the whole process shares (`api/app/tasks.py:46-50`). A sign-up or invite waiting on that opening then gets an error after its data is saved. It needs the process's first job to be a reset, a slow opening and another job at the same moment. Workaround: sign in with the email and password just typed.
