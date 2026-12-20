@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import boto3
 import httpx
 import pytest
 from httpx import AsyncClient, Response
@@ -19,7 +20,9 @@ from app.auctions import clock, opening
 from app.db.engine import make_engine, make_sessions
 from app.db.models import Auction, AuctionBidder, Listing, ListingPhoto, LogEntry, User
 from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.seed import sample
 from app.settings import get_settings
+from local.storage import file_of
 from tests.listings.test_drafts import NOT_FOUND, Seller, add_photo, seller_for
 from tests.support.accounts import add_user
 from tests.support.rows import every_row
@@ -475,6 +478,48 @@ async def test_the_sample_photos_can_be_seen(db: AsyncSession) -> None:
                     )
                     assert shown.status_code == 200
                     assert shown.content[8:12] == b"WEBP"
+
+
+async def test_loading_again_stores_only_the_photo_files_that_are_missing(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stand-in for R2 keeps its files where the computer may clear them."""
+    connect, connections = boto3.session.Session.client, []
+
+    def count(*arguments: Any, **options: Any) -> Any:
+        connections.append(arguments)
+        return connect(*arguments, **options)
+
+    monkeypatch.setattr(boto3.session.Session, "client", count)
+    with running("local"):
+        wait_until(lambda: status(f"http://127.0.0.1:{port(2)}/healthz") == 200)
+        await sample.main()
+        files = {
+            key: file_of(os.environ["R2_PUBLIC_BUCKET"], key)
+            for photo in await db.scalars(select(ListingPhoto))
+            for key in (photo.small_key, photo.medium_key, photo.large_key)
+            if key
+        }
+        assert files
+        keys = list(files)
+        # All of them lost, then every other one.
+        for lost, kept in ((keys, []), (keys[::2], keys[1::2])):
+            for key in lost:
+                files[key].unlink()
+            for key in kept:
+                os.utime(files[key], (0, 0))
+            connections.clear()
+            await sample.main()
+            async with httpx.AsyncClient() as browser:
+                for key in keys:
+                    shown = await browser.get(
+                        f"{os.environ['R2_PUBLIC_BASE_URL']}/{key}"
+                    )
+                    assert shown.status_code == 200
+                    assert shown.content[8:12] == b"WEBP"
+            # A file stored again would have the time it was written.
+            assert [key for key in kept if files[key].stat().st_mtime] == []
+            assert len(connections) == 1
 
 
 async def test_the_sample_data_leaves_the_sellers_own_draft_alone(
