@@ -87,7 +87,7 @@ Your own proxy or host should not log the query of an address. Links in emails c
    cd api && uv run --no-dev python -m app.seed --name "<display name>"
    ```
 
-   The account has no password. Once the password reset is built, the admin chooses **Forgot password** on the sign-in page to set one.
+   The account has no password. Once step 5 is done, the admin chooses **Forgot password?** on the sign-in page and sets one from the emailed link.
 5. Start the API, the worker and the front end.
 6. Run `bin/deployed-commit` and `bin/live-check` with `APP_HOST` and `API_HOST` set.
 

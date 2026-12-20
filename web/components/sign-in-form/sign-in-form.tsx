@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useState } from 'react'
-import { Button } from '@/components/button/button'
+import { Button, ButtonLink } from '@/components/button/button'
 import { TextField } from '@/components/field/field'
 import { Message } from '@/components/message/message'
 import { type Answer, call } from '@/lib/api/client'
@@ -71,6 +71,9 @@ export function SignInForm() {
         <Button type="submit" kind="primary" wide busy={busy} disabled={paused}>
           Sign in
         </Button>
+        <ButtonLink href="/forgot-password" wide>
+          Forgot password?
+        </ButtonLink>
       </div>
     </form>
   )

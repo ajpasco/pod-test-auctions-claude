@@ -52,3 +52,9 @@ async def end(db: AsyncSession, token: str) -> None:
     """Signs a browser out, so its token is worth nothing from now on."""
     await db.execute(delete(Session).where(Session.token_hash == hash_token(token)))
     await db.commit()
+
+
+async def end_all(db: AsyncSession, user_id: int) -> None:
+    """Signs an account out everywhere, in the caller's own transaction. A sign-in with the old
+    password could still add a session, unless the caller has locked the user's row."""
+    await db.execute(delete(Session).where(Session.user_id == user_id))
