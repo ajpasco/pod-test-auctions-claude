@@ -376,3 +376,22 @@ test('a lot past its end offers no bid form', async ({ page, context, baseURL })
   await expect(maximumField(page)).toHaveCount(0)
   await expect(reviewButton(page)).toHaveCount(0)
 })
+
+test('Review bid stays in view on a 390 by 700 phone when outbid and when winning', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signIn(context, baseURL!, 'priya@example.com')
+  await page.setViewportSize({ width: 390, height: 700 })
+  for (const [amount, standing] of [
+    ['$129,000', "You've been outbid"],
+    ['$140,000', "You're winning"],
+  ]) {
+    await open(page, '/lots/1308')
+    await placeBid(page, amount)
+    await open(page, '/lots/1308')
+    await expect(lotDialog(page), standing).toContainText(standing)
+    await expect(reviewButton(page), standing).toBeInViewport({ ratio: 1 })
+  }
+})
