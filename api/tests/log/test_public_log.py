@@ -285,7 +285,9 @@ async def test_a_cancelled_lot_ends_with_its_cancelled_entry_and_stays_sealed(
     assert page["status"] == "cancelled"
     assert page["entries"][0]["kind"] == "cancelled"
     assert page["entries"][0]["data"]["reason"] == "The maker could not be confirmed."
-    assert [entry["kind"] for entry in found] == ["cancelled"] + ["bid"] * 6 + ["opened"]
+    assert [entry["kind"] for entry in found] == ["cancelled"] + ["bid"] * 6 + [
+        "opened"
+    ]
     assert saved["status"] == "cancelled"
     assert saved["entries"][-1]["kind"] == "cancelled"
     assert saved["winner"] is None
