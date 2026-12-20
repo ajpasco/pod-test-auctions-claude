@@ -59,7 +59,7 @@ class Photo:
     copies: Copies | None
 
 
-def _shown(row: ListingPhoto) -> Photo:
+def shown(row: ListingPhoto) -> Photo:
     if row.checked_at is None:
         return Photo(row.id, "checking", None)
     keys = (row.small_key, row.medium_key, row.large_key)
@@ -76,7 +76,7 @@ async def of_listing(db: AsyncSession, listing_id: int) -> list[Photo]:
         .where(ListingPhoto.listing_id == listing_id)
         .order_by(ListingPhoto.position)
     )
-    return [_shown(row) for row in rows]
+    return [shown(row) for row in rows]
 
 
 async def first_of(
@@ -89,7 +89,7 @@ async def first_of(
         .where(ListingPhoto.listing_id.in_(listing_ids))
         .order_by(ListingPhoto.listing_id, ListingPhoto.position)
     )
-    return {row.listing_id: _shown(row).copies for row in rows}
+    return {row.listing_id: shown(row).copies for row in rows}
 
 
 async def read(db: AsyncSession, seller_id: int, listing_id: int) -> list[Photo]:
@@ -124,7 +124,7 @@ async def add(
     address = await asyncio.to_thread(
         upload_address, get_settings(), row.upload_key, content_type, ADDRESS_LASTS
     )
-    return _shown(row), address
+    return shown(row), address
 
 
 async def finish(
@@ -139,7 +139,7 @@ async def finish(
     )
     if row is None:
         raise PhotoNotFound
-    return _shown(row), None if row.checked_at else _check_of(photo_id)
+    return shown(row), None if row.checked_at else _check_of(photo_id)
 
 
 async def remove(

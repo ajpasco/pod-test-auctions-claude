@@ -4776,6 +4776,11 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Now"
           }
         },
         "type": "object",
@@ -4783,7 +4788,8 @@
           "page",
           "pages",
           "lots",
-          "total"
+          "total",
+          "now"
         ],
         "title": "LotsOut"
       },
