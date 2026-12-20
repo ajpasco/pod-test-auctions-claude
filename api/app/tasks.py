@@ -6,6 +6,7 @@ from types import ModuleType
 
 from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
 from procrastinate.exceptions import AlreadyEnqueued
+from psycopg_pool import PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.accounts import due as accounts
@@ -36,7 +37,12 @@ async def start(job: Job) -> None:
     the job's row. The sweep calls it for rows whose job was lost."""
     # The API opens the queue the first time it needs it, so it can start with no database. When it is
     # open, this does nothing.
-    await app.open_async()
+    try:
+        await app.open_async()
+    except PoolTimeout:
+        # The pool has closed itself for good. Letting go of it makes the next job open a new one.
+        await app.close_async()
+        raise
     same = ":".join([job.task, *map(str, job.ids.values())])
     task = app.configure_task(job.task, allow_unknown=False, queueing_lock=same)
     try:

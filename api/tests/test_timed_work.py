@@ -2,10 +2,13 @@
 
 import asyncio
 import logging
+import os
 from collections.abc import AsyncIterator
 
+import psycopg
 import pytest
 from procrastinate.testing import InMemoryConnector
+from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import tasks, worker
@@ -69,6 +72,36 @@ async def test_a_job_already_waiting_is_not_started_again() -> None:
         {"photo_id": 1},
         {"photo_id": 2},
     ]
+
+
+async def test_a_failed_opening_does_not_keep_the_queue_shut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The database refuses every connection at this process's first job, then comes back."""
+    job = Job("check_photo", {"photo_id": 987654321})
+
+    async def refuses(*_args: object, **_settings: object) -> None:
+        raise psycopg.OperationalError("refused on purpose")
+
+    async def waits_less(pool: AsyncConnectionPool, **_settings: float) -> None:
+        await wait(pool, timeout=0.2)
+
+    wait = AsyncConnectionPool.wait
+    try:
+        with monkeypatch.context() as down:
+            down.setattr(psycopg.AsyncConnection, "connect", refuses)
+            down.setattr(AsyncConnectionPool, "wait", waits_less)
+            with pytest.raises(PoolTimeout):
+                await tasks.start(job)
+        await tasks.start(job)
+    finally:
+        await tasks.app.close_async()
+        with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
+            removed = connection.execute(
+                "DELETE FROM procrastinate_jobs WHERE args = %s::jsonb RETURNING task_name",
+                ['{"photo_id": 987654321}'],
+            ).fetchall()
+    assert removed == [("check_photo",)]
 
 
 async def test_the_loop_with_nothing_due_changes_nothing(
