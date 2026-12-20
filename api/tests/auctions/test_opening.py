@@ -101,7 +101,8 @@ async def auctions(db: AsyncSession) -> list[Auction]:
 
 
 async def entries(db: AsyncSession) -> list[LogEntry]:
-    await db.rollback()
+    # Not a rollback, which would make the test's auctions unreadable.
+    await db.commit()
     return list(await db.scalars(select(LogEntry).order_by(LogEntry.auction_id)))
 
 
