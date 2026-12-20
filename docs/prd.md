@@ -57,6 +57,12 @@ The stack is the one in `idea/tech-spec.md`: Next.js front end, FastAPI (Python)
 
 > I approve this story order. Build.
 
+2026-12-20, after merging batch 2 and the kit upgrade into `main`, before batch 3:
+
+> I updated pod-works between batches; the upgrade is merged into main. Before the next batch, please change the plan for the 46 stories not yet built: redo only their Needs and Files lines under the new stories rule (Needs = code it calls or tables it reads, never journey order), keep everything else in each story unchanged, and from now on build four at once.
+
+The 46 stories are STR-5, STR-10, STR-11, STR-14 to STR-39 and STR-41 to STR-57. The other 12 are built, and their files stay as they are. In each of the 46, only the `Files:` line and the `Needs` line under `## Notes` may change: no story is added, removed, renumbered or reworded.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
