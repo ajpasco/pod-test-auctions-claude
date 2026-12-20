@@ -116,7 +116,7 @@ async def test_24_lots_fill_a_page_and_the_25th_starts_another(
 ) -> None:
     # The later the number, the sooner it ends.
     for number in range(2001, 2025):
-        await add_lot(db, seller, number, timedelta(days=1, minutes=-number))
+        await add_lot(db, seller, number, timedelta(days=2, minutes=-number))
     found = await browse(client)
     soonest_first = list(range(2024, 2000, -1))
     assert numbers(found) == soonest_first
