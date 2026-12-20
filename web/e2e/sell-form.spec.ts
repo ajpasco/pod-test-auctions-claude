@@ -355,7 +355,8 @@ test('a set start must be within the next 7 days', async ({ page }) => {
   await fill(page)
   await radio(page, 'At a set time').check()
   const week = 7 * 24 * 60
-  for (const minutes of [-1, week + 2]) {
+  // Over an hour past 7 days, because a time in the hour the clocks repeat is read as the earlier one.
+  for (const minutes of [-1, week + 62]) {
     await field(page, 'Start time').fill(await clock(page, minutes))
     await previewButton(page).click()
     await expect(field(page, 'Start time')).toHaveAccessibleDescription(messages['Start time'])
