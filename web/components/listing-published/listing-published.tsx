@@ -2,7 +2,6 @@ import { ButtonLink } from '@/components/button/button'
 import { Dialog } from '@/components/dialog/dialog'
 import { Tag } from '@/components/tag/tag'
 import type { PublishedOut } from '@/lib/api/generated/types.gen'
-import { myListings } from '@/lib/features/my-listings'
 import { formatTime } from '@/lib/format'
 import styles from './listing-published.module.css'
 
@@ -21,13 +20,11 @@ export function ListingPublished({ listing, onClose }: Props) {
         {listing.title} · Lot {listing.lot_number} · {isLive ? 'Started' : 'Starts'}{' '}
         {formatTime(listing.starts_at)}
       </p>
-      {myListings.ready && (
-        <div className={styles.actions}>
-          <ButtonLink kind="primary" href="/my-listings">
-            See my listings
-          </ButtonLink>
-        </div>
-      )}
+      <div className={styles.actions}>
+        <ButtonLink kind="primary" href="/my-listings">
+          See my listings
+        </ButtonLink>
+      </div>
     </Dialog>
   )
 }

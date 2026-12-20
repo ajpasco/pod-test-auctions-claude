@@ -11,6 +11,7 @@ from typing import Literal
 import pillow_heif
 from PIL import Image, ImageOps
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import ListingPhoto
@@ -76,6 +77,19 @@ async def of_listing(db: AsyncSession, listing_id: int) -> list[Photo]:
         .order_by(ListingPhoto.position)
     )
     return [_shown(row) for row in rows]
+
+
+async def first_of(
+    db: AsyncSession, listing_ids: Sequence[int]
+) -> dict[int, Copies | None]:
+    """The first photo of each of these published listings, by the listing's ID."""
+    rows = await db.scalars(
+        select(ListingPhoto)
+        .ext(distinct_on(ListingPhoto.listing_id))
+        .where(ListingPhoto.listing_id.in_(listing_ids))
+        .order_by(ListingPhoto.listing_id, ListingPhoto.position)
+    )
+    return {row.listing_id: _shown(row).copies for row in rows}
 
 
 async def read(db: AsyncSession, seller_id: int, listing_id: int) -> list[Photo]:
