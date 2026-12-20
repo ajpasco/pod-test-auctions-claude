@@ -249,7 +249,11 @@ test('a cancelled lot shows the end of its log, with every maximum still sealed'
   await checkScreens(page)
 
   const earlier = lotDialog(page).getByRole('button', { name: 'Show earlier entries' })
-  while (await earlier.isVisible()) await earlier.click()
+  while (await earlier.isVisible()) {
+    const before = await log.getByRole('listitem').count()
+    await earlier.click()
+    await expect(log.getByRole('listitem')).not.toHaveCount(before)
+  }
   await expect(log.getByRole('listitem')).toHaveCount(21)
   await expect(log.getByText('Sealed')).toHaveCount(19)
   await expect(log.getByRole('listitem').last()).toContainText('Opened')
