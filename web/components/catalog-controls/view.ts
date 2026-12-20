@@ -8,6 +8,8 @@ export type Category = NonNullable<LotsQuery['category']>
 
 /** What is being browsed, as the page's address keeps it. Prices are in cents. */
 export interface View {
+  /** The words searched for, as typed. Empty for no search. */
+  search: string
   show: Show
   sort: Sort
   category: Category | null
@@ -53,6 +55,7 @@ const titles = {
 } satisfies Record<Show, string>
 
 export const firstView: View = {
+  search: '',
   show: 'live',
   sort: 'ending_soon',
   category: null,
@@ -87,6 +90,7 @@ export function readView(params: Params): View {
     return typeof read === 'number' ? read : null
   }
   return {
+    search: (first(params.q) ?? '').trim(),
     show: oneOf(first(params.show), Object.keys(shows) as Show[]) ?? firstView.show,
     sort: oneOf(first(params.sort), Object.keys(sorts) as Sort[]) ?? firstView.sort,
     category: oneOf(first(params.category), categories) ?? null,
@@ -100,6 +104,7 @@ export function readView(params: Params): View {
 /** The view's address. It names only what differs from the first view. */
 export function viewHref(view: View) {
   const params = new URLSearchParams()
+  if (view.search.trim()) params.set('q', view.search.trim())
   if (view.show !== firstView.show) params.set('show', view.show)
   if (view.sort !== firstView.sort) params.set('sort', view.sort)
   if (view.category) params.set('category', view.category)
@@ -112,6 +117,7 @@ export function viewHref(view: View) {
 
 export function lotsQuery(view: View): LotsQuery {
   return {
+    search: view.search,
     show: view.show,
     sort: view.sort,
     category: view.category,
@@ -121,9 +127,9 @@ export function lotsQuery(view: View): LotsQuery {
   }
 }
 
-/** A category or a price bound narrows the view, and Clear filters takes it away. */
+/** A search, a category or a price bound narrows the view, and Clear filters takes it away. */
 export function isFiltered(view: View) {
-  return view.category !== null || view.lowest !== null || view.highest !== null
+  return view.search.trim() !== '' || view.category !== null || view.lowest !== null || view.highest !== null
 }
 
 /** Anything but the first view, where no lots at all means no live auctions. */
@@ -133,4 +139,17 @@ export function isChosen(view: View) {
 
 export function viewTitle(view: View) {
   return titles[view.show]
+}
+
+const searchHints = {
+  live: { label: 'Search auctions', hint: 'Search auctions' },
+  ending_soon: { label: 'Search auctions', hint: 'Search auctions' },
+  scheduled: { label: 'Search scheduled auctions', hint: 'Search scheduled' },
+  // Short, so the header's box shows all of it (BUG-5).
+  closed: { label: 'Search closed auctions', hint: 'Search closed' },
+} satisfies Record<Show, { label: string; hint: string }>
+
+/** The search box's name and the hint it shows, for the view being browsed. */
+export function searchHint(view: View) {
+  return searchHints[view.show]
 }
