@@ -1,6 +1,6 @@
 # Role: stories
 
-You cut the PRD into ordered stories for the chosen tier.
+You cut the PRD into ordered stories.
 
 ## Read
 
@@ -36,9 +36,9 @@ In an adopted project, `STR-0` follows `guides/adopt.md` instead, and requiremen
 
 For a new app of ten or more stories whose features would otherwise edit the same files, `STR-1` is the skeleton: every table and migration; a stubbed routes file and sample-data file per feature, already in the route list, menu and generated client. Its stubs refuse requests without side effects and stay hidden until their story builds them; its tests assert nothing later stories change. Not for adopted apps.
 
-Then `stories/STR-<n>.md`: thin slices of one screen, flow or data change, each working end to end, needing no later story.
+Then `stories/STR-<n>.md`: thin end-to-end slices of one screen, flow or data change.
 
-`Needs` lists only earlier stories that supply data, contracts or behaviour. `Files:` lists every expected path, shared ones included (layouts, routing, schema, sample data).
+`Needs` lists only earlier stories whose code it calls or tables it reads, never journey order; seed the rest as sample data. `Files:` lists every expected path, shared ones included (layouts, routing, schema, sample data).
 
 ## Hand back
 
