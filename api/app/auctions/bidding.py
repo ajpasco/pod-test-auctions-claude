@@ -1,7 +1,7 @@
 """Accepting a maximum bid."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -23,8 +23,10 @@ from app.auctions.errors import (
 )
 from app.auctions.price import Maximum, lowest_next, standing
 from app.db.models import Auction, AuctionBidder, Bid, BidSeal, Listing, User
+from app.jobs import Job
 from app.log import entries, seals
 from app.log.fingerprints import receipt_code
+from app.notify import queue
 from app.settings import get_settings
 
 HIGHEST_CENTS = 1_000_000_00
@@ -46,6 +48,8 @@ class Receipt:
     is_leading: bool
     ends_at: datetime
     extended: bool
+    # The email to the bidder this bid passed, to start after the commit (STR-41).
+    outbid: Job | None = field(default=None, compare=False)
 
 
 async def place(
@@ -94,6 +98,7 @@ async def place(
 
     if number is None:
         number = await _add_bidder(db, auction_id, user_id)
+    passed = standing(maximums, starting_price).leader if maximums else None
     maximums.append(Maximum(number, maximum_cents))
     result = standing(maximums, starting_price)
     auction.current_price_cents = result.price_cents
@@ -125,14 +130,32 @@ async def place(
     await db.flush()
     encrypted = seals.encrypt_salt(salt, get_settings().seal_key)
     db.add(BidSeal(bid_id=bid.id, encrypted_salt=encrypted))
+    outbid = None
     if result.leader == number:
+        if passed is not None and passed != number:
+            outbid = await _outbid(db, auction, passed)
         auction.leading_bid_id = bid.id
     await db.flush()
     extended = await extension.extend(db, auction, now)
     # PostgreSQL sends it when the transaction commits, and never if it does not.
     notice = json.dumps({"auction_id": auction_id})
     await db.execute(select(func.pg_notify(CHANNEL, notice)))
-    return _receipt(bid, maximums, starting_price, auction.ends_at, extended)
+    receipt = _receipt(bid, maximums, starting_price, auction.ends_at, extended)
+    return replace(receipt, outbid=outbid)
+
+
+async def _outbid(db: AsyncSession, auction: Auction, passed: int) -> Job | None:
+    """Asks for the outbid email to the bidder who led until now. Its subject is the bid that led,
+    so each time they are passed is one email. A bid outbid at once gets none: its receipt says so."""
+    user_id = await db.scalar(
+        select(AuctionBidder.user_id).where(
+            AuctionBidder.auction_id == auction.id,
+            AuctionBidder.bidder_number == passed,
+        )
+    )
+    if user_id is None or auction.leading_bid_id is None:
+        return None
+    return await queue.add(db, "outbid", auction.leading_bid_id, user_id=user_id)
 
 
 async def _locked(db: AsyncSession, auction_id: int) -> tuple[Auction, int]:
@@ -200,12 +223,10 @@ def _check_maximum(
     if lowest > HIGHEST_CENTS:
         raise LimitReached
     if not lowest <= maximum_cents <= HIGHEST_CENTS:
-        raise MaximumOutOfRange(
-            f"Enter {_dollars(lowest)} to {_dollars(HIGHEST_CENTS)}."
-        )
+        raise MaximumOutOfRange(f"Enter {dollars(lowest)} to {dollars(HIGHEST_CENTS)}.")
 
 
-def _dollars(cents: int) -> str:
+def dollars(cents: int) -> str:
     """$1,234.50, and $129,500 when there are no cents (REQ-13 AC1)."""
     return f"${cents // 100:,}" + (f".{cents % 100:02}" if cents % 100 else "")
 
