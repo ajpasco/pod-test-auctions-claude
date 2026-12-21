@@ -112,3 +112,26 @@ def test_the_rule_gives_one_increment_whatever_the_runner_up_bid() -> None:
         assert (
             raise_may_add([Maximum(1, rival), Maximum(2, 650_00)], 100_00, 2) == 10_00
         )
+
+
+@pytest.mark.parametrize("rival_maximum", [100_00, 101_00, 104_99])
+async def test_whether_the_warning_shows_does_not_change_with_the_runner_ups_maximum(
+    client: AsyncClient, db: AsyncSession, auction: Auction, rival_maximum: int
+) -> None:
+    # The leader's $105 is the price against each rival, even exactly $100, where a raise would
+    # leave the price at $105. Warning only above $100 would give that $100 away (BUG-133 review).
+    await bid(db, auction, await add_user(db, "Rival Person"), rival_maximum)
+    leader = await add_user(db, "Lea Der")
+    await bid(db, auction, leader, 105_00)
+    lot = await read(client, await sign_in(db, leader))
+    assert lot["price_cents"] == 105_00
+    assert lot["viewer"]["standing"] == "leading"
+    assert lot["viewer"]["raise_may_add_cents"] == 5_00
+
+
+def test_the_rule_warns_every_leader_at_their_own_maximum() -> None:
+    for rival in (100_00, 101_00, 104_99):
+        assert raise_may_add([Maximum(1, rival), Maximum(2, 105_00)], 80_00, 2) == 5_00
+    # Above their own maximum's price, or the only bidder: no warning.
+    assert raise_may_add([Maximum(1, 100_00), Maximum(2, 106_00)], 80_00, 2) is None
+    assert raise_may_add([Maximum(2, 105_00)], 80_00, 2) is None
