@@ -478,11 +478,11 @@ async def test_the_listing_row_is_the_one_changed(
 ) -> None:
     """An edit changes the listing in place: same lot number, same auction, no new log entry."""
     editor = await listed(client, db)
-    auction = await auction_of(db, editor)
+    auction_id = (await auction_of(db, editor)).id
     entries = await db.scalar(
         select(func.count())
         .select_from(LogEntry)
-        .where(LogEntry.auction_id == auction.id)
+        .where(LogEntry.auction_id == auction_id)
     )
     await editor.saved(location="Saint Paul, MN")
     await db.rollback()
@@ -490,7 +490,7 @@ async def test_the_listing_row_is_the_one_changed(
         await db.scalar(
             select(func.count())
             .select_from(LogEntry)
-            .where(LogEntry.auction_id == auction.id)
+            .where(LogEntry.auction_id == auction_id)
         )
         == entries
     )
