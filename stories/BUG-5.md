@@ -14,3 +14,5 @@ Found by: .pod/reports/product-design-check-20261219T163446Z.md and .pod/reports
 - `s-errors`: Add photos becomes a small button and the Start choice is missing.
 - `s-list`: only one title is underlined as a link.
 - `a-accounts`: emails use the typeface kept for receipt codes.
+
+Batch 5 (STR-18, STR-19) built and tested the category row, the price fields and "Search closed" (.pod/reports/bidding-batch-review-20261221T023852Z.md). The rest is still open.

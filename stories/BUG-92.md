@@ -12,3 +12,5 @@ Found by: .pod/reports/STR-16-review-20261220T191233Z.md, findings 3 to 7; .pod/
 - The start time is split at its comma outside `web/lib/format.ts` (`web/components/lot-dialog/lot-dialog.tsx:94`), which rule 12 of `rules/nextjs.md` does not allow. The text shown is right.
 
 Fix: accept only plain lot numbers, read the bidder and the auction in one snapshot before STR-25 shows the standing, and move the split into `format.ts`.
+
+Batch 5 (STR-25) built the one-snapshot read of the bidder and the auction, and an ended lot now shows "This auction has ended." with no form (.pod/reports/bidding-batch-review-20261221T023852Z.md). Still open: plain lot numbers only, and the start time's split in `format.ts`.
