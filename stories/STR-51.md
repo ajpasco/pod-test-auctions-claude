@@ -23,5 +23,7 @@ Undoing a deletion.
 | Their old lot, rating and admin entry | works | "Deleted user" on the lot and the admin entry; the rating names no one |
 | An email still waiting to be sent to them | edge | Never sent |
 | Another account calls the API for them | fails properly | Refused |
+| Two deleted accounts bid on one lot, then a visitor opens it | edge | The lot opens (BUG-104) |
 ## Notes
 Needs STR-9, STR-23, STR-33, STR-43 and STR-46.
+BUG-104 is fixed before this story: a visitor's lot lookup must not match the empty bidder links that deleted accounts leave.

@@ -165,6 +165,24 @@ Asked "does this look right, and are you ready for the next step?", after seeing
 
 > Yes, that looks right. Go ahead with the fix.
 
+2026-12-21, at the batch 5 stop. The second batch review found that public rating counts can still pair a buyer with a seller's sold lot: each sale adds one rating to each side within days, and profiles are numbered in order. Asked whether a profile should show only the ratings an account received as a seller:
+
+> Option 1: show only the ratings an account received as a seller. Record it in the PRD before STR-47, as you propose.
+
+REQ-9 AC2, REQ-15 AC1 and the privacy table now say so.
+
+Asked whether to allow an exception to rule 5 of `rules/fastapi.md`, which keeps auction writes in five functions, for sample ratings (BUG-101) and the search load test's auctions (BUG-107):
+
+> No exception, as you recommend.
+
+The load test will create its auctions through `scheduling.schedule`, and sample ratings wait for STR-32 and STR-43 to add sold lots and orders.
+
+Asked whether the bid log should keep showing four entries a page, as the mockup does:
+
+> Keep four for now, as you recommend.
+
+REQ-10 AC14 now says so.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -387,7 +405,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 
 - AC1: After payment, buyer and seller each rate the other once: 1 to 5 stars (required, "Choose 1 to 5 stars.") and an optional comment of up to 500 characters ("Keep the comment to 500 characters.").
-- AC2: A profile shows the average rating, the number of ratings and the latest 20 comments. Each comment shows its stars and month, never its writer or its lot. With none, it says "No ratings yet."
+- AC2: A profile shows the average rating, the number of ratings and the latest 20 comments, counting only the ratings the account received as a seller. Each comment shows its stars and month, never its writer or its lot. With none, it says "No ratings yet."
 - AC3: Users cannot edit or delete ratings. The form says so. An admin can remove an abusive one, giving a reason. It leaves the average, and the removal is logged.
 
 ### REQ-10 · Public bid log and verification (JRN-6)
@@ -405,6 +423,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC11: When any check fails, the page shows "Check failed", says that the log and the recorded result disagree, marks the failed check and entry, and keeps the log open to read and save.
 - AC12: Worked example: the Technics SL-1200 MK2 sale has nine bids, all matching. The winning maximum is $790, the runner-up offered $770 and the $10 increment gives a $780 price.
 - AC13: A cancelled auction's log ends with its cancelled entry, and its maximums stay sealed.
+- AC14: A bid log, live or closed, shows four entries a page, newest first, and **Show earlier bids** loads four more. **Save log** gives the whole log at once.
 
 ### REQ-11 · Admin (JRN-7, JRN-11)
 
@@ -440,7 +459,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 ### REQ-15 · Profile and account deletion (JRN-12)
 
-- AC1: A profile is public and shows the display name, ratings (REQ-9 AC2), listings and the number of orders left unpaid.
+- AC1: A profile is public and shows the display name, the ratings the account received as a seller (REQ-9 AC2), listings and the number of orders left unpaid.
 - AC2: A user can delete their account after typing their password ("That password isn't right." when wrong). Email, display name and password are erased, and they are signed out everywhere.
 - AC3: After deletion, the user's log entries stay, with nothing linking the pseudonym to them. Their closed listings show "Deleted user", and so do admin log entries about them (REQ-11 AC3). The ratings they wrote name no one, like every comment (REQ-9 AC2).
 - AC4: Deletion is refused, with the reason, while the user has a live bid, a listing with bids that has not closed, or an order awaiting payment. Their listings without bids are cancelled.
@@ -497,7 +516,7 @@ Each test's script and results are published, failures included. None may fail a
 | Data | Who can see it |
 | --- | --- |
 | Email | The user and admins |
-| Display name, listings, ratings and count of unpaid orders | Everyone |
+| Display name, listings, ratings received as a seller and count of unpaid orders | Everyone |
 | Bids | Everyone, but only as Bidder 1, Bidder 2 and so on in each auction's log |
 | Maximum bids | Only the bidder until the close, then everyone under the bidder's pseudonym |
 | Orders | The buyer and the seller |
