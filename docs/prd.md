@@ -199,6 +199,12 @@ Asked "does this look right, and are you ready for the next step?", after seeing
 
 > Yes, that looks right. Go ahead.
 
+2026-12-21, at the batch 6 stop. The batch review and batch QA found that the review step's warning to a leader whose maximum holds the price down gives the exact rise. From it, the leader can work out the runner-up's sealed maximum: QA's "as much as $5" revealed a $645 maximum. Asked whether the warning should instead show a cap of one increment at the current price, fixed in this batch before the merge to `main`:
+
+> Fix critical and high; the rest go on the bug list. So yes: show a cap of one bid step above the current price, fixed in this batch before the merge to main.
+
+The "Leader's raise" assumption and STR-26 now say so. BUG-133 makes the change.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -549,7 +555,7 @@ Each test's script and results are published, failures included. None may fail a
 
 **For the founder to confirm** (each is built as recommended unless you say otherwise)
 
-- Leader's raise: REQ-3's price rule and "the leader can raise their maximum without raising the price" clash in one case. If the leader's old maximum was holding the price below a full increment, raising it lets the price move up to that full increment. Example: maximums of $104 and $103 give a price of $104; raising $104 to $200 makes it $108. Recommended, because the result can then be recomputed from the maximums alone. The review step warns a leader in this position.
+- Leader's raise: REQ-3's price rule and "the leader can raise their maximum without raising the price" clash in one case. If the leader's old maximum was holding the price below a full increment, raising it lets the price move up to that full increment. Example: maximums of $104 and $103 give a price of $104; raising $104 to $200 makes it $108. Recommended, because the result can then be recomputed from the maximums alone. The review step warns a leader in this position. The warning names a cap that does not depend on any rival: one increment at the current price ("may move the price up by as much as $5" at $104), never the exact rise, which would reveal the runner-up's maximum.
 - Maximums accept cents, because the $0.50 increment needs them. `idea/mockup-spec.md` says whole dollars.
 - The first bid can equal the starting price.
 - Once a listing is Live, its starting price, start time and length are locked even before the first bid, because the public log's first entry records them. To change them, cancel and list again.

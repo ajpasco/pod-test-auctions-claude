@@ -20,9 +20,10 @@ Suspending an account (STR-49). Tests set the state directly.
 | The API takes the bid but its answer is lost, then **Confirm bid** again | edge | One bid, and its receipt appears |
 | No answer for 10 seconds | fails properly | The shared message, the amount kept, and no receipt |
 | 21st bid in a minute | fails properly | The message; it works a minute later |
-| Leader at $104 with a rival at $103 raises to $200 | edge | The warning says the price may rise by as much as $4; it becomes $108 |
+| Leader at $104 with a rival at $103 raises to $200 | edge | The warning says the price may rise by as much as $5, one increment at $104, and never $4; it becomes $108 |
 | Leader whose maximum is not holding the price | edge | No warning |
 | Suspended account opens a live lot | fails properly | The notice, with no form |
 ## Notes
 Needs STR-25.
 The form keeps one client token from review until a receipt or a refusal.
+The warning's amount is one increment at the current price, never the exact rise, which would reveal the runner-up's maximum (founder, 2026-12-21; BUG-133).
