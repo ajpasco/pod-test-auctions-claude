@@ -1320,7 +1320,7 @@ export type ProfileOut = {
     /**
      * Unpaid Order Count
      */
-    unpaid_order_count: number;
+    unpaid_order_count?: number | null;
     /**
      * Comments
      */

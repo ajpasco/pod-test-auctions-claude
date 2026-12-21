@@ -30,6 +30,9 @@ class ProfileOut(BaseModel):
     # Null with no ratings.
     average_stars: float | None
     rating_count: int
-    unpaid_order_count: int
+    # Only for an admin: anyone else gets no such field, not a zero (REQ-8 AC4).
+    unpaid_order_count: int | None = Field(
+        default=None, exclude_if=lambda count: count is None
+    )
     comments: list[CommentOut]
     listings: list[ProfileListingOut]
