@@ -595,6 +595,10 @@ export type FeaturedOut = {
      * Lots
      */
     lots: Array<LotCardOut>;
+    /**
+     * Now
+     */
+    now: string;
 };
 
 /**
