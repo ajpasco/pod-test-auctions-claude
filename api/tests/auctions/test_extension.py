@@ -66,7 +66,7 @@ def test_exactly_two_minutes_left_never_moves_the_end_earlier() -> None:
     assert moved is None or moved >= end
 
 
-def test_two_minutes_and_one_second_left_changes_nothing() -> None:
+def test_the_rule_leaves_the_end_alone_with_two_minutes_and_one_second_left() -> None:
     end = datetime.fromisoformat("2026-12-21T19:17:00+00:00")
     assert extension.new_end(end - TWO_MINUTES - timedelta(seconds=1), end) is None
 
@@ -143,7 +143,9 @@ async def test_three_late_bids_extend_three_times_each_from_its_own_bid(
         {"bid": bid.sequence, "ends": in_ms(bid.accepted_at + TWO_MINUTES)}
         for bid in accepted
     ]
-    assert (await auction_row(db, lot)).ends_at == accepted[-1].accepted_at + TWO_MINUTES
+    assert (await auction_row(db, lot)).ends_at == accepted[
+        -1
+    ].accepted_at + TWO_MINUTES
     assert_unbroken(log)
 
 
