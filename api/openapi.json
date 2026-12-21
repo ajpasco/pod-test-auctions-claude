@@ -1750,6 +1750,7 @@
           "listings"
         ],
         "summary": "Read Listing",
+        "description": "The listing as its seller edits it.",
         "operationId": "read_listing",
         "parameters": [
           {
@@ -1800,6 +1801,7 @@
           "listings"
         ],
         "summary": "Save Listing",
+        "description": "Saves an edit, until the first bid. Once the listing is Live, its starting price, start and\nlength must be sent as they are.",
         "operationId": "save_listing",
         "parameters": [
           {

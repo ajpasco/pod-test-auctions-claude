@@ -324,11 +324,16 @@ export const removePhoto = <ThrowOnError extends boolean = false>(options: Optio
 
 /**
  * Read Listing
+ *
+ * The listing as its seller edits it.
  */
 export const readListing = <ThrowOnError extends boolean = false>(options: Options<ReadListingData, ThrowOnError>): RequestResult<ReadListingResponses, ReadListingErrors, ThrowOnError> => (options.client ?? client).get<ReadListingResponses, ReadListingErrors, ThrowOnError>({ url: '/api/listings/{listing_id}', ...options });
 
 /**
  * Save Listing
+ *
+ * Saves an edit, until the first bid. Once the listing is Live, its starting price, start and
+ * length must be sent as they are.
  */
 export const saveListing = <ThrowOnError extends boolean = false>(options: Options<SaveListingData, ThrowOnError>): RequestResult<SaveListingResponses, SaveListingErrors, ThrowOnError> => (options.client ?? client).put<SaveListingResponses, SaveListingErrors, ThrowOnError>({
     url: '/api/listings/{listing_id}',

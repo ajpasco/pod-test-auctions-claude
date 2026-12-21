@@ -55,6 +55,13 @@
   color: var(--muted);
 }
 
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (max-width: 740px) {
   .row {
     grid-template-columns: 72px minmax(0, 1fr);
