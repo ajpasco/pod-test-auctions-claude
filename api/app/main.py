@@ -13,7 +13,9 @@ from app.admin.errors import AdminError
 from app.auctions.errors import AuctionsError
 from app.db.engine import make_engine, make_sessions
 from app.listings.errors import ListingsError
+from app.live import listener
 from app.live.errors import LiveError
+from app.live.hub import Hub
 from app.log.errors import LogError
 from app.notify.errors import NotifyError
 from app.ops.errors import OpsError
@@ -65,7 +67,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     observability.start_logs()
     engine = make_engine(settings.database_url.get_secret_value())
     app.state.sessions = make_sessions(engine)
+    app.state.live = Hub(app.state.sessions)
+    listening = await listener.start(
+        settings.database_url.get_secret_value(), app.state.live
+    )
     yield
+    await listener.stop(listening)
+    await app.state.live.stop()
     await tasks.app.close_async()
     await engine.dispose()
 
