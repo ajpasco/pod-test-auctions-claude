@@ -44,6 +44,14 @@
   overflow-wrap: anywhere;
 }
 
+.above {
+  padding: var(--inset) 76px 0 var(--inset);
+}
+
+.above + .title {
+  padding-top: 8px;
+}
+
 .content {
   min-height: 0;
   padding: var(--inset);
