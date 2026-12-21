@@ -1,0 +1,54 @@
+'use client'
+
+import { useState } from 'react'
+import { ButtonLink } from '@/components/button/button'
+import { IconButton } from '@/components/button/icon-button'
+import { Countdown } from '@/components/countdown/countdown'
+import type { FeaturedOut } from '@/lib/api/generated/types.gen'
+import { formatPrice } from '@/lib/format'
+import styles from './featured-banner.module.css'
+
+/** The live lots with the most bids, one at a time, with previous and next going round. */
+export function FeaturedBanner({ featured }: { featured: FeaturedOut }) {
+  const [shown, setShown] = useState(0)
+  const { lots } = featured
+  const lot = lots[shown]
+  const move = (by: number) => setShown((at) => (at + by + lots.length) % lots.length)
+  return (
+    <section className={styles.banner} aria-label="Featured auctions">
+      {/* The widths of the right half of the page, and of the whole screen at 670 pixels and below. */}
+      <img
+        className={styles.photo}
+        src={lot.photo.medium_url}
+        srcSet={`${lot.photo.medium_url} 800w, ${lot.photo.large_url} 1600w`}
+        sizes="(max-width: 670px) 100vw, 640px"
+        alt={lot.title}
+      />
+      <div className={styles.copy}>
+        <h2 className={styles.title}>{lot.title}</h2>
+        <dl className={styles.numbers}>
+          <div>
+            <dt>Current bid</dt>
+            <dd>{formatPrice(lot.price_cents)}</dd>
+          </div>
+          <div>
+            <dt>Ends in</dt>
+            <dd>
+              <Countdown endsAt={lot.ends_at} now={Date.parse(featured.now)} onNight />
+            </dd>
+          </div>
+        </dl>
+        {/* Not fetched ahead: the price would be old by the time it is opened. */}
+        <ButtonLink kind="primary" href={`/lots/${lot.lot_number}`} scroll={false} prefetch={false}>
+          View auction
+        </ButtonLink>
+      </div>
+      {lots.length > 1 && (
+        <div className={styles.arrows}>
+          <IconButton icon="left" label="Previous featured auction" onClick={() => move(-1)} />
+          <IconButton icon="right" label="Next featured auction" onClick={() => move(1)} />
+        </div>
+      )}
+    </section>
+  )
+}
