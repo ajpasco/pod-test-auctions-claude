@@ -242,15 +242,17 @@ async def test_a_late_bid_that_extends_sends_no_second_ending_soon_email(
 ) -> None:
     priya, sam = await people("Priya Raman"), await people("Sam Okafor")
     await bid(sessions, priya, lot, 4_800_00)
+    await bid(sessions, sam, lot, 4_500_00)
     await ending_in(db, lot, timedelta(minutes=50))
     await run_tasks(sessions, sweep=True)
-    assert with_subject(postmark, ENDING) == [await email_of(db, priya)]
+    both = sorted([await email_of(db, priya), await email_of(db, sam)])
+    assert with_subject(postmark, ENDING) == both
 
     await ending_in(db, lot, timedelta(seconds=30))
     receipt = await bid(sessions, sam, lot, 6_000_00)
     assert receipt["extended"] is True
     await run_tasks(sessions, sweep=True)
-    assert with_subject(postmark, ENDING) == [await email_of(db, priya)]
+    assert with_subject(postmark, ENDING) == both
 
 
 async def test_no_ending_soon_email_after_the_close(
