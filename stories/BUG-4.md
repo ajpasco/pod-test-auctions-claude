@@ -11,3 +11,5 @@ Found by: .pod/reports/product-design-check-20261219T163446Z.md
 - `b-cancelled`: the code and time swap sides between entries.
 - `b-settings`, `s-sell`: some labels sit 2 to 4 pixels right of the rest.
 - `s-order`, `s-order-wait`: the price rows run into the line above.
+
+Batch 5 built and tested the receipt code's label (STR-25) and the log's sides, code left and time right (STR-28) (.pod/reports/bidding-batch-review-20261221T023852Z.md). The rest is still open.
