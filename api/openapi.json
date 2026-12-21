@@ -4079,11 +4079,17 @@
             },
             "type": "array",
             "title": "Lots"
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Now"
           }
         },
         "type": "object",
         "required": [
-          "lots"
+          "lots",
+          "now"
         ],
         "title": "FeaturedOut",
         "description": "The live lots with the most bids, at most three."
