@@ -35,3 +35,23 @@
   gap: 8px;
   margin-top: 20px;
 }
+
+/* A label on the left and its value on the right, as in the mockup's extended receipt. */
+.pairs > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.pairs dt {
+  color: var(--muted);
+}
+
+.pairs dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
+}

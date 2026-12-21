@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auctions import opening
+from app.auctions import extension, opening
 from app.auctions.clock import db_now, in_ms
 from app.auctions.errors import (
     AuctionEnded,
@@ -81,7 +81,8 @@ async def place(
         )
     ):
         until_then = await highest_maximums(db, auction_id, earlier.sequence)
-        return _receipt(auction, earlier, until_then, starting_price)
+        ends_at, extended = await extension.as_of_bid(db, auction, earlier.sequence)
+        return _receipt(earlier, until_then, starting_price, ends_at, extended)
 
     if auction.status == "scheduled":
         raise BiddingNotOpen
@@ -127,10 +128,11 @@ async def place(
     if result.leader == number:
         auction.leading_bid_id = bid.id
     await db.flush()
+    extended = await extension.extend(db, auction, now)
     # PostgreSQL sends it when the transaction commits, and never if it does not.
     notice = json.dumps({"auction_id": auction_id})
     await db.execute(select(func.pg_notify(CHANNEL, notice)))
-    return _receipt(auction, bid, maximums, starting_price)
+    return _receipt(bid, maximums, starting_price, auction.ends_at, extended)
 
 
 async def _locked(db: AsyncSession, auction_id: int) -> tuple[Auction, int]:
@@ -222,9 +224,13 @@ async def _add_bidder(db: AsyncSession, auction_id: int, user_id: int) -> int:
 
 
 def _receipt(
-    auction: Auction, bid: Bid, maximums: list[Maximum], starting_price_cents: int
+    bid: Bid,
+    maximums: list[Maximum],
+    starting_price_cents: int,
+    ends_at: datetime,
+    extended: bool,
 ) -> Receipt:
-    """`maximums` are those up to and including the bid."""
+    """`maximums` are those up to and including the bid; `ends_at` is the end just after it."""
     result = standing(maximums, starting_price_cents)
     return Receipt(
         bid_number=bid.sequence,
@@ -233,7 +239,6 @@ def _receipt(
         price_cents=result.price_cents,
         bid_count=bid.sequence,
         is_leading=result.leader == bid.bidder_number,
-        ends_at=auction.ends_at,
-        # STR-27 moves the end for a late bid.
-        extended=False,
+        ends_at=ends_at,
+        extended=extended,
     )
