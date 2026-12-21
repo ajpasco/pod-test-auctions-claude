@@ -183,6 +183,12 @@ Asked whether the bid log should keep showing four entries a page, as the mockup
 
 REQ-10 AC14 now says so.
 
+Asked whether sellers should still rate buyers, now that a profile shows only the ratings received as a seller and a seller's rating of a buyer would show nowhere:
+
+> Yes, as you recommend: sellers stop rating buyers, only buyers rate sellers. Make the change in this batch, before STR-47.
+
+The users table, JRN-5, REQ-9 AC1, the mockup's paid order for the seller and STR-47 now say so.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -196,7 +202,7 @@ One account can both bid and sell.
 | User | Wants | Can |
 | --- | --- | --- |
 | Bidder | To win items at a fair price and always know where they stand | Search, watch, bid, pay, rate the seller, verify auctions |
-| Seller | To sell to the highest real bidder, without losing to timing tricks | List items, edit or cancel before the first bid, follow bids, rate the buyer |
+| Seller | To sell to the highest real bidder, without losing to timing tricks | List items, edit or cancel before the first bid, follow bids |
 | Admin | To keep the marketplace clean and invite-only | Invite users, remove listings, remove abusive ratings, suspend and restore accounts. Cannot change any bid. Every admin action is logged. |
 | Visitor or auditor (signed out) | To browse, or to check an auction | Browse, search, read public bid logs and profiles, run the verifier. Cannot bid or sell. |
 
@@ -234,7 +240,7 @@ One account can both bid and sell.
 
 1. The auction closes. The winner and the seller get an email.
 2. The winner opens the order from the email or My bids, and pays within 48 hours on the payment provider's page, in test mode.
-3. The order shows as Paid, and buyer and seller rate each other.
+3. The order shows as Paid, and the buyer rates the seller.
 4. If 48 hours pass without payment, the order shows as Unpaid and the seller gets an email.
 
 **JRN-6 · Verify a bid or an auction**
@@ -404,7 +410,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 
-- AC1: After payment, buyer and seller each rate the other once: 1 to 5 stars (required, "Choose 1 to 5 stars.") and an optional comment of up to 500 characters ("Keep the comment to 500 characters.").
+- AC1: After payment, the buyer rates the seller once: 1 to 5 stars (required, "Choose 1 to 5 stars.") and an optional comment of up to 500 characters ("Keep the comment to 500 characters.").
 - AC2: A profile shows the average rating, the number of ratings and the latest 20 comments, counting only the ratings the account received as a seller. Each comment shows its stars and month, never its writer or its lot. With none, it says "No ratings yet."
 - AC3: Users cannot edit or delete ratings. The form says so. An admin can remove an abusive one, giving a reason. It leaves the average, and the removal is logged.
 
