@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { headers } from 'next/headers'
 import { ButtonLink } from '@/components/button/button'
+import { SearchBox } from '@/components/search-box/search-box'
 import { SiteMenu } from '@/components/site-menu/site-menu'
 import { getSession } from '@/lib/api/session'
 import { env } from '@/lib/env'
@@ -10,7 +11,10 @@ import { menu } from '@/lib/features/menu'
 import { NavLinks } from './nav-links'
 import styles from './site-header.module.css'
 
-/** The top of every page: the Lotline name, the features that are ready and who is signed in. */
+/**
+ * The top of every page: the Lotline name, the features that are ready, the search and who is signed
+ * in.
+ */
 export async function SiteHeader({ features = allFeatures }: { features?: readonly Feature[] }) {
   const cookie = (await headers()).get('cookie') ?? ''
   const session = await getSession(env().API_INTERNAL_URL, cookie)
@@ -30,6 +34,7 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
           <NavLinks items={main} />
         </nav>
       )}
+      <SearchBox />
       <div className={styles.end}>
         {all.length > 0 && (
           <div className={styles.menu}>

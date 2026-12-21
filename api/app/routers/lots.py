@@ -6,7 +6,6 @@ from fastapi import APIRouter, Query
 
 from app.dependencies import DbSession, Viewer
 from app.listings import browse, lot_view
-from app.ops.errors import NotAvailable
 from app.schemas.fields import Id
 from app.schemas.lots import LotOut, LotsOut, LotsQueryIn
 
@@ -17,10 +16,7 @@ public = APIRouter(prefix="/api/lots", tags=["lots"])
 async def read_lots(
     db: DbSession, viewer: Viewer, query: Annotated[LotsQueryIn, Query()]
 ) -> LotsOut:
-    # STR-19 brings search.
-    if query.search:
-        raise NotAvailable
-    view = browse.View(**query.model_dump(exclude={"search"}))
+    view = browse.View(**query.model_dump())
     return LotsOut.model_validate(await browse.catalog(db, view), from_attributes=True)
 
 

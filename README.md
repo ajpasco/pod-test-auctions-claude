@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
 
 It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
 
-So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, describing an item with photos, previewing and publishing it, opening its auction on time, browsing live auctions, opening a lot, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, describing an item with photos, previewing and publishing it, opening its auction on time, browsing and searching auctions, opening a lot, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
 
 | Folder | What it holds |
 | --- | --- |
@@ -46,7 +46,9 @@ To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each 
 
 To see what an account has published, choose **My listings** in the profile menu. Theo has 11 sample lots, live and scheduled. Priya has none, so the page offers **Sell an item**. Each title opens its lot. Sold, unsold and cancelled lots come with later stories.
 
-The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day later. The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. It shows 24 to a page, so publish 13 more to see a second page. Above the lots, choose **Cameras** and enter $2,600 as the highest price to leave only the Hasselblad, or choose **Scheduled** under **Show** to see lot 1312 with its start. The page's address keeps the filters. The sample data has no closed lots until STR-32. To see all 12 again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
+The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day later. The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. It shows 24 to a page, so publish 13 more to see a second page. Above the lots, choose **Cameras** and enter $2,600 as the highest price to leave only the Hasselblad, or choose **Scheduled** under **Show** to see lot 1312 with its start. The page's address keeps the filters.
+
+To search, type in the header's box and press Enter: try `hasselblad`, `chrome` (from the Leica's description), `cameras`, `Portland` or the lot number `1308`. Below 741 pixels the box is behind the search icon. A search looks in title, description, category, lot number and location, keeps to the view under **Show** and combines with the filters, and the address keeps it as `q`. `chrome espresso machine` matches nothing and shows **Clear filters**, which clears the search too. The sample data has no closed lots until STR-32. To see all 12 again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
 
 To open a lot, choose its card on the start page, or go to its own address, such as <http://localhost:3000/lots/1308>. Below the price it says what you can do: a visitor is asked to sign in, Theo cannot bid on their own lots, Priya sees the bid form, and an account that has not confirmed its email can ask for a new link. <http://localhost:3000/lots/1312> is the scheduled lot.
 
@@ -77,6 +79,18 @@ Production needs every one of these and does not start without them. [docs/deplo
 `APP_HOST`, `API_HOST`, `API_INTERNAL_URL`, `RELEASE_COMMIT`, `DATABASE_URL`, `SEAL_KEY`, `CSRF_SECRET`, `MAIL_FROM`, `SUPPORT_EMAIL`, `ADMIN_EMAIL`, `POSTMARK_API_TOKEN`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BUCKET`, `R2_PUBLIC_BASE_URL`, `SENTRY_DSN_API`, `SENTRY_DSN_WEB`, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN`
 
 `APP_ENV` is `local` on a developer's computer and unset in production.
+
+### Search at scale
+
+To check the speed of search with 100,000 listings, add them to a local database. Running it again adds nothing.
+
+```
+export POD_DATABASE=lotline_dev   # the database bin/dev uses
+source checks/env.sh
+(cd api && uv run python -m app.seed --load-test)
+```
+
+They are made-up lots numbered from 1,000,000, by `load-test@example.com`: one in ten scheduled, one in ten closed unsold, the rest live. They use the sample drawings, so run `bin/sample-data` first to see their photos. They have no bids and no log entries, so they are for timing searches and pages, not for bidding. Name a new database in `POD_DATABASE` to be rid of them.
 
 ## Checks
 

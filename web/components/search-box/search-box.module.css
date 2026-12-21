@@ -1,0 +1,55 @@
+/* The box and the icon each push the header's other controls to its end. */
+.box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 220px;
+  margin-left: auto;
+  padding: 0 16px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+}
+
+.box:focus-within {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  border: 0;
+  background: none;
+  outline: 0;
+}
+
+.input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.opener {
+  display: none;
+  margin-left: auto;
+}
+
+/* Below 741 pixels the icon opens the box, on a line of its own under the header's controls. */
+@media (max-width: 740px) {
+  .opener {
+    display: block;
+  }
+
+  .box {
+    display: none;
+  }
+
+  .box[data-open] {
+    display: flex;
+    order: 1;
+    flex-basis: 100%;
+    width: 100%;
+    margin: 4px 0 0;
+  }
+}

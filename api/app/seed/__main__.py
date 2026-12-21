@@ -1,4 +1,5 @@
-"""Creates the first admin: `python -m app.seed --name "<display name>"`. Safe to run twice."""
+"""Creates the first admin: `python -m app.seed --name "<display name>"`. With `--load-test` it
+adds 100,000 listings instead, on a developer's computer only. Safe to run twice."""
 
 import argparse
 import asyncio
@@ -6,6 +7,7 @@ import asyncio
 from app.accounts.errors import NameNotAllowed, NameTaken
 from app.accounts.first_admin import make_first_admin
 from app.db.engine import make_engine, make_sessions
+from app.seed import load_test
 from app.settings import get_settings
 
 
@@ -24,9 +26,19 @@ async def main(name: str) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="python -m app.seed", description=__doc__)
-    parser.add_argument("--name", required=True, help="the admin's display name")
+    choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--name", help="the admin's display name")
+    choice.add_argument(
+        "--load-test",
+        action="store_true",
+        help="add 100,000 listings, to check the speed of search",
+    )
+    arguments = parser.parse_args()
     try:
-        asyncio.run(main(parser.parse_args().name))
+        if arguments.load_test:
+            asyncio.run(load_test.main())
+        else:
+            asyncio.run(main(arguments.name))
     except NameNotAllowed:
         raise SystemExit("Use 2 to 30 letters, numbers or spaces.") from None
     except NameTaken:
