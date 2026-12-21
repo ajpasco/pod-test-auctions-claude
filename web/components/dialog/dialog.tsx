@@ -8,6 +8,8 @@ import { holdFocus } from './hold-focus'
 interface Props {
   /** Its name, shown at the top. A lot's dialog shows its own heading instead. */
   title: string
+  /** Its name for screen readers, when it says more than the title, as the mockup's labels do. */
+  label?: string
   /** Shown just above the title, such as a receipt's standing. */
   above?: ReactNode
   /** Small is at most 472 pixels wide, a lot 970. */
@@ -18,7 +20,7 @@ interface Props {
 }
 
 /** A dialog over the page, open for as long as it is rendered. Focus returns when it goes. */
-export function Dialog({ title, above, size = 'small', onClose, children }: Props) {
+export function Dialog({ title, label, above, size = 'small', onClose, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -45,7 +47,8 @@ export function Dialog({ title, above, size = 'small', onClose, children }: Prop
     <dialog
       ref={dialog}
       className={`${styles.dialog} ${styles[size]}`}
-      aria-labelledby={titleId}
+      aria-labelledby={label ? undefined : titleId}
+      aria-label={label}
       onCancel={cancel}
       onClose={closed}
       onKeyDown={holdFocus}
