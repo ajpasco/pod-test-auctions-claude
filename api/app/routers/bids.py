@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
+from app import tasks
 from app.auctions import bidding
 from app.dependencies import (
     CurrentUser,
@@ -19,6 +20,10 @@ router = APIRouter(
     tags=["bids"],
     dependencies=[Depends(current_user)],
 )
+
+# The bid is saved by then, so a queue slower than this is left to the sweep, which starts the email
+# within a minute.
+QUEUE_SECONDS = 1
 
 
 @router.post(
@@ -38,4 +43,6 @@ async def place_bid(
     )
     # Only a saved bid has a receipt.
     await db.commit()
+    if receipt.outbid:
+        await tasks.start_or_leave(receipt.outbid, QUEUE_SECONDS, wanted=True, wait=0)
     return BidOut.model_validate(receipt, from_attributes=True)
