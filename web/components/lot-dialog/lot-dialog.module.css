@@ -108,6 +108,21 @@
     width: 100%;
     max-height: max(120px, 90dvh - 490px);
   }
+
+  /* The bid form is taller still, so Review bid stays in view too (BUG-1). */
+  .lot:has(form) .photo {
+    max-height: max(80px, 90dvh - 550px);
+  }
+
+  /* Where the bidder stands takes room too: a closer notice and a lower photo (BUG-1). */
+  .side > [role='status'] {
+    margin-block: 12px;
+    padding: 8px 12px;
+  }
+
+  .lot:has(form):has(.side > [role='status']) .photo {
+    max-height: max(48px, 90dvh - 600px);
+  }
 }
 
 .seller {

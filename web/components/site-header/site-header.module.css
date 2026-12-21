@@ -48,7 +48,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
 }
 
 .menu {
@@ -65,8 +64,20 @@
   }
 }
 
+/* The search box may open on a line of its own, so the header grows to hold it. Closed, it keeps its
+   height: 44-pixel controls, the padding and the 1-pixel border. */
+@media (max-width: 740px) {
+  .header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 80px;
+    padding-block: 17.5px;
+  }
+}
+
 @media (max-width: 670px) {
   .header {
-    height: 67px;
+    min-height: 67px;
+    padding-block: 11px;
   }
 }

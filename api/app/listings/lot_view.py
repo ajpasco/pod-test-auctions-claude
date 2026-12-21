@@ -62,17 +62,24 @@ class Lot:
 
 async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
     """The published lot with this number. Raises LotNotFound."""
+    # The viewer's number is read with the auction, in one snapshot. A first bid saved meanwhile is
+    # then either in both, or in neither (BUG-92).
     found = (
         await db.execute(
-            select(Listing, Auction, User)
+            select(Listing, Auction, User, AuctionBidder.bidder_number)
             .join(Auction, Auction.listing_id == Listing.id)
             .join(User, User.id == Listing.seller_id)
+            .outerjoin(
+                AuctionBidder,
+                (AuctionBidder.auction_id == Auction.id)
+                & (AuctionBidder.user_id == (viewer.id if viewer else None)),
+            )
             .where(Listing.lot_number == lot_number, Listing.status == "published")
         )
     ).one_or_none()
     if found is None:
         raise LotNotFound
-    listing, auction, seller = found
+    listing, auction, seller, number = found
     starting_price = listing.starting_price_cents
     if starting_price is None:
         raise ListingHasGaps
@@ -97,25 +104,25 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
         increment_cents=increment(auction.current_price_cents),
         closed_at=auction.closed_at,
         now=await db_now(db),
-        viewer=await _own_view(db, auction, starting_price, seller, viewer)
+        viewer=await _own_view(db, auction, starting_price, seller, viewer, number)
         if viewer
         else None,
     )
 
 
 async def _own_view(
-    db: AsyncSession, auction: Auction, starting_price: int, seller: User, viewer: User
+    db: AsyncSession,
+    auction: Auction,
+    starting_price: int,
+    seller: User,
+    viewer: User,
+    number: int | None,
 ) -> OwnView:
+    """`number` is the viewer's bidder number, read with the auction's row."""
     # Only bids the auction's row counts, so a bid placed meanwhile does not mix two moments.
     maximums = await highest_maximums(db, auction.id, auction.bid_count)
-    number = None
-    if viewer.id != seller.id:
-        number = await db.scalar(
-            select(AuctionBidder.bidder_number).where(
-                AuctionBidder.auction_id == auction.id,
-                AuctionBidder.user_id == viewer.id,
-            )
-        )
+    if viewer.id == seller.id:
+        number = None
     return OwnView(
         is_seller=viewer.id == seller.id,
         standing=_standing(maximums, starting_price, number, auction.status),

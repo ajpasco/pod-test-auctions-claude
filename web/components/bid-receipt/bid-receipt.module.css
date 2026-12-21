@@ -1,0 +1,37 @@
+.quiet {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Side by side while both amounts fit, one above the other when they don't (an amount with cents). */
+.terms > div {
+  flex: 1 0 0;
+  min-width: max-content;
+}
+
+.terms dt {
+  color: var(--muted);
+}
+
+.big {
+  font-size: var(--size-title);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}

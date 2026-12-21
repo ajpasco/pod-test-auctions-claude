@@ -225,9 +225,3 @@ async def test_filters_keep_to_their_page(
     second = await browse(client, category="Cameras", page=2)
     assert (first["total"], first["pages"], second["page"]) == (30, 2, 2)
     assert numbers(first) + numbers(second) == list(range(2001, 2031))
-
-
-async def test_search_is_not_built_yet(client: AsyncClient) -> None:
-    """STR-19 brings it. Until then it is refused, not ignored."""
-    response = await client.get(PATH, params={"search": "Leica", "show": "closed"})
-    assert (response.status_code, response.json()["code"]) == (501, "not_available")

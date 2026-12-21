@@ -1,7 +1,7 @@
 'use client'
 
 import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
-import { BidPanel } from '@/components/bid-panel/bid-panel'
+import { BidPanel, BidStanding } from '@/components/bid-panel/bid-panel'
 import { BidLog } from '@/components/bid-log/bid-log'
 import { BidCount } from '@/components/bid-log/bid-count'
 import { Countdown } from '@/components/countdown/countdown'
@@ -48,6 +48,7 @@ export function LotDialog({ lot, session, closeTo }: Props) {
               </a>
             )}
           </p>
+          <BidStanding lot={lot} />
           <dl className={styles.terms}>
             <div>
               <dt>{priceLabel(lot)}</dt>

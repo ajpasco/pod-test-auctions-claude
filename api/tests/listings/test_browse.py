@@ -230,10 +230,3 @@ async def test_a_lot_says_nothing_private(
         assert datetime.fromisoformat(lot.pop("starts_at")) == auction.starts_at
         assert datetime.fromisoformat(lot.pop("ends_at")) == auction.ends_at
         assert lot == expected
-
-
-async def test_a_view_that_is_not_built_yet_is_refused(client: AsyncClient) -> None:
-    """Rather than answered with live lots, as if they were what was asked for."""
-    for params in ({"search": "Leica"},):
-        response = await client.get(PATH, params=params)
-        assert (response.status_code, response.json()["code"]) == (501, "not_available")
