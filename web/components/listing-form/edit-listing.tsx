@@ -124,6 +124,17 @@ export function EditListing({ listing: first, csrfToken }: Props) {
   }
 
   const isLocked = listing.terms_locked
+  const startTime = (
+    <TextField
+      label="Start time"
+      type="datetime-local"
+      disabled={isLocked}
+      // Without it, the year takes six digits.
+      max="9999-12-31T23:59"
+      {...field('starts_at', typed.time, isLocked ? undefined : 'Within the next 7 days.')}
+      onChange={(event) => edit({ time: event.target.value })}
+    />
+  )
   return (
     <>
       <p className={styles.sub}>
@@ -181,6 +192,8 @@ export function EditListing({ listing: first, csrfToken }: Props) {
               </option>
             ))}
           </SelectField>
+          {/* Locked, it sits in the grid's left column, as the mockup's s-edit draws it. */}
+          {isLocked && startTime}
         </div>
         {!isLocked && (
           <fieldset className={styles.start}>
@@ -204,17 +217,7 @@ export function EditListing({ listing: first, csrfToken }: Props) {
             ))}
           </fieldset>
         )}
-        {(isLocked || typed.start === 'set') && (
-          <TextField
-            label="Start time"
-            type="datetime-local"
-            disabled={isLocked}
-            // Without it, the year takes six digits.
-            max="9999-12-31T23:59"
-            {...field('starts_at', typed.time, isLocked ? undefined : 'Within the next 7 days.')}
-            onChange={(event) => edit({ time: event.target.value })}
-          />
-        )}
+        {!isLocked && typed.start === 'set' && startTime}
         {isLocked && <p className={styles.hint}>{locked}</p>}
         {problem && <Message kind="bad">{problem}</Message>}
         {saved && <Message kind="good">Changes saved.</Message>}
