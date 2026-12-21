@@ -5276,7 +5276,14 @@
             "title": "Rating Count"
           },
           "unpaid_order_count": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Unpaid Order Count"
           },
           "comments": {
@@ -5300,7 +5307,6 @@
           "display_name",
           "average_stars",
           "rating_count",
-          "unpaid_order_count",
           "comments",
           "listings"
         ],
