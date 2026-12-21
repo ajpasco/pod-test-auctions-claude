@@ -124,3 +124,12 @@
     max-height: max(48px, 90dvh - 600px);
   }
 }
+
+.seller {
+  /* Tall enough to press, while the line keeps its height. */
+  display: inline-block;
+  padding-block: 13px;
+  margin-block: -13px;
+  color: var(--text);
+  text-decoration: underline;
+}

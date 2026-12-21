@@ -140,3 +140,11 @@ class TooManyInvites(AccountsError):
     status = 429
     code = "too_many_invites"
     message = "You've sent 20 invites today. Try again tomorrow."
+
+
+class AccountNotFound(AccountsError):
+    """No account has this ID, or it was deleted. It never says which."""
+
+    status = 404
+    code = "account_not_found"
+    message = "There's no such account."

@@ -5,5 +5,5 @@ export const profile: Feature = {
   href: (accountId) => `/profiles/${accountId}`,
   place: 'profile',
   audience: 'signed-in',
-  ready: false,
+  ready: true,
 }
