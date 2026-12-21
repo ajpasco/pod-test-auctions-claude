@@ -3,9 +3,10 @@
 import { Button } from '@/components/button/button'
 import { CopyCode } from '@/components/copy-code/copy-code'
 import { Dialog } from '@/components/dialog/dialog'
+import { Message } from '@/components/message/message'
 import { Tag } from '@/components/tag/tag'
 import type { BidOut } from '@/lib/api/generated/types.gen'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, formatTime } from '@/lib/format'
 import styles from './bid-receipt.module.css'
 
 interface Props {
@@ -16,7 +17,8 @@ interface Props {
   onDone: () => void
 }
 
-/** An accepted bid: its number and code, the bidder's maximum and the public price (REQ-3 AC12). */
+/** An accepted bid: its number and code, the bidder's maximum and the public price (REQ-3 AC12),
+ * and the new end when it came in the last two minutes (REQ-4 AC1). */
 export function BidReceipt({ title, receipt, onDone }: Props) {
   const leading = receipt.is_leading
   return (
@@ -43,6 +45,11 @@ export function BidReceipt({ title, receipt, onDone }: Props) {
           <dd className={styles.big}>{formatPrice(receipt.maximum_cents)}</dd>
         </div>
       </dl>
+      {receipt.extended && (
+        <Message icon="clock">
+          Your bid came in the last two minutes, so the auction now ends at {formatTime(receipt.ends_at)}.
+        </Message>
+      )}
       <CopyCode label="Receipt code" code={receipt.receipt_code} />
       <div className={styles.actions}>
         <Button kind="primary" onClick={onDone}>
