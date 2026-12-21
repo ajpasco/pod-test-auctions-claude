@@ -10,6 +10,14 @@ interface Props {
   session: SessionOut | null
 }
 
+/** Where a bidder stands on a live lot, above its price (REQ-3 AC12). */
+export function BidStanding({ lot }: { lot: LotOut }) {
+  const standing = lot.status === 'live' ? lot.viewer?.standing : null
+  if (standing === 'leading') return <Message kind="good">You&apos;re winning</Message>
+  if (standing === 'outbid') return <Message kind="warning">You&apos;ve been outbid</Message>
+  return null
+}
+
 /** Where a lot's bidding is: what this person can do about it now. */
 export function BidPanel({ lot, session }: Props) {
   if (lot.status === 'scheduled') {

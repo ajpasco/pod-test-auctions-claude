@@ -20,8 +20,15 @@ interface Props {
 export function BidReceipt({ title, receipt, onDone }: Props) {
   const leading = receipt.is_leading
   return (
-    <Dialog title="Bid accepted" onClose={onDone}>
-      <Tag kind={leading ? 'good' : 'warning'}>{leading ? "You're winning" : "You've been outbid"}</Tag>
+    <Dialog
+      title="Bid accepted"
+      above={
+        <Tag kind={leading ? 'good' : 'warning'} icon={leading ? 'check' : 'warn'}>
+          {leading ? "You're winning" : "You've been outbid"}
+        </Tag>
+      }
+      onClose={onDone}
+    >
       <p className={styles.quiet}>
         {title} · Bid {receipt.bid_number}
         {leading ? '' : ". Another bidder's maximum is higher."}

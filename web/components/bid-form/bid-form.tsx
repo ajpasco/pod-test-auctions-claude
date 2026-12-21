@@ -80,27 +80,18 @@ export function BidForm({ lot, viewer, csrfToken }: Props) {
 
   const own =
     isLeading && viewer.maximum_cents !== null ? `Your maximum is ${formatPrice(viewer.maximum_cents)}.` : ''
-  const standing = viewer.standing && (
-    <p className={`${styles.standing} ${styles[viewer.standing]}`} role="status">
-      <Icon name={isLeading ? 'check' : 'warn'} />
-      {isLeading ? "You're winning" : "You've been outbid"}
-    </p>
-  )
   const base = toCents(typed) ?? viewer.suggested_cents
   const canBid = viewer.minimum_cents <= HIGHEST_CENTS
   const errorId = `${id}-error`
   const hintId = `${id}-hint`
   return (
     <>
+      {own && <p className={styles.own}>{own}</p>}
       {canBid ? (
         <form className={styles.form} onSubmit={review} noValidate>
-          {/* Where the bidder stands shares the label's line, so Review bid stays in view on a phone (BUG-1). */}
-          <div className={styles.top}>
-            <label htmlFor={id} className={styles.label}>
-              {isLeading ? 'Raise your maximum' : 'Your maximum'}
-            </label>
-            {standing}
-          </div>
+          <label htmlFor={id} className={styles.label}>
+            {isLeading ? 'Raise your maximum' : 'Your maximum'}
+          </label>
           <div className={styles.money}>
             <IconButton
               icon="minus"
@@ -131,7 +122,7 @@ export function BidForm({ lot, viewer, csrfToken }: Props) {
           )}
           <p id={hintId} className={styles.hint}>
             {isLeading
-              ? `${own} You can raise it, not lower it.`
+              ? 'You can raise it, not lower it.'
               : `Enter ${formatPrice(viewer.suggested_cents)} or more. Only you can see your maximum until the close.`}
           </p>
           <div className={styles.actions}>
@@ -141,15 +132,11 @@ export function BidForm({ lot, viewer, csrfToken }: Props) {
           </div>
         </form>
       ) : (
-        <>
-          {standing}
-          {own && <p className={styles.hint}>{own}</p>}
-          <Message kind="warning">
-            {isLeading && viewer.maximum_cents === HIGHEST_CENTS
-              ? 'Your maximum is already $1,000,000, the highest allowed.'
-              : 'Bidding has reached the $1,000,000 limit, so no higher bid is possible.'}
-          </Message>
-        </>
+        <Message kind="warning">
+          {isLeading && viewer.maximum_cents === HIGHEST_CENTS
+            ? 'Your maximum is already $1,000,000, the highest allowed.'
+            : 'Bidding has reached the $1,000,000 limit, so no higher bid is possible.'}
+        </Message>
       )}
       {step.kind === 'review' && (
         <BidReview
