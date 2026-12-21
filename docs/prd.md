@@ -155,6 +155,16 @@ Asked whether to record three wordings: no bid count on a scheduled lot in My li
 
 REQ-2 AC6, REQ-4 AC3 and REQ-6 AC5 now say so.
 
+2026-12-20, at the batch 5 stop. The batch review found that a rating comment's writer name and month, beside the seller's sold lots, can name a lot's winner, whose maximum the public log reveals after the close. Asked whether profile comments should leave out the writer's name:
+
+> Yes, option 1: leave the writer's name off comments. It is critical, so fix it now, in this batch, before the merge, and record the PRD change.
+
+REQ-9 AC2, REQ-15 AC3, the assumption on rating comments and the mockup's profile now say so. BUG-110 makes the change.
+
+Asked "does this look right, and are you ready for the next step?", after seeing those changes to the PRD, the mockup, STR-46, STR-51 and the new BUG-110:
+
+> Yes, that looks right. Go ahead with the fix.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -377,7 +387,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 
 - AC1: After payment, buyer and seller each rate the other once: 1 to 5 stars (required, "Choose 1 to 5 stars.") and an optional comment of up to 500 characters ("Keep the comment to 500 characters.").
-- AC2: A profile shows the average rating, the number of ratings and the latest 20 comments. With none, it says "No ratings yet."
+- AC2: A profile shows the average rating, the number of ratings and the latest 20 comments. Each comment shows its stars and month, never its writer or its lot. With none, it says "No ratings yet."
 - AC3: Users cannot edit or delete ratings. The form says so. An admin can remove an abusive one, giving a reason. It leaves the average, and the removal is logged.
 
 ### REQ-10 · Public bid log and verification (JRN-6)
@@ -432,7 +442,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 - AC1: A profile is public and shows the display name, ratings (REQ-9 AC2), listings and the number of orders left unpaid.
 - AC2: A user can delete their account after typing their password ("That password isn't right." when wrong). Email, display name and password are erased, and they are signed out everywhere.
-- AC3: After deletion, the user's log entries stay, with nothing linking the pseudonym to them. Their closed listings and the ratings they wrote show "Deleted user", and so do admin log entries about them (REQ-11 AC3).
+- AC3: After deletion, the user's log entries stay, with nothing linking the pseudonym to them. Their closed listings show "Deleted user", and so do admin log entries about them (REQ-11 AC3). The ratings they wrote name no one, like every comment (REQ-9 AC2).
 - AC4: Deletion is refused, with the reason, while the user has a live bid, a listing with bids that has not closed, or an order awaiting payment. Their listings without bids are cancelled.
 
 ### REQ-16 · Production standards (all journeys)
@@ -542,7 +552,7 @@ Each test's script and results are published, failures included. None may fail a
 - Lot photos move with previous and next buttons, and zoom opens an enlarged view.
 - The first admin is set up at deployment. Admins cannot make other admins or suspend themselves.
 - The log's first entry gives the seller a marker for that auction, and the "no bids from the seller" check looks for it on every bid.
-- Rating comments show the writer's display name and the month, but not the lot, so they do not tie a name to a bidder number.
+- Rating comments show the stars and the month, but neither the writer nor the lot. A writer's name beside the seller's sold lots could name a lot's winner (founder, 2026-12-20).
 - A payment made before the 48-hour deadline counts even if the provider reports it later.
 - A cancelled auction never reveals its maximums, because there is no result to check.
 - Lots keep the mockup spec's dialog, and opening a lot's web address shows the same dialog over the catalog.

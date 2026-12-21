@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.accounts.errors import AccountNotFound
 from app.db.models import Auction, Listing, Order, Rating, User
@@ -26,9 +25,9 @@ def own_profile(user: User) -> OwnProfile:
 
 @dataclass(frozen=True)
 class Comment:
-    """A rating's comment, with its month and not its lot, so it ties no name to a bidder number."""
+    """A rating's comment, with its month and not its lot or writer, so it ties no name to a bidder
+    number (REQ-9 AC2)."""
 
-    writer_name: str
     stars: int
     comment: str
     month: str
@@ -82,10 +81,8 @@ async def public_profile(db: AsyncSession, account_id: int) -> Profile:
 
 
 async def _latest_comments(db: AsyncSession, account_id: int) -> list[Comment]:
-    writer = aliased(User)
-    rows = await db.execute(
-        select(Rating, writer.display_name)
-        .join(writer, writer.id == Rating.rater_id)
+    rows = await db.scalars(
+        select(Rating)
         .where(
             Rating.rated_id == account_id,
             Rating.removed_by_id.is_(None),
@@ -97,12 +94,11 @@ async def _latest_comments(db: AsyncSession, account_id: int) -> list[Comment]:
     )
     return [
         Comment(
-            writer_name=name or "Deleted user",
             stars=rating.stars,
             comment=rating.comment or "",
             month=rating.created_at.strftime("%Y-%m"),
         )
-        for rating, name in rows
+        for rating in rows
     ]
 
 

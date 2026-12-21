@@ -374,14 +374,10 @@ export type CheckoutOut = {
 /**
  * CommentOut
  *
- * A rating's comment. It says the month and not the lot, so that it ties no name to a bidder
- * number.
+ * A rating's comment. It says the month and not the lot or its writer, so that it ties no name
+ * to a bidder number (REQ-9 AC2).
  */
 export type CommentOut = {
-    /**
-     * Writer Name
-     */
-    writer_name: string;
     /**
      * Stars
      */

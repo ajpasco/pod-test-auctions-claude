@@ -6,7 +6,7 @@ Files: api/app/routers/account.py, api/app/accounts/deletion.py, api/app/listing
 ## What
 - In [Settings](../docs/mockup.html#b-settings), **Delete account** opens a [dialog](../docs/mockup.html#b-delete) that says what is erased and asks for the password.
 - The email, display name and password are erased, and the person is signed out everywhere. Their listings without bids are cancelled.
-- Their log entries stay, with nothing linking the bidder number to them. Closed listings, ratings they wrote and admin entries about them show "Deleted user".
+- Their log entries stay, with nothing linking the bidder number to them. Closed listings and admin entries about them show "Deleted user". Ratings they wrote name no one, like every comment (REQ-9 AC2, BUG-110).
 - [It is refused, with the reason](../docs/mockup.html#b-delete-blocked), while they have a live bid, an open listing with bids, or an order awaiting payment as buyer or seller.
 ## Out of scope
 Undoing a deletion.
@@ -20,7 +20,7 @@ Undoing a deletion.
 | A bid on their listing arrives at the same moment | edge | Either the deletion is refused or the bid is |
 | Verify an auction they won | edge | Every check still passes |
 | Search every table and the saved logs for their email and name | edge | Neither is found, and `auction_bidders` has no link |
-| Their old lot, rating and admin entry | works | "Deleted user" in each |
+| Their old lot, rating and admin entry | works | "Deleted user" on the lot and the admin entry; the rating names no one |
 | An email still waiting to be sent to them | edge | Never sent |
 | Another account calls the API for them | fails properly | Refused |
 ## Notes

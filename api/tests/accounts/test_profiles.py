@@ -177,10 +177,10 @@ async def test_a_visitor_reads_the_sample_sellers_profile(
     )
     assert answer["unpaid_order_count"] == 0
     assert answer["comments"]
-    assert {each["writer_name"] for each in answer["comments"]} <= {
-        "Maximiliana Featherstonehaugh",
-        "Priya Raman",
-    }
+    # A comment names no writer (REQ-9 AC2, BUG-110).
+    assert all(
+        set(each) == {"stars", "comment", "month"} for each in answer["comments"]
+    )
     assert [each["status"] for each in answer["listings"]] == ["live", "sold", "sold"]
     assert answer["listings"][0]["lot_number"] == await lot_number(db, live)
     # The sample buyers are rated back.
@@ -224,7 +224,6 @@ async def test_the_average_counts_every_rating_and_the_latest_20_comments_show(
     latest = with_comments[::-1][:20]
     assert answer["comments"] == [
         {
-            "writer_name": "Priya Raman",
             "stars": stars[day],
             "comment": f"Comment {day}",
             "month": (START + timedelta(days=day)).strftime("%Y-%m"),
@@ -264,11 +263,14 @@ async def test_a_removed_rating_is_not_shown_counted_or_averaged(
     assert [each["comment"] for each in answer["comments"]] == ["Packed beautifully."]
 
 
-async def test_a_deleted_writer_shows_as_deleted_user(
+async def test_a_comment_names_no_writer_even_a_deleted_one(
     client: AsyncClient, db: AsyncSession
 ) -> None:
+    """REQ-9 AC2 (BUG-110): a comment's writer could be told apart as a lot's winner."""
     theo = await add_user(db, "Theo Lindqvist")
+    priya = await add_user(db, "Priya Raman")
     gone = await add_user(db, "Gone Person")
+    await rate(db, priya, theo, 5, "Packed beautifully.", START + timedelta(days=40))
     await rate(db, gone, theo, 4, "Slow to reply, but the lens was perfect.", START)
     gone.email = None
     gone.display_name = None
@@ -276,16 +278,20 @@ async def test_a_deleted_writer_shows_as_deleted_user(
     gone.deleted_at = START
     await db.commit()
 
-    answer = await profile(client, theo)
+    response = await client.get(f"/api/profiles/{theo.id}")
+    answer = response.json()
 
     assert answer["comments"] == [
+        {"stars": 5, "comment": "Packed beautifully.", "month": "2026-11"},
         {
-            "writer_name": "Deleted user",
             "stars": 4,
             "comment": "Slow to reply, but the lens was perfect.",
             "month": "2026-10",
-        }
+        },
     ]
+    text = response.text
+    for told in ("Priya Raman", "Gone Person", "Deleted user", "writer", "rater"):
+        assert told not in text
 
 
 async def test_drafts_and_bids_are_left_out_and_there_is_no_email(

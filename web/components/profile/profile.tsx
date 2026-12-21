@@ -44,7 +44,6 @@ export function Profile({ profile }: { profile: ProfileOut }) {
             {profile.comments.map((comment, place) => (
               <li key={place} className={styles.comment}>
                 <div>
-                  <b>{comment.writer_name}</b>
                   <p>{comment.comment}</p>
                 </div>
                 <span className={styles.rate}>
