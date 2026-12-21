@@ -6,9 +6,15 @@ import styles from './profile.module.css'
 
 const count = (number: number, one: string, many: string) => `${number} ${number === 1 ? one : many}`
 
-/** What everyone can see of an account: ratings, unpaid orders, comments and listings. */
+/**
+ * What everyone can see of an account: ratings, comments and listings. The API sends the unpaid
+ * count to an admin only (REQ-8 AC4).
+ */
 export function Profile({ profile }: { profile: ProfileOut }) {
-  const unpaid = count(profile.unpaid_order_count, 'unpaid order', 'unpaid orders')
+  const unpaid =
+    profile.unpaid_order_count == null
+      ? null
+      : count(profile.unpaid_order_count, 'unpaid order', 'unpaid orders')
   const initials = profile.display_name
     .split(' ')
     .slice(0, 2)
@@ -25,14 +31,15 @@ export function Profile({ profile }: { profile: ProfileOut }) {
           {profile.average_stars === null ? (
             <>
               <p className={styles.rate}>No ratings yet.</p>
-              <p className={styles.rate}>{unpaid}</p>
+              {unpaid && <p className={styles.rate}>{unpaid}</p>}
             </>
           ) : (
             <p className={styles.rate}>
               <Icon name="star" />
               <span className={styles.spoken}>Average rating </span>
               {formatStars(profile.average_stars)} ·{' '}
-              {count(profile.rating_count, 'rating', 'ratings')} · {unpaid}
+              {count(profile.rating_count, 'rating', 'ratings')}
+              {unpaid && ` · ${unpaid}`}
             </p>
           )}
         </div>

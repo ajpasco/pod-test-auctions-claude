@@ -14,7 +14,7 @@ from app.auctions import bidding
 from app.db.models import Auction, Listing, ListingPhoto, Order, Rating, User
 from app.seed import accounts, ratings
 from app.settings import get_settings
-from tests.support.accounts import add_user
+from tests.support.accounts import add_user, sign_in
 
 pytestmark = pytest.mark.anyio
 
@@ -120,8 +120,10 @@ async def rate(
     return rating
 
 
-async def profile(client: AsyncClient, user: User) -> dict[str, Any]:
-    response = await client.get(f"/api/profiles/{user.id}")
+async def profile(
+    client: AsyncClient, user: User, headers: dict[str, str] | None = None
+) -> dict[str, Any]:
+    response = await client.get(f"/api/profiles/{user.id}", headers=headers)
     assert response.status_code == 200, response.text
     answer: dict[str, Any] = response.json()
     return answer
@@ -175,7 +177,8 @@ async def test_a_visitor_reads_the_sample_sellers_profile(
     assert answer["average_stars"] == pytest.approx(
         sum(each.stars for each in given) / 2
     )
-    assert answer["unpaid_order_count"] == 0
+    # Only an admin sees it (REQ-8 AC4, BUG-112).
+    assert "unpaid_order_count" not in answer
     assert answer["comments"]
     # A comment names no writer (REQ-9 AC2, BUG-110).
     assert all(
@@ -198,7 +201,6 @@ async def test_a_new_account_has_no_ratings_yet(
         "display_name": "Priya Raman",
         "average_stars": None,
         "rating_count": 0,
-        "unpaid_order_count": 0,
         "comments": [],
         "listings": [],
     }
@@ -243,8 +245,56 @@ async def test_only_unpaid_orders_the_person_bought_are_counted(
     # Theo sold it, so it is not his to pay.
     await sale(db, priya, theo, "awaiting_payment")
 
-    assert (await profile(client, priya))["unpaid_order_count"] == 1
-    assert (await profile(client, theo))["unpaid_order_count"] == 0
+    admin = await add_user(db, "Dana Whitfield")
+    admin.is_admin = True
+    await db.commit()
+    as_admin = await sign_in(db, admin)
+
+    assert (await profile(client, priya, as_admin))["unpaid_order_count"] == 1
+    assert (await profile(client, theo, as_admin))["unpaid_order_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "viewer", ["visitor", "member", "the account itself", "suspended admin"]
+)
+async def test_only_an_admin_who_is_not_suspended_gets_the_unpaid_count(
+    client: AsyncClient, db: AsyncSession, viewer: str
+) -> None:
+    """REQ-8 AC4 (BUG-112): a count that rises 48 hours after a close names that lot's winner."""
+    priya = await add_user(db, "Priya Raman")
+    theo = await add_user(db, "Theo Lindqvist")
+    await sale(db, theo, priya, "unpaid")
+    headers = None
+    if viewer == "member":
+        headers = await sign_in(db, theo)
+    elif viewer == "the account itself":
+        headers = await sign_in(db, priya)
+    elif viewer == "suspended admin":
+        admin = await add_user(db, "Dana Whitfield")
+        admin.is_admin = True
+        admin.suspended_at = START
+        await db.commit()
+        headers = await sign_in(db, admin)
+
+    response = await client.get(f"/api/profiles/{priya.id}", headers=headers)
+
+    assert response.status_code == 200, response.text
+    # Left out, not sent as zero.
+    assert "unpaid_order_count" not in response.json()
+    assert "unpaid" not in response.text
+
+
+async def test_an_admin_sees_a_new_account_left_no_orders_unpaid(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    priya = await add_user(db, "Priya Raman")
+    admin = await add_user(db, "Dana Whitfield")
+    admin.is_admin = True
+    await db.commit()
+
+    answer = await profile(client, priya, await sign_in(db, admin))
+
+    assert answer["unpaid_order_count"] == 0
 
 
 async def test_a_removed_rating_is_not_shown_counted_or_averaged(
@@ -320,7 +370,6 @@ async def test_drafts_and_bids_are_left_out_and_there_is_no_email(
         "display_name": "Priya Raman",
         "average_stars": None,
         "rating_count": 0,
-        "unpaid_order_count": 0,
         "comments": [],
         "listings": [
             {
