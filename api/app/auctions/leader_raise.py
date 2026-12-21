@@ -10,14 +10,14 @@ from app.auctions.price import Maximum, standing
 def raise_may_add(
     maximums: Sequence[Maximum], starting_price: int, number: int | None
 ) -> int | None:
-    """When this bidder leads and their own maximum keeps the price below a full increment over the
-    next maximum, the most a raise may move the price: one increment at the current price. The exact
-    rise would reveal the runner-up's sealed maximum (BUG-133), and it is never more than this."""
+    """When this bidder leads at their own maximum once a rival has bid, the most a raise may move the
+    price: one increment at the current price. Neither the amount nor whether it shows depends on the
+    runner-up's maximum, which either would reveal (BUG-133); the real rise is never more."""
     if number is None or not maximums:
         return None
     leader, price = standing(maximums, starting_price)
     others = [each.maximum_cents for each in maximums if each.bidder != number]
     if leader != number or not others:
         return None
-    second = max(others)
-    return increment(price) if price < second + increment(second) else None
+    own = max(each.maximum_cents for each in maximums if each.bidder == number)
+    return increment(price) if price == own else None
