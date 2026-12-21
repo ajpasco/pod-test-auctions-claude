@@ -94,6 +94,9 @@ test('the menu holds focus, and Escape gives it back to its button', async ({ pa
   await page.keyboard.press('Tab')
   await expectFocusSeen(page.getByRole('link', { name: 'Lotline' }))
   await page.keyboard.press('Tab')
+  // The search icon sits before the menu, as in the mockup.
+  await expectFocusSeen(page.getByRole('button', { name: 'Search', exact: true }))
+  await page.keyboard.press('Tab')
   await expectFocusSeen(menuButton(page))
   await page.keyboard.press('Enter')
   await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'true')
