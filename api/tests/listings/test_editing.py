@@ -16,8 +16,12 @@ from app.db.models import Auction, Listing, ListingPhoto, LogEntry
 from app.settings import get_settings
 from tests.auctions.test_bidding import bidder_for
 from tests.listings.test_drafts import LEICA, MESSAGES, Seller, add_photo, seller_for
+from tests.listings.test_photos import storage
 from tests.support.accounts import add_user
 from tests.support.rows import every_row
+
+# The stand-in for R2, for removing a photo's files.
+__all__ = ["storage"]
 
 pytestmark = pytest.mark.anyio
 
@@ -394,6 +398,7 @@ async def test_a_draft_is_not_edited_here(
     assert (answer.status_code, answer.json()) == NOT_FOUND
 
 
+@pytest.mark.usefixtures("storage")
 async def test_removing_every_photo_is_refused(
     client: AsyncClient, db: AsyncSession
 ) -> None:
