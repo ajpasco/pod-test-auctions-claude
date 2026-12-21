@@ -395,3 +395,85 @@ test('Review bid stays in view on a 390 by 700 phone when outbid and when winnin
     await expect(reviewButton(page), standing).toBeInViewport({ ratio: 1 })
   }
 })
+
+type Locator = ReturnType<Page['locator']>
+
+/** Fails unless the first box ends where the second begins, or above it. */
+async function expectAbove(upper: Locator, lower: Locator, what: string) {
+  const top = await upper.boundingBox()
+  const bottom = await lower.boundingBox()
+  expect(top, what).not.toBeNull()
+  expect(bottom, what).not.toBeNull()
+  expect(top!.y + top!.height, what).toBeLessThanOrEqual(bottom!.y)
+}
+
+test('the standing sits above the price, and a leader sees their maximum on its own line', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signIn(context, baseURL!, 'priya@example.com')
+  for (const [amount, standing, own] of [
+    ['$129,000', "You've been outbid", null],
+    ['$131,000', "You're winning", 'Your maximum is $131,000.'],
+  ] as const) {
+    await open(page, '/lots/1308')
+    await placeBid(page, amount)
+    await open(page, '/lots/1308')
+    const lot = lotDialog(page)
+    const status = lot.getByRole('status').filter({ hasText: standing })
+    await expect(status, standing).toHaveCount(1)
+    await expect(status.locator('svg'), standing).toHaveCount(1)
+    const price = lot.getByText('Current bid', { exact: true })
+    await expectAbove(lot.getByText('Sold by Stuttgart Garage'), status, `${standing}: below the seller`)
+    await expectAbove(status, price, `${standing}: above the price`)
+    if (own) {
+      const line = lot.getByText(own, { exact: true })
+      await expect(line).toBeVisible()
+      await expectAbove(price, line, 'the maximum is under the price')
+      await expectAbove(line, maximumField(page), 'the maximum is above the field')
+    } else {
+      await expect(lot.getByText(/^Your maximum is/)).toHaveCount(0)
+    }
+    await checkScreens(page)
+  }
+})
+
+test('the receipt puts its standing, with an icon, above the title', async ({ page, context, baseURL }) => {
+  await signIn(context, baseURL!, 'priya@example.com')
+  for (const [amount, standing] of [
+    ['$129,000', "You've been outbid"],
+    ['$131,000', "You're winning"],
+  ]) {
+    await open(page, '/lots/1308')
+    await placeBid(page, amount)
+    const done = receipt(page)
+    const tag = done.getByText(standing, { exact: true })
+    await expect(tag.locator('svg'), standing).toHaveCount(1)
+    await expectAbove(tag, done.getByRole('heading', { name: 'Bid accepted' }), standing)
+  }
+})
+
+test('amounts with cents fit the review and the receipt on a 390 pixel phone', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signIn(context, baseURL!, 'priya@example.com')
+  await page.setViewportSize({ width: 390, height: 800 })
+  const fits = async (dialog: Locator, amounts: string[]) => {
+    const frame = (await dialog.boundingBox())!
+    for (const amount of amounts) {
+      const box = (await dialog.getByText(amount, { exact: true }).first().boundingBox())!
+      expect(box.x, amount).toBeGreaterThanOrEqual(frame.x)
+      expect(box.x + box.width, amount).toBeLessThanOrEqual(frame.x + frame.width)
+    }
+  }
+  await open(page, '/lots/1308')
+  await maximumField(page).fill('$129,000.50')
+  await reviewButton(page).click()
+  await fits(review(page), ['$129,000.50', '$128,500'])
+  await review(page).getByRole('button', { name: 'Confirm bid' }).click()
+  await fits(receipt(page), ['$129,000.50'])
+  await checkScreen(page)
+})
