@@ -195,6 +195,10 @@ Asked whether to accept the other half of that finding, that a public count of u
 
 REQ-8 AC4, REQ-15 AC1, the privacy table, the mockup's profile and unpaid order for the buyer, STR-45 and STR-46 now say so. BUG-112 makes the change.
 
+Asked "does this look right, and are you ready for the next step?", after seeing these changes to the PRD, the mockup, the spec, STR-45, 46, 47 and 51, the bug notes and the new BUG-112:
+
+> Yes, that looks right. Go ahead.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
