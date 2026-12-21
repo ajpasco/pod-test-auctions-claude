@@ -161,6 +161,10 @@ REQ-2 AC6, REQ-4 AC3 and REQ-6 AC5 now say so.
 
 REQ-9 AC2, REQ-15 AC3, the assumption on rating comments and the mockup's profile now say so. BUG-110 makes the change.
 
+Asked "does this look right, and are you ready for the next step?", after seeing those changes to the PRD, the mockup, STR-46, STR-51 and the new BUG-110:
+
+> Yes, that looks right. Go ahead with the fix.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
