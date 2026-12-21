@@ -28,7 +28,9 @@ class FakeSocket implements LiveSocket {
   onopen: (() => void) | null = null
   onmessage: ((event: { data: unknown }) => void) | null = null
   onclose: (() => void) | null = null
-  constructor(readonly address: string) {
+  readonly address: string
+  constructor(address: string) {
+    this.address = address
     FakeSocket.made.push(this)
   }
   send(data: string) {
