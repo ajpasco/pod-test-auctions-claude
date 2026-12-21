@@ -272,6 +272,8 @@ async def test_a_bid_that_rolls_back_sends_nothing(
     async with watching(port(4), 2001) as viewer:
         await bidding.place(db, auction, people["Priya Raman"].id, 12_000_00, uuid4())
         await db.rollback()
+        # The rollback expired the test's own rows; read Priya's again.
+        await db.refresh(people["Priya Raman"])
         await viewer.nothing_for(1)
         # It was listening all along.
         await bid(db, auction, people["Priya Raman"], 12_000_00)
