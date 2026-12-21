@@ -11,6 +11,7 @@ from app.auctions.bidding import highest_maximums
 from app.auctions.clock import db_now
 from app.auctions.errors import ListingHasGaps
 from app.auctions.increments import increment
+from app.auctions.leader_raise import raise_may_add
 from app.auctions.price import Maximum, lowest_next, standing, suggested_next
 from app.db.models import Auction, AuctionBidder, Listing, User
 from app.listings import photos
@@ -142,22 +143,6 @@ async def _own_view(
         if auction.status == "live"
         else None,
     )
-
-
-def raise_may_add(
-    maximums: list[Maximum], starting_price: int, number: int | None
-) -> int | None:
-    """When this bidder leads and their own maximum keeps the price below a full increment over the
-    next maximum, the most a raise can move the price. Any raise is at least that full step."""
-    if number is None or not maximums:
-        return None
-    leader, price = standing(maximums, starting_price)
-    others = [each.maximum_cents for each in maximums if each.bidder != number]
-    if leader != number or not others:
-        return None
-    second = max(others)
-    full_step = second + increment(second)
-    return full_step - price if price < full_step else None
 
 
 def _standing(
