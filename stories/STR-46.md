@@ -6,7 +6,7 @@ Files: api/app/routers/profiles.py, api/app/accounts/profiles.py, api/app/seed/r
 ## What
 - Anyone opens a user's [profile](../docs/mockup.html#v-profile) from "Sold by" on a lot. A user opens their own from the profile menu.
 - It shows the display name, average rating, number of ratings, number of orders left unpaid, the latest 20 comments and their listings.
-- Each comment shows its writer's name, stars and month, but not the lot.
+- Each comment shows its stars and month, but not its writer or the lot. The founder changed this on 2026-12-20 (BUG-110).
 - With no ratings, it says "No ratings yet."
 ## Out of scope
 Giving a rating (STR-47) and removing one (STR-50). Sample data supplies ratings here.

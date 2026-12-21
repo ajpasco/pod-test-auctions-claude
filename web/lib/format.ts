@@ -36,3 +36,17 @@ export function formatTimeLeft(seconds: number) {
   if (minutes > 0) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
   return `${seconds}s`
 }
+
+const months = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** A month the API gives as 2026-12, as Dec 2026. */
+export function formatMonth(month: string) {
+  return months.format(new Date(`${month}-01T00:00:00Z`))
+}
+
+const stars = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+/** An average rating to one decimal place: 4.8. */
+export function formatStars(average: number) {
+  return stars.format(average)
+}

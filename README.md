@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
 
 It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
 
-So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, describing an item with photos, previewing and publishing it, opening its auction on time, browsing live auctions, opening a lot, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, describing an item with photos, previewing and publishing it, opening its auction on time, browsing and searching auctions, opening a lot, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
 
 | Folder | What it holds |
 | --- | --- |
@@ -46,9 +46,17 @@ To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each 
 
 To see what an account has published, choose **My listings** in the profile menu. Theo has 11 sample lots, live and scheduled. Priya has none, so the page offers **Sell an item**. Each title opens its lot. Sold, unsold and cancelled lots come with later stories.
 
-The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day later. The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. It shows 24 to a page, so publish 13 more to see a second page. To see all 12 again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
+The sample data publishes 13 lots: 12 live ones and lot 1312, which starts a day later. The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. It shows 24 to a page, so publish 13 more to see a second page. Above the lots, choose **Cameras** and enter $2,600 as the highest price to leave only the Hasselblad, or choose **Scheduled** under **Show** to see lot 1312 with its start. The page's address keeps the filters.
 
-To open a lot, choose its card on the start page, or go to its own address, such as <http://localhost:3000/lots/1308>. Below the price it says what you can do: a visitor is asked to sign in, Theo cannot bid on their own lots, Priya sees the lowest next bid, and an account that has not confirmed its email can ask for a new link. The bid form comes with a later story. <http://localhost:3000/lots/1312> is the scheduled lot.
+To search, type in the header's box and press Enter: try `hasselblad`, `chrome` (from the Leica's description), `cameras`, `Portland` or the lot number `1308`. Below 741 pixels the box is behind the search icon. A search looks in title, description, category, lot number and location, keeps to the view under **Show** and combines with the filters, and the address keeps it as `q`. `chrome espresso machine` matches nothing and shows **Clear filters**, which clears the search too. The sample data has no closed lots until STR-32. To see all 12 again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
+
+To open a lot, choose its card on the start page, or go to its own address, such as <http://localhost:3000/lots/1308>. Below the price it says what you can do: a visitor is asked to sign in, Theo cannot bid on their own lots, Priya sees the bid form, and an account that has not confirmed its email can ask for a new link. <http://localhost:3000/lots/1312> is the scheduled lot.
+
+To bid, sign in as Priya and open lot 1308. The field starts at $129,000, one increment above the price, and plus and minus move it by one increment. A wrong amount, such as $100,000, stays in the field with the lot's range. Enter $131,000 and choose **Review bid**, then **Confirm bid**: the receipt shows bid 48 with its code, leading at $129,500, and **View lot** shows "You're winning" with Priya's maximum and 48 bids. Load the sample data into a new database to try $129,000 instead: the bid is accepted, but the earlier bidder still leads at $129,000, so the receipt offers **Raise bid**. Only Priya sees their own maximum. Other accounts, and the API's answer to them, never show it.
+
+To see a profile, choose the seller's name after "Sold by" on a lot, such as Theo Lindqvist on the Leica, or choose **My profile** in the profile menu. It shows the average rating, the number of ratings, the number of orders left unpaid, the latest 20 comments and the account's published listings. Priya has no ratings, so hers says "No ratings yet." Sample ratings are given on paid sample orders, both sides rating each other, and the sample data has no sold lots or orders until STR-32 and STR-43, so for now every profile has none.
+
+To read a lot's bid log, choose its number of bids, such as **47 bids** on lot 1308. The log lists the newest entry first, with each bid's number, bidder number, "Sealed" in place of its maximum, receipt code and time. **Show earlier bids** goes back to the opened entry, and **Save log** downloads the whole log as `lotline-1308.json`, with no maximum or salt while the lot is live. The sample data has no cancelled lot yet: admin removal comes with a later story.
 
 To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
 
@@ -73,6 +81,18 @@ Production needs every one of these and does not start without them. [docs/deplo
 `APP_HOST`, `API_HOST`, `API_INTERNAL_URL`, `RELEASE_COMMIT`, `DATABASE_URL`, `SEAL_KEY`, `CSRF_SECRET`, `MAIL_FROM`, `SUPPORT_EMAIL`, `ADMIN_EMAIL`, `POSTMARK_API_TOKEN`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BUCKET`, `R2_PUBLIC_BASE_URL`, `SENTRY_DSN_API`, `SENTRY_DSN_WEB`, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN`
 
 `APP_ENV` is `local` on a developer's computer and unset in production.
+
+### Search at scale
+
+To check the speed of search with 100,000 listings, add them to a local database. Running it again adds nothing.
+
+```
+export POD_DATABASE=lotline_dev   # the database bin/dev uses
+source checks/env.sh
+(cd api && uv run python -m app.seed --load-test)
+```
+
+They are made-up lots numbered from 1,000,000, by `load-test@example.com`: one in ten scheduled, one in ten closed unsold, the rest live. They use the sample drawings, so run `bin/sample-data` first to see their photos. They have no bids and no log entries, so they are for timing searches and pages, not for bidding. Name a new database in `POD_DATABASE` to be rid of them.
 
 ## Checks
 

@@ -1,0 +1,27 @@
+/* Its own label and room above, apart from the row before it (BUG-4). */
+.copy {
+  margin-top: 20px;
+}
+
+.label {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--radius-small);
+  background: var(--soft);
+}
+
+.code {
+  flex: 1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
