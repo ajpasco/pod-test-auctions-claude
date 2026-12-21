@@ -14,10 +14,16 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import ListingPhoto
+from app.auctions import scheduling
+from app.db.models import Listing, ListingPhoto
 from app.jobs import Job
-from app.listings import drafts
-from app.listings.errors import PhotoNotFound, TooManyPhotos
+from app.listings import editing
+from app.listings.errors import (
+    DraftNotFound,
+    PhotoNotFound,
+    TooFewPhotos,
+    TooManyPhotos,
+)
 from app.settings import Settings, get_settings
 from app.storage import (
     FileMissing,
@@ -35,6 +41,9 @@ MOST_BYTES = 10 * 1024 * 1024
 WIDTHS = (400, 800, 1600)
 # WebP cannot hold more pixels a side.
 MOST_HEIGHT = 16_383
+
+# A photo whose copies are made. Only these are shown to anyone but the seller.
+READY = ListingPhoto.small_key.is_not(None)
 
 ADDRESS_LASTS = timedelta(minutes=10)
 # By then an upload begun at the address's last moment has ended or failed.
@@ -82,19 +91,33 @@ async def of_listing(db: AsyncSession, listing_id: int) -> list[Photo]:
 async def first_of(
     db: AsyncSession, listing_ids: Sequence[int]
 ) -> dict[int, Copies | None]:
-    """The first photo of each of these published listings, by the listing's ID."""
+    """The first ready photo of each of these published listings, by the listing's ID. A photo added
+    since it was published can still be checking (BUG-93)."""
     rows = await db.scalars(
         select(ListingPhoto)
         .ext(distinct_on(ListingPhoto.listing_id))
-        .where(ListingPhoto.listing_id.in_(listing_ids))
+        .where(ListingPhoto.listing_id.in_(listing_ids), READY)
         .order_by(ListingPhoto.listing_id, ListingPhoto.position)
     )
     return {row.listing_id: shown(row).copies for row in rows}
 
 
+async def _own(
+    db: AsyncSession, seller_id: int, listing_id: int, *, lock: bool = False
+) -> Listing:
+    """The seller's own draft or published listing. Raises DraftNotFound for any other. `lock` also
+    holds a published listing's auction, and refuses one that has a bid or has ended."""
+    listing = await editing.own(db, seller_id, listing_id, lock=lock)
+    if listing is None:
+        raise DraftNotFound
+    if lock and listing.status == "published":
+        await scheduling.hold(db, listing.id)
+    return listing
+
+
 async def read(db: AsyncSession, seller_id: int, listing_id: int) -> list[Photo]:
-    """The photos of the seller's own draft."""
-    await drafts.read(db, seller_id, listing_id)
+    """The photos of the seller's own draft or listing."""
+    await _own(db, seller_id, listing_id)
     return await of_listing(db, listing_id)
 
 
@@ -102,8 +125,8 @@ async def add(
     db: AsyncSession, seller_id: int, listing_id: int, content_type: str
 ) -> tuple[Photo, str]:
     """Adds a photo after the others, and gives the address to send its file to. Raises
-    TooManyPhotos when the draft is full."""
-    await drafts.read(db, seller_id, listing_id, lock=True)
+    TooManyPhotos when the listing is full."""
+    await _own(db, seller_id, listing_id, lock=True)
     count, last = (
         await db.execute(
             select(func.count(), func.max(ListingPhoto.position)).where(
@@ -131,7 +154,7 @@ async def finish(
     db: AsyncSession, seller_id: int, listing_id: int, photo_id: int
 ) -> tuple[Photo, Job | None]:
     """The photo whose file has been sent, and its check unless that is done. Raises PhotoNotFound."""
-    await drafts.read(db, seller_id, listing_id)
+    await _own(db, seller_id, listing_id)
     row = await db.scalar(
         select(ListingPhoto).where(
             ListingPhoto.id == photo_id, ListingPhoto.listing_id == listing_id
@@ -145,9 +168,21 @@ async def finish(
 async def remove(
     db: AsyncSession, seller_id: int, listing_id: int, photo_id: int
 ) -> None:
-    """Removes a photo and its files. Raises PhotoNotFound."""
-    # Locked, so a listing being published never loses a photo that was counted.
-    await drafts.read(db, seller_id, listing_id, lock=True)
+    """Removes a photo and its files. Raises PhotoNotFound, and TooFewPhotos for the last ready
+    photo of a published listing, which is never without one."""
+    # Locked, so a listing being published or edited never loses a photo that was counted.
+    listing = await _own(db, seller_id, listing_id, lock=True)
+    if listing.status == "published":
+        others = select(ListingPhoto.id).where(
+            ListingPhoto.listing_id == listing_id, ListingPhoto.id != photo_id, READY
+        )
+        mine = select(ListingPhoto.id).where(
+            ListingPhoto.listing_id == listing_id, ListingPhoto.id == photo_id
+        )
+        if await db.scalar(mine) is None:
+            raise PhotoNotFound
+        if await db.scalar(others.limit(1)) is None:
+            raise TooFewPhotos
     key = await db.scalar(
         delete(ListingPhoto)
         .where(ListingPhoto.id == photo_id, ListingPhoto.listing_id == listing_id)

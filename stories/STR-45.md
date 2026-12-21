@@ -5,7 +5,7 @@ Product: yes
 Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/checkout.py, api/app/notify/messages/order_unpaid.py, api/tests/payments/test_deadline.py, web/components/order/**, api/app/payments/settle.py, api/app/payments/errors.py, api/local/stripe.py, web/e2e/unpaid.spec.ts
 ## What
 - When 48 hours pass without payment, the order becomes Unpaid, for good.
-- The [buyer's order](../docs/mockup.html#b-unpaid) says the time ended, that it can't be paid now and that it counts on their profile.
+- The [buyer's order](../docs/mockup.html#b-unpaid) says the time ended, that it can't be paid now and that admins can see it (BUG-112).
 - The [seller's order](../docs/mockup.html#s-order-unpaid) says they can list the item again, and they get one [email](../docs/mockup.html#m-unpaid).
 - Before marking it Unpaid, the app closes any open payment page and asks Stripe, so a payment made in time always counts.
 ## Out of scope

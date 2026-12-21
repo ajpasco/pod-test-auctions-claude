@@ -64,7 +64,9 @@ test('a visitor opens the sample seller from "Sold by" on a lot', async ({ page 
   await page.waitForLoadState('networkidle')
 
   await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Theo Lindqvist')
-  await expect(main(page)).toContainText('4.5 · 2 ratings · 0 unpaid orders')
+  await expect(main(page)).toContainText('4.5 · 2 ratings')
+  // Only an admin sees the unpaid count (REQ-8 AC4, BUG-112).
+  await expect(main(page)).not.toContainText('unpaid')
   await expect(comments(page)).toHaveCount(2)
   await expect(comments(page).first()).toContainText('Slow to reply, but the lens was perfect.')
   await expect(comments(page).first()).toContainText('4 · Dec 2026')
@@ -108,17 +110,20 @@ test('a new account opens its own profile from the profile menu', async ({
 
   await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Priya Raman')
   await expect(main(page)).toContainText('No ratings yet.')
-  await expect(main(page)).toContainText('0 unpaid orders')
+  // Not even to the account itself (REQ-8 AC4, BUG-112).
+  await expect(main(page)).not.toContainText('unpaid')
   await expect(main(page)).not.toContainText('Half-written draft')
   await expect(main(page)).toContainText('No listings yet.')
   await page.screenshot({ path: '../.pod/screenshots/STR-46/after-empty-desktop.png', fullPage: true })
   await checkScreens(page)
 })
 
-test('an order left unpaid is counted on the buyer’s profile', async ({ page }) => {
+/** Priya, with one order Unpaid and one awaiting payment: the ID of her profile. */
+function priyaWithAnUnpaidOrder() {
   sell(1309, 'priya@example.com', '2026-11-20T17:00Z', 'unpaid')
   sell(1310, 'priya@example.com', '2026-12-10T17:00Z', 'awaiting_payment')
-  const id = execFileSync(
+  execFileSync('bin/sample-admin', { cwd: new URL('../../', import.meta.url).pathname })
+  return execFileSync(
     'uv',
     [
       'run',
@@ -132,12 +137,60 @@ test('an order left unpaid is counted on the buyer’s profile', async ({ page }
     ],
     { encoding: 'utf8' },
   ).trim()
+}
+
+test('an admin sees how many orders the buyer left unpaid', async ({ page, context, baseURL }) => {
+  const id = priyaWithAnUnpaidOrder()
+  await signIn(context, baseURL!, 'admin@example.com')
 
   await page.goto(`/profiles/${id}`)
+  const answer = await (await page.request.get(`/api/profiles/${id}`)).json()
 
-  await expect(main(page)).toContainText('1 unpaid order')
-  await expect(main(page)).not.toContainText('1 unpaid orders')
+  expect(answer.unpaid_order_count).toBe(1)
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(main(page)).toContainText('1 unpaid order')
+    await expect(main(page)).not.toContainText('1 unpaid orders')
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.screenshot({ path: '../.pod/screenshots/BUG-112/after-admin-desktop.png', fullPage: true })
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.screenshot({ path: '../.pod/screenshots/BUG-112/after-admin-phone.png', fullPage: true })
 })
+
+// A count that rises 48 hours after a close names that lot's winner (REQ-8 AC4, BUG-112).
+for (const viewer of ['visitor', 'member', 'the account itself', 'suspended admin'] as const) {
+  test(`a ${viewer} sees no unpaid count`, async ({ page, context, baseURL }) => {
+    const id = priyaWithAnUnpaidOrder()
+    const email = {
+      visitor: null,
+      member: 'theo@example.com',
+      'the account itself': 'priya@example.com',
+      'suspended admin': 'admin@example.com',
+    }[viewer]
+    if (viewer === 'suspended admin') {
+      sql("UPDATE users SET suspended_at = now() WHERE email = 'admin@example.com'")
+    }
+    if (email) await signIn(context, baseURL!, email)
+
+    await page.goto(`/profiles/${id}`)
+    const answer = await (await page.request.get(`/api/profiles/${id}`)).text()
+
+    expect(answer).toContain('Priya Raman')
+    expect(answer).not.toContain('unpaid')
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Priya Raman')
+      await expect(main(page)).not.toContainText('unpaid')
+    }
+    if (viewer === 'visitor') {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.screenshot({ path: '../.pod/screenshots/BUG-112/after-visitor-desktop.png', fullPage: true })
+      await page.setViewportSize({ width: 390, height: 800 })
+      await page.screenshot({ path: '../.pod/screenshots/BUG-112/after-visitor-phone.png', fullPage: true })
+    }
+  })
+}
 
 test('an unknown or deleted account is not found', async ({ page }) => {
   sql(

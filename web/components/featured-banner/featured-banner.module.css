@@ -1,0 +1,104 @@
+/* From the mockup's featured banner: the copy over the photo's dark left side. */
+.banner {
+  position: relative;
+  /* Its layers stay inside it, under the header's menus. */
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: 440px;
+  margin-bottom: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-large);
+  background: var(--night);
+  color: var(--on-night);
+}
+
+.photo {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 52%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Darkens the photo's left edge, under the copy. */
+.banner::before {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(90deg, var(--night) 50%, transparent 62%);
+  content: '';
+}
+
+.copy {
+  position: relative;
+  z-index: 2;
+  width: 50%;
+  padding: 40px;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--size-hero);
+  font-weight: 650;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+  margin: 20px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.numbers dt {
+  color: var(--on-night-muted);
+}
+
+.numbers dd {
+  margin: 0;
+  font-size: var(--size-lead);
+  font-weight: 700;
+}
+
+.arrows {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+}
+
+.arrows button {
+  background: var(--bg);
+  color: var(--text);
+}
+
+@media (max-width: 670px) {
+  .banner {
+    display: block;
+    min-height: 0;
+  }
+
+  .banner::before {
+    display: none;
+  }
+
+  .photo {
+    position: static;
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+  }
+
+  .copy {
+    width: 100%;
+    padding: 20px 20px 84px;
+  }
+}

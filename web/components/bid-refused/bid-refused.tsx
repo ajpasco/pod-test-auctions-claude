@@ -1,0 +1,89 @@
+'use client'
+
+import { type FormEvent, useState } from 'react'
+import { Button } from '@/components/button/button'
+import { Dialog } from '@/components/dialog/dialog'
+import { TextField } from '@/components/field/field'
+import { Message } from '@/components/message/message'
+import { HIGHEST_CENTS } from '@/lib/api/bids'
+import type { LotOut } from '@/lib/api/generated/types.gen'
+import { formatPrice } from '@/lib/format'
+import { toCents } from '@/components/bid-form/amount'
+import styles from './bid-refused.module.css'
+
+interface MovedProps {
+  /** The lot as it is now. */
+  lot: LotOut
+  /** The maximum that was refused, kept in the field. */
+  maximumCents: number
+  /** The API's range, with the new minimum. */
+  message: string
+  /** A maximum in the new range, to review. */
+  onReview: (maximumCents: number) => void
+  onClose: () => void
+}
+
+/** The price passed the maximum before it was confirmed (REQ-3). Nothing was placed. */
+export function BidMoved({ lot, maximumCents, message, onReview, onClose }: MovedProps) {
+  const [typed, setTyped] = useState(() => formatPrice(maximumCents))
+  const [error, setError] = useState(message)
+  const minimum = lot.viewer?.minimum_cents ?? 0
+
+  function review(event: FormEvent) {
+    event.preventDefault()
+    const cents = toCents(typed)
+    if (cents === null || cents < minimum || cents > HIGHEST_CENTS) {
+      setError(message)
+      return
+    }
+    onReview(cents)
+  }
+
+  return (
+    <Dialog title="The price has moved" onClose={onClose}>
+      <p className={styles.quiet}>
+        {lot.title} · Current bid {formatPrice(lot.price_cents)}
+      </p>
+      <form onSubmit={review} noValidate>
+        <TextField
+          label="Your maximum"
+          inputMode="decimal"
+          autoComplete="off"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          error={error}
+        />
+        <div className={styles.actions}>
+          <Button kind="primary" type="submit">
+            Review bid
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+interface EndedProps {
+  maximumCents: number
+  /** Back to the lot, which shows how it ended. */
+  onClose: () => void
+}
+
+/** The auction ended before the bid was confirmed (REQ-4). Nothing was placed. */
+export function BidEnded({ maximumCents, onClose }: EndedProps) {
+  return (
+    <Dialog title="Bid not accepted" onClose={onClose}>
+      <Message kind="bad" icon="clock">
+        This auction has ended.
+      </Message>
+      <p className={styles.quiet}>
+        Your {formatPrice(maximumCents)} maximum was not placed, so there is no receipt.
+      </p>
+      <div className={styles.actions}>
+        <Button kind="primary" onClick={onClose}>
+          View result
+        </Button>
+      </div>
+    </Dialog>
+  )
+}

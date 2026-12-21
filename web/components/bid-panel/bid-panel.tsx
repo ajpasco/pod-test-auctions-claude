@@ -38,6 +38,15 @@ export function BidPanel({ lot, session }: Props) {
   if (lot.viewer.is_seller) {
     return <Message icon="lock">You can&apos;t bid on your own listing.</Message>
   }
+  // STR-49 suspends an account. The API refuses its bids too.
+  if (session.is_suspended) {
+    return (
+      <Message kind="bad" icon="lock">
+        Your account is suspended. You can&apos;t bid, sell or rate, but you can pay for lots
+        you&apos;ve won.
+      </Message>
+    )
+  }
   if (!session.email_confirmed) return <ConfirmEmailNotice csrfToken={session.csrf_token} />
   // The API refuses a late bid, and STR-32 closes the lot.
   if (Date.parse(lot.now) >= Date.parse(lot.ends_at)) {

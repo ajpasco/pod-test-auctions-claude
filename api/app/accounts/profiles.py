@@ -49,13 +49,18 @@ class Profile:
     display_name: str
     average_stars: float | None
     rating_count: int
-    unpaid_order_count: int
+    # None unless the viewer is an admin (REQ-8 AC4).
+    unpaid_order_count: int | None
     comments: list[Comment]
     listings: list[ProfileListing]
 
 
-async def public_profile(db: AsyncSession, account_id: int) -> Profile:
-    """What everyone can see of an account. A removed rating counts nowhere. Raises
+async def public_profile(
+    db: AsyncSession, account_id: int, with_unpaid_count: bool
+) -> Profile:
+    """What everyone can see of an account, and the count of orders it left unpaid when
+    `with_unpaid_count`: only an admin sees that, as a count that rises 48 hours after a close
+    would name that lot's winner (REQ-8 AC4). A removed rating counts nowhere. Raises
     AccountNotFound for an unknown or deleted account."""
     user = await db.get(User, account_id)
     if user is None or user.deleted_at is not None:
@@ -64,17 +69,19 @@ async def public_profile(db: AsyncSession, account_id: int) -> Profile:
     average, rating_count = (
         await db.execute(select(func.avg(Rating.stars), func.count()).where(*shown))
     ).one()
-    unpaid = await db.scalar(
-        select(func.count()).where(
-            Order.buyer_id == account_id, Order.status == "unpaid"
+    unpaid = None
+    if with_unpaid_count:
+        unpaid = await db.scalar(
+            select(func.count()).where(
+                Order.buyer_id == account_id, Order.status == "unpaid"
+            )
         )
-    )
     return Profile(
         account_id=user.id,
         display_name=user.display_name or "",
         average_stars=float(average) if average is not None else None,
         rating_count=rating_count,
-        unpaid_order_count=unpaid or 0,
+        unpaid_order_count=(unpaid or 0) if with_unpaid_count else None,
         comments=await _latest_comments(db, account_id),
         listings=await _listings(db, account_id),
     )

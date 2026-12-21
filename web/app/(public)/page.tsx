@@ -3,8 +3,10 @@ import { Suspense } from 'react'
 import { ButtonLink } from '@/components/button/button'
 import { Catalog, CatalogHeading, CatalogLoading, CatalogTitle } from '@/components/catalog/catalog'
 import { CatalogControls } from '@/components/catalog-controls/catalog-controls'
+import { Featured, showsFeatured } from '@/components/featured-banner/featured'
 import { lotsQuery, readView, viewHref } from '@/components/catalog-controls/view'
 import { Message } from '@/components/message/message'
+import { getFeatured } from '@/lib/api/featured'
 import { getLots } from '@/lib/api/lots'
 import { getSession } from '@/lib/api/session'
 import { env } from '@/lib/env'
@@ -27,6 +29,8 @@ export default async function BrowsePage({ searchParams }: Props) {
   const found = getLots(env().API_INTERNAL_URL, cookie, lotsQuery(view))
   // Its error is shown by the error page, through the components that wait for it.
   found.catch(() => {})
+  // Without its lots the banner is left out, and the catalog shows all the same.
+  const featured = showsFeatured(view) ? getFeatured(env().API_INTERNAL_URL, cookie).catch(() => null) : null
   return (
     <main>
       {/* The link can be for another account than the one signed in here. */}
@@ -39,6 +43,11 @@ export default async function BrowsePage({ searchParams }: Props) {
             </ButtonLink>
           )}
         </div>
+      )}
+      {featured && (
+        <Suspense fallback={null}>
+          <Featured found={featured} />
+        </Suspense>
       )}
       <Suspense key={`heading ${address}`} fallback={<CatalogTitle view={view} />}>
         <CatalogHeading view={view} found={found} />
