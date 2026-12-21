@@ -1,7 +1,10 @@
+'use client'
+
 import { LocalTime } from '@/components/admin-log/local-time'
 import { ButtonLink } from '@/components/button/button'
 import { Countdown } from '@/components/countdown/countdown'
 import { EmptyState } from '@/components/empty-state/empty-state'
+import { useLive } from '@/components/live-provider/live-provider'
 import { StatusTag } from '@/components/tag/status-tag'
 import type { MyListingOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
@@ -39,31 +42,39 @@ export function MyListings({ listings, now }: Props) {
       ) : (
         <ul>
           {listings.map((listing) => (
-            <li key={listing.id} className={styles.row}>
-              <img src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
-              <div className={styles.what}>
-                <h2>
-                  {/* Not a `Link`: it would open the lot over nothing, because this page's layout is
-                      not the catalog's. */}
-                  <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
-                </h2>
-                <p>
-                  {formatPrice(listing.price_cents)} · {listing.bid_count}{' '}
-                  {listing.bid_count === 1 ? 'bid' : 'bids'}
-                  <When listing={listing} now={now} />
-                </p>
-              </div>
-              <div className={styles.end}>
-                <StatusTag status={listing.status} />
-                {listing.can_change && (
-                  <ButtonLink href={`/my-listings/${listing.id}/edit`}>Edit</ButtonLink>
-                )}
-              </div>
-            </li>
+            <Row key={listing.id} listing={listing} now={now} />
           ))}
         </ul>
       )}
     </div>
+  )
+}
+
+/** One listing, whose price, bids, status and time left change live (REQ-5 AC1). */
+function Row({ listing: first, now }: { listing: MyListingOut; now: number }) {
+  const listing = useLive(first)
+  return (
+    <li className={styles.row}>
+      <img src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
+      <div className={styles.what}>
+        <h2>
+          {/* Not a `Link`: it would open the lot over nothing, because this page's layout is
+              not the catalog's. */}
+          <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
+        </h2>
+        <p>
+          {formatPrice(listing.price_cents)} · {listing.bid_count}{' '}
+          {listing.bid_count === 1 ? 'bid' : 'bids'}
+          <When listing={listing} now={now} />
+        </p>
+      </div>
+      <div className={styles.end}>
+        <StatusTag status={listing.status} />
+        {listing.can_change && (
+          <ButtonLink href={`/my-listings/${listing.id}/edit`}>Edit</ButtonLink>
+        )}
+      </div>
+    </li>
   )
 }
 

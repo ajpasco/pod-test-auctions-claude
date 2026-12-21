@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import localFont from 'next/font/local'
 import { connection } from 'next/server'
 import type { ReactNode } from 'react'
+import { LiveProvider } from '@/components/live-provider/live-provider'
 import { env } from '@/lib/env'
 import '@/styles/tokens.css'
 import '@/styles/global.css'
@@ -29,7 +30,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       data-sentry-dsn={SENTRY_DSN_WEB}
       data-release-commit={RELEASE_COMMIT}
     >
-      <body>{children}</body>
+      <body>
+        <LiveProvider>{children}</LiveProvider>
+      </body>
     </html>
   )
 }

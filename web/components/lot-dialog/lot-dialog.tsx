@@ -7,6 +7,7 @@ import { BidCount } from '@/components/bid-log/bid-count'
 import { Countdown } from '@/components/countdown/countdown'
 import { Dialog } from '@/components/dialog/dialog'
 import { Icon } from '@/components/icon/icon'
+import { useLive } from '@/components/live-provider/live-provider'
 import { StatusTag } from '@/components/tag/status-tag'
 import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
@@ -20,8 +21,9 @@ interface Props {
   closeTo?: string
 }
 
-/** A lot, over the catalog. */
-export function LotDialog({ lot, session, closeTo }: Props) {
+/** A lot, over the catalog. Its price, bids, status and end change live. */
+export function LotDialog({ lot: first, session, closeTo }: Props) {
+  const lot = useLive(first)
   const close = useClose(closeTo)
   return (
     <Dialog size="lot" title={lot.title} onClose={close}>
@@ -48,7 +50,9 @@ export function LotDialog({ lot, session, closeTo }: Props) {
               </a>
             )}
           </p>
-          <BidStanding lot={lot} />
+          {/* The form and the viewer's own standing keep the lot as loaded: a live change would
+              start the form again mid-review. STR-30 brings the viewer's live status. */}
+          <BidStanding lot={first} />
           <dl className={styles.terms}>
             <div>
               <dt>{priceLabel(lot)}</dt>
@@ -82,7 +86,7 @@ export function LotDialog({ lot, session, closeTo }: Props) {
           {lot.status === 'live' && (
             <p className={styles.increment}>Bids rise by {formatPrice(lot.increment_cents)}.</p>
           )}
-          <BidPanel lot={lot} session={session} />
+          <BidPanel lot={first} session={session} />
           {lot.status === 'cancelled' && (
             <BidLog auctionId={lot.auction_id} lotNumber={lot.lot_number} first={2} counts="entries" />
           )}
