@@ -5,7 +5,11 @@ import BrowsePage from '../../page'
 export default async function LotPage({ params }: { params: Promise<{ lot: string }> }) {
   return (
     <>
-      <BrowsePage searchParams={Promise.resolve({})} />
+      {/* Only scenery while the lot is open, as the modal dialog already makes it for the
+          browser. Hidden from assistive technology too, so the lot's title is named once. */}
+      <div aria-hidden="true">
+        <BrowsePage searchParams={Promise.resolve({})} />
+      </div>
       <Lot number={(await params).lot} closeTo="/" />
     </>
   )

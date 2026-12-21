@@ -4,11 +4,16 @@ import type { ProfileOut } from './generated/types.gen.ts'
 
 /**
  * The public profile of the account with this ID, as in its address, or null when there is none.
- * For server components.
+ * The viewer's cookie lets an admin see the unpaid count. For server components.
  */
-export async function getProfile(apiUrl: string, account: string): Promise<ProfileOut | null> {
+export async function getProfile(
+  apiUrl: string,
+  cookie: string,
+  account: string,
+): Promise<ProfileOut | null> {
   const { data, response, error } = await readProfile({
     client: createClient({ baseUrl: apiUrl }),
+    headers: { cookie },
     path: { account_id: Number(account) },
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000),

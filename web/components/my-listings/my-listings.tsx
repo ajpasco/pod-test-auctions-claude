@@ -53,7 +53,12 @@ export function MyListings({ listings, now }: Props) {
                   <When listing={listing} now={now} />
                 </p>
               </div>
-              <StatusTag status={listing.status} />
+              <div className={styles.end}>
+                <StatusTag status={listing.status} />
+                {listing.can_change && (
+                  <ButtonLink href={`/my-listings/${listing.id}/edit`}>Edit</ButtonLink>
+                )}
+              </div>
             </li>
           ))}
         </ul>

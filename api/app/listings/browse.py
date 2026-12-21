@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.clock import db_now
 from app.db.models import Auction, Listing, ListingPhoto
-from app.listings.photos import Copies, shown
+from app.listings.photos import READY, Copies, shown
 from app.listings.search import matches
 
 PAGE_SIZE = 24
@@ -109,7 +109,8 @@ async def catalog(db: AsyncSession, view: View) -> CatalogPage:
 
     first_photo = (
         select(ListingPhoto.id)
-        .where(ListingPhoto.listing_id == Auction.listing_id)
+        # A photo added since the listing was published can still be checking (BUG-93).
+        .where(ListingPhoto.listing_id == Auction.listing_id, READY)
         .order_by(ListingPhoto.position)
         .limit(1)
         .correlate(Auction)

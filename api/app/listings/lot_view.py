@@ -47,7 +47,7 @@ class Lot:
     description: str | None
     category: str | None
     location: str | None
-    photos: list[photos.Copies | None]
+    photos: list[photos.Copies]
     seller_id: int | None
     seller_name: str
     starting_price_cents: int
@@ -84,7 +84,12 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
     starting_price = listing.starting_price_cents
     if starting_price is None:
         raise ListingHasGaps
-    copies = [photo.copies for photo in await photos.of_listing(db, listing.id)]
+    # A photo added since the listing was published can still be checking (BUG-93).
+    copies = [
+        photo.copies
+        for photo in await photos.of_listing(db, listing.id)
+        if photo.copies
+    ]
     return Lot(
         auction_id=auction.id,
         lot_number=listing.lot_number,
