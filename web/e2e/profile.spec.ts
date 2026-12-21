@@ -66,11 +66,12 @@ test('a visitor opens the sample seller from "Sold by" on a lot', async ({ page 
   await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Theo Lindqvist')
   await expect(main(page)).toContainText('4.5 · 2 ratings · 0 unpaid orders')
   await expect(comments(page)).toHaveCount(2)
-  await expect(comments(page).first()).toContainText('Priya Raman')
   await expect(comments(page).first()).toContainText('Slow to reply, but the lens was perfect.')
   await expect(comments(page).first()).toContainText('4 · Dec 2026')
-  await expect(comments(page).last()).toContainText('Maximiliana Featherstonehaugh')
   await expect(comments(page).last()).toContainText('5 · Nov 2026')
+  // A comment names no writer (REQ-9 AC2, BUG-110).
+  await expect(comments(page).filter({ hasText: 'Priya Raman' })).toHaveCount(0)
+  await expect(comments(page).filter({ hasText: 'Maximiliana Featherstonehaugh' })).toHaveCount(0)
   // A comment says nothing of its lot.
   await expect(comments(page).first()).not.toContainText('Lot')
   await expect(listings(page).filter({ hasText: 'Leica M6 Classic' })).toContainText(
@@ -167,4 +168,39 @@ test('an unknown or deleted account is not found', async ({ page }) => {
   await page.goto('/lots/1308')
   await expect(page.getByRole('dialog')).toContainText('Sold by Deleted user')
   await expect(page.getByRole('dialog').getByRole('link', { name: 'Deleted user' })).toHaveCount(0)
+})
+
+test('a comment names no writer, even one whose account is deleted', async ({ page }) => {
+  sell(1309, 'maximiliana.f@example.com', '2026-11-20T17:00Z')
+  sell(1310, 'priya@example.com', '2026-12-10T17:00Z')
+  loadSampleData()
+  sql(
+    `UPDATE users SET email = NULL, display_name = NULL, password_hash = NULL, deleted_at = now()
+       WHERE email = 'maximiliana.f@example.com'`,
+  )
+
+  await page.goto('/lots/1268')
+  await page.getByRole('dialog').getByRole('link', { name: 'Theo Lindqvist' }).click()
+  await page.waitForURL(/\/profiles\/\d+$/)
+  await page.waitForLoadState('networkidle')
+  const id = page.url().split('/').pop()
+  const answer = await (await page.request.get(`/api/profiles/${id}`)).text()
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(comments(page)).toHaveCount(2)
+    for (const told of ['Priya Raman', 'Maximiliana Featherstonehaugh', 'Deleted user']) {
+      await expect(comments(page).filter({ hasText: told })).toHaveCount(0)
+    }
+    // A comment is its text and its stars and month, with no writer line.
+    await expect(comments(page).locator('b')).toHaveCount(0)
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.screenshot({ path: '../.pod/screenshots/BUG-110/after-desktop.png', fullPage: true })
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.screenshot({ path: '../.pod/screenshots/BUG-110/after-phone.png', fullPage: true })
+  expect(answer).toContain('Slow to reply, but the lens was perfect.')
+  for (const told of ['Priya Raman', 'Maximiliana', 'Deleted user', 'writer', 'rater']) {
+    expect(answer).not.toContain(told)
+  }
 })
