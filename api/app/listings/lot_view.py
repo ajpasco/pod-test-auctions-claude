@@ -27,8 +27,9 @@ class OwnView:
     maximum_cents: int | None
     minimum_cents: int
     suggested_cents: int
-    # STR-26 works it out, and STR-32 makes the first order.
+    # How far a raise may move the price, when this leader's maximum is holding it down.
     raise_may_add_cents: int | None = None
+    # STR-32 makes the first order.
     order_id: int | None = None
 
 
@@ -132,7 +133,26 @@ async def _own_view(
         ),
         minimum_cents=lowest_next(maximums, starting_price, number),
         suggested_cents=suggested_next(maximums, starting_price, number),
+        raise_may_add_cents=raise_may_add(maximums, starting_price, number)
+        if auction.status == "live"
+        else None,
     )
+
+
+def raise_may_add(
+    maximums: list[Maximum], starting_price: int, number: int | None
+) -> int | None:
+    """When this bidder leads and their own maximum keeps the price below a full increment over the
+    next maximum, the most a raise can move the price. Any raise is at least that full step."""
+    if number is None or not maximums:
+        return None
+    leader, price = standing(maximums, starting_price)
+    others = [each.maximum_cents for each in maximums if each.bidder != number]
+    if leader != number or not others:
+        return None
+    second = max(others)
+    full_step = second + increment(second)
+    return full_step - price if price < full_step else None
 
 
 def _standing(
