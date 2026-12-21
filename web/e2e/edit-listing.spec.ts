@@ -175,3 +175,22 @@ test('a listing with bids has no Edit button', async ({ page }) => {
   await expect(row).toBeVisible()
   await expect(row.getByRole('link', { name: 'Edit' })).toHaveCount(0)
 })
+
+test('a locked start sits in the left column, as the mockup draws it', async ({ page }) => {
+  goLive()
+  await editBike(page)
+  const box = async (name: string) => (await field(page, name).boundingBox())!
+  const [price, length, start] = [
+    await box('Starting price'),
+    await box('Length'),
+    await box('Start time'),
+  ]
+  // Lined up with Starting price, on the row below it (STR-22 QA D2).
+  expect(Math.abs(start.x - price.x)).toBeLessThan(4)
+  expect(Math.abs(start.x + start.width - (price.x + price.width))).toBeLessThan(4)
+  expect(start.y).toBeGreaterThan(length.y + length.height)
+  await page.setViewportSize({ width: 390, height: 800 })
+  expect(
+    Math.abs((await box('Start time')).width - (await box('Starting price')).width),
+  ).toBeLessThan(4)
+})
