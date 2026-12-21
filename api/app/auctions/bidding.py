@@ -135,18 +135,18 @@ async def place(
 
 async def _locked(db: AsyncSession, auction_id: int) -> tuple[Auction, int]:
     """The auction, locked until the caller commits, and its starting price."""
-    found = (
-        await db.execute(
-            select(Auction, Listing.starting_price_cents)
-            .join(Listing, Listing.id == Auction.listing_id)
-            .where(Auction.id == auction_id)
-            .with_for_update(of=Auction)
-            .execution_options(populate_existing=True)
-        )
-    ).one_or_none()
-    if found is None:
+    auction = await db.scalar(
+        select(Auction)
+        .where(Auction.id == auction_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if auction is None:
         raise AuctionNotFound
-    auction, starting_price = found
+    # Its own statement, after the lock, so it sees an edit that held the lock first (STR-22).
+    starting_price = await db.scalar(
+        select(Listing.starting_price_cents).where(Listing.id == auction.listing_id)
+    )
     if starting_price is None:
         raise ListingHasGaps
     return auction, starting_price

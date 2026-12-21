@@ -23,6 +23,25 @@ class DraftNotFound(ListingsError):
     message = "That draft isn't in your account."
 
 
+class ListingNotFound(ListingsError):
+    """The seller has published no such listing. It never says whether another account has."""
+
+    status = 404
+    code = "listing_not_found"
+    message = "That listing isn't in your account."
+
+
+class TermsLocked(ListingsError):
+    """The starting price, start or length of a listing that is Live is being changed (REQ-2 AC2)."""
+
+    status = 409
+    code = "terms_locked"
+    message = (
+        "The starting price, start time and length are fixed once a listing is live. "
+        "To change them, cancel and list again."
+    )
+
+
 class PhotoNotFound(ListingsError):
     """The draft has no such photo."""
 
@@ -37,8 +56,23 @@ class TooManyPhotos(ListingsError):
     message = "Add 1 to 8 photos."
 
 
+class TooFewPhotos(ListingsError):
+    """The seller is removing the last ready photo of a published listing."""
+
+    status = 409
+    code = "too_few_photos"
+    message = "Add 1 to 8 photos."
+
+
 class DraftNotReady(ListingsError):
     """The draft has empty or wrong fields. Give it `fields`, with each one's message."""
 
     status = 422
     code = "draft_not_ready"
+
+
+class ListingNotReady(ListingsError):
+    """An edit has empty or wrong fields. Give it `fields`, with each one's message."""
+
+    status = 422
+    code = "listing_not_ready"

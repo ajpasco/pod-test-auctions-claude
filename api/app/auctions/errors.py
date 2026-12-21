@@ -37,6 +37,14 @@ class AuctionEnded(AuctionsError):
     message = "This auction has ended."
 
 
+class ListingHasBid(AuctionsError):
+    """The seller is changing a listing whose auction has had its first bid (REQ-2 AC2)."""
+
+    status = 409
+    code = "listing_has_bid"
+    message = "This auction has a bid, so it can't be changed."
+
+
 class TooManyBids(AuctionsError):
     """One account has placed a minute's worth of bids (REQ-16 AC2)."""
 
