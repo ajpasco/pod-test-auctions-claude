@@ -321,6 +321,35 @@ async def test_a_bid_and_an_edit_at_the_same_moment(
         assert title == "Leica M6, edited"
 
 
+async def test_a_bid_waiting_on_an_edit_gets_the_new_price(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """A Scheduled lot moved to start now at a higher price: a bid that waited for the edit is
+    checked against the new price, not the one it saw before the wait (STR-22 QA D1)."""
+    editor = await listed(client, db, starts_in=timedelta(hours=1))
+    form = await editor.form()
+    priya = await bidder_for(client, db, await add_user(db, "Priya Raman"))
+    auction_id = (await auction_of(db, editor)).id
+    await db.execute(select(Auction.id).with_for_update())
+    edit = asyncio.create_task(
+        editor.save(form, starting_price_cents=500_000, starts_at=None)
+    )
+    await asyncio.sleep(0.5)
+    bid = asyncio.create_task(priya.bid(auction_id, 250_000))
+    await asyncio.sleep(0.5)
+    assert not edit.done() and not bid.done()
+    await db.commit()
+
+    assert (await edit).status_code == 200, (await edit).text
+    refused = await bid
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "maximum_out_of_range"
+    assert refused.json()["message"].startswith("Enter $5,000 to ")
+    auction = await auction_of(db, editor)
+    assert auction.bid_count == 0
+    assert auction.status == "live"
+
+
 async def test_going_live_while_the_form_is_open_locks_the_terms(
     client: AsyncClient, db: AsyncSession, sessions: Sessions
 ) -> None:
