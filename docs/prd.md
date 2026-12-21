@@ -189,6 +189,12 @@ Asked whether sellers should still rate buyers, now that a profile shows only th
 
 The users table, JRN-5, REQ-9 AC1, the mockup's paid order for the seller and STR-47 now say so.
 
+Asked whether to accept the other half of that finding, that a public count of unpaid orders rising 48 hours after a close can name that lot's winner, or to show the count to admins only:
+
+> Fix critical and high; the rest go on the bug list. The review rated this finding critical, so close this half too: show the unpaid count to admins only, in this batch, before STR-47.
+
+REQ-8 AC4, REQ-15 AC1, the privacy table, the mockup's profile and unpaid order for the buyer, STR-45 and STR-46 now say so. BUG-112 makes the change.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -402,7 +408,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC1: The winner pays the final price within 48 hours of the close, in the payment provider's test mode. The order shows the deadline.
 - AC2: A payment is recorded once, even if the provider reports it more than once.
 - AC3: The seller fee is 5% of the final price, rounded to the nearest cent (half a cent rounds up), and is recorded with the amount owed to the seller. A $780 sale records a $39 fee and $741 owed. No money is paid out.
-- AC4: Unpaid after 48 hours, the order becomes Unpaid and the seller gets an email. The buyer's profile shows how many orders they left unpaid.
+- AC4: Unpaid after 48 hours, the order becomes Unpaid and the seller gets an email. Only admins see, on the buyer's profile, how many orders they left unpaid.
 - AC5: Card details never reach the app. Only the provider's reference is stored.
 - AC6: An order shows Awaiting payment, Paid or Unpaid. After the buyer returns from the provider, it shows "Confirming your payment" until the provider reports the result.
 - AC7: A declined or abandoned payment leaves the order awaiting payment, with "The payment didn't go through. Try again."
@@ -465,7 +471,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 
 ### REQ-15 · Profile and account deletion (JRN-12)
 
-- AC1: A profile is public and shows the display name, the ratings the account received as a seller (REQ-9 AC2), listings and the number of orders left unpaid.
+- AC1: A profile is public and shows the display name, the ratings the account received as a seller (REQ-9 AC2) and listings. Only admins also see the number of orders left unpaid (REQ-8 AC4).
 - AC2: A user can delete their account after typing their password ("That password isn't right." when wrong). Email, display name and password are erased, and they are signed out everywhere.
 - AC3: After deletion, the user's log entries stay, with nothing linking the pseudonym to them. Their closed listings show "Deleted user", and so do admin log entries about them (REQ-11 AC3). The ratings they wrote name no one, like every comment (REQ-9 AC2).
 - AC4: Deletion is refused, with the reason, while the user has a live bid, a listing with bids that has not closed, or an order awaiting payment. Their listings without bids are cancelled.
@@ -522,7 +528,8 @@ Each test's script and results are published, failures included. None may fail a
 | Data | Who can see it |
 | --- | --- |
 | Email | The user and admins |
-| Display name, listings, ratings received as a seller and count of unpaid orders | Everyone |
+| Display name, listings and ratings received as a seller | Everyone |
+| Count of unpaid orders | Admins |
 | Bids | Everyone, but only as Bidder 1, Bidder 2 and so on in each auction's log |
 | Maximum bids | Only the bidder until the close, then everyone under the bidder's pseudonym |
 | Orders | The buyer and the seller |
