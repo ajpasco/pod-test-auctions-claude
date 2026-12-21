@@ -1,4 +1,5 @@
-"""The catalog, as everyone sees it: one view, filtered and sorted (REQ-6 AC2 to AC4, AC6)."""
+"""The catalog, as everyone sees it: one view, searched, filtered and sorted (REQ-6 AC1 to AC4,
+AC6)."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auctions.clock import db_now
 from app.db.models import Auction, Listing, ListingPhoto
 from app.listings.photos import Copies, shown
+from app.listings.search import matches
 
 PAGE_SIZE = 24
 # What Ending soon looks ahead to.
@@ -45,13 +47,15 @@ class Card:
 
 @dataclass(frozen=True)
 class View:
-    """What is being browsed. Prices are in cents, and either bound may be left open."""
+    """What is being browsed. Prices are in cents, and either bound may be left open. A search of
+    only spaces is no search."""
 
     show: Show = "live"
     sort: Sort = "ending_soon"
     category: str | None = None
     lowest_price_cents: int | None = None
     highest_price_cents: int | None = None
+    search: str = ""
     page: int = 1
 
 
@@ -82,6 +86,8 @@ def _shown(view: View, now: datetime) -> list[ColumnElement[bool]]:
         conditions.append(Auction.current_price_cents >= view.lowest_price_cents)
     if view.highest_price_cents is not None:
         conditions.append(Auction.current_price_cents <= view.highest_price_cents)
+    if (searched := matches(view.search)) is not None:
+        conditions.append(searched)
     return conditions
 
 
