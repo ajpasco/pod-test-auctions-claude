@@ -5,10 +5,9 @@ from app.schemas.listings import ListingStatus
 
 
 class CommentOut(BaseModel):
-    """A rating's comment. It says the month and not the lot, so that it ties no name to a bidder
-    number."""
+    """A rating's comment. It says the month and not the lot or its writer, so that it ties no name
+    to a bidder number (REQ-9 AC2)."""
 
-    writer_name: str
     stars: int
     comment: str
     month: str = Field(examples=["2026-12"])
