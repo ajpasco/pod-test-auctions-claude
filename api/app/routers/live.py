@@ -2,10 +2,16 @@
 
 from fastapi import APIRouter, WebSocket
 
+from app.live import viewers
+
 public = APIRouter()
 
 
 @public.websocket("/ws")
 async def follow_lots(socket: WebSocket) -> None:
-    """Refuses every connection until STR-29 builds it."""
-    await socket.close()
+    """Pages from another site are refused before the connection opens."""
+    if not viewers.allowed(socket):
+        await socket.close(viewers.REFUSED)
+        return
+    await socket.accept()
+    await viewers.serve(socket, socket.app.state.live)

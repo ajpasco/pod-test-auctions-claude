@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ButtonLink } from '@/components/button/button'
 import { IconButton } from '@/components/button/icon-button'
 import { Countdown } from '@/components/countdown/countdown'
+import { useLive } from '@/components/live-provider/live-provider'
 import type { FeaturedOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import styles from './featured-banner.module.css'
@@ -12,7 +13,7 @@ import styles from './featured-banner.module.css'
 export function FeaturedBanner({ featured }: { featured: FeaturedOut }) {
   const [shown, setShown] = useState(0)
   const { lots } = featured
-  const lot = lots[shown]
+  const lot = useLive(lots[shown])
   const move = (by: number) => setShown((at) => (at + by + lots.length) % lots.length)
   return (
     <section className={styles.banner} aria-label="Featured auctions">
