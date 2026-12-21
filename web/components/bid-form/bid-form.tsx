@@ -5,10 +5,11 @@ import { type FormEvent, useId, useRef, useState } from 'react'
 import { Button } from '@/components/button/button'
 import { IconButton } from '@/components/button/icon-button'
 import { BidReceipt } from '@/components/bid-receipt/bid-receipt'
+import { BidEnded, BidMoved } from '@/components/bid-refused/bid-refused'
 import { BidReview } from '@/components/bid-review/bid-review'
-import { Icon } from '@/components/icon/icon'
+import { Icon, type IconName } from '@/components/icon/icon'
 import { Message } from '@/components/message/message'
-import { HIGHEST_CENTS, placeBid } from '@/lib/api/bids'
+import { HIGHEST_CENTS, placeBid, readLotNow } from '@/lib/api/bids'
 import type { BidOut, LotOut, LotViewerOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import { stepDown, stepUp, toCents } from './amount'
@@ -23,21 +24,38 @@ interface Props {
 
 type Step =
   | { kind: 'form' }
-  | { kind: 'review'; maximumCents: number; clientToken: string; busy: boolean; refusal?: string }
+  | {
+      kind: 'review'
+      maximumCents: number
+      busy: boolean
+      refusal?: { message: string; icon: IconName }
+    }
+  | { kind: 'moved'; maximumCents: number; message: string }
+  | { kind: 'ended'; maximumCents: number }
   | { kind: 'receipt'; receipt: BidOut }
+
+/** Refusals that keep the review open, with the icon each is shown with. */
+const icons: Record<string, IconName> = { too_many_bids: 'clock' }
 
 /**
  * The maximum a bidder enters, its review and its receipt (REQ-3 AC8 to AC12). Only Confirm bid
  * sends it, and the receipt shows only once the API has taken it.
  */
-export function BidForm({ lot, viewer, csrfToken }: Props) {
+export function BidForm({ lot: given, viewer: givenViewer, csrfToken }: Props) {
   const router = useRouter()
   const id = useId()
-  const [typed, setTyped] = useState(() => formatPrice(viewer.suggested_cents))
+  const [typed, setTyped] = useState(() => formatPrice(givenViewer.suggested_cents))
   const [error, setError] = useState<string>()
   const [step, setStep] = useState<Step>({ kind: 'form' })
+  // The lot as read again after the price moved, until the lot is shown again.
+  const [latest, setLatest] = useState<LotOut>()
+  const lot = latest ?? given
+  const viewer = latest?.viewer ?? givenViewer
   // A second click can come before the first one's render.
   const sending = useRef(false)
+  // One token from review until a receipt or a refusal. A failure keeps it, so that trying again,
+  // even after Edit bid, gives the bid the API may already have taken, and never a second one.
+  const clientToken = useRef<string | null>(null)
   const isLeading = viewer.standing === 'leading'
 
   function review(event: FormEvent) {
@@ -49,27 +67,50 @@ export function BidForm({ lot, viewer, csrfToken }: Props) {
       return
     }
     setError(undefined)
-    // One token from review until a receipt, so that a retry places no second bid.
-    setStep({ kind: 'review', maximumCents: cents, clientToken: crypto.randomUUID(), busy: false })
+    setStep({ kind: 'review', maximumCents: cents, busy: false })
   }
 
   async function confirm() {
     if (step.kind !== 'review' || sending.current) return
     sending.current = true
     setStep({ ...step, busy: true, refusal: undefined })
-    const answer = await placeBid(lot.auction_id, step.maximumCents, step.clientToken, csrfToken)
+    clientToken.current ??= crypto.randomUUID()
+    const { maximumCents } = step
+    const answer = await placeBid(lot.auction_id, maximumCents, clientToken.current, csrfToken)
+    // A failure has no code: the API may have taken the bid, so the token stays for the retry.
+    if (answer.ok || answer.code) clientToken.current = null
+    if (answer.ok) {
+      sending.current = false
+      setStep({ kind: 'receipt', receipt: answer.data })
+      return
+    }
+    if (answer.code === 'auction_ended') {
+      sending.current = false
+      setStep({ kind: 'ended', maximumCents })
+      return
+    }
+    if (answer.code === 'maximum_out_of_range' && lot.lot_number !== null) {
+      const now = await readLotNow(lot.lot_number)
+      sending.current = false
+      if (now.ok && now.data.viewer) {
+        setLatest(now.data)
+        setStep({ kind: 'moved', maximumCents, message: answer.message })
+        return
+      }
+    }
     sending.current = false
-    // STR-26 gives each refusal its own screen.
-    setStep(
-      answer.ok
-        ? { kind: 'receipt', receipt: answer.data }
-        : { ...step, busy: false, refusal: answer.message },
-    )
+    setStep({
+      kind: 'review',
+      maximumCents,
+      busy: false,
+      refusal: { message: answer.message, icon: (answer.code && icons[answer.code]) || 'warn' },
+    })
   }
 
   /** Back to the lot, which the API gives again with this bid in it. */
   function backToLot() {
     setStep({ kind: 'form' })
+    setLatest(undefined)
     router.refresh()
   }
 
@@ -148,6 +189,16 @@ export function BidForm({ lot, viewer, csrfToken }: Props) {
           onEdit={() => setStep({ kind: 'form' })}
         />
       )}
+      {step.kind === 'moved' && (
+        <BidMoved
+          lot={lot}
+          maximumCents={step.maximumCents}
+          message={step.message}
+          onReview={(cents) => setStep({ kind: 'review', maximumCents: cents, busy: false })}
+          onClose={backToLot}
+        />
+      )}
+      {step.kind === 'ended' && <BidEnded maximumCents={step.maximumCents} onClose={backToLot} />}
       {step.kind === 'receipt' && <BidReceipt title={lot.title} receipt={step.receipt} onDone={backToLot} />}
     </>
   )
