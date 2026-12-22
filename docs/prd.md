@@ -227,6 +227,12 @@ BUG-138 makes the change. BUG-139 removes the skip once pillow ships a fix.
 
 The behaviour stays as built. BUG-140 adds the test.
 
+2026-12-21, at the batch 6 stop. BUG-138's review and the third batch review found that `rules/fastapi.md:61` and `docs/spec.md:368` still say plain `uv run pip-audit`, failing on any package with a known vulnerability, while `checks/lint` now skips CVE-2026-137940. Asked whether to leave both as written with a note on BUG-139, or add a one-line exception now:
+
+> A. Leave both docs as written and add the note to BUG-139; lows go on the bug list.
+
+Both stay as written. BUG-139 notes them.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
