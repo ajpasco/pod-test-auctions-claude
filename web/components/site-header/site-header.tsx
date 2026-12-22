@@ -3,6 +3,7 @@ import { headers } from 'next/headers'
 import { ButtonLink } from '@/components/button/button'
 import { SearchBox } from '@/components/search-box/search-box'
 import { SiteMenu } from '@/components/site-menu/site-menu'
+import { WatchAccount } from '@/components/watch-heart/watch-account'
 import { getSession } from '@/lib/api/session'
 import { env } from '@/lib/env'
 import { features as allFeatures } from '@/lib/features'
@@ -26,6 +27,7 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
   )
   return (
     <header className={styles.header}>
+      <WatchAccount accountId={session?.account_id ?? null} />
       <Link href="/" className={styles.logo}>
         Lotline
       </Link>

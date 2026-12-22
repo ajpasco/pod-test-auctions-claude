@@ -56,6 +56,11 @@
   font-weight: 600;
 }
 
+/* A card's heart is 8px in from the photo's right edge: the message stays inside the photo. */
+.card .failed {
+  max-width: min(200px, calc(100cqi - 16px));
+}
+
 .banner .failed {
   right: auto;
   left: 0;
