@@ -7,17 +7,12 @@
 .photo {
   position: relative;
   grid-area: photo;
+  /* Its buttons move when it is short (lot-photos). */
+  container: lot-photo / size;
   aspect-ratio: 4 / 3;
   border-radius: var(--radius-medium);
   background: var(--soft);
   overflow: hidden;
-}
-
-.photo > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .side {

@@ -8,6 +8,7 @@ import { Countdown } from '@/components/countdown/countdown'
 import { Dialog } from '@/components/dialog/dialog'
 import { Icon } from '@/components/icon/icon'
 import { useLive } from '@/components/live-provider/live-provider'
+import { LotPhotos } from '@/components/lot-photos/lot-photos'
 import { StatusTag } from '@/components/tag/status-tag'
 import { WatchFailed, WatchHeart } from '@/components/watch-heart/watch-heart'
 import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
@@ -30,7 +31,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
     <Dialog size="lot" title={lot.title} onClose={close}>
       <div className={styles.lot}>
         <div className={styles.photo}>
-          <img src={lot.photo.large_url} alt={lot.title} />
+          <LotPhotos photos={lot.photos} title={lot.title} />
           <WatchHeart auctionId={lot.auction_id} title={lot.title} isWatched={lot.is_watched} place="lot" />
         </div>
         <div className={styles.side}>
