@@ -166,7 +166,7 @@ test('two live lots show two, one shows no buttons, and none shows no banner', a
   sql(`UPDATE auctions SET status = 'cancelled' WHERE ${lot(1304)}`)
   await page.reload()
   await expect(bannerTitle(page)).toHaveText(porsche)
-  await expect(banner(page).getByRole('button')).toHaveCount(0)
+  await expect(banner(page).getByRole('button', { name: /featured auction/ })).toHaveCount(0)
   await checkScreens(page)
 
   sql(`UPDATE auctions SET status = 'cancelled' WHERE ${lot(1308)}`)

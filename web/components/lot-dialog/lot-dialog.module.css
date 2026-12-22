@@ -5,6 +5,7 @@
 }
 
 .photo {
+  position: relative;
   grid-area: photo;
   aspect-ratio: 4 / 3;
   border-radius: var(--radius-medium);

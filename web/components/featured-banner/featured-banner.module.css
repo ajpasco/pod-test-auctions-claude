@@ -65,6 +65,12 @@
   font-weight: 700;
 }
 
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .arrows {
   position: absolute;
   right: 20px;

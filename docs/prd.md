@@ -233,6 +233,12 @@ The behaviour stays as built. BUG-140 adds the test.
 
 Both stay as written. BUG-139 notes them.
 
+2026-12-22, during batch 7. STR-38 (watch lots) and STR-30 (outbid notice) each reached the two-round limit. STR-38's second QA found the banner's "That didn't go through. Try again." message cut off at 1280 with a long title, after two earlier phone fixes to the same message; STR-30's first QA found the notice covering the lot dialog's top at 390. Asked whether to give each one more round, split a story or move up a tier:
+
+> Founder: one more round for both. STR-38: fix the "That didn't go through. Try again." message for every width and title length at once, not one screen at a time: it wraps, it is never cut off, and it never covers the arrows or the countdown. Before QA, check it at 390, 768 and 1280 px with a 65-character title. STR-30: carry on past round 3. If either story fails QA again, move that story's build up one tier (Fable) for its next round only, then back to strong. That needs a pod.config change, so prepare it and stop for my merge. From now on, when a story hits the round limit, give me numbered options, each with its rough cost and time, and your pick: one more round, a tier up for that story, split the story, or file the bug and move on.
+
+STR-38's notes carry the message rule. A story that fails QA again waits for the founder to merge the pod.config change before its next build.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
