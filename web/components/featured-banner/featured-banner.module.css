@@ -107,9 +107,4 @@
     width: 100%;
     padding: 20px 20px 84px;
   }
-
-  /* A failed watch's message wraps under the buttons (watch-heart.module.css). */
-  .actions {
-    flex-wrap: wrap;
-  }
 }

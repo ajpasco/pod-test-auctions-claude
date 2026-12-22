@@ -19,16 +19,17 @@ interface Props {
 
 /**
  * Watches a lot, or stops, without opening it. Every heart for the lot changes at once. A visitor
- * is asked to sign in, and a change that does not go through puts the heart back and says so.
+ * is asked to sign in, and a change that does not go through puts the heart back, and its
+ * `WatchFailed` says so.
  */
 export function WatchHeart({ auctionId, title, isWatched: fromServer, place }: Props) {
-  const { isWatched, failedAt } = useWatched(auctionId, fromServer)
+  const { isWatched } = useWatched(auctionId, fromServer)
   const [isAsking, setIsAsking] = useState(false)
   async function select() {
     if ((await toggle(auctionId, fromServer, place)) === 'sign-in') setIsAsking(true)
   }
   return (
-    <span className={`${styles.place} ${styles[place]}`}>
+    <span className={`${styles.place} ${styles[place] ?? ''}`}>
       <button
         type="button"
         className={styles.heart}
@@ -38,11 +39,6 @@ export function WatchHeart({ auctionId, title, isWatched: fromServer, place }: P
       >
         <Icon name="heart" />
       </button>
-      {failedAt === place && (
-        <span className={styles.failed} role="alert">
-          {failed}
-        </span>
-      )}
       {isAsking && (
         <Dialog title="Sign in to watch" onClose={() => setIsAsking(false)}>
           <Message icon="lock">Sign in to bid or watch. Lotline is invite-only.</Message>
@@ -52,5 +48,20 @@ export function WatchHeart({ auctionId, title, isWatched: fromServer, place }: P
         </Dialog>
       )}
     </span>
+  )
+}
+
+/**
+ * Says a heart's change did not go through. It lies in the page's flow, outside the photo, so at
+ * every width and title length it wraps, is never cut off and covers nothing.
+ */
+export function WatchFailed({ auctionId, place }: { auctionId: number; place: Place }) {
+  // Whether the lot is watched does not matter here.
+  const { failedAt } = useWatched(auctionId, false)
+  if (failedAt !== place) return null
+  return (
+    <p className={`${styles.failed} ${styles[`${place}Failed`] ?? ''}`} role="alert">
+      {failed}
+    </p>
   )
 }

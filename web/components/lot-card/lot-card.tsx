@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { LocalTime } from '@/components/admin-log/local-time'
 import { Countdown } from '@/components/countdown/countdown'
 import { useLive } from '@/components/live-provider/live-provider'
-import { WatchHeart } from '@/components/watch-heart/watch-heart'
+import { WatchFailed, WatchHeart } from '@/components/watch-heart/watch-heart'
 import type { LotCardOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import styles from './lot-card.module.css'
@@ -66,6 +66,7 @@ export function LotCard({ lot: first, now }: Props) {
             : `${lot.bid_count} ${lot.bid_count === 1 ? 'bid' : 'bids'}`}
         </span>
       </p>
+      <WatchFailed auctionId={lot.auction_id} place="card" />
     </article>
   )
 }

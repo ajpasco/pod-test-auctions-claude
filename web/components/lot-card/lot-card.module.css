@@ -29,8 +29,6 @@
   inset: 0 0 auto;
   aspect-ratio: 4 / 3;
   pointer-events: none;
-  /* The heart's failure message is sized to it (watch-heart.module.css). */
-  container-type: inline-size;
 }
 
 .time {

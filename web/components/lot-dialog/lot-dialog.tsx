@@ -9,7 +9,7 @@ import { Dialog } from '@/components/dialog/dialog'
 import { Icon } from '@/components/icon/icon'
 import { useLive } from '@/components/live-provider/live-provider'
 import { StatusTag } from '@/components/tag/status-tag'
-import { WatchHeart } from '@/components/watch-heart/watch-heart'
+import { WatchFailed, WatchHeart } from '@/components/watch-heart/watch-heart'
 import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import styles from './lot-dialog.module.css'
@@ -40,6 +40,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
               Lot {lot.lot_number} · {lot.category}
             </span>
           </div>
+          <WatchFailed auctionId={lot.auction_id} place="lot" />
           <h2 className={`${styles.title} ${lot.title.length > 40 ? styles.long : ''}`}>{lot.title}</h2>
           <p className={styles.quiet}>
             Sold by{' '}

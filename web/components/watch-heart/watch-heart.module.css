@@ -12,11 +12,6 @@
   z-index: 1;
 }
 
-/* Beside View auction. */
-.banner {
-  position: relative;
-}
-
 .heart {
   display: grid;
   place-items: center;
@@ -43,43 +38,26 @@
   fill: currentColor;
 }
 
+/* In the page's flow, so it wraps and pushes what follows down rather than lying over it. */
 .failed {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  width: max-content;
-  max-width: 200px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px 0 0;
   padding: 4px 8px;
   border-radius: var(--radius-small);
   background: var(--red-bg);
   color: var(--red);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-/* Level with a card's heart, to its left, so it stays inside the photo and clear of the time
-   left at the photo's bottom. The heart is 8px in from the photo's right edge. */
-.card .failed {
-  top: 0;
-  right: calc(100% + 4px);
-  max-width: min(200px, calc(100cqi - 16px - 44px - 4px));
+.bannerFailed {
+  margin-top: 12px;
 }
 
-.banner .failed {
-  right: auto;
-  left: 0;
-}
-
-/* On a phone the banner's message takes its own line under View auction and the heart, which
-   moves the previous and next arrows down rather than lying over them. */
-@media (max-width: 670px) {
-  .banner {
-    display: contents;
-  }
-
-  .banner .failed {
-    position: static;
-    flex-basis: 100%;
-  }
+/* Clear of the dialog's close button. */
+.lotFailed {
+  max-width: calc(100% - 52px);
 }
 
 /* The close button sits over the photo's right corner here, level with the heart (BUG-4). */
@@ -87,10 +65,5 @@
   .lot {
     right: auto;
     left: 8px;
-  }
-
-  .lot .failed {
-    right: auto;
-    left: 0;
   }
 }
