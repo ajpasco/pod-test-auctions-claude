@@ -219,3 +219,22 @@ test('a screen reader hears the notice, and the keyboard reaches and closes it',
   await page.keyboard.press('Enter')
   await expect(notice(page, porsche)).toHaveCount(0)
 })
+
+test('signed in through the form, the page says where they stand without a reload', async ({
+  page,
+  baseURL,
+}) => {
+  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
+  const { sent, heard } = frames(page)
+  await page.goto('/sign-in')
+  await page.waitForLoadState('networkidle')
+  await page.getByLabel('Email').fill('priya@example.com')
+  await page.getByLabel('Password').fill('sample-password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('button', { name: /Profile menu/ })).toBeVisible()
+  await hears(heard, 1308, 'leading')
+  expect(sent.some((frame) => frame.includes('ticket'))).toBe(true)
+
+  await bid(baseURL!, 'theo@example.com', 1308, 140_000)
+  await expect(notice(page, porsche)).toBeVisible({ timeout: 1000 })
+})

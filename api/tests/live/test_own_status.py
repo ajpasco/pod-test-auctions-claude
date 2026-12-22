@@ -24,6 +24,7 @@ from websockets.asyncio.client import connect
 
 from app.accounts import csrf
 from app.db.models import LiveTicket, User
+from app.live import viewers
 from tests.live import test_live
 from tests.live.test_live import FIELDS, Viewer, app_origin, bid, publish
 from tests.support.accounts import sign_in
@@ -255,3 +256,58 @@ async def test_a_seller_gets_no_status_on_their_own_lot(
         assert set(await viewer.next()) == FIELDS
         await bid(db, auction, people["Sam Ortiz"], 20_000_00)
         assert set(await viewer.next()) == FIELDS
+
+
+async def test_a_session_ended_elsewhere_stops_the_status(
+    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
+) -> None:
+    """Signing out in another tab, or a password reset, ends the session the ticket came from.
+    The open page then gets the public messages only, within a few seconds."""
+    auction = await publish(db, people["Theo Lind"], 2001)
+    priya = people["Priya Raman"]
+    await bid(db, auction, priya, 12_000_00)
+    headers = await headers_of(db, priya)
+    answer = await client.post("/api/live-tickets", headers=headers)
+    async with page(answer.json()["ticket"], 2001) as viewer:
+        await until(viewer, 2001, "leading")
+        signed_out = await client.post("/api/auth/sign-out", headers=headers)
+        assert signed_out.status_code == 204
+        # The lot is sent again without the standing, so the page stops showing it.
+        await viewer.all_for(viewers.RECHECK + 1)
+        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
+        got = await messages_for(viewer, 1.0)
+        assert got
+        for message in got:
+            assert set(message) == FIELDS
+
+
+async def test_a_ticket_whose_session_has_ended_gets_public_updates_only(
+    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
+) -> None:
+    auction = await publish(db, people["Theo Lind"], 2001)
+    priya = people["Priya Raman"]
+    await bid(db, auction, priya, 12_000_00)
+    headers = await headers_of(db, priya)
+    answer = await client.post("/api/live-tickets", headers=headers)
+    assert (await client.post("/api/auth/sign-out", headers=headers)).status_code == 204
+    async with page(answer.json()["ticket"], 2001) as viewer:
+        assert set(await viewer.next()) == FIELDS
+        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
+        assert set(await viewer.next()) == FIELDS
+
+
+async def test_a_lot_bid_on_from_another_device_is_followed_too(
+    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
+) -> None:
+    """A page that shows no lot, such as Settings, still learns of a lot bid on elsewhere, so an
+    outbid on it reaches that page (REQ-5 AC5)."""
+    auction = await publish(db, people["Theo Lind"], 2001)
+    priya = people["Priya Raman"]
+    async with page(await ticket_for(client, db, priya)) as viewer:
+        assert await messages_for(viewer, 0.3) == []
+        await bid(db, auction, priya, 12_000_00)
+        await until(viewer, 2001, "leading", seconds=viewers.RECHECK + 1)
+        outbid_at = time.monotonic()
+        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
+        await until(viewer, 2001, "outbid")
+        assert time.monotonic() - outbid_at < 1
