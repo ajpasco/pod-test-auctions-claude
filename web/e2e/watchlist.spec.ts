@@ -1,0 +1,295 @@
+import { execFileSync } from 'node:child_process'
+import { expect, type Locator, type Page, test } from '@playwright/test'
+import { checkScreen } from './support/screen-check.ts'
+import { loadSampleData, signIn } from './support/session.ts'
+
+const hasselblad = 'Hasselblad 500C/M'
+const porsche = '1989 Porsche 911 Turbo'
+const failed = "That didn't go through. Try again."
+const empty = 'Nothing saved yet. Select the heart on a lot to watch it.'
+
+const main = (page: Page) => page.getByRole('main')
+const cards = (page: Page) => main(page).getByRole('article')
+const card = (page: Page, title: string) => cards(page).filter({ has: page.getByRole('heading', { name: title }) })
+const banner = (page: Page) => page.getByRole('region', { name: 'Featured auctions' })
+const lotDialog = (page: Page, title: string) => page.getByRole('dialog', { name: title })
+/** A lot's heart, by the name it has now. */
+const watchButton = (within: Locator, title: string) =>
+  within.getByRole('button', { name: `Watch ${title}`, exact: true })
+const stopButton = (within: Locator, title: string) =>
+  within.getByRole('button', { name: `Stop watching ${title}`, exact: true })
+const watchCalls = /\/api\/auctions\/\d+\/watch$/
+
+/** Runs a statement on the tests' own database. */
+function sql(statement: string) {
+  const code =
+    'import os, psycopg, sys\n' + 'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
+  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
+}
+
+/** How many lots the database holds as watched. */
+function watchCount() {
+  const code =
+    'import os, psycopg\n' +
+    'print(psycopg.connect(os.environ["DATABASE_URL"]).execute("SELECT count(*) FROM watches").fetchone()[0])'
+  return Number(
+    execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code], { encoding: 'utf8' }),
+  )
+}
+
+async function open(page: Page, address: string) {
+  await page.goto(address)
+  await page.waitForLoadState('networkidle')
+}
+
+/** Screens are checked at 1280 and 390 wide, in light and dark. */
+async function checkScreens(page: Page) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      await checkScreen(page)
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+
+test.beforeEach(() => {
+  sql('TRUNCATE users, rate_limits CASCADE')
+  loadSampleData()
+})
+
+test.describe('signed in', () => {
+  test.beforeEach(async ({ context, baseURL }) => {
+    await signIn(context, baseURL!, 'priya@example.com')
+  })
+
+  test('filter to the Hasselblad, watch it and reload: the heart is on, and it is in Watchlist', async ({ page }) => {
+    await open(page, '/?q=hasselblad')
+    await expect(cards(page)).toHaveCount(1)
+    const heart = watchButton(card(page, hasselblad), hasselblad)
+    await expect(heart).toHaveAttribute('aria-pressed', 'false')
+    await heart.click()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'true')
+    // The lot did not open.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).toHaveURL(/\?q=hasselblad$/)
+    await page.waitForLoadState('networkidle')
+
+    await page.reload()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Watchlist' }).click()
+    await expect(page).toHaveURL(/\/watchlist$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Watchlist')
+    await expect(cards(page)).toHaveCount(1)
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'true')
+    await checkScreens(page)
+  })
+
+  test('watching a lot on its card changes the banner too, and the lot does not open', async ({ page }) => {
+    await open(page, '/')
+    await expect(banner(page).getByRole('heading')).toHaveText(porsche)
+    await watchButton(card(page, porsche), porsche).click()
+    await expect(stopButton(card(page, porsche), porsche)).toBeVisible()
+    await expect(stopButton(banner(page), porsche)).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/$/)
+    await checkScreens(page)
+
+    // And from the banner back again.
+    await stopButton(banner(page), porsche).click()
+    await expect(watchButton(card(page, porsche), porsche)).toHaveAttribute('aria-pressed', 'false')
+    await expect(watchButton(banner(page), porsche)).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.waitForLoadState('networkidle')
+    await page.reload()
+    await expect(watchButton(card(page, porsche), porsche)).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('the heart on the lot watches it, and the card behind it shows so', async ({ page }) => {
+    await open(page, '/?q=hasselblad')
+    await card(page, hasselblad).getByRole('link').click()
+    const dialog = lotDialog(page, hasselblad)
+    await expect(dialog).toBeVisible()
+    await watchButton(dialog, hasselblad).click()
+    await expect(stopButton(dialog, hasselblad)).toHaveAttribute('aria-pressed', 'true')
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'true')
+
+    // At its own address after a reload too.
+    await page.waitForLoadState('networkidle')
+    await open(page, '/lots/1306')
+    await expect(stopButton(lotDialog(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'true')
+    await checkScreens(page)
+  })
+
+  test('on a phone the heart and the close button sit level, inside the photo', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 })
+    await open(page, '/lots/1306')
+    const dialog = lotDialog(page, hasselblad)
+    const heart = (await watchButton(dialog, hasselblad).boundingBox())!
+    const close = (await dialog.getByRole('button', { name: 'Close' }).boundingBox())!
+    const photo = (await dialog.getByRole('img', { name: hasselblad }).boundingBox())!
+    expect(Math.abs(heart.y - close.y)).toBeLessThanOrEqual(1)
+    for (const button of [heart, close]) {
+      expect(button.y).toBeGreaterThanOrEqual(photo.y)
+      expect(button.x).toBeGreaterThanOrEqual(photo.x)
+      expect(button.x + button.width).toBeLessThanOrEqual(photo.x + photo.width)
+      expect(button.y + button.height).toBeLessThanOrEqual(photo.y + photo.height)
+    }
+    // They do not overlap.
+    expect(heart.x + heart.width).toBeLessThan(close.x)
+  })
+
+  test('unwatching from Watchlist takes it off, and an empty list says so', async ({ page }) => {
+    await open(page, '/')
+    await watchButton(card(page, porsche), porsche).click()
+    await watchButton(card(page, hasselblad), hasselblad).click()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toBeVisible()
+    await page.waitForLoadState('networkidle')
+
+    await open(page, '/watchlist')
+    await expect(cards(page)).toHaveCount(2)
+    await stopButton(card(page, porsche), porsche).click()
+    await expect(cards(page)).toHaveCount(1)
+    await expect(card(page, hasselblad)).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await page.reload()
+    await expect(cards(page)).toHaveCount(1)
+
+    await stopButton(card(page, hasselblad), hasselblad).click()
+    await expect(cards(page)).toHaveCount(0)
+    await expect(main(page)).toContainText(empty)
+    await page.waitForLoadState('networkidle')
+    await page.reload()
+    await expect(main(page)).toContainText(empty)
+    const link = main(page).getByRole('link', { name: 'See live auctions' })
+    await expect(link).toHaveAttribute('href', '/')
+    await checkScreens(page)
+    await link.click()
+    await expect(page).toHaveURL(/\/$/)
+  })
+
+  test('when the call fails, the heart goes back and the shared message shows', async ({ page }) => {
+    await open(page, '/?q=hasselblad')
+    await page.route(watchCalls, (route) => route.abort())
+    await watchButton(card(page, hasselblad), hasselblad).click()
+    await expect(page.getByRole('alert')).toContainText(failed)
+    await expect(watchButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'false')
+    await page.unroute(watchCalls)
+    expect(watchCount()).toBe(0)
+    // It works again once the API answers.
+    await watchButton(card(page, hasselblad), hasselblad).click()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('two quick selections end as the last one asked', async ({ page }) => {
+    await open(page, '/?q=hasselblad')
+    // Slow answers, so the second selection comes before the first is answered.
+    await page.route(watchCalls, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      await route.continue()
+    })
+    const heart = card(page, hasselblad).getByRole('button', {
+      name: hasselblad,
+    })
+    await heart.click()
+    await heart.click()
+    await expect(heart).toHaveAttribute('aria-pressed', 'false')
+    await page.waitForTimeout(1200)
+    await expect(heart).toHaveAttribute('aria-pressed', 'false')
+    expect(watchCount()).toBe(0)
+
+    await heart.click()
+    await heart.click()
+    await heart.click()
+    await expect(heart).toHaveAttribute('aria-pressed', 'true')
+    await page.waitForTimeout(1600)
+    await expect(heart).toHaveAttribute('aria-pressed', 'true')
+    expect(watchCount()).toBe(1)
+    await page.unroute(watchCalls)
+    await page.reload()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('a watched lot that closed or was cancelled stays listed, with its status', async ({ page }) => {
+    await open(page, '/')
+    await watchButton(card(page, porsche), porsche).click()
+    await watchButton(card(page, hasselblad), hasselblad).click()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    sql("UPDATE auctions SET status = 'cancelled' WHERE listing_id = (SELECT id FROM listings WHERE lot_number = 1306)")
+    sql(
+      "UPDATE auctions SET status = 'sold', ends_at = now() - interval '1 minute' " +
+        'WHERE listing_id = (SELECT id FROM listings WHERE lot_number = 1308)',
+    )
+    await open(page, '/watchlist')
+    await expect(cards(page)).toHaveCount(2)
+    await expect(card(page, hasselblad)).toContainText('Cancelled')
+    await expect(card(page, porsche)).toContainText('Sold')
+    await checkScreens(page)
+  })
+
+  test('another account sees its own watchlist, not this one', async ({ page, context, baseURL }) => {
+    await open(page, '/?q=hasselblad')
+    await watchButton(card(page, hasselblad), hasselblad).click()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toBeVisible()
+    await page.waitForLoadState('networkidle')
+
+    await context.clearCookies()
+    await signIn(context, baseURL!, 'theo@example.com')
+    await open(page, '/watchlist')
+    await expect(main(page)).toContainText(empty)
+    await open(page, '/?q=hasselblad')
+    await expect(watchButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('the heart works from the keyboard, and its name says what it does and to which lot', async ({ page }) => {
+    await open(page, '/?q=hasselblad')
+    const heart = card(page, hasselblad).getByRole('button')
+    await heart.focus()
+    await expect(heart).toHaveAccessibleName(`Watch ${hasselblad}`)
+    await page.keyboard.press('Enter')
+    await expect(heart).toHaveAccessibleName(`Stop watching ${hasselblad}`)
+    await expect(heart).toHaveAttribute('aria-pressed', 'true')
+    await expect(heart).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(heart).toHaveAccessibleName(`Watch ${hasselblad}`)
+    await expect(heart).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // Tab moves from the card's link to its heart.
+    await card(page, hasselblad).getByRole('link').focus()
+    await page.keyboard.press('Tab')
+    await expect(heart).toBeFocused()
+  })
+})
+
+test('a visitor who selects a heart is asked to sign in, and nothing is saved', async ({ page }) => {
+  await open(page, '/')
+  await watchButton(card(page, hasselblad), hasselblad).click()
+  const ask = page.getByRole('dialog', { name: 'Sign in to watch' })
+  await expect(ask).toBeVisible()
+  await expect(ask).toContainText('Sign in to bid or watch. Lotline is invite-only.')
+  await expect(watchButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'false')
+  await checkScreens(page)
+  expect(watchCount()).toBe(0)
+  await ask.getByRole('link', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/sign-in$/)
+
+  // The banner's and the lot's hearts ask too.
+  await open(page, '/')
+  await watchButton(banner(page), porsche).click()
+  await expect(page.getByRole('dialog', { name: 'Sign in to watch' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await open(page, '/lots/1306')
+  await watchButton(lotDialog(page, hasselblad), hasselblad).click()
+  await expect(page.getByRole('dialog', { name: 'Sign in to watch' })).toBeVisible()
+  expect(watchCount()).toBe(0)
+
+  // Watchlist itself asks for sign-in.
+  await open(page, '/watchlist')
+  await expect(page).toHaveURL(/\/sign-in$/)
+})
