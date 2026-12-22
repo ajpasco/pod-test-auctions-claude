@@ -6,6 +6,7 @@ follows the live lots the person has bid on, and their messages for those lots a
 ("leading" or "outbid") and the lot's `title`. Anyone else gets the public message only.
 """
 
+import asyncio
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import text
 from websockets.asyncio.client import connect
 
 from app.accounts import csrf
@@ -337,6 +339,88 @@ async def test_a_recheck_that_fails_for_any_reason_drops_the_status(
     async with page(await ticket_for(client, db, priya), 2001) as viewer:
         await until(viewer, 2001, "leading")
         await viewer.all_for(0.5)
+        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
+        got = await messages_for(viewer, 1.0)
+        assert got
+        for message in got:
+            assert set(message) == FIELDS
+
+
+async def test_a_session_ended_while_the_page_connects_stops_the_status_at_once(
+    copy: FastAPI,
+    client: AsyncClient,
+    db: AsyncSession,
+    people: dict[str, User],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sign-out that commits after the page's session is read, but before the page follows
+    its lots, still reaches the page before the next recheck (BUG-153)."""
+    monkeypatch.setattr(viewers, "RECHECK", 60.0)
+    auction = await publish(db, people["Theo Lind"], 2001)
+    priya = people["Priya Raman"]
+    await bid(db, auction, priya, 12_000_00)
+    read_own = viewers.state.own_auctions
+    signed_out = False
+
+    async def sign_out_first(session: AsyncSession, user_id: int) -> set[int]:
+        nonlocal signed_out
+        if not signed_out:
+            signed_out = True
+            async with copy.state.sessions() as elsewhere:
+                await end_all(elsewhere, user_id)
+                await elsewhere.commit()
+            # Long enough for the notice to reach this copy's hub.
+            await asyncio.sleep(0.3)
+        return await read_own(session, user_id)
+
+    monkeypatch.setattr("app.live.state.own_auctions", sign_out_first)
+    async with page(await ticket_for(client, db, priya), 2001) as viewer:
+        await until(viewer, 2001, "leading")
+        assert signed_out
+        # The lot is sent again without the standing, long before a recheck.
+        assert set(await viewer.next(1.0)) == FIELDS
+        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
+        got = await messages_for(viewer, 1.0)
+        assert got
+        for message in got:
+            assert set(message) == FIELDS
+
+
+async def test_a_session_ended_while_the_listener_is_down_stops_the_status_at_once(
+    copy: FastAPI,
+    client: AsyncClient,
+    db: AsyncSession,
+    people: dict[str, User],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sign-out whose notice is lost while the copy's listener reconnects still reaches the
+    page as soon as the listener is back, before the next recheck (BUG-153)."""
+    monkeypatch.setattr(viewers, "RECHECK", 60.0)
+    monkeypatch.setattr("app.live.listener.RETRY_WAIT", 1.5)
+    listening = text(
+        "SELECT pid FROM pg_stat_activity WHERE datname = current_database()"
+        " AND query LIKE 'LISTEN %' AND pid <> pg_backend_pid()"
+    )
+    auction = await publish(db, people["Theo Lind"], 2001)
+    priya = people["Priya Raman"]
+    await bid(db, auction, priya, 12_000_00)
+    async with page(await ticket_for(client, db, priya), 2001) as viewer:
+        await until(viewer, 2001, "leading")
+        pids = (await db.scalars(listening)).all()
+        assert pids
+        for pid in pids:
+            # Waits up to 5 seconds for that listener's connection to end.
+            stop = text("SELECT pg_terminate_backend(:pid, 5000)").bindparams(pid=pid)
+            assert await db.scalar(stop)
+        await db.commit()
+        await end_all(db, priya.id)
+        await db.commit()
+        # The sign-out committed while no one was listening.
+        assert not (await db.scalars(listening)).all()
+        # Once the listener is back, the lot comes without the standing, before a recheck.
+        end = time.monotonic() + 4.0
+        while set(await viewer.next(end - time.monotonic())) != FIELDS:
+            pass
         await bid(db, auction, people["Sam Ortiz"], 20_000_00)
         got = await messages_for(viewer, 1.0)
         assert got
