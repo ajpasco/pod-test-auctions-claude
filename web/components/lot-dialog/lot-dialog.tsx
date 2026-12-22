@@ -4,6 +4,7 @@ import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
 import { BidPanel, BidStanding } from '@/components/bid-panel/bid-panel'
 import { BidLog } from '@/components/bid-log/bid-log'
 import { BidCount } from '@/components/bid-log/bid-count'
+import { ClosedTerms, isClosed } from '@/components/closed-result/closed-result'
 import { Countdown } from '@/components/countdown/countdown'
 import { Dialog } from '@/components/dialog/dialog'
 import { Icon } from '@/components/icon/icon'
@@ -60,7 +61,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
             <div>
               <dt>{priceLabel(lot)}</dt>
               <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
-              {lot.status !== 'scheduled' && (
+              {lot.status !== 'scheduled' && lot.status !== 'unsold' && (
                 <dd>
                   <BidCount lot={lot} />
                 </dd>
@@ -77,6 +78,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
                 </dd>
               </div>
             )}
+            {isClosed(lot) && <ClosedTerms lot={lot} loaded={first} />}
             {lot.status === 'scheduled' && (
               <div>
                 <dt>Starts</dt>
@@ -108,7 +110,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
 
 function priceLabel({ status, bid_count: bids }: LotOut) {
   if (bids === 0) return 'Starting price'
-  // STR-32 gives a closed lot its result.
+  if (status === 'sold') return 'Winning price'
   return status === 'live' ? 'Current bid' : 'Last price'
 }
 

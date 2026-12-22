@@ -1,0 +1,14 @@
+.big {
+  font-size: var(--size-title);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.quiet {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.day > span {
+  display: block;
+}

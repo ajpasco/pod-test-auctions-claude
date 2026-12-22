@@ -93,3 +93,8 @@ class BelowStartingPrice(Exception):
 
 class ListingHasGaps(Exception):
     """A listing with no price or length was published, which its check should have refused."""
+
+
+class WinnerHasNoAccount(Exception):
+    """A sold auction's winner has no account to owe the order. Deleting an account with a live
+    bid is refused, so this should never happen."""

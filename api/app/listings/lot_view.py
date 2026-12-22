@@ -13,7 +13,7 @@ from app.auctions.errors import ListingHasGaps
 from app.auctions.increments import increment
 from app.auctions.leader_raise import raise_may_add
 from app.auctions.price import Maximum, lowest_next, standing, suggested_next
-from app.db.models import Auction, AuctionBidder, Listing, User
+from app.db.models import Auction, AuctionBidder, Bid, Listing, Order, User
 from app.listings import photos
 from app.listings.browse import is_watched
 from app.listings.errors import LotNotFound
@@ -24,14 +24,14 @@ class OwnView:
     """What only this signed-in person is told."""
 
     is_seller: bool
-    standing: Literal["leading", "outbid"] | None
+    standing: Literal["leading", "outbid", "won", "lost"] | None
     bidder_number: int | None
     maximum_cents: int | None
     minimum_cents: int
     suggested_cents: int
     # How far a raise may move the price, when this leader's maximum is holding it down.
     raise_may_add_cents: int | None = None
-    # STR-32 makes the first order.
+    # The winner's order, once the auction is sold.
     order_id: int | None = None
 
 
@@ -59,7 +59,7 @@ class Lot:
     viewer: OwnView | None
     # Whether the person looking watches it. Always false for a visitor.
     is_watched: bool = False
-    # Nobody can win a lot until STR-32 or remove one until STR-48.
+    # Set once it is sold. Nobody can remove a lot until STR-48.
     winner_bidder_number: int | None = None
     removed_by_admin: bool = False
 
@@ -118,6 +118,7 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
         starting_price_cents=starting_price,
         increment_cents=increment(auction.current_price_cents),
         closed_at=auction.closed_at,
+        winner_bidder_number=await _winner(db, auction),
         now=await db_now(db),
         is_watched=watched,
         viewer=await _own_view(db, auction, starting_price, seller, viewer, number)
@@ -139,6 +140,13 @@ async def _own_view(
     maximums = await highest_maximums(db, auction.id, auction.bid_count)
     if viewer.id == seller.id:
         number = None
+    order_id = None
+    if auction.status == "sold" and number is not None:
+        order_id = await db.scalar(
+            select(Order.id).where(
+                Order.auction_id == auction.id, Order.buyer_id == viewer.id
+            )
+        )
     return OwnView(
         is_seller=viewer.id == seller.id,
         standing=_standing(maximums, starting_price, number, auction.status),
@@ -151,14 +159,26 @@ async def _own_view(
         raise_may_add_cents=raise_may_add(maximums, starting_price, number)
         if auction.status == "live"
         else None,
+        order_id=order_id,
+    )
+
+
+async def _winner(db: AsyncSession, auction: Auction) -> int | None:
+    """The winner's bidder number: the bid that led at the close."""
+    if auction.status != "sold":
+        return None
+    return await db.scalar(
+        select(Bid.bidder_number).where(Bid.id == auction.leading_bid_id)
     )
 
 
 def _standing(
     maximums: list[Maximum], starting_price: int, number: int | None, status: str
-) -> Literal["leading", "outbid"] | None:
-    """Whether a bidder leads a live auction. STR-32 says who won."""
-    if status != "live" or number is None or not maximums:
+) -> Literal["leading", "outbid", "won", "lost"] | None:
+    """Whether a bidder leads a live auction, or won a sold one."""
+    if status not in ("live", "sold") or number is None or not maximums:
         return None
     is_leading = standing(maximums, starting_price).leader == number
+    if status == "sold":
+        return "won" if is_leading else "lost"
     return "leading" if is_leading else "outbid"
