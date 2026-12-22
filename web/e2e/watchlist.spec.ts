@@ -237,6 +237,75 @@ test.describe('signed in', () => {
     expect(watchCount()).toBe(0)
   })
 
+  test('at 390, 768 and 1280 wide, with a 65-character title, the failure message is whole and covers nothing', async ({
+    page,
+  }) => {
+    const long = '1989 Porsche 911 Turbo coupe in Guards Red with its book and keys'
+    expect(long).toHaveLength(65)
+    sql(`UPDATE listings SET title = '${long}' WHERE lot_number = 1308`)
+    type Box = { x: number; y: number; width: number; height: number }
+    const overlap = (a: Box, b: Box) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    /** Whether the message lies wholly inside the screen and inside every box that would cut it off. */
+    const whole = (message: Locator) =>
+      message.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        const inside = (outer: DOMRect) =>
+          box.left >= outer.left - 0.5 &&
+          box.right <= outer.right + 0.5 &&
+          box.top >= outer.top - 0.5 &&
+          box.bottom <= outer.bottom + 0.5
+        if (box.width === 0 || box.height === 0) return false
+        if (box.left < 0 || box.right > document.documentElement.clientWidth) return false
+        for (let at = element.parentElement; at; at = at.parentElement) {
+          const { overflowX, overflowY } = getComputedStyle(at)
+          if ((overflowX !== 'visible' || overflowY !== 'visible') && !inside(at.getBoundingClientRect())) return false
+        }
+        return true
+      })
+    const failedMessage = async (within: Locator) => {
+      const message = within.getByRole('alert')
+      await expect(message).toContainText(failed)
+      expect(await whole(message)).toBe(true)
+      return (await message.boundingBox())!
+    }
+
+    for (const size of [
+      { width: 390, height: 800 },
+      { width: 768, height: 800 },
+      { width: 1280, height: 800 },
+      // A short phone screen, where the lot's photo gives up height.
+      { width: 390, height: 600 },
+    ]) {
+      await page.setViewportSize(size)
+      await open(page, '/')
+      await page.route(watchCalls, (route) => route.abort())
+
+      await expect(banner(page).getByRole('heading', { name: long })).toBeVisible()
+      await watchButton(banner(page), long).click()
+      const box = await failedMessage(banner(page))
+      for (const name of ['Previous featured auction', 'Next featured auction']) {
+        const arrow = (await banner(page).getByRole('button', { name }).boundingBox())!
+        expect(overlap(box, arrow)).toBe(false)
+      }
+
+      for (const one of [card(page, long), cards(page).first(), cards(page).nth(1)]) {
+        await one.getByRole('button', { name: /^Watch / }).click()
+        const box = await failedMessage(one)
+        const time = (await one.locator('time').locator('..').boundingBox())!
+        expect(overlap(box, time)).toBe(false)
+      }
+
+      await card(page, long).getByRole('link').click()
+      const dialog = lotDialog(page, long)
+      await watchButton(dialog, long).click()
+      const inLot = await failedMessage(dialog)
+      expect(overlap(inLot, (await dialog.getByRole('button', { name: 'Close' }).boundingBox())!)).toBe(false)
+      await page.unroute(watchCalls)
+    }
+    expect(watchCount()).toBe(0)
+  })
+
   test('a heart changed before a change of account does not show to the next account', async ({
     page,
     context,
