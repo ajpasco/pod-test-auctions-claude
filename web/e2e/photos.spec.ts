@@ -261,3 +261,28 @@ test('close, zoom and photo buttons never overlap and are 44 pixels, at 1280 and
     await expect(zoomed(page)).toHaveCount(0)
   }
 })
+
+/** How far apart, in pixels, the place's foot and the next button's foot are. */
+async function footGap(where: Locator, place: string) {
+  const placeBox = (await where.getByText(place, { exact: true }).boundingBox())!
+  const next = (await where.getByRole('button', { name: 'Next photo' }).boundingBox())!
+  return Math.abs(placeBox.y + placeBox.height - (next.y + next.height))
+}
+
+test('the place lines up with the photo buttons along the foot, as the mockup draws', async ({
+  page,
+}) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await open(page, 1308)
+    const dialog = lot(page, porsche)
+    await expect(dialog.getByText('1 of 4', { exact: true })).toBeVisible()
+    expect(await footGap(dialog, '1 of 4'), `${width}: lot`).toBeLessThanOrEqual(1)
+
+    await dialog.getByRole('button', { name: 'Zoom photo' }).click()
+    await expect(zoomed(page)).toBeVisible()
+    expect(await footGap(zoomed(page), '1 of 4'), `${width}: zoom`).toBeLessThanOrEqual(1)
+    await page.keyboard.press('Escape')
+    await expect(zoomed(page)).toHaveCount(0)
+  }
+})
