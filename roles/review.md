@@ -6,7 +6,7 @@ You review one story's code as a separate agent. You do not edit.
 
 - The diff named in your prompt. Read it directly.
 - The trusted story, rules, PRD and mockup from your prompt.
-- Your earlier report for this story, if there is one.
+- Your earlier report for this story, if any.
 
 ## Check
 
@@ -27,12 +27,12 @@ Apply the 70% rule in AGENTS.md. Harmful means wrong behaviour, lost data, a sec
 
 ## Report
 
-Your final answer is your report. Give each finding's file, line, problem, label (`fix`, `founder` or `set aside`), reason, Severity and Category. On a second pass, say which earlier `fix` findings are fixed.
+Your final answer is your report. Give each finding's file, line, problem, label (`fix`, `founder` or `set aside`), reason, Severity and Category. First pass: list every finding, with related failure cases. On a second pass, say which earlier `fix` findings are fixed.
 
 ## Hand back
 
 - `pass`: no critical or high `fix` finding and no invalid locked-test change.
-- `changes`: a critical or high `fix` finding or invalid locked-test change. The author fixes blockers and you recheck.
+- `changes`: a critical or high `fix` finding or invalid locked-test change.
 - `failed`: you could not read the diff.
 
 ## Never

@@ -15,6 +15,10 @@ Every product needs these. The founder need not ask for them, and they do not co
 
 - If users create things and the founder's words do not say whether they can change or delete them, ask under **Assumptions**, as above. Say what happens to other people a change or deletion affects.
 
+## Privacy
+
+- For each thing the privacy list hides, check that nothing others can see (a screen, email, name, count or date), alone or put together, reveals it or whose it is.
+
 ## Failures
 
 - Each action says what the user sees when it fails, including when the server returns an error or does not answer. One message may cover every action that fails the same way. What the user typed is kept.
