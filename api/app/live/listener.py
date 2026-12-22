@@ -46,8 +46,9 @@ async def _listen(url: str, hub: Hub, listening: asyncio.Event) -> None:
                         sql.SQL("LISTEN {}").format(sql.Identifier(channel))
                     )
                 listening.set()
-                # Changes while no one was listening are sent now.
+                # Changes and ended sessions while no one was listening are dealt with now.
                 hub.changed_all()
+                hub.signed_out_any()
                 async for notice in connection.notifies():
                     if notice.channel == sessions.CHANNEL:
                         if (user_id := _id_of(notice.payload, "user_id")) is not None:

@@ -37,6 +37,8 @@ async def serve(socket: WebSocket, hub: Hub) -> None:
     """Runs an accepted connection until the page leaves or sends what it may not. Nothing about
     the page is kept after it."""
     viewer = Viewer()
+    # Known to the hub before its ticket is used, so that a session's end wakes it at once.
+    hub.follow(viewer, ())
     page = _Page(hub, viewer)
     writing = asyncio.create_task(_write(socket, viewer))
     rechecking: asyncio.Task[None] | None = None

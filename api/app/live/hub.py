@@ -109,6 +109,12 @@ class Hub:
             if viewer.user_id == user_id:
                 viewer.recheck_now()
 
+    def signed_out_any(self) -> None:
+        """After notices may have been missed: every signed-in page reads its session again."""
+        for viewer in list(self._following):
+            if viewer.user_id is not None:
+                viewer.recheck_now()
+
     def holds_nothing(self) -> bool:
         return not (self._watchers or self._following or self._senders or self._dirty)
 
