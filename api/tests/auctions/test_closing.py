@@ -391,6 +391,9 @@ async def test_an_error_halfway_saves_nothing_and_the_next_pass_closes_it(
     # The log entries, the reveal and the status are all undone with the order.
     assert await every_row(db) == before
 
+    # Only what the worker's loop reports from here counts. The bids before it may each have logged
+    # that their outbid email was not queued, which is not the close's doing.
+    caplog.clear()
     loop = asyncio.create_task(worker.keep_time(sessions))
     try:
         for _ in range(100):
