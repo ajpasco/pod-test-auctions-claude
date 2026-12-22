@@ -25,3 +25,4 @@ The ending-soon email (STR-41).
 ## Notes
 Needs STR-16 and STR-20.
 On a phone the heart and close button sit level and inside the photo (BUG-4).
+Founder, 2026-12-22: the "That didn't go through. Try again." message is fixed for every width and title length at once, not one screen at a time. It wraps, it is never cut off, and it never covers the banner's arrows or a card's countdown. Before QA, the build checks it at 390, 768 and 1280 px with a 65-character title.
