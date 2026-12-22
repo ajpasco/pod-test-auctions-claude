@@ -428,6 +428,8 @@ async def test_the_sample_data_has_the_mockups_lots(db: AsyncSession) -> None:
         await db.execute(
             select(Listing, Auction)
             .join(Auction, Auction.listing_id == Listing.id)
+            # The closed sample lots are in tests/auctions/test_closing.py.
+            .where(Auction.status.in_(("live", "scheduled")))
             .order_by(Auction.status, Auction.ends_at)
         )
     ).all()
@@ -437,7 +439,8 @@ async def test_the_sample_data_has_the_mockups_lots(db: AsyncSession) -> None:
     ]
     opened = [entry for entry in await entries(db) if entry.kind == "opened"]
     log = {entry.auction_id: entry for entry in opened}
-    assert len(opened) == len(log) == len(LIVE)
+    # The two closed lots opened too, before they closed.
+    assert len(opened) == len(log) == len(LIVE) + 2
     for (listing, auction), (_, _, left) in zip(live, LIVE, strict=True):
         assert auction.status == "live"
         assert began + timedelta(minutes=left, seconds=-1) <= auction.ends_at
@@ -495,8 +498,9 @@ async def test_the_sample_lots_have_the_mockups_sellers(db: AsyncSession) -> Non
     )
     # The mockup shows no email for this one.
     assert sellers.pop("1989 Porsche 911 Turbo")[0] == "Stuttgart Garage"
-    # The mockup names Theo on the Leica and the Masi, and nobody on the others.
-    assert len(sellers) == len(LIVE) - 1
+    # The mockup names Theo on the Leica, the Masi and the two closed lots, the Technics and the
+    # lamp, and nobody on the others.
+    assert len(sellers) == len(LIVE) - 1 + 2
     assert set(sellers.values()) == {("Theo Lindqvist", "theo@example.com")}
 
 
@@ -504,7 +508,8 @@ async def test_the_sample_photos_can_be_seen(db: AsyncSession) -> None:
     """The command runs before `bin/dev`, so nothing else was there to take the files."""
     assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
     photos = (await db.scalars(select(ListingPhoto))).all()
-    assert len({photo.listing_id for photo in photos}) == len(LIVE) + 1
+    # The live lots, the Masi, and the closed Technics and lamp.
+    assert len({photo.listing_id for photo in photos}) == len(LIVE) + 3
     storage = f"http://127.0.0.1:{port(2)}"
     with running("local"):
         wait_until(lambda: status(f"{storage}/healthz") == 200)

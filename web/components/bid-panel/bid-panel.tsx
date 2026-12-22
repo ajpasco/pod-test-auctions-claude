@@ -2,6 +2,7 @@
 
 import { BidForm } from '@/components/bid-form/bid-form'
 import { ButtonLink } from '@/components/button/button'
+import { UnsoldResult } from '@/components/closed-result/closed-result'
 import { ConfirmEmailNotice } from '@/components/confirm-email/confirm-email-notice'
 import { useOwnStanding } from '@/components/live-provider/live-provider'
 import { Message } from '@/components/message/message'
@@ -14,11 +15,14 @@ interface Props {
 }
 
 /**
- * Where a bidder stands on a live lot, above its price (REQ-3 AC12). It changes as soon as the
- * live connection says so, without a reload (REQ-5 AC1).
+ * Where a bidder stands on a live lot, above its price (REQ-3 AC12), or that they won it. It
+ * changes as soon as the live connection says so, without a reload (REQ-5 AC1).
  */
 export function BidStanding({ lot }: { lot: LotOut }) {
   const live = useOwnStanding(lot.lot_number)
+  if (lot.status === 'sold' && lot.viewer?.standing === 'won') {
+    return <Message kind="good">You won</Message>
+  }
   const standing = lot.status === 'live' ? (live ?? lot.viewer?.standing) : null
   if (standing === 'leading') return <Message kind="good">You&apos;re winning</Message>
   if (standing === 'outbid') return <Message kind="warning">You&apos;ve been outbid</Message>
@@ -30,7 +34,8 @@ export function BidPanel({ lot, session }: Props) {
   if (lot.status === 'scheduled') {
     return <Message icon="clock">Bidding opens when the auction starts.</Message>
   }
-  // STR-32 shows a closed lot's result here.
+  // A sold lot's result sits with its price.
+  if (lot.status === 'unsold') return <UnsoldResult lot={lot} />
   if (lot.status !== 'live') return null
   if (!session || !lot.viewer) {
     return (

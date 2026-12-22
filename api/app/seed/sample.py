@@ -7,8 +7,10 @@ from app.db.engine import make_engine, make_sessions
 from app.seed import accounts, admin, bids, closed, listings, orders, ratings
 from app.settings import get_settings
 
-# In this order, because later files use the rows of earlier ones.
-FILES = (accounts, listings, bids, closed, orders, ratings, admin)
+# In this order, because later files use the rows of earlier ones. The closed sale's bids go in
+# before the live lots' later ones, because the limit on each account's bids counts every bid
+# after a bid's time.
+FILES = (accounts, listings, closed, bids, orders, ratings, admin)
 
 
 async def main() -> None:

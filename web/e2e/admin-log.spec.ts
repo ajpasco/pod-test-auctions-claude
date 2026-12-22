@@ -114,7 +114,9 @@ test('each kind of entry says what was done, to whom and why', async ({
        SELECT id, (SELECT id FROM users WHERE email = 'priya@example.com'), ${theo}, 100, 5, 95, now()
        FROM auctions WHERE listing_id = (SELECT id FROM listings WHERE lot_number = 1277);
      INSERT INTO ratings (order_id, rater_id, rated_id, stars)
-       SELECT id, buyer_id, seller_id, 1 FROM orders`,
+       SELECT id, buyer_id, seller_id, 1 FROM orders
+       WHERE auction_id = (SELECT id FROM auctions WHERE listing_id =
+         (SELECT id FROM listings WHERE lot_number = 1277))`,
   )
   const lot = '(SELECT id FROM listings WHERE lot_number = 1277)'
   const rating = '(SELECT id FROM ratings)'

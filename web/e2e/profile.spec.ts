@@ -80,7 +80,8 @@ test('a visitor opens the sample seller from "Sold by" on a lot', async ({ page 
     '$2,875 · 19 bids',
   )
   await expect(listings(page).filter({ hasText: 'Leica M6 Classic' })).toContainText('Live')
-  await expect(listings(page).filter({ hasText: 'Sold' })).toHaveCount(2)
+  // The two sold here, and the sample data's Technics sale. Its lamp's tag says "Unsold".
+  await expect(listings(page).filter({ has: page.getByText('Sold', { exact: true }) })).toHaveCount(3)
   await expect(page.getByText('@example.com')).toHaveCount(0)
   await page.screenshot({ path: '../.pod/screenshots/STR-46/after-desktop.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 800 })
