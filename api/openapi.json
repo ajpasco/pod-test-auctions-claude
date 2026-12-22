@@ -2960,6 +2960,7 @@
           "watches"
         ],
         "summary": "Read Watches",
+        "description": "Every lot the person watches, closed and cancelled ones too.",
         "operationId": "read_watches",
         "responses": {
           "200": {
@@ -5833,11 +5834,17 @@
             },
             "type": "array",
             "title": "Lots"
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Now"
           }
         },
         "type": "object",
         "required": [
-          "lots"
+          "lots",
+          "now"
         ],
         "title": "WatchesOut"
       }

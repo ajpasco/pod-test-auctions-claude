@@ -9,6 +9,7 @@ import { Dialog } from '@/components/dialog/dialog'
 import { Icon } from '@/components/icon/icon'
 import { useLive } from '@/components/live-provider/live-provider'
 import { StatusTag } from '@/components/tag/status-tag'
+import { WatchHeart } from '@/components/watch-heart/watch-heart'
 import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import styles from './lot-dialog.module.css'
@@ -30,6 +31,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
       <div className={styles.lot}>
         <div className={styles.photo}>
           <img src={lot.photo.large_url} alt={lot.title} />
+          <WatchHeart auctionId={lot.auction_id} title={lot.title} isWatched={lot.is_watched} place="lot" />
         </div>
         <div className={styles.side}>
           <div className={styles.labels}>

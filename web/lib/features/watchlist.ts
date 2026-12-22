@@ -5,5 +5,5 @@ export const watchlist: Feature = {
   href: '/watchlist',
   place: 'main',
   audience: 'signed-in',
-  ready: false,
+  ready: true,
 }

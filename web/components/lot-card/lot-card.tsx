@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { LocalTime } from '@/components/admin-log/local-time'
 import { Countdown } from '@/components/countdown/countdown'
 import { useLive } from '@/components/live-provider/live-provider'
+import { WatchHeart } from '@/components/watch-heart/watch-heart'
 import type { LotCardOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import styles from './lot-card.module.css'
@@ -23,8 +24,8 @@ function When({ lot, now }: Props) {
   return closed[lot.status]
 }
 
-/** A lot in the catalog, whose price, bids and time change live. Choosing it anywhere opens the
- * lot over the page, which stays where it was. */
+/** A lot in the catalog, whose price, bids and time change live. Choosing it anywhere but its
+ * heart opens the lot over the page, which stays where it was. */
 export function LotCard({ lot: first, now }: Props) {
   const lot = useLive(first)
   const titleId = `lot-${lot.lot_number}`
@@ -55,6 +56,7 @@ export function LotCard({ lot: first, now }: Props) {
         <span className={styles.time}>
           <When lot={lot} now={now} />
         </span>
+        <WatchHeart auctionId={lot.auction_id} title={lot.title} isWatched={lot.is_watched} place="card" />
       </div>
       <p className={styles.price}>
         {formatPrice(lot.price_cents)}{' '}

@@ -5,6 +5,7 @@ import { ButtonLink } from '@/components/button/button'
 import { IconButton } from '@/components/button/icon-button'
 import { Countdown } from '@/components/countdown/countdown'
 import { useLive } from '@/components/live-provider/live-provider'
+import { WatchHeart } from '@/components/watch-heart/watch-heart'
 import type { FeaturedOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import styles from './featured-banner.module.css'
@@ -40,9 +41,19 @@ export function FeaturedBanner({ featured }: { featured: FeaturedOut }) {
           </div>
         </dl>
         {/* Not fetched ahead: the price would be old by the time it is opened. */}
-        <ButtonLink kind="primary" href={`/lots/${lot.lot_number}`} scroll={false} prefetch={false}>
-          View auction
-        </ButtonLink>
+        <div className={styles.actions}>
+          <ButtonLink kind="primary" href={`/lots/${lot.lot_number}`} scroll={false} prefetch={false}>
+            View auction
+          </ButtonLink>
+          {/* Keyed, so a failure shown for one lot goes with it. */}
+          <WatchHeart
+            key={lot.auction_id}
+            auctionId={lot.auction_id}
+            title={lot.title}
+            isWatched={lot.is_watched}
+            place="banner"
+          />
+        </div>
       </div>
       {lots.length > 1 && (
         <div className={styles.arrows}>

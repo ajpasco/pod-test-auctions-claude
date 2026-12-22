@@ -1,0 +1,75 @@
+/* Takes presses, even over a card's photo, which lets them through to its link. */
+.place {
+  pointer-events: auto;
+}
+
+/* On the photo's top right corner. */
+.card,
+.lot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+
+/* Beside View auction. */
+.banner {
+  position: relative;
+}
+
+.heart {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.heart:hover {
+  background: var(--soft);
+}
+
+/* Filled as well as red, so the state is not shown by colour alone. */
+.heart[aria-pressed='true'] {
+  color: var(--red);
+}
+
+.heart[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+.failed {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: max-content;
+  max-width: 200px;
+  padding: 4px 8px;
+  border-radius: var(--radius-small);
+  background: var(--red-bg);
+  color: var(--red);
+  font-weight: 600;
+}
+
+.banner .failed {
+  right: auto;
+  left: 0;
+}
+
+/* The close button sits over the photo's right corner here, level with the heart (BUG-4). */
+@media (max-width: 740px) {
+  .lot {
+    right: auto;
+    left: 8px;
+  }
+
+  .lot .failed {
+    right: auto;
+    left: 0;
+  }
+}

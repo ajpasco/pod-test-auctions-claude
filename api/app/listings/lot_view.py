@@ -15,6 +15,7 @@ from app.auctions.leader_raise import raise_may_add
 from app.auctions.price import Maximum, lowest_next, standing, suggested_next
 from app.db.models import Auction, AuctionBidder, Listing, User
 from app.listings import photos
+from app.listings.browse import is_watched
 from app.listings.errors import LotNotFound
 
 
@@ -56,8 +57,9 @@ class Lot:
     closed_at: datetime | None
     now: datetime
     viewer: OwnView | None
-    # Nobody can watch a lot until STR-38, win one until STR-32 or remove one until STR-48.
+    # Whether the person looking watches it. Always false for a visitor.
     is_watched: bool = False
+    # Nobody can win a lot until STR-32 or remove one until STR-48.
     winner_bidder_number: int | None = None
     removed_by_admin: bool = False
 
@@ -68,7 +70,13 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
     # then either in both, or in neither (BUG-92).
     found = (
         await db.execute(
-            select(Listing, Auction, User, AuctionBidder.bidder_number)
+            select(
+                Listing,
+                Auction,
+                User,
+                AuctionBidder.bidder_number,
+                is_watched(viewer.id if viewer else None),
+            )
             .join(Auction, Auction.listing_id == Listing.id)
             .join(User, User.id == Listing.seller_id)
             .outerjoin(
@@ -81,7 +89,7 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
     ).one_or_none()
     if found is None:
         raise LotNotFound
-    listing, auction, seller, number = found
+    listing, auction, seller, number, watched = found
     starting_price = listing.starting_price_cents
     if starting_price is None:
         raise ListingHasGaps
@@ -111,6 +119,7 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
         increment_cents=increment(auction.current_price_cents),
         closed_at=auction.closed_at,
         now=await db_now(db),
+        is_watched=watched,
         viewer=await _own_view(db, auction, starting_price, seller, viewer, number)
         if viewer
         else None,
