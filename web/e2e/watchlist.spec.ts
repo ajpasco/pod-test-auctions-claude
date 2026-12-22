@@ -186,6 +186,59 @@ test.describe('signed in', () => {
     await expect(card(page, hasselblad).getByRole('alert')).toHaveCount(0)
   })
 
+  test('on a phone the failure message stays on the screen, even on the left card', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 })
+    await open(page, '/')
+    await page.route(watchCalls, (route) => route.abort())
+    const left = cards(page).first()
+    await left.getByRole('button', { name: /^Watch / }).click()
+    const message = left.getByRole('alert')
+    await expect(message).toContainText(failed)
+    const box = (await message.boundingBox())!
+    const photo = (await left.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
+    // It stays inside its card.
+    expect(box.x).toBeGreaterThanOrEqual(photo.x)
+    expect(box.x + box.width).toBeLessThanOrEqual(photo.x + photo.width)
+  })
+
+  test('a heart changed before a change of account does not show to the next account', async ({
+    page,
+    context,
+  }) => {
+    await open(page, '/')
+    await watchButton(card(page, hasselblad), hasselblad).click()
+    await expect(stopButton(card(page, hasselblad), hasselblad)).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    expect(watchCount()).toBe(1)
+
+    // Priya's session ends elsewhere, as signing out in another tab does; this page is not reloaded.
+    await context.clearCookies()
+
+    // Theo signs in on this page without a full load: Watchlist sends a visitor to sign in.
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Watchlist' }).click()
+    await expect(page).toHaveURL(/\/sign-in$/)
+    await page.getByLabel('Email').fill('theo@example.com')
+    await page.getByLabel('Password').fill('sample-password')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0)
+
+    // Theo's hearts follow Theo's own watchlist, and Theo's own changes go through.
+    await expect(watchButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'false')
+    await expect(watchButton(banner(page), porsche)).toHaveAttribute('aria-pressed', 'false')
+    await watchButton(card(page, porsche), porsche).click()
+    await expect(stopButton(card(page, porsche), porsche)).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+    expect(watchCount()).toBe(2)
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Watchlist' }).click()
+    await expect(page).toHaveURL(/\/watchlist$/)
+    await expect(cards(page)).toHaveCount(1)
+    await expect(card(page, porsche)).toBeVisible()
+  })
+
   test('two quick selections end as the last one asked', async ({ page }) => {
     await open(page, '/?q=hasselblad')
     // Slow answers, so the second selection comes before the first is answered.
