@@ -203,6 +203,40 @@ test.describe('signed in', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(photo.x + photo.width)
   })
 
+  test('on a phone the failure message covers neither a card\'s time nor the banner\'s arrows', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 })
+    await open(page, '/')
+    await page.route(watchCalls, (route) => route.abort())
+    /** Whether two boxes share any area. */
+    const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+    for (const at of [0, 1]) {
+      const one = cards(page).nth(at)
+      await one.getByRole('button', { name: /^Watch / }).click()
+      const message = one.getByRole('alert')
+      await expect(message).toContainText(failed)
+      // The pill around the card's time left.
+      const time = (await one.locator('time').locator('..').boundingBox())!
+      const box = (await message.boundingBox())!
+      expect(overlap(box, time)).toBe(false)
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(390)
+    }
+
+    await banner(page).getByRole('button', { name: /^Watch / }).click()
+    const message = banner(page).getByRole('alert')
+    await expect(message).toContainText(failed)
+    const box = (await message.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
+    for (const name of ['Previous featured auction', 'Next featured auction']) {
+      const arrow = (await banner(page).getByRole('button', { name }).boundingBox())!
+      expect(overlap(box, arrow)).toBe(false)
+    }
+    expect(watchCount()).toBe(0)
+  })
+
   test('a heart changed before a change of account does not show to the next account', async ({
     page,
     context,
