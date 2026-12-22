@@ -36,7 +36,7 @@ Choose **Sign in**. Every sample account has the password `sample-password`:
 | `garage@example.com` | Stuttgart Garage, a seller |
 | `admin@example.com` | Dana Whitfield, an admin |
 
-`ines@example.com`, Ines Okafor, has no password: she only bid on the closed Technics sale.
+`ines.okafor@example.com`, Ines Okafor, has no password: she only bid on the closed Technics sale.
 
 To invite someone, sign in as the admin and choose **Admin pages** in the profile menu. `bin/sent-mail` then prints the email with its link. Use an address without an account. Sign out before you open the link, because someone signed in is sent to the browse page. The link leads to the form that creates the account. Then `bin/sent-mail` also prints the email that confirms the new account's address. Until its link is opened, the account cannot bid or sell.
 
