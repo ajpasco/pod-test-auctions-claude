@@ -215,6 +215,12 @@ Asked "does this look right, and are you ready for the next step?", after seeing
 
 > Yes. Fix critical and high.
 
+2026-12-21, at the batch 6 stop. Batch QA found that `checks/lint` fails: `pip-audit` reports pillow 13.0.0 CVE-2026-137940, an ImageMath crash with no fixed version, so CI refuses every pull request. Nothing in the app calls ImageMath. Asked whether to have the lint check skip that one advisory, or wait for a fixed pillow:
+
+> Option A. Skip that one pillow advisory in the lint check with the comment, and file the bug to remove the skip once pillow ships a fix.
+
+BUG-138 makes the change. BUG-139 removes the skip once pillow ships a fix.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
