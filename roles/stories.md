@@ -21,7 +21,7 @@ Files: <paths or globs it is expected to touch>
 ## Out of scope
 What it leaves out.
 ## Test matrix
-| Case | Kind (works / fails properly / edge) | Expected |     (a row of each kind)
+| Case | Kind (works / fails properly / edge) | Expected |     (each kind, one row per outcome)
 ## Notes
 Needs STR-<a> and STR-<b>.         (or: Needs none.)
 ```

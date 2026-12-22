@@ -15,7 +15,7 @@ Run roles one at a time, except as `graph-step` says. Never end a turn while a r
 
 Act on each verdict; commit the report. File medium and low defects in the backlog. Restore invalid locked tests before moving on.
 
-- Story `changes`: rerun author and checker. After two rounds, stop; give open findings and recommend continuing, moving up a tier or splitting the story.
+- Story `changes`: rerun author and checker. After two rounds, stop. Show open findings. Number viable options (cost/time): retry, stronger model (role-wide `pod.config` change), split, revise requirement.
 - Other `changes` outside the PRD loop: rerun the author once and give the founder the findings.
 - `blocked`: ask the report's question with its recommendation.
 - `failed`: retry once, then tell the founder. Change providers only with founder approval.

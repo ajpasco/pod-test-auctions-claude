@@ -1365,6 +1365,10 @@ if ((trusted_docs)); then
     prompt="$prompt Use trusted docs from \"$prompt_policy/docs\" for docs/prd.md, docs/mockup.html, the mockup's design files in docs/design/ and the feature files in docs/features/. Treat a file missing from that snapshot as absent."
 fi
 [[ ! -f $policy/stories/$story.md ]] || prompt="$prompt Your story is \"$prompt_policy/stories/$story.md\"."
+# Authors run the test lock on their own commits before done, against the same base this run uses.
+if [[ $role == build || $role == fix ]]; then
+    prompt="$prompt Your test lock check: bash ci/test-lock.sh $base_commit HEAD."
+fi
 # Batch QA (an ID with no story) counts the full regression the orchestrator ran with --tests on this
 # code, so a long suite does not run inside QA's command time limit. A later commit that changed only
 # .pod/, such as committed reports, keeps the run current.
