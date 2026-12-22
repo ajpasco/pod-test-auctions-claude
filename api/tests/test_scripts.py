@@ -111,6 +111,14 @@ def test_the_spec_is_read_on_every_run() -> None:
     assert "checks/skip-slow docs/spec.md" in script
 
 
+def test_lint_skips_only_the_unfixed_pillow_advisory() -> None:
+    """BUG-138: pillow's CVE-2026-137940 has no fixed version; BUG-139 removes the skip."""
+    script = (ROOT / "checks/lint").read_text()
+    audits = [line.split() for line in script.splitlines() if "pip-audit" in line]
+    audits = [words for words in audits if words[0] != "#"]
+    assert audits == [["uv", "run", "pip-audit", "--ignore-vuln", "CVE-2026-137940"]]
+
+
 @pytest.fixture
 def repository(tmp_path: Path) -> dict[str, str]:
     """An empty repository with the kit's hooks, and the environment to use it."""
