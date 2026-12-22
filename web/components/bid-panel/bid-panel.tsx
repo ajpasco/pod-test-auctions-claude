@@ -1,6 +1,9 @@
+'use client'
+
 import { BidForm } from '@/components/bid-form/bid-form'
 import { ButtonLink } from '@/components/button/button'
 import { ConfirmEmailNotice } from '@/components/confirm-email/confirm-email-notice'
+import { useOwnStanding } from '@/components/live-provider/live-provider'
 import { Message } from '@/components/message/message'
 import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
 
@@ -10,9 +13,13 @@ interface Props {
   session: SessionOut | null
 }
 
-/** Where a bidder stands on a live lot, above its price (REQ-3 AC12). */
+/**
+ * Where a bidder stands on a live lot, above its price (REQ-3 AC12). It changes as soon as the
+ * live connection says so, without a reload (REQ-5 AC1).
+ */
 export function BidStanding({ lot }: { lot: LotOut }) {
-  const standing = lot.status === 'live' ? lot.viewer?.standing : null
+  const live = useOwnStanding(lot.lot_number)
+  const standing = lot.status === 'live' ? (live ?? lot.viewer?.standing) : null
   if (standing === 'leading') return <Message kind="good">You&apos;re winning</Message>
   if (standing === 'outbid') return <Message kind="warning">You&apos;ve been outbid</Message>
   return null
