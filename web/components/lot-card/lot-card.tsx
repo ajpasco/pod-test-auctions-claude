@@ -1,6 +1,9 @@
+'use client'
+
 import Link from 'next/link'
 import { LocalTime } from '@/components/admin-log/local-time'
 import { Countdown } from '@/components/countdown/countdown'
+import { useLive } from '@/components/live-provider/live-provider'
 import type { LotCardOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import styles from './lot-card.module.css'
@@ -20,9 +23,10 @@ function When({ lot, now }: Props) {
   return closed[lot.status]
 }
 
-/** A lot in the catalog. Choosing it anywhere opens the lot over the page, which stays where it
- * was. */
-export function LotCard({ lot, now }: Props) {
+/** A lot in the catalog, whose price, bids and time change live. Choosing it anywhere opens the
+ * lot over the page, which stays where it was. */
+export function LotCard({ lot: first, now }: Props) {
+  const lot = useLive(first)
   const titleId = `lot-${lot.lot_number}`
   return (
     <article className={styles.card}>

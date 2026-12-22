@@ -11,6 +11,7 @@ from app.auctions.bidding import highest_maximums
 from app.auctions.clock import db_now
 from app.auctions.errors import ListingHasGaps
 from app.auctions.increments import increment
+from app.auctions.leader_raise import raise_may_add
 from app.auctions.price import Maximum, lowest_next, standing, suggested_next
 from app.db.models import Auction, AuctionBidder, Listing, User
 from app.listings import photos
@@ -27,8 +28,9 @@ class OwnView:
     maximum_cents: int | None
     minimum_cents: int
     suggested_cents: int
-    # STR-26 works it out, and STR-32 makes the first order.
+    # How far a raise may move the price, when this leader's maximum is holding it down.
     raise_may_add_cents: int | None = None
+    # STR-32 makes the first order.
     order_id: int | None = None
 
 
@@ -46,7 +48,7 @@ class Lot:
     description: str | None
     category: str | None
     location: str | None
-    photos: list[photos.Copies | None]
+    photos: list[photos.Copies]
     seller_id: int | None
     seller_name: str
     starting_price_cents: int
@@ -83,7 +85,12 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
     starting_price = listing.starting_price_cents
     if starting_price is None:
         raise ListingHasGaps
-    copies = [photo.copies for photo in await photos.of_listing(db, listing.id)]
+    # A photo added since the listing was published can still be checking (BUG-93).
+    copies = [
+        photo.copies
+        for photo in await photos.of_listing(db, listing.id)
+        if photo.copies
+    ]
     return Lot(
         auction_id=auction.id,
         lot_number=listing.lot_number,
@@ -132,6 +139,9 @@ async def _own_view(
         ),
         minimum_cents=lowest_next(maximums, starting_price, number),
         suggested_cents=suggested_next(maximums, starting_price, number),
+        raise_may_add_cents=raise_may_add(maximums, starting_price, number)
+        if auction.status == "live"
+        else None,
     )
 
 

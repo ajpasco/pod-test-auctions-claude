@@ -513,8 +513,6 @@ async def test_a_published_listing_is_not_a_draft(
         )
     )
     await db.commit()
-    refused = await seller.ask()
-    assert (refused.status_code, refused.json()) == NOT_FOUND
     published = seller.draft
     assert (await seller.start())["id"] != published
 

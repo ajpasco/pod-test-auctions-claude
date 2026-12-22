@@ -595,6 +595,10 @@ export type FeaturedOut = {
      * Lots
      */
     lots: Array<LotCardOut>;
+    /**
+     * Now
+     */
+    now: string;
 };
 
 /**
@@ -1320,7 +1324,7 @@ export type ProfileOut = {
     /**
      * Unpaid Order Count
      */
-    unpaid_order_count: number;
+    unpaid_order_count?: number | null;
     /**
      * Comments
      */

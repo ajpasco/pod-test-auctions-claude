@@ -12,7 +12,9 @@ bin/setup --tools
     cd api
     uv run ruff check
     uv run ruff format --check
-    uv run pip-audit
+    # Pillow has no fixed version for CVE-2026-137940, and nothing in the app calls
+    # ImageMath. BUG-139 removes this skip once pillow ships a fix.
+    uv run pip-audit --ignore-vuln CVE-2026-137940
 )
 npm --prefix web run lint
 npm --prefix web audit --audit-level=high

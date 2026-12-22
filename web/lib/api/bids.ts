@@ -1,6 +1,6 @@
 import { type Answer, call } from './client.ts'
-import { placeBid as sendBid } from './generated/sdk.gen.ts'
-import type { BidOut } from './generated/types.gen.ts'
+import { readLot, placeBid as sendBid } from './generated/sdk.gen.ts'
+import type { BidOut, LotOut } from './generated/types.gen.ts'
 
 /** The highest maximum the API takes (REQ-3 AC9). The form says so before anything is sent. */
 export const HIGHEST_CENTS = 1_000_000_00
@@ -23,4 +23,9 @@ export function placeBid(
       headers: { 'X-CSRF-Token': csrfToken },
     }),
   )
+}
+
+/** The lot as it is now, read from the browser after a bid was refused for a moved price. */
+export function readLotNow(lotNumber: number): Promise<Answer<LotOut>> {
+  return call((options) => readLot({ ...options, path: { lot_number: lotNumber } }))
 }

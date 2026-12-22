@@ -1750,6 +1750,7 @@
           "listings"
         ],
         "summary": "Read Listing",
+        "description": "The listing as its seller edits it.",
         "operationId": "read_listing",
         "parameters": [
           {
@@ -1800,6 +1801,7 @@
           "listings"
         ],
         "summary": "Save Listing",
+        "description": "Saves an edit, until the first bid. Once the listing is Live, its starting price, start and\nlength must be sent as they are.",
         "operationId": "save_listing",
         "parameters": [
           {
@@ -4077,11 +4079,17 @@
             },
             "type": "array",
             "title": "Lots"
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Now"
           }
         },
         "type": "object",
         "required": [
-          "lots"
+          "lots",
+          "now"
         ],
         "title": "FeaturedOut",
         "description": "The live lots with the most bids, at most three."
@@ -5268,7 +5276,14 @@
             "title": "Rating Count"
           },
           "unpaid_order_count": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Unpaid Order Count"
           },
           "comments": {
@@ -5292,7 +5307,6 @@
           "display_name",
           "average_stars",
           "rating_count",
-          "unpaid_order_count",
           "comments",
           "listings"
         ],

@@ -15,7 +15,7 @@ import { saveDraft } from '@/lib/api/listing-drafts'
 import styles from './listing-form.module.css'
 import { draftFrom, localTime, type Typed, typedFrom } from './typed-draft'
 
-const categories: NonNullable<DraftIn['category']>[] = [
+export const categories: NonNullable<DraftIn['category']>[] = [
   'Cars',
   'Watches',
   'Cameras',
@@ -27,7 +27,7 @@ const categories: NonNullable<DraftIn['category']>[] = [
   'Art',
   'Other',
 ]
-const lengths: NonNullable<DraftIn['length_days']>[] = [1, 3, 5, 7]
+export const lengths: NonNullable<DraftIn['length_days']>[] = [1, 3, 5, 7]
 
 const starts: [value: Typed['start'], label: string][] = [
   ['now', 'Now'],
