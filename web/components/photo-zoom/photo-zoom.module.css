@@ -1,0 +1,31 @@
+/* Clear of the close button. */
+.title {
+  padding-right: 60px;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.frame {
+  position: relative;
+  margin-top: 16px;
+  border-radius: var(--radius-medium);
+  overflow: hidden;
+}
+
+/* As wide as the dialog, and short enough that the whole of it is in view. Whole pixels, so
+   the far edges are exact. */
+.view {
+  height: round(down, min(90dvh - 200px, 75vw), 1px);
+  overflow: hidden;
+  background: var(--soft);
+  cursor: grab;
+  touch-action: none;
+}
+
+.view:active {
+  cursor: grabbing;
+}
