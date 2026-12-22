@@ -245,6 +245,10 @@ STR-38's notes carry the message rule. A story that fails QA again waits for the
 
 Both STR-30 parts are fixed in this batch before the merge to `main` (BUG-153): a session that ends stops its standing on every open page at once, and the standing drops whenever the recheck ends. The STR-38 finding is critical too, so it is fixed under the same words (BUG-154).
 
+Asked "does this look right, and are you ready for the next step?", after seeing this entry and the new BUG-153 and BUG-154:
+
+> Yes, that looks right. Fix both. Go ahead.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
