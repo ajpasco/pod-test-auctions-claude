@@ -133,12 +133,12 @@ async def test_outbid_on_a_lot_the_page_does_not_show_still_reaches_them(
     priya = people["Priya Raman"]
     await bid(db, bid_on, priya, 12_000_00)
     # The page shows lot 2002 only, or no lot at all.
-    for shown in ((2002,), ()):
+    for turn, shown in enumerate(((2002,), ())):
         async with page(await ticket_for(client, db, priya), *shown) as viewer:
             await until(viewer, 2001, "leading")
-            await bid(db, bid_on, people["Sam Ortiz"], 20_000_00)
+            await bid(db, bid_on, people["Sam Ortiz"], 20_000_00 + turn * 40_000_00)
             assert (await until(viewer, 2001, "outbid"))["title"] == "Lot 2001"
-            await bid(db, bid_on, priya, 40_000_00)
+            await bid(db, bid_on, priya, 40_000_00 + turn * 40_000_00)
             await until(viewer, 2001, "leading")
 
 
@@ -197,11 +197,13 @@ async def test_a_used_expired_or_made_up_ticket_gets_public_updates_only(
         )
     )
     await db.commit()
-    for ticket in (used, expired, "made-up", "", "x" * 200):
+    for turn, ticket in enumerate((used, expired, "made-up", "", "x" * 200)):
         async with page(ticket, 2001) as viewer:
             first = await viewer.next()
             assert set(first) == FIELDS, ticket
-            await bid(db, auction, people["Sam Ortiz"], first["price_cents"] + 5_000_00)
+            # Each bid tops the last bidder's maximum, so the API accepts it.
+            bidder = people[("Sam Ortiz", "Kai Berg")[turn % 2]]
+            await bid(db, auction, bidder, 20_000_00 * (turn + 1))
             assert set(await viewer.next()) == FIELDS, ticket
 
 
