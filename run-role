@@ -3,7 +3,7 @@ set -eu
 export GIT_NO_REPLACE_OBJECTS=1
 
 die() { printf "run-role: %s\n" "$*" >&2; exit 2; }
-usage() { die "usage: ./run-role <role> <story-id> [--provider claude|codex] [--base <branch>] | --detach <role> <story-id> [options] | --tests <story-id> | --wait [seconds] | --steps [N] | --kit-check | --findings"; }
+usage() { die "usage: ./run-role <role> <story-id> [--provider claude|codex] [--base <branch>] | --detach <role> <story-id> [options] | --tests <story-id> | --wait [seconds] | --steps [N] [--ready] | --kit-check | --findings"; }
 # A report lock holds one empty folder named by its run-role's process ID. Its run is alive while
 # that process is; a lock without the folder (a start in progress, or an older kit's) for a minute.
 # A sandbox (Codex on macOS) refuses to signal a process it did not start: refused means it exists.
@@ -192,7 +192,13 @@ fi
 # already in it and their ports differ; else it waits for a later step. Prints both plans and exits 0, or
 # names each story to correct and exits 1; when only the grouping is refused, it prints the valid order.
 # Every story file is read: an empty or linked one is refused, as is a linked stories/ folder.
+# With --ready, in the batch worktree, it then prints the stories running (each story/STR-<n> branch not
+# merged) and those that may start now: every need merged (a merge commit in this head's history names
+# story/STR-<n>), fewer than N running, no clash with a running story, in the plan's order, each with its
+# step. Story 0 starts alone.
 if [[ ${1:-} == --steps ]]; then
+    ready=0
+    if (($# > 1)) && [[ ${*: -1} == --ready ]]; then ready=1; set -- "${@:1:$#-1}"; fi
     [[ $# -le 2 ]] || usage
     at_once=${2:-2}
     [[ $at_once =~ ^[1-9][0-9]{0,8}$ ]] || die "--steps takes how many stories build at once, a whole number from 1: ./run-role --steps 3"
@@ -212,7 +218,16 @@ if [[ ${1:-} == --steps ]]; then
     done
     if [[ -n $unread ]]; then printf "%s%s\n" "$unread" "$order_wrong"; exit 1; fi
     ((${#story_files[@]})) || die "no stories/STR-<n>.md in this worktree"
-    LC_ALL=C awk -v width="$at_once" '
+    merged="" running=""
+    if ((ready)); then
+        [[ $(git symbolic-ref -q --short HEAD) == batch/* ]] || die "run --ready in the batch worktree"
+        merged=$(set -o pipefail; git log --merges --format=%s HEAD | LC_ALL=C awk '{
+            while (match($0, /story\/STR-[0-9]+/)) { printf "%s ", substr($0, RSTART + 6, RLENGTH - 6); $0 = substr($0, RSTART + RLENGTH) } }') ||
+            die "cannot read the merges in this batch"
+        running=$(set -o pipefail; git for-each-ref --format='%(refname)' refs/heads/story/ |
+            sed -n 's#^refs/heads/story/\(STR-[0-9][0-9]*\)$#\1#p' | tr '\n' ' ') || die "cannot list the story branches"
+    fi
+    LC_ALL=C awk -v width="$at_once" -v rolling="$ready" -v merged="$merged" -v running="$running" '
         function err(text) { errors = errors "run-role: " text "\n" }
         function glob(p) { return p ~ /[*?[{]/ }
         function lit(p,    i) { i = match(p, /[*?[{]/); return i ? substr(p, 1, i - 1) : p }
@@ -323,7 +338,7 @@ if [[ ${1:-} == --steps ]]; then
             order = ""
             for (i = 1; i <= n; i++) order = order ", " ids[i]
             print "One by one: " substr(order, 3)
-            if (width == 1) exit 0
+            if (width == 1 && !rolling) exit 0
             # Story 0 always runs alone. Every other story needs one Files: list of paths inside the project
             # and ten ports of its own (IDs of up to 9 digits get them), or it cannot be compared.
             for (i = 1; i <= n; i++) {
@@ -389,6 +404,27 @@ if [[ ${1:-} == --steps ]]; then
                 print "Usage: each extra story at once spends your usage that much faster. The total is about the same, plus the checks each story repeats after another merges."
             }
             else print "run-role: valid, but no two stories can build at once: show only the one-by-one order."
+            if (!rolling) exit 0
+            k = split(merged, w, " ")
+            for (j = 1; j <= k; j++) done[w[j]] = 1
+            k = split(running, w, " "); busy = 0
+            for (j = 1; j <= k; j++) if (!done[w[j]] && !(w[j] in run)) { run[w[j]] = 1; busy++ }
+            list = ""
+            for (i = 1; i <= n; i++) if (ids[i] in run) list = list ", " ids[i]
+            for (r in run) if (!(r in known)) list = list ", " r
+            print "Running: " (list == "" ? "none" : substr(list, 3))
+            list = ""
+            for (s = 1; s <= top; s++) for (j = 1; j <= size[s]; j++) {
+                id = at[s, j]
+                if (done[id] || (id in run) || busy >= width) continue
+                if (("STR-0" in known) && !done["STR-0"] && (id != "STR-0" || busy)) continue
+                fits = 1
+                k = split(needs[id], w, " ")
+                for (m = 1; m <= k; m++) if (!done[w[m]]) fits = 0
+                for (r in run) if ((r in known) && clash(id, r)) fits = 0
+                if (fits) { run[id] = 1; busy++; list = list ", " id " (step " s ")" }
+            }
+            print "Start now: " (list == "" ? "none" : substr(list, 3))
         }' "${story_files[@]}" || exit
     exit 0
 fi
@@ -935,6 +971,14 @@ if [[ -z $provider ]]; then
     [[ -n $provider ]] || provider=$(config provider.default)
 fi
 case $provider in claude|codex) ;; *) die "invalid provider: $provider" ;; esac
+# role.<provider>.<role>=<tier> <effort> replaces the shared line's tier and effort for this provider.
+provider_role=$(config "role.$provider.$role")
+if [[ -n $provider_role ]]; then
+    read -r tier effort extra <<<"$provider_role"
+    case $tier in top|strong|light) ;; *) die "invalid tier in role.$provider.$role" ;; esac
+    case $effort in low|medium|high|xhigh|max) ;; *) die "invalid effort in role.$provider.$role" ;; esac
+    [[ -z $extra ]] || die "role.$provider.$role takes a tier and an effort only"
+fi
 fallback=off
 if [[ -e $launcher/.pod/fallback ]]; then
     fallback=$(config "fallback.$provider" "$launcher/.pod/fallback") || die "cannot read .pod/fallback"
@@ -944,7 +988,7 @@ if [[ $fallback == on && $tier == strong && $role != review && $role != batch-re
 model=$(config "tier.$provider.$tier")
 tier_effort=$(config "effort.$provider.$tier")
 if [[ -n $tier_effort ]]; then
-    case $tier_effort in low|medium|high|xhigh|max) effort=$tier_effort ;; *) die "invalid effort.$provider.$tier" ;; esac
+    case $tier_effort in low|medium|high|xhigh|max) [[ -n $provider_role ]] || effort=$tier_effort ;; *) die "invalid effort.$provider.$tier" ;; esac
 fi
 [[ -n $model ]] || die "set tier.$provider.$tier in pod.config before running $role"
 # A provider found first on PATH in a temporary or project directory could be a wrapper that
@@ -1160,9 +1204,10 @@ if [[ $sandbox != full ]] && ((${#private[@]})); then
 fi
 # Only a full role takes screenshots: Claude's read and write roles have file tools alone, and Codex's
 # keep to the same limits. Asked anyway, prd-check reported "no browser" although it had read the
-# orchestrator's render.
+# orchestrator's render. Only a full role starts servers too: one left running keeps its provider from
+# exiting, and on macOS run-role cannot find one whose starter exited within a second.
 if [[ $sandbox == full ]]; then
-    prompt="$prompt Save screenshots in \"$prompt_project/.pod/screenshots/$story/\"."
+    prompt="$prompt Save screenshots in \"$prompt_project/.pod/screenshots/$story/\". Before your final answer, end every command you left running, by process ID, its starting script included; never by name."
 fi
 # render_covers <folder> <widths>: a PNG there names each section[id] of docs/mockup.html at each
 # width (mockup-check puts both in the name). A PNG counts for the longest ID it names, so
@@ -1516,15 +1561,27 @@ if [[ $status_updates != off ]]; then
     ) &
     heartbeat_pid=$!
 fi
+# list_role: the role's processes but the provider, to $scratch/role-pids: those under it now and those
+# listed before that still run, so a command whose parent has exited still ends with the role. Written
+# whole, then renamed, as run-role may read it at any moment.
+list_role() {
+    local ids id kept=""
+    # shellcheck disable=SC2046 # one name per word
+    ids=$(role_tree "$agent_id" $(cat "$scratch/role-pids" 2>/dev/null)) || return 0
+    # shellcheck disable=SC2086 # one name per word
+    for id in $ids; do [[ $id == "$agent_pid@"* ]] || kept+="$id"$'\n'; done
+    { printf "%s" "$kept" >"$scratch/role-pids.next" && mv -f "$scratch/role-pids.next" "$scratch/role-pids"; } 2>/dev/null || :
+}
 # The watchdog ends the role at its time limit, and as soon as this run-role is gone: a launcher
 # killed outright runs no trap, and its role must not keep working unseen beside the next launch.
-# Its stderr would carry only Bash's notice that the poll was ended.
+# Each second it lists the role's processes. Its stderr would carry only Bash's notice that the poll
+# was ended.
 (
     set +m
     sleep "$((minutes * 60))" &
     nap=$!
     nap_id=$(proc_id "$nap")
-    { while pid_alive "$launcher_pid"; do /bin/sleep 1; done; signal TERM "$nap_id"; } </dev/null >/dev/null 2>&1 &
+    { while pid_alive "$launcher_pid"; do /bin/sleep 1; list_role; done; signal TERM "$nap_id"; } </dev/null >/dev/null 2>&1 &
     poll=$!
     poll_id=$(proc_id "$poll")
     if wait "$nap"; then
@@ -1532,7 +1589,7 @@ fi
         : >"$scratch/timeout"
         # The role's processes, listed before any can exit and leave its children with no known parent.
         # run-role ends the listed ones too, should the provider exit first.
-        role_tree "$agent_id" | grep -v "^$agent_pid@" >"$scratch/role-pids" || :
+        list_role
         # shellcheck disable=SC2046 # one name per word
         signal TERM $(<"$scratch/role-pids")
         kill -TERM -- "-$agent_pid" 2>/dev/null || :
@@ -1575,10 +1632,11 @@ if [[ -f $scratch/timeout ]]; then
         sleep .05
     done
 fi
-# A provider that exits on its own leaves nothing running in its process group either, nor on Linux
-# anything carrying its mark.
+# A provider that exits on its own leaves nothing running in its process group either, nor anything
+# the watchdog saw under it, nor on Linux anything carrying its mark.
 stop_group "$agent_pid"
-end_role
+# shellcheck disable=SC2046 # one name per word
+end_role $(cat "$scratch/role-pids" 2>/dev/null)
 agent_pid="" agent_id=""
 stop_group "$heartbeat_pid"
 wait "$heartbeat_pid" 2>/dev/null || :
