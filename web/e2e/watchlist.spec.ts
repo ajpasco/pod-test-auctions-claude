@@ -176,14 +176,14 @@ test.describe('signed in', () => {
     await open(page, '/?q=hasselblad')
     await page.route(watchCalls, (route) => route.abort())
     await watchButton(card(page, hasselblad), hasselblad).click()
-    await expect(page.getByRole('alert')).toContainText(failed)
+    await expect(card(page, hasselblad).getByRole('alert')).toContainText(failed)
     await expect(watchButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'false')
     await page.unroute(watchCalls)
     expect(watchCount()).toBe(0)
     // It works again once the API answers.
     await watchButton(card(page, hasselblad), hasselblad).click()
     await expect(stopButton(card(page, hasselblad), hasselblad)).toBeVisible()
-    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(card(page, hasselblad).getByRole('alert')).toHaveCount(0)
   })
 
   test('two quick selections end as the last one asked', async ({ page }) => {
