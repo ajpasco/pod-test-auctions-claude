@@ -66,7 +66,7 @@ async function priyasPage(browser: Browser, baseURL: string) {
 
 const notices = (page: Page) => page.getByRole('region', { name: 'Notices' })
 const notice = (page: Page, title: string) =>
-  notices(page).getByRole('listitem').filter({ hasText: `You’ve been outbid on the ${title}.` })
+  notices(page).getByRole('listitem').filter({ hasText: `You've been outbid on the ${title}.` })
 
 test.beforeEach(() => {
   sql('TRUNCATE users, rate_limits CASCADE')
@@ -82,14 +82,15 @@ test('outbid while on the lot, the status changes within a second, with words an
   const { heard } = frames(page)
   await page.goto('/lots/1308')
   const lot = page.getByRole('dialog', { name: porsche })
-  await expect(lot.getByRole('status').filter({ hasText: 'You’re winning' })).toBeVisible()
+  await expect(lot.getByRole('status').filter({ hasText: "You're winning" })).toBeVisible()
   await hears(heard, 1308, 'leading')
 
   await bid(baseURL!, 'theo@example.com', 1308, 140_000)
-  const outbid = lot.getByRole('status').filter({ hasText: 'You’ve been outbid' })
+  // The notice, in the dialog too, is a status of its own.
+  const outbid = lot.getByRole('status').filter({ hasText: /^You've been outbid$/ })
   await expect(outbid).toBeVisible({ timeout: 1000 })
   await expect(outbid.locator('svg')).toBeVisible()
-  await expect(lot.getByText('You’re winning')).toBeHidden()
+  await expect(lot.getByText("You're winning")).toBeHidden()
 })
 
 test('outbid while on another page, a notice names the lot and opens it ready to raise', async ({
@@ -106,7 +107,7 @@ test('outbid while on another page, a notice names the lot and opens it ready to
   await expect(notice(page, porsche)).toBeVisible({ timeout: 1000 })
   await notice(page, porsche).getByRole('link', { name: 'View lot' }).click()
   await expect(page).toHaveURL(/\/lots\/1308$/)
-  await expect(page.getByText('You’ve been outbid', { exact: true })).toBeVisible()
+  await expect(page.getByText("You've been outbid", { exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: /maximum/ })).toHaveValue('$132,000')
   await expect(notice(page, porsche)).toBeHidden()
 })
@@ -121,7 +122,7 @@ test('a leader who raises their own maximum gets no notice', async ({ browser, b
   await bid(baseURL!, 'priya@example.com', 1308, 150_000)
   await expect.poll(() => heard.length).toBeGreaterThan(1)
   await page.waitForTimeout(1000)
-  await expect(page.getByText(/You’ve been outbid/)).toHaveCount(0)
+  await expect(page.getByText(/You've been outbid/)).toHaveCount(0)
 })
 
 test('outbid on two lots at once, both notices can be read and opened', async ({
@@ -146,7 +147,7 @@ test('outbid on two lots at once, both notices can be read and opened', async ({
   await expect(notice(page, eames)).toBeVisible()
   await notice(page, eames).getByRole('link', { name: 'View lot' }).click()
   await expect(page).toHaveURL(/\/lots\/1291$/)
-  await expect(page.getByText('You’ve been outbid', { exact: true })).toBeVisible()
+  await expect(page.getByText("You've been outbid", { exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: /maximum/ })).toHaveValue('$6,050')
 })
 
@@ -165,8 +166,11 @@ test('another person on the same lot gets no status that is not theirs', async (
 
   await bid(baseURL!, 'theo@example.com', 1308, 140_000)
   await expect(page.getByRole('dialog', { name: porsche })).toContainText('$131,500')
-  for (const frame of heard) expect(frame).not.toContain('standing')
-  await expect(page.getByText(/You’ve been outbid|You’re winning/)).toHaveCount(0)
+  // The seller bid on other sample lots, so only this lot's messages are checked.
+  const about1308 = heard.filter((frame) => JSON.parse(frame).lot_number === 1308)
+  expect(about1308.length).toBeGreaterThan(0)
+  for (const frame of about1308) expect(frame).not.toContain('standing')
+  await expect(page.getByText(/You've been outbid|You're winning/)).toHaveCount(0)
 })
 
 test('after signing out with the page open, status messages stop', async ({ browser, baseURL }) => {
@@ -187,7 +191,7 @@ test('after signing out with the page open, status messages stop', async ({ brow
   await page.waitForTimeout(500)
   for (const frame of after.sent) expect(frame).not.toContain('ticket')
   for (const frame of after.heard) expect(frame).not.toContain('standing')
-  await expect(page.getByText(/You’ve been outbid/)).toHaveCount(0)
+  await expect(page.getByText(/You've been outbid/)).toHaveCount(0)
 })
 
 test('a screen reader hears the notice, and the keyboard reaches and closes it', async ({
@@ -204,7 +208,7 @@ test('a screen reader hears the notice, and the keyboard reaches and closes it',
   await expect(region).toBeAttached()
 
   await bid(baseURL!, 'theo@example.com', 1308, 140_000)
-  await expect(region).toContainText(`You’ve been outbid on the ${porsche}.`, { timeout: 1000 })
+  await expect(region).toContainText(`You've been outbid on the ${porsche}.`, { timeout: 1000 })
   const close = notice(page, porsche).getByRole('button', { name: 'Close' })
   const view = notice(page, porsche).getByRole('link', { name: 'View lot' })
   await page.locator('body').focus()
