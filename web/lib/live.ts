@@ -1,12 +1,20 @@
 /**
  * The live connection (REQ-5). The page asks the API for the lots it shows, at most 100, and gets
  * each one's whole current state when it changes. Nothing else in the app opens a WebSocket.
+ *
+ * A signed-in page first gets a one-minute ticket and sends it in its first message, never in the
+ * address. The API then also sends the lots the person has bid on, wherever they are, each with
+ * where they stand and the lot's title.
  */
 
 /** The most lots one page may ask for. The API refuses more. */
 export const MOST_LOTS = 100
 
 const STATUSES = ['scheduled', 'live', 'sold', 'unsold', 'cancelled'] as const
+const STANDINGS = ['leading', 'outbid'] as const
+
+/** Where a signed-in bidder stands on a live lot they bid on. */
+export type Standing = (typeof STANDINGS)[number]
 
 /** A lot as everyone sees it at one moment. */
 export interface LotState {
@@ -15,6 +23,9 @@ export interface LotState {
   price_cents: number
   bid_count: number
   ends_at: string
+  /** Only in a bidder's own messages, for a live lot they bid on. */
+  standing?: Standing
+  title?: string
 }
 
 /** What `Live` needs from the browser's WebSocket. */
@@ -34,9 +45,10 @@ export function liveAddress(apiHost: string, pageProtocol: string) {
   return `${pageProtocol === 'https:' ? 'wss' : 'ws'}://${apiHost}/ws`
 }
 
-/** The request for these lots: each once, and the first 100. */
-export function followMessage(lots: Iterable<number>) {
-  return JSON.stringify({ lots: [...new Set(lots)].slice(0, MOST_LOTS) })
+/** The request for these lots: each once, and the first 100. A ticket goes in the first only. */
+export function followMessage(lots: Iterable<number>, ticket?: string) {
+  const asked = { lots: [...new Set(lots)].slice(0, MOST_LOTS) }
+  return JSON.stringify(ticket ? { ...asked, ticket } : asked)
 }
 
 /** A message's lot state, or null when it is anything else. */
@@ -49,7 +61,10 @@ export function readMessage(data: unknown): LotState | null {
     return null
   }
   if (typeof parsed !== 'object' || parsed === null) return null
-  const { lot_number, status, price_cents, bid_count, ends_at } = parsed as Record<string, unknown>
+  const { lot_number, status, price_cents, bid_count, ends_at, standing, title } = parsed as Record<
+    string,
+    unknown
+  >
   if (
     typeof lot_number !== 'number' ||
     !STATUSES.includes(status as LotState['status']) ||
@@ -59,7 +74,17 @@ export function readMessage(data: unknown): LotState | null {
   ) {
     return null
   }
-  return { lot_number, status: status as LotState['status'], price_cents, bid_count, ends_at }
+  const state: LotState = {
+    lot_number,
+    status: status as LotState['status'],
+    price_cents,
+    bid_count,
+    ends_at,
+  }
+  if (STANDINGS.includes(standing as Standing) && typeof title === 'string') {
+    return { ...state, standing: standing as Standing, title }
+  }
+  return state
 }
 
 /** The lot with its live state in place of what the page first had, when one has come. */
@@ -77,35 +102,45 @@ export class Live {
   private readonly address: string
   private readonly onState: (state: LotState) => void
   private readonly open: (address: string) => LiveSocket
+  private readonly ticket: (() => Promise<string | null>) | undefined
   private socket: LiveSocket | null = null
+  private wanted: number[] = []
   private asked = ''
-  private wanted = ''
+  // Until the first message has gone, with the ticket when there is one.
+  private started = false
 
+  /** `ticket`, for a signed-in person, makes the ticket the first message carries. */
   constructor(
     address: string,
     onState: (state: LotState) => void,
     open: (address: string) => LiveSocket = (at) => new WebSocket(at),
+    ticket?: () => Promise<string | null>,
   ) {
     this.address = address
     this.onState = onState
     this.open = open
+    this.ticket = ticket
   }
 
-  /** Asks for these lots in place of the last ones. None closes the connection. */
+  /**
+   * Asks for these lots in place of the last ones. None closes a visitor's connection. A
+   * signed-in person's stays open, for the lots they bid on.
+   */
   follow(lots: Iterable<number>) {
-    this.wanted = followMessage(lots)
-    if (this.wanted === followMessage([])) {
+    this.wanted = [...lots]
+    if (this.wanted.length === 0 && !this.ticket) {
       this.close()
       return
     }
     if (!this.socket) this.connect()
-    else this.ask()
+    else if (this.started) this.ask()
   }
 
   close() {
     const socket = this.socket
     this.socket = null
     this.asked = ''
+    this.started = false
     if (!socket) return
     socket.onopen = socket.onmessage = socket.onclose = null
     socket.close()
@@ -114,7 +149,13 @@ export class Live {
   private connect() {
     const socket = this.open(this.address)
     this.socket = socket
-    socket.onopen = () => this.ask()
+    socket.onopen = async () => {
+      const ticket = this.ticket ? await this.ticket() : null
+      if (this.socket !== socket || socket.readyState !== OPEN) return
+      socket.send(followMessage(this.wanted, ticket ?? undefined))
+      this.asked = followMessage(this.wanted)
+      this.started = true
+    }
     socket.onmessage = ({ data }) => {
       const state = readMessage(data)
       if (state) this.onState(state)
@@ -122,14 +163,17 @@ export class Live {
     // Reconnecting comes with STR-31. Until then a lost connection opens again only when the
     // page's lots change.
     socket.onclose = () => {
-      if (this.socket === socket) this.socket = null
+      if (this.socket !== socket) return
+      this.socket = null
       this.asked = ''
+      this.started = false
     }
   }
 
   private ask() {
-    if (this.socket?.readyState !== OPEN || this.asked === this.wanted) return
-    this.socket.send(this.wanted)
-    this.asked = this.wanted
+    const message = followMessage(this.wanted)
+    if (this.socket?.readyState !== OPEN || this.asked === message) return
+    this.socket.send(message)
+    this.asked = message
   }
 }

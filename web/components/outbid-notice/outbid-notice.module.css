@@ -1,0 +1,70 @@
+/* Over the page's top right corner, and across the top on a phone. */
+.notices {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  left: 16px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 472px;
+  padding: 4px 4px 4px 16px;
+  border-radius: var(--radius-small);
+  background: var(--night);
+  box-shadow: var(--lift);
+  color: var(--on-night);
+  font-size: var(--size-body);
+  pointer-events: auto;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.view,
+.close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+}
+
+.view {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.close {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.view:focus-visible,
+.close:focus-visible {
+  outline: 2px solid var(--on-night);
+  outline-offset: -2px;
+}

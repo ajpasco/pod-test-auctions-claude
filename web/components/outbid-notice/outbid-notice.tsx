@@ -1,0 +1,80 @@
+'use client'
+
+import Link from 'next/link'
+import { usePathname, useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon } from '@/components/icon/icon'
+import { useOutbidNotices } from '@/components/live-provider/live-provider'
+import styles from './outbid-notice.module.css'
+
+/** The open modal dialog on top, if any. Everything outside it is inert, so notices go inside. */
+function topDialog() {
+  const open = [...document.querySelectorAll('dialog[open]')].filter((dialog) =>
+    dialog.matches(':modal'),
+  )
+  return open.at(-1) ?? null
+}
+
+function useTopDialog() {
+  const [dialog, setDialog] = useState<Element | null>(null)
+  useEffect(() => {
+    const look = () => setDialog(topDialog())
+    look()
+    const watching = new MutationObserver(look)
+    watching.observe(document.body, { subtree: true, childList: true, attributeFilter: ['open'] })
+    return () => watching.disconnect()
+  }, [])
+  return dialog
+}
+
+/**
+ * A notice for each lot the signed-in person has just been outbid on, on whatever page they are
+ * (REQ-5 AC5). Its live region is always there, so a screen reader says each new notice.
+ */
+export function OutbidNotices() {
+  const { notices, dismiss } = useOutbidNotices()
+  const dialog = useTopDialog()
+  const pathname = usePathname()
+  const router = useRouter()
+
+  const region = (
+    <section className={styles.notices} aria-label="Notices">
+      <div role="status">
+        {notices.length > 0 && (
+          <ul className={styles.list}>
+            {notices.map(({ lotNumber, title }) => {
+              const href = `/lots/${lotNumber}`
+              return (
+                <li key={lotNumber} className={styles.notice}>
+                  <Icon name="warn" />
+                  <span className={styles.text}>You&apos;ve been outbid on the {title}.</span>
+                  <Link
+                    className={styles.view}
+                    href={href}
+                    onClick={() => {
+                      dismiss(lotNumber)
+                      // Already there: read the lot again, so the field offers the new amount.
+                      if (pathname === href) router.refresh()
+                    }}
+                  >
+                    View lot
+                  </Link>
+                  <button
+                    type="button"
+                    className={styles.close}
+                    aria-label="Close"
+                    onClick={() => dismiss(lotNumber)}
+                  >
+                    <Icon name="x" />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+  return dialog ? createPortal(region, dialog) : region
+}
