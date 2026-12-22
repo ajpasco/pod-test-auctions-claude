@@ -423,6 +423,41 @@ test.describe('signed in', () => {
   })
 })
 
+test('a page drawn for a visitor sends no heart for an account signed in elsewhere, and keeps none', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // Tab 1 is drawn for a visitor.
+  await open(page, '/')
+  await page.evaluate(() => Object.assign(window, { notReloaded: true }))
+
+  // Priya signs in in tab 2.
+  await signIn(context, baseURL!, 'priya@example.com')
+  const other = await context.newPage()
+  await open(other, '/')
+  await expect(other.getByRole('link', { name: 'Sign in' })).toHaveCount(0)
+
+  // In tab 1 she selects the Hasselblad's heart: the page is out of date, and nothing is sent.
+  await watchButton(card(page, hasselblad), hasselblad).click()
+  await expect(card(page, hasselblad).getByRole('alert')).toContainText(failed)
+  await expect(watchButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'false')
+  await page.waitForLoadState('networkidle')
+  expect(watchCount()).toBe(0)
+
+  // She signs out in tab 2, and someone else searches in tab 1 without a reload.
+  await context.clearCookies()
+  await other.close()
+  const search = page.getByRole('banner').getByRole('searchbox')
+  await search.fill('hasselblad')
+  await search.press('Enter')
+  await expect(page).toHaveURL(/\?q=hasselblad$/)
+  await expect(cards(page)).toHaveCount(1)
+  expect(await page.evaluate(() => 'notReloaded' in window)).toBe(true)
+  await expect(watchButton(card(page, hasselblad), hasselblad)).toHaveAttribute('aria-pressed', 'false')
+  expect(watchCount()).toBe(0)
+})
+
 test('a visitor who selects a heart is asked to sign in, and nothing is saved', async ({ page }) => {
   await open(page, '/')
   await watchButton(card(page, hasselblad), hasselblad).click()
