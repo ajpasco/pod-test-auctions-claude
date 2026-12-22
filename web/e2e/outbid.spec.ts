@@ -238,3 +238,34 @@ test('signed in through the form, the page says where they stand without a reloa
   await bid(baseURL!, 'theo@example.com', 1308, 140_000)
   await expect(notice(page, porsche)).toBeVisible({ timeout: 1000 })
 })
+
+for (const { name, width, height } of [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]) {
+  test(`on a ${name}, the notice sits above the lot, clear of it and its close button`, async ({
+    browser,
+    baseURL,
+  }) => {
+    await bid(baseURL!, 'priya@example.com', 1308, 131_000)
+    const page = await priyasPage(browser, baseURL!)
+    await page.setViewportSize({ width, height })
+    const { heard } = frames(page)
+    await page.goto('/lots/1308')
+    const lot = page.getByRole('dialog', { name: porsche })
+    await hears(heard, 1308, 'leading')
+
+    await bid(baseURL!, 'theo@example.com', 1308, 140_000)
+    await expect(notice(page, porsche)).toBeVisible({ timeout: 1000 })
+    // The mockup (#b-outbid) puts the notice above the dialog, apart from it, with all of it on screen.
+    await expect
+      .poll(async () => {
+        const above = (await notices(page).getByRole('list').boundingBox())!
+        const box = (await lot.boundingBox())!
+        return above.y + above.height <= box.y && box.y + box.height <= height
+      })
+      .toBe(true)
+    // The dialog's own close button comes first; the notice's is inside the dialog too.
+    await lot.getByRole('button', { name: 'Close' }).first().click({ trial: true, timeout: 1000 })
+  })
+}
