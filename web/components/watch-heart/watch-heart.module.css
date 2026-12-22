@@ -56,14 +56,30 @@
   font-weight: 600;
 }
 
-/* A card's heart is 8px in from the photo's right edge: the message stays inside the photo. */
+/* Level with a card's heart, to its left, so it stays inside the photo and clear of the time
+   left at the photo's bottom. The heart is 8px in from the photo's right edge. */
 .card .failed {
-  max-width: min(200px, calc(100cqi - 16px));
+  top: 0;
+  right: calc(100% + 4px);
+  max-width: min(200px, calc(100cqi - 16px - 44px - 4px));
 }
 
 .banner .failed {
   right: auto;
   left: 0;
+}
+
+/* On a phone the banner's message takes its own line under View auction and the heart, which
+   moves the previous and next arrows down rather than lying over them. */
+@media (max-width: 670px) {
+  .banner {
+    display: contents;
+  }
+
+  .banner .failed {
+    position: static;
+    flex-basis: 100%;
+  }
 }
 
 /* The close button sits over the photo's right corner here, level with the heart (BUG-4). */
