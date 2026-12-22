@@ -249,6 +249,10 @@ Asked "does this look right, and are you ready for the next step?", after seeing
 
 > Yes, that looks right. Fix both. Go ahead.
 
+2026-12-22, during the batch 7 fixes. BUG-153's first review (finding 2, founder, critical, security) found two windows where a session's end still waits for the 2-second recheck: a sign-out while a page is connecting, and a sign-out while the notice listener reconnects. Under the standing answer "Fix critical and high; the rest go on the bug list.", BUG-153's notes were extended to close both. Asked "does this look right, and are you ready for the next step?":
+
+> Yes, that looks right. Fix critical and high: close both windows in BUG-153's next round. Go ahead.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
