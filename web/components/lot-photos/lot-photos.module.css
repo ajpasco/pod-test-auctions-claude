@@ -27,7 +27,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Along the photo's foot: the place on the left, the buttons on the right. */
+/* Along the photo's foot: the place on the left, the buttons on the right, all resting on the
+   same line 8px above the foot, as the mockup draws them. */
 .bar {
   position: absolute;
   right: 8px;
@@ -35,7 +36,7 @@
   left: 8px;
   display: flex;
   justify-content: flex-end;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   pointer-events: none;
 }
@@ -75,6 +76,7 @@
     bottom: auto;
     left: 60px;
     justify-content: center;
+    align-items: center;
     translate: 0 -50%;
   }
 
