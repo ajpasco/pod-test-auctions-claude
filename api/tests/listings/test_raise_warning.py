@@ -145,7 +145,9 @@ async def test_a_leader_warned_against_a_rival_at_exactly_100_raises_without_mov
     await bid(db, auction, await add_user(db, "Rival Person"), 100_00)
     leader = await add_user(db, "Lea Der")
     await bid(db, auction, leader, 105_00)
-    assert (await read(client, await sign_in(db, leader)))["viewer"]["raise_may_add_cents"] == 5_00
+    assert (await read(client, await sign_in(db, leader)))["viewer"][
+        "raise_may_add_cents"
+    ] == 5_00
 
     response = await (await bidder_for(client, db, leader)).bid(auction.id, 200_00)
     assert response.status_code == 201, response.text
