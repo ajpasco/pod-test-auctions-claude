@@ -267,14 +267,15 @@ test('a leader holding the price down is warned the price may rise, and it does'
   baseURL,
   browser,
 }) => {
-  // Priya's $645 leaves Stuttgart Garage's $650 holding the price at $650.
+  // Priya's $645 leaves Stuttgart Garage's $650 holding the price at $650. The warning names one
+  // $10 increment at $650, never the exact $5 that would give away Priya's $645 (BUG-133).
   await bidAs(browser, baseURL!, 'priya@example.com', 1302, '$645')
   await signIn(context, baseURL!, 'garage@example.com')
   await reviewBid(page, 1302, '$700')
   const check = review(page)
   await expect(check).toContainText('New maximum')
   await expect(check).toContainText(
-    'Your last maximum, $650, is holding the price down. Raising it may move the price up by as much as $5.',
+    'Your last maximum, $650, is holding the price down. Raising it may move the price up by as much as $10.',
   )
   await checkScreens(page)
   await confirmButton(page).click()
