@@ -78,6 +78,11 @@ class LiveLots {
     return this.outbid
   }
 
+  /** Whether the person stands anywhere, which an outbid notice needs first. */
+  bidding() {
+    return this.standings.size > 0
+  }
+
   dismiss(lotNumber: number) {
     this.outbid = this.outbid.filter((notice) => notice.lotNumber !== lotNumber)
     this.tell()
@@ -168,15 +173,16 @@ export function useOwnStanding(lotNumber: number): Standing | undefined {
   )
 }
 
-/** The lots the person has just been outbid on, and a way to put each notice away. */
+/**
+ * The lots the person has just been outbid on, and a way to put each notice away. `bidding` says
+ * whether they lead or trail anywhere, so that a notice can come.
+ */
 export function useOutbidNotices() {
   const lots = useContext(LiveContext)
-  const notices = useSyncExternalStore(
-    lots?.subscribe ?? never,
-    () => lots?.notices() ?? noNotices,
-    () => noNotices,
-  )
-  return { notices, dismiss: (lotNumber: number) => lots?.dismiss(lotNumber) }
+  const subscribe = lots?.subscribe ?? never
+  const notices = useSyncExternalStore(subscribe, () => lots?.notices() ?? noNotices, () => noNotices)
+  const bidding = useSyncExternalStore(subscribe, () => lots?.bidding() ?? false, () => false)
+  return { notices, bidding, dismiss: (lotNumber: number) => lots?.dismiss(lotNumber) }
 }
 
 /** The lot with its latest price, bid count, status and end, which change without a reload. */

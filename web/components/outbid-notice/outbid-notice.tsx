@@ -30,14 +30,16 @@ function useTopDialog() {
 
 /**
  * A notice for each lot the signed-in person has just been outbid on, on whatever page they are
- * (REQ-5 AC5). Its live region is always there, so a screen reader says each new notice.
+ * (REQ-5 AC5). Its live region is there from their first standing, before any notice can come,
+ * so a screen reader says each new one.
  */
 export function OutbidNotices() {
-  const { notices, dismiss } = useOutbidNotices()
+  const { notices, bidding, dismiss } = useOutbidNotices()
   const dialog = useTopDialog()
   const pathname = usePathname()
   const router = useRouter()
 
+  if (!bidding && notices.length === 0) return null
   const region = (
     <section className={styles.notices} aria-label="Notices">
       <div role="status">
