@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
 
 from app.accounts import csrf
+from app.accounts.sessions import end_all
 from app.db.models import LiveTicket, User
 from app.live import viewers
 from tests.live import test_live
@@ -274,6 +275,68 @@ async def test_a_session_ended_elsewhere_stops_the_status(
         assert signed_out.status_code == 204
         # The lot is sent again without the standing, so the page stops showing it.
         await viewer.all_for(viewers.RECHECK + 1)
+        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
+        got = await messages_for(viewer, 1.0)
+        assert got
+        for message in got:
+            assert set(message) == FIELDS
+
+
+async def test_a_session_ended_elsewhere_stops_the_status_before_the_next_recheck(
+    copy: FastAPI,
+    client: AsyncClient,
+    db: AsyncSession,
+    people: dict[str, User],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sign-out in another tab, or a password reset's `end_all`, reaches every open page at
+    once, not at the next recheck (BUG-153)."""
+    monkeypatch.setattr(viewers, "RECHECK", 60.0)
+    auction = await publish(db, people["Theo Lind"], 2001)
+    priya = people["Priya Raman"]
+    await bid(db, auction, priya, 12_000_00)
+    for turn in range(2):
+        headers = await headers_of(db, priya)
+        answer = await client.post("/api/live-tickets", headers=headers)
+        async with page(answer.json()["ticket"], 2001) as viewer:
+            await until(viewer, 2001, "leading" if turn == 0 else "outbid")
+            if turn == 0:
+                signed_out = await client.post("/api/auth/sign-out", headers=headers)
+                assert signed_out.status_code == 204
+            else:
+                await end_all(db, priya.id)
+                await db.commit()
+            # The lot is sent again without the standing, long before a recheck.
+            assert set(await viewer.next(1.0)) == FIELDS
+            bidder = people[("Sam Ortiz", "Kai Berg")[turn]]
+            await bid(db, auction, bidder, 20_000_00 * (turn + 1))
+            got = await messages_for(viewer, 1.0)
+            assert got
+            for message in got:
+                assert set(message) == FIELDS
+
+
+async def test_a_recheck_that_fails_for_any_reason_drops_the_status(
+    copy: FastAPI,
+    client: AsyncClient,
+    db: AsyncSession,
+    people: dict[str, User],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An error other than the database's ends the recheck loop. The page then gets the public
+    messages only, as nothing would stop the standing after a sign-out (BUG-153)."""
+
+    async def broken(self: object) -> None:
+        raise RuntimeError("not a database error")
+
+    monkeypatch.setattr(viewers, "RECHECK", 0.1)
+    monkeypatch.setattr(viewers._Page, "recheck", broken)
+    auction = await publish(db, people["Theo Lind"], 2001)
+    priya = people["Priya Raman"]
+    await bid(db, auction, priya, 12_000_00)
+    async with page(await ticket_for(client, db, priya), 2001) as viewer:
+        await until(viewer, 2001, "leading")
+        await viewer.all_for(0.5)
         await bid(db, auction, people["Sam Ortiz"], 20_000_00)
         got = await messages_for(viewer, 1.0)
         assert got
