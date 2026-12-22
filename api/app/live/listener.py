@@ -1,5 +1,6 @@
-"""This copy's own connection that LISTENs for committed auction changes. PostgreSQL sends a
-NOTIFY only when its transaction commits, to every copy's connection (spec, "Live updates")."""
+"""This copy's own connection that LISTENs for committed auction changes and ended sessions.
+PostgreSQL sends a NOTIFY only when its transaction commits, to every copy's connection (spec,
+"Live updates")."""
 
 import asyncio
 import json
@@ -8,6 +9,7 @@ import logging
 import psycopg
 from psycopg import sql
 
+from app.accounts import sessions
 from app.auctions.bidding import CHANNEL
 from app.live.hub import Hub
 
@@ -39,23 +41,29 @@ async def _listen(url: str, hub: Hub, listening: asyncio.Event) -> None:
             async with await psycopg.AsyncConnection.connect(
                 url, autocommit=True, connect_timeout=5
             ) as connection:
-                await connection.execute(
-                    sql.SQL("LISTEN {}").format(sql.Identifier(CHANNEL))
-                )
+                for channel in (CHANNEL, sessions.CHANNEL):
+                    await connection.execute(
+                        sql.SQL("LISTEN {}").format(sql.Identifier(channel))
+                    )
                 listening.set()
                 # Changes while no one was listening are sent now.
                 hub.changed_all()
                 async for notice in connection.notifies():
-                    if (auction_id := _auction_of(notice.payload)) is not None:
+                    if notice.channel == sessions.CHANNEL:
+                        if (user_id := _id_of(notice.payload, "user_id")) is not None:
+                            hub.signed_out(user_id)
+                    elif (
+                        auction_id := _id_of(notice.payload, "auction_id")
+                    ) is not None:
                         hub.changed(auction_id)
         except psycopg.OperationalError:
             log.exception("the live updates' database connection was lost")
         await asyncio.sleep(RETRY_WAIT)
 
 
-def _auction_of(payload: str) -> int | None:
+def _id_of(payload: str, key: str) -> int | None:
     try:
-        auction_id = json.loads(payload)["auction_id"]
+        found = json.loads(payload)[key]
     except ValueError, KeyError, TypeError:
         return None
-    return auction_id if isinstance(auction_id, int) else None
+    return found if isinstance(found, int) else None
