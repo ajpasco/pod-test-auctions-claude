@@ -221,6 +221,12 @@ Asked "does this look right, and are you ready for the next step?", after seeing
 
 BUG-138 makes the change. BUG-139 removes the skip once pillow ships a fix.
 
+2026-12-21, at the batch 6 stop. STR-41's review and all three batch reviews asked whether someone whose first bid or watch comes in a lot's last hour still gets the "ends within 1 hour" email, even seconds before the close: the story's sentence "Anyone who watches or bid on a lot gets an ending-soon email once" says yes, its row "Only at 60, once" can be read as no. Asked whether to keep sending it or stop:
+
+> A. Keep sending the ending-soon email; the test for exactly one email goes on the bug list.
+
+The behaviour stays as built. BUG-140 adds the test.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
