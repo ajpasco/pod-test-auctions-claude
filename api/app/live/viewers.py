@@ -17,8 +17,9 @@ from app.settings import get_settings
 REFUSED = 1008
 # 100 lot numbers of up to 19 digits, with room to spare.
 LONGEST_MESSAGE = 4096
-# How often, in seconds, a signed-in page's session and own lots are read again. Ending the
-# session stops its standing within this (REQ-1 AC7), and a lot bid on elsewhere joins (REQ-5 AC5).
+# How often, in seconds, a signed-in page's session and own lots are read again, so that a lot bid
+# on elsewhere joins (REQ-5 AC5). An ended session is read again at once, on its notice; this is
+# the backstop should a notice be missed (REQ-1 AC7).
 RECHECK = 2.0
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,8 @@ async def serve(socket: WebSocket, hub: Hub) -> None:
     """Runs an accepted connection until the page leaves or sends what it may not. Nothing about
     the page is kept after it."""
     viewer = Viewer()
+    # Known to the hub before its ticket is used, so that a session's end wakes it at once.
+    hub.follow(viewer, ())
     page = _Page(hub, viewer)
     writing = asyncio.create_task(_write(socket, viewer))
     rechecking: asyncio.Task[None] | None = None
@@ -126,6 +129,22 @@ class _Page:
         )
         return before, ended
 
+    def drop_standing(self) -> None:
+        """Once nothing rechecks the session, the page gets the public messages only."""
+        if self.viewer.user_id is None:
+            return
+        self.watcher = None
+        self.viewer.user_id = None
+        self.own = set()
+        task = asyncio.current_task()
+        if task is not None and task.cancelling():
+            # The page is leaving, and the hub has let it go.
+            return
+        # Its lots again, now without the standing, so the page stops showing it.
+        self.hub.follow(self.viewer, self.shown)
+        for auction_id in self.shown:
+            self.hub.changed(auction_id)
+
     async def _start(
         self, db: AsyncSession, followed: set[int], send: set[int]
     ) -> None:
@@ -136,13 +155,16 @@ class _Page:
 
 
 async def _recheck(page: _Page) -> None:
-    """Until the page's session ends."""
-    while page.watcher is not None:
-        await asyncio.sleep(RECHECK)
-        try:
-            await page.recheck()
-        except SQLAlchemyError:
-            log.exception("a live page's session could not be read again")
+    """Until the page's session ends. The standing ends with this, however it ends."""
+    try:
+        while page.watcher is not None:
+            await page.viewer.wait_for_recheck(RECHECK)
+            try:
+                await page.recheck()
+            except SQLAlchemyError:
+                log.exception("a live page's session could not be read again")
+    finally:
+        page.drop_standing()
 
 
 async def _write(socket: WebSocket, viewer: Viewer) -> None:
