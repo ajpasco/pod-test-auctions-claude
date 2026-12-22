@@ -31,7 +31,7 @@ class LiveLots {
   private listeners = new Set<() => void>()
   private live: Live | null = null
   private asking = false
-  private readonly csrfToken: string | null
+  readonly csrfToken: string | null
 
   /** `csrfToken` is the session's, or null for a visitor. */
   constructor(csrfToken: string | null) {
@@ -143,7 +143,8 @@ const LiveContext = createContext<LiveLots | null>(null)
 
 /**
  * Holds the page's live connection. The root layout puts it around every page, with the session's
- * CSRF token when someone is signed in. Signing out loads a new page, which starts a visitor's.
+ * CSRF token when someone is signed in. The root layout stays mounted when signing in, joining or
+ * resetting a password refreshes it, so a new token starts a new connection, with a ticket or not.
  */
 export function LiveProvider({
   csrfToken,
@@ -152,7 +153,8 @@ export function LiveProvider({
   csrfToken: string | null
   children: ReactNode
 }) {
-  const [lots] = useState(() => new LiveLots(csrfToken))
+  const [lots, setLots] = useState(() => new LiveLots(csrfToken))
+  if (lots.csrfToken !== csrfToken) setLots(new LiveLots(csrfToken))
   useEffect(() => {
     lots.start()
     return () => lots.close()

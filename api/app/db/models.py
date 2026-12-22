@@ -471,5 +471,9 @@ class LiveTicket(Base):
 
     token_hash: Mapped[str] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # The session that asked for it. A ticket without one works for no one.
+    session_hash: Mapped[str | None] = mapped_column(
+        ForeignKey("sessions.token_hash", ondelete="CASCADE"), index=True
+    )
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]
