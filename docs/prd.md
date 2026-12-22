@@ -239,6 +239,12 @@ Both stay as written. BUG-139 notes them.
 
 STR-38's notes carry the message rule. A story that fails QA again waits for the founder to merge the pod.config change before its next build.
 
+2026-12-22, at the batch 7 stop. Two `founder` findings about sign-in stayed open through STR-30's and STR-38's reviews and the batch review. STR-30: after a sign-out or password reset, an open page keeps getting the account's standing for up to 2 seconds, and the batch review found that a non-database error ends the 2-second recheck, after which the standing stays until the page closes. STR-38: a page drawn for a visitor, while the person is signed in in another tab, can save a heart for that account and keep showing it under the visitor key after a sign-out. Asked whether to fix both STR-30 parts, fix only the stuck standing, or accept them:
+
+> 1. Fix critical and high; the rest go on the bug list.
+
+Both STR-30 parts are fixed in this batch before the merge to `main` (BUG-153): a session that ends stops its standing on every open page at once, and the standing drops whenever the recheck ends. The STR-38 finding is critical too, so it is fixed under the same words (BUG-154).
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
