@@ -8,16 +8,40 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { Live, liveAddress, type LotState, withLive } from '@/lib/live'
+import { liveTicket } from '@/lib/api/live-tickets'
+import { Live, liveAddress, type LotState, type Standing, withLive } from '@/lib/live'
 import { publicEnv } from '@/lib/public-env'
 
-/** The lots the page shows, and the latest state of each. One connection serves them all. */
+/** A lot the person has just been outbid on. */
+export interface OutbidNotice {
+  lotNumber: number
+  title: string
+}
+
+/**
+ * The lots the page shows, and the latest state of each. One connection serves them all. For a
+ * signed-in person it also holds where they stand on the lots they bid on, and the notices for
+ * the lots they have been outbid on (REQ-5 AC1, AC5).
+ */
 class LiveLots {
   private shown = new Map<number, number>()
   private states = new Map<number, LotState>()
+  private standings = new Map<number, Standing>()
+  private outbid: OutbidNotice[] = []
   private listeners = new Set<() => void>()
   private live: Live | null = null
   private asking = false
+  readonly csrfToken: string | null
+
+  /** `csrfToken` is the session's, or null for a visitor. */
+  constructor(csrfToken: string | null) {
+    this.csrfToken = csrfToken
+  }
+
+  /** A signed-in person's connection opens on every page, for the lots they bid on. */
+  start() {
+    if (this.csrfToken) this.askSoon()
+  }
 
   /** Shows a lot until the returned function is called. */
   show(lotNumber: number) {
@@ -46,6 +70,24 @@ class LiveLots {
     return this.states.get(lotNumber)
   }
 
+  standing(lotNumber: number) {
+    return this.standings.get(lotNumber)
+  }
+
+  notices() {
+    return this.outbid
+  }
+
+  /** Whether the person stands anywhere, which an outbid notice needs first. */
+  bidding() {
+    return this.standings.size > 0
+  }
+
+  dismiss(lotNumber: number) {
+    this.outbid = this.outbid.filter((notice) => notice.lotNumber !== lotNumber)
+    this.tell()
+  }
+
   close() {
     this.live?.close()
     this.live = null
@@ -57,30 +99,93 @@ class LiveLots {
     this.asking = true
     queueMicrotask(() => {
       this.asking = false
-      this.live ??= new Live(liveAddress(publicEnv().apiHost, window.location.protocol), (state) =>
-        this.receive(state),
+      const csrfToken = this.csrfToken
+      this.live ??= new Live(
+        liveAddress(publicEnv().apiHost, window.location.protocol),
+        (state) => this.receive(state),
+        undefined,
+        csrfToken ? () => liveTicket(csrfToken) : undefined,
       )
       this.live.follow(this.shown.keys())
     })
   }
 
   private receive(state: LotState) {
-    if (!this.shown.has(state.lot_number)) return
-    this.states.set(state.lot_number, state)
+    const changed = this.own(state)
+    if (this.shown.has(state.lot_number)) {
+      this.states.set(state.lot_number, state)
+    } else if (!changed) {
+      return
+    }
+    this.tell()
+  }
+
+  /** Keeps where the person stands. Passed while leading, they get a notice. Says if it changed. */
+  private own({ lot_number: lotNumber, standing, title }: LotState) {
+    const before = this.standings.get(lotNumber)
+    if (standing) this.standings.set(lotNumber, standing)
+    else this.standings.delete(lotNumber)
+    if (standing === before) return false
+    // Their own raise, or leading again, leaves nothing to raise.
+    this.outbid = this.outbid.filter((notice) => notice.lotNumber !== lotNumber)
+    if (before === 'leading' && standing === 'outbid' && title) {
+      this.outbid = [...this.outbid, { lotNumber, title }]
+    }
+    return true
+  }
+
+  private tell() {
     for (const listener of this.listeners) listener()
   }
 }
 
 const LiveContext = createContext<LiveLots | null>(null)
 
-/** Holds the page's live connection. The root layout puts it around every page. */
-export function LiveProvider({ children }: { children: ReactNode }) {
-  const [lots] = useState(() => new LiveLots())
-  useEffect(() => () => lots.close(), [lots])
+/**
+ * Holds the page's live connection. The root layout puts it around every page, with the session's
+ * CSRF token when someone is signed in. The root layout stays mounted when signing in, joining or
+ * resetting a password refreshes it, so a new token starts a new connection, with a ticket or not.
+ */
+export function LiveProvider({
+  csrfToken,
+  children,
+}: {
+  csrfToken: string | null
+  children: ReactNode
+}) {
+  const [lots, setLots] = useState(() => new LiveLots(csrfToken))
+  if (lots.csrfToken !== csrfToken) setLots(new LiveLots(csrfToken))
+  useEffect(() => {
+    lots.start()
+    return () => lots.close()
+  }, [lots])
   return <LiveContext value={lots}>{children}</LiveContext>
 }
 
 const never = () => () => {}
+const noNotices: OutbidNotice[] = []
+
+/** Where the signed-in person stands on a live lot, as the live connection last said. */
+export function useOwnStanding(lotNumber: number): Standing | undefined {
+  const lots = useContext(LiveContext)
+  return useSyncExternalStore(
+    lots?.subscribe ?? never,
+    () => lots?.standing(lotNumber),
+    () => undefined,
+  )
+}
+
+/**
+ * The lots the person has just been outbid on, and a way to put each notice away. `bidding` says
+ * whether they lead or trail anywhere, so that a notice can come.
+ */
+export function useOutbidNotices() {
+  const lots = useContext(LiveContext)
+  const subscribe = lots?.subscribe ?? never
+  const notices = useSyncExternalStore(subscribe, () => lots?.notices() ?? noNotices, () => noNotices)
+  const bidding = useSyncExternalStore(subscribe, () => lots?.bidding() ?? false, () => false)
+  return { notices, bidding, dismiss: (lotNumber: number) => lots?.dismiss(lotNumber) }
+}
 
 /** The lot with its latest price, bid count, status and end, which change without a reload. */
 export function useLive<Lot extends Parameters<typeof withLive>[0]>(lot: Lot): Lot {

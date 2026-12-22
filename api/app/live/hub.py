@@ -19,9 +19,11 @@ log = logging.getLogger(__name__)
 
 
 class Viewer:
-    """One open page. It keeps only the messages not yet sent, one for each lot."""
+    """One open page. It keeps only the messages not yet sent, one for each lot. `user_id` is
+    the person's who showed a ticket, and None for everyone else."""
 
     def __init__(self) -> None:
+        self.user_id: int | None = None
         self._waiting: dict[int, str] = {}
         self._ready = asyncio.Event()
         # Lots that have had a change since the page last asked, so their first state is older.
@@ -110,13 +112,13 @@ class Hub:
                     break
                 try:
                     async with self.sessions() as db:
-                        message = (await state.read(db, [auction_id])).get(auction_id)
+                        lot = (await state.read(db, [auction_id])).get(auction_id)
                 except SQLAlchemyError:
                     log.exception("a lot's live state could not be read")
-                    message = None
-                if message is not None:
+                    lot = None
+                if lot is not None:
                     for viewer in self._watchers.get(auction_id, ()):
-                        viewer.changed(auction_id, message)
+                        viewer.changed(auction_id, lot.message_for(viewer.user_id))
                 if auction_id not in self._dirty:
                     break
         finally:
