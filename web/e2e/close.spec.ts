@@ -111,11 +111,7 @@ test('an open lot turns Sold with its result when it closes, without a reload', 
   expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(1)
 })
 
-test('the winner sees “You won”, and the other bidders do not', async ({
-  page,
-  browser,
-  baseURL,
-}) => {
+test('the winner sees “You won”, and the other bidders do not', async ({ browser, baseURL }) => {
   const priya = await pageFor(browser, baseURL!, 'priya@example.com')
   await open(priya, '/lots/1308')
   await priya.getByRole('textbox', { name: /maximum/ }).fill('$131,000')
