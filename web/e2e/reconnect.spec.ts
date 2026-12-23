@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
 import { loadSampleData, signIn } from './support/session.ts'
 
-// STR-31. Lot 1308 is at $128,500 with 47 bids and a hidden leader at $129,000. Theo's $131,000
-// makes it $129,500 with 48 bids.
+// STR-31. Lot 1308 is at $128,500 with 47 bids and a hidden leader at $129,000. Priya, the rival,
+// bids $131,000, which makes it $129,500 with 48 bids. Theo, a sample bidder, watches the lot.
 const porsche = '1989 Porsche 911 Turbo'
 const root = new URL('../../', import.meta.url).pathname
 // Tries come at growing waits, so a return can take a few seconds.
@@ -36,9 +36,9 @@ async function bid(baseURL: string, email: string, lot: number, dollars: number)
   await api.dispose()
 }
 
-async function priyasPage(browser: Browser, baseURL: string) {
+async function theosPage(browser: Browser, baseURL: string) {
   const context = await browser.newContext({ baseURL, timezoneId: 'America/New_York' })
-  await signIn(context, baseURL, 'priya@example.com')
+  await signIn(context, baseURL, 'theo@example.com')
   return context.newPage()
 }
 
@@ -104,7 +104,7 @@ test('cut the connection with a lot open: Reconnecting, the last known price and
   browser,
   baseURL,
 }) => {
-  const page = await priyasPage(browser, baseURL!)
+  const page = await theosPage(browser, baseURL!)
   const live = await cuttable(page)
   await page.goto('/lots/1308')
   await live.hears(1308)
@@ -130,7 +130,7 @@ test('a rival bids during the cut: on return the new price shows, and bidding wo
   browser,
   baseURL,
 }) => {
-  const page = await priyasPage(browser, baseURL!)
+  const page = await theosPage(browser, baseURL!)
   const live = await cuttable(page)
   await page.goto('/lots/1308')
   await live.hears(1308)
@@ -139,7 +139,7 @@ test('a rival bids during the cut: on return the new price shows, and bidding wo
 
   await live.cut()
   await expect(reconnecting(page)).toBeVisible()
-  await bid(baseURL!, 'theo@example.com', 1308, 131_000)
+  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
   await page.waitForTimeout(500)
   await expect(lot).toContainText('$128,500')
   live.restore()
@@ -172,7 +172,7 @@ test('a late bid extends the end during the cut: on return the lot shows the new
     `UPDATE auctions SET ends_at = now() + interval '90 seconds'
      FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1308`,
   )
-  const page = await priyasPage(browser, baseURL!)
+  const page = await theosPage(browser, baseURL!)
   const live = await cuttable(page)
   await page.goto('/lots/1308')
   await live.hears(1308)
@@ -181,7 +181,7 @@ test('a late bid extends the end during the cut: on return the lot shows the new
 
   await live.cut()
   await expect(reconnecting(page)).toBeVisible()
-  await bid(baseURL!, 'theo@example.com', 1308, 131_000)
+  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
   await expect(end).toHaveAttribute('datetime', before!)
   live.restore()
 
@@ -191,7 +191,7 @@ test('a late bid extends the end during the cut: on return the lot shows the new
 })
 
 test('an amount already typed stays through a cut', async ({ browser, baseURL }) => {
-  const page = await priyasPage(browser, baseURL!)
+  const page = await theosPage(browser, baseURL!)
   const live = await cuttable(page)
   await page.goto('/lots/1308')
   await live.hears(1308)
@@ -200,7 +200,7 @@ test('an amount already typed stays through a cut', async ({ browser, baseURL })
   await live.cut()
   await expect(reconnecting(page)).toBeVisible()
   await expect(field(page)).toHaveValue('$135,000')
-  await bid(baseURL!, 'theo@example.com', 1308, 131_000)
+  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
   live.restore()
   await expect(lotDialog(page)).toContainText('$129,500', back)
   await expect(field(page)).toHaveValue('$135,000')
@@ -211,7 +211,7 @@ test('cut it during review: Confirm bid is disabled and the amount is kept', asy
   browser,
   baseURL,
 }) => {
-  const page = await priyasPage(browser, baseURL!)
+  const page = await theosPage(browser, baseURL!)
   const live = await cuttable(page)
   await page.goto('/lots/1308')
   await live.hears(1308)
@@ -234,14 +234,14 @@ test('cut it during review: Confirm bid is disabled and the amount is kept', asy
 })
 
 test('a cut shorter than a second loses no update', async ({ browser, baseURL }) => {
-  const page = await priyasPage(browser, baseURL!)
+  const page = await theosPage(browser, baseURL!)
   const live = await cuttable(page)
   await page.goto('/lots/1308')
   await live.hears(1308)
   const connections = live.connections.length
 
   await live.cut()
-  const placing = bid(baseURL!, 'theo@example.com', 1308, 131_000)
+  const placing = bid(baseURL!, 'priya@example.com', 1308, 131_000)
   await page.waitForTimeout(300)
   live.restore()
   await placing
