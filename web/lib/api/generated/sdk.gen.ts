@@ -512,6 +512,8 @@ export const receiveStripeEvent = <ThrowOnError extends boolean = false>(options
 
 /**
  * Read Watches
+ *
+ * Every lot the person watches, closed and cancelled ones too.
  */
 export const readWatches = <ThrowOnError extends boolean = false>(options?: Options<ReadWatchesData, ThrowOnError>): RequestResult<ReadWatchesResponses, ReadWatchesErrors, ThrowOnError> => (options?.client ?? client).get<ReadWatchesResponses, ReadWatchesErrors, ThrowOnError>({ url: '/api/watches', ...options });
 

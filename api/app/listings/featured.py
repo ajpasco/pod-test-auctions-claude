@@ -18,7 +18,8 @@ class Featured:
     lots: list[Card]
 
 
-async def featured(db: AsyncSession) -> Featured:
-    """The first of the live lots sorted by most bids, whose ties keep one order on every load."""
-    page = await catalog(db, View(sort="most_bids"))
+async def featured(db: AsyncSession, viewer_id: int | None = None) -> Featured:
+    """The first of the live lots sorted by most bids, whose ties keep one order on every load,
+    with the hearts of `viewer_id`."""
+    page = await catalog(db, View(sort="most_bids"), viewer_id)
     return Featured(page.now, page.lots[:SHOWN])

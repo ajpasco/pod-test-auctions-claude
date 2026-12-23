@@ -147,8 +147,14 @@ test('each Show value lists only lots of that status', async ({ page }) => {
 
   await show(page).selectOption({ label: 'Closed' })
   await expect(heading(page)).toHaveText('Closed auctions')
-  // Ending soon first: the print ended an hour ago, and the lamp was cancelled before its end.
-  await expect(titles(page)).toHaveText(['Signed abstract screen print, 1969', 'Noguchi Akari floor lamp'])
+  // Ending soon first: the sample data's unsold paper lamp and sold Technics ended days ago, the
+  // print ended an hour ago, and the Noguchi lamp was cancelled before its end.
+  await expect(titles(page)).toHaveText([
+    'Paper table lamp, 1970s',
+    'Technics SL-1200 MK2',
+    'Signed abstract screen print, 1969',
+    'Noguchi Akari floor lamp',
+  ])
   await expect(cards(page).filter({ hasText: 'Signed abstract screen print' })).toContainText('Sold')
   await expect(cards(page).filter({ hasText: 'Noguchi Akari' })).toContainText('Cancelled')
   await expect(cards(page).locator('time')).toHaveCount(0)

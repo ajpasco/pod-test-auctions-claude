@@ -6,6 +6,7 @@ gets only each lot's latest state.
 """
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Collection
 
@@ -19,13 +20,25 @@ log = logging.getLogger(__name__)
 
 
 class Viewer:
-    """One open page. It keeps only the messages not yet sent, one for each lot."""
+    """One open page. It keeps only the messages not yet sent, one for each lot. `user_id` is
+    the person's who showed a ticket, and None for everyone else."""
 
     def __init__(self) -> None:
+        self.user_id: int | None = None
         self._waiting: dict[int, str] = {}
         self._ready = asyncio.Event()
         # Lots that have had a change since the page last asked, so their first state is older.
         self._changed: set[int] = set()
+        self._recheck = asyncio.Event()
+
+    async def wait_for_recheck(self, seconds: float) -> None:
+        """Until `seconds` pass, or the person's session may have ended."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._recheck.wait(), seconds)
+        self._recheck.clear()
+
+    def recheck_now(self) -> None:
+        self._recheck.set()
 
     def started(self) -> None:
         self._changed.clear()
@@ -90,6 +103,18 @@ class Hub:
         for auction_id in list(self._watchers):
             self.changed(auction_id)
 
+    def signed_out(self, user_id: int) -> None:
+        """A session of this person's has ended: their pages read theirs again now."""
+        for viewer in list(self._following):
+            if viewer.user_id == user_id:
+                viewer.recheck_now()
+
+    def signed_out_any(self) -> None:
+        """After notices may have been missed: every signed-in page reads its session again."""
+        for viewer in list(self._following):
+            if viewer.user_id is not None:
+                viewer.recheck_now()
+
     def holds_nothing(self) -> bool:
         return not (self._watchers or self._following or self._senders or self._dirty)
 
@@ -110,13 +135,13 @@ class Hub:
                     break
                 try:
                     async with self.sessions() as db:
-                        message = (await state.read(db, [auction_id])).get(auction_id)
+                        lot = (await state.read(db, [auction_id])).get(auction_id)
                 except SQLAlchemyError:
                     log.exception("a lot's live state could not be read")
-                    message = None
-                if message is not None:
+                    lot = None
+                if lot is not None:
                     for viewer in self._watchers.get(auction_id, ()):
-                        viewer.changed(auction_id, message)
+                        viewer.changed(auction_id, lot.message_for(viewer.user_id))
                 if auction_id not in self._dirty:
                     break
         finally:

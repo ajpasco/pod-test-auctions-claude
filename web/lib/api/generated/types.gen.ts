@@ -1670,6 +1670,10 @@ export type WatchesOut = {
      * Lots
      */
     lots: Array<LotCardOut>;
+    /**
+     * Now
+     */
+    now: string;
 };
 
 export type DeleteAccountData = {

@@ -1,0 +1,69 @@
+/* Takes presses, even over a card's photo, which lets them through to its link. */
+.place {
+  pointer-events: auto;
+}
+
+/* On the photo's top right corner. */
+.card,
+.lot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+
+.heart {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.heart:hover {
+  background: var(--soft);
+}
+
+/* Filled as well as red, so the state is not shown by colour alone. */
+.heart[aria-pressed='true'] {
+  color: var(--red);
+}
+
+.heart[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+/* In the page's flow, so it wraps and pushes what follows down rather than lying over it. */
+.failed {
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px 0 0;
+  padding: 4px 8px;
+  border-radius: var(--radius-small);
+  background: var(--red-bg);
+  color: var(--red);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bannerFailed {
+  margin-top: 12px;
+}
+
+/* Clear of the dialog's close button. */
+.lotFailed {
+  max-width: calc(100% - 52px);
+}
+
+/* The close button sits over the photo's right corner here, level with the heart (BUG-4). */
+@media (max-width: 740px) {
+  .lot {
+    right: auto;
+    left: 8px;
+  }
+}

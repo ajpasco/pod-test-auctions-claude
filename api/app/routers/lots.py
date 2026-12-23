@@ -17,7 +17,8 @@ async def read_lots(
     db: DbSession, viewer: Viewer, query: Annotated[LotsQueryIn, Query()]
 ) -> LotsOut:
     view = browse.View(**query.model_dump())
-    return LotsOut.model_validate(await browse.catalog(db, view), from_attributes=True)
+    found = await browse.catalog(db, view, viewer.id if viewer else None)
+    return LotsOut.model_validate(found, from_attributes=True)
 
 
 @public.get("/{lot_number}")
