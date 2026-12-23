@@ -76,6 +76,16 @@ To see an order, sign in as Priya and open lot 1254, the Technics sale she won: 
 
 To verify a result, open lot 1254 and choose **Verify result**. The page fetches the saved log once and runs every check in the browser: entries unbroken and in order, all 9 maximums match their seals, the rules give the same winner and price, no bids after the end and no bids from the seller. "Result verified" shows Bidder 4, the $780 price, the $790 winning maximum, the runner-up's $770 and the $10 increment, with a pass for each check. The final fingerprint says "Not published yet." until STR-37 publishes it. **View bid log** now shows each bid's revealed maximum and whether it matches its seal, and **Save log** on a closed lot includes every maximum and salt and the recorded winner and price. On lot 1249, the lamp, the checks pass and say "No bids, so there is no winner." Live and cancelled lots have no **Verify result**, and their maximums stay sealed. `api/app/log/checks.py` runs the same checks in Python. Both copies are tested against the shared logs in `tests/vectors/auctions/`; after changing `make.py` there, write them again from `api/` with `PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py`.
 
+To see a check fail, spoil the Technics sale with `bin/tamper`, then choose **Verify result** on lot 1254:
+
+```sh
+bin/tamper 1254 maximum 6 460   # bid 6's revealed maximum becomes $460: "Bid 6 doesn’t match its seal."
+bin/tamper 1254 winner 3        # the recorded winner becomes Bidder 3, and the log stays as it was
+bin/tamper 1254 remove 5        # bid 5's entry leaves the log: "The log breaks at bid 6."
+```
+
+"Check failed" says that the log and the recorded result disagree, names the entry, and shows Pass or Fail beside each check. **View bid log** says "Check failed at bid 6." and marks that entry in red, and **Save log** still downloads the log as it now is. `bin/tamper` turns the log's append-only trigger off for its one change and on again, so it lives in `api/local/`, outside the app, and refuses to run with production settings. Loading the sample data again does not undo it: name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`.
+
 To read a lot's bid log, choose its number of bids, such as **47 bids** on lot 1308. The log lists the newest entry first, with each bid's number, bidder number, "Sealed" in place of its maximum, receipt code and time. **Show earlier bids** goes back to the opened entry, and **Save log** downloads the whole log as `lotline-1308.json`, with no maximum or salt while the lot is live. Cancel lot 1312 as Theo, as above, to see a cancelled lot's log. Admin removal comes with a later story.
 
 To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
