@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Button, ButtonLink } from '@/components/button/button'
+import { CancelListing } from '@/components/cancel-listing/cancel-listing'
 import { Dialog } from '@/components/dialog/dialog'
 import { SelectField, TextArea, TextField } from '@/components/field/field'
 import { Message } from '@/components/message/message'
@@ -225,6 +226,17 @@ export function EditListing({ listing: first, csrfToken }: Props) {
           <Button type="submit" kind="primary" busy={busy}>
             Save changes
           </Button>
+          {/* Beside Save changes, as the mockup's s-edit draws it. */}
+          {(listing.status === 'scheduled' || listing.status === 'live') && (
+            <CancelListing
+              id={listing.id}
+              title={listing.title}
+              lotNumber={listing.lot_number}
+              csrfToken={csrfToken}
+              label="Cancel listing"
+              doneHref="/my-listings"
+            />
+          )}
         </div>
       </form>
       {refusal && (

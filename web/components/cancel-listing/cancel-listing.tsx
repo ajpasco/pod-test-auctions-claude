@@ -14,10 +14,21 @@ interface Props {
   lotNumber: number | null
   /** The session's. */
   csrfToken: string
+  /** The button's words: **Cancel** on My listings, **Cancel listing** on the edit page. */
+  label?: string
+  /** Where to go once it is cancelled. Without it, the page is read again. */
+  doneHref?: string
 }
 
 /** **Cancel**, which asks first and then cancels the listing for good (REQ-2 AC7). */
-export function CancelListing({ id, title, lotNumber, csrfToken }: Props) {
+export function CancelListing({
+  id,
+  title,
+  lotNumber,
+  csrfToken,
+  label = 'Cancel',
+  doneHref,
+}: Props) {
   const router = useRouter()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -37,6 +48,7 @@ export function CancelListing({ id, title, lotNumber, csrfToken }: Props) {
     if (answer.ok) {
       close()
       // The list shows it as Cancelled, read again from the API.
+      if (doneHref) router.push(doneHref)
       router.refresh()
     } else if (answer.code === 'listing_has_bid') {
       close()
@@ -49,7 +61,7 @@ export function CancelListing({ id, title, lotNumber, csrfToken }: Props) {
   return (
     <>
       <Button kind="danger" onClick={() => setAsking(true)}>
-        Cancel
+        {label}
       </Button>
       {asking && (
         <Dialog title="Cancel this listing?" onClose={close}>
