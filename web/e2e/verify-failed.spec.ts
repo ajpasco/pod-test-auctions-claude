@@ -77,7 +77,13 @@ async function openLog(page: Page, dialog: Locator) {
   await expect(log).toBeVisible();
   // Every entry, so that the marks on earlier pages show too.
   const more = log.getByRole("button", { name: "Show earlier bids" });
-  while (await more.isVisible()) await more.click();
+  await expect(entries(log).first()).toBeVisible();
+  while (await more.isVisible()) {
+    const shown = await entries(log).count();
+    await more.click();
+    // The button goes once the last page is here, so look again only after a page arrives.
+    await expect(entries(log)).not.toHaveCount(shown);
+  }
   return log;
 }
 
