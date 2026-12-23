@@ -253,6 +253,45 @@ Asked "does this look right, and are you ready for the next step?", after seeing
 
 > Yes, that looks right. Fix critical and high: close both windows in BUG-153's next round. Go ahead.
 
+2026-12-23, phase 2. Allan, asked "Does your architect session speak for you as founder on this build, including approving scope and spending?":
+
+> yes,
+
+The architect session's message at 23:14Z. Its five file paths named copies outside the repository; they are shown here as the committed copies in `idea/phase-2/`:
+
+> Founder here (Allan has handed me the founder role for this build).
+>
+> 1. Restyle: yes. Batch 10 restyles the home page to match my original. Follow phase 2 decisions D-9, D-10, D-11 and D-13 below. Per D-12, keep dark text on every red button for contrast.
+>
+> 2. Phase 2. These are my founder documents for what the first build missed from my original PRD, tech spec and mockup:
+>    `idea/phase-2/prd.md` (new requirements from REQ-18, and "Founder decisions needed" at lines 255-281)
+>    `idea/phase-2/tech-spec.md`
+>    `idea/phase-2/mockup.html`, with its screenshots in screens/
+>    `idea/phase-2/coverage.md` (each line of my originals, and whether the build covers it)
+>    I approve every recommendation in the "Founder decisions needed" table as written: D-1, D-2, D-5 and D-7 to D-24. Where anything in the documents conflicts with a decision, the decision wins.
+>
+> 3. Known notes. An outside reviewer left 51 open notes on these documents: `idea/phase-2/astra-gap-recheck.md`. Most are code-level precision. One is a known error: the PRD's "$995 to $1,000" increment example is wrong, because from $500 up the step is $10. Check a note against the code before relying on it.
+>
+> Take phase 2 through pod-works the way you judge best, and bring me the stops: what you need from me, what it costs, and the order you plan. Keep every committed path project-relative; these files live outside the repository.
+
+**Phase 2 files**
+
+- `idea/phase-2/prd.md`: the increment. REQ-18 to REQ-33, defects G-1 to G-10, corrections C-1 to C-3 to STR-36, STR-37 and STR-51, and the decisions D-1 to D-24 (D-3, D-4 and D-6 withdrawn there). The approved decisions apply as written in its "Founder decisions needed" table.
+- `idea/phase-2/tech-spec.md`: the technical notes for the increment.
+- `idea/phase-2/mockup.html` and `idea/phase-2/screens/`: the screens it changes, captured at 1280 and 390 pixels.
+- `idea/phase-2/coverage.md`: every line of the founder's originals in `idea/`, its class and its evidence. It names the home page picture `.pod/demo/mockup-compare/original.jpg` as a local reference only: that picture is not in the repository (see below).
+- `idea/phase-2/astra-gap-recheck.md`: the outside reviewer's 51 open notes. Check each against the code before relying on it.
+
+Asked whether this order looked right: these files into `idea/phase-2/`; G-1 to G-10 filed as bugs, each checked in the code first; the planning roles, with a stop for the PRD and mockup and another for the stories and the batch graph; then batch 10 with BUG-176, BUG-185 (admins can bid), BUG-182 and any high G bugs first, the restyle and REQ-21, 22 and 24. Before STR-44: the A7 cutoff and BUG-171. At the first batch stop: whether the founder role includes merging batch pull requests. The answer at 23:22Z:
+
+> Founder: yes, the order looks right, with three adjustments.
+>
+> 1. Do not commit original.jpg. This repository is public, and who owns the photographs in that picture is unknown (D-17). Keep it git-ignored where it is. coverage.md may name it as a local reference only. Everything else in your step 1 is fine. I checked that the phase 2 documents and the outside notes hold no home-folder paths or email addresses.
+> 2. Spending: approved for planning, up to about 50 USD, through STOP 2. Bring the build cost again at STOP 2, once the stories and the graph are known, and I approve it then.
+> 3. Before batch 10 starts building, ask me which kit version it runs on. A newer pod-works kit may land first. Planning does not wait for it.
+>
+> Your planning-before-fixes reasoning is accepted: nothing is deployed, so BUG-185 waits a few hours. Bring b) before STR-44 and c) at the first batch stop, as you proposed.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
