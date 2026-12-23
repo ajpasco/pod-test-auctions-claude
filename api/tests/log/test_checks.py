@@ -7,9 +7,11 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auctions import closing
+from app.db.models import Auction, Listing
 from app.log import checks
 from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
 from app.log.seals import seal
@@ -147,6 +149,25 @@ def test_nonsense_fails_every_check_without_raising() -> None:
 # The app's own closed logs
 
 
+async def published(db: AsyncSession, auction_id: int) -> None:
+    """Gives the auction's listing a lot number, as publishing does, so its log is public."""
+    listing = select(Auction.listing_id).where(Auction.id == auction_id)
+    await db.execute(
+        update(Listing)
+        .where(Listing.id == listing.scalar_subquery())
+        .values(
+            status="published",
+            lot_number=3001,
+            title="Leica M6 Classic",
+            description="1986 body in black chrome.",
+            category="Cameras",
+            location="Minneapolis, MN",
+            published_at=func.now(),
+        )
+    )
+    await db.commit()
+
+
 async def test_a_sale_the_app_closed_passes_and_its_file_holds_maximums_and_salts(
     people: People,
     db: AsyncSession,
@@ -160,6 +181,7 @@ async def test_a_sale_the_app_closed_passes_and_its_file_holds_maximums_and_salt
     await priya.accepted(lot, 12_900_00)
     await end_now(db, lot, timedelta(seconds=1))
     await closing.close_due(sessions)
+    await published(db, lot)
 
     response = await client.get(f"/api/auctions/{lot}/log/file")
     assert response.status_code == 200, response.text
@@ -192,6 +214,7 @@ async def test_an_unsold_lot_the_app_closed_passes_with_no_winner(
 ) -> None:
     await end_now(db, lot, timedelta(seconds=1))
     await closing.close_due(sessions)
+    await published(db, lot)
 
     response = await client.get(f"/api/auctions/{lot}/log/file")
     saved = json.loads(response.text)
