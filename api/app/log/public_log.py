@@ -1,7 +1,7 @@
 """An auction's public log as everyone reads it, and the whole of it as **Save log** downloads it
 (REQ-10 AC2, AC3, AC5 and AC13). Entries are given as stored: they name bidder numbers only, and
 while the auction is live or cancelled none holds a maximum or a salt. Those arrive only in the
-reveal entry at the close, and the file then also gives the result its closed entry records."""
+reveal entry at the close, and the file then also gives the result the app records."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.clock import db_now
-from app.db.models import Auction, Listing, LogEntry
+from app.db.models import Auction, Bid, Listing, LogEntry
 from app.log.errors import LogNotFound
 
 # Entries on one page of the log.
@@ -80,7 +80,7 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
             .order_by(LogEntry.sequence)
         )
     )
-    closed = rows[-1].data if rows and rows[-1].kind == "closed" else {}
+    sold = auction.status == "sold"
     return SavedLog(
         lot=_number(listing),
         title=listing.title or "",
@@ -88,10 +88,14 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
         # To the second: the file needs no finer time, and a fraction of a second like .650000 reads
         # like an amount in cents.
         saved_at=(await db_now(db)).replace(microsecond=0),
-        # The result as the closed entry records it, for the checks to compare. STR-37 publishes
-        # the copy.
-        winner=_whole(closed.get("winner")),
-        price=_whole(closed.get("price")),
+        # The result as the app records and shows it, as the lot page reads it, for the checks to
+        # compare with what the log gives. STR-37 publishes the copy.
+        winner=await db.scalar(
+            select(Bid.bidder_number).where(Bid.id == auction.leading_bid_id)
+        )
+        if sold
+        else None,
+        price=auction.current_price_cents if sold else None,
         public_copy_url=None,
         entries=[_entry(row) for row in rows],
     )
@@ -115,10 +119,6 @@ def _number(listing: Listing) -> int:
     if listing.lot_number is None:
         raise LogNotFound
     return listing.lot_number
-
-
-def _whole(value: object) -> int | None:
-    return value if isinstance(value, int) else None
 
 
 def _entry(row: LogEntry) -> Entry:
