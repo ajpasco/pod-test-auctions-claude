@@ -7,6 +7,7 @@ import type { IconName } from '@/components/icon/icon'
 import { Message } from '@/components/message/message'
 import type { LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
+import { waitForReturn } from '@/lib/live'
 import styles from './bid-review.module.css'
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
   maximumCents: number
   /** While the bid is being placed, nothing here can be chosen. */
   busy: boolean
+  /** While the live connection is down, the bid cannot be confirmed. */
+  reconnecting?: boolean
   /** Why the last try placed nothing: the API's message, or the shared one for a failure. */
   refusal?: { message: string; icon: IconName }
   onConfirm: () => void
@@ -22,7 +25,15 @@ interface Props {
 }
 
 /** What a bid will do, before it is placed (REQ-3 AC7 and AC10). */
-export function BidReview({ lot, maximumCents, busy, refusal, onConfirm, onEdit }: Props) {
+export function BidReview({
+  lot,
+  maximumCents,
+  busy,
+  reconnecting = false,
+  refusal,
+  onConfirm,
+  onEdit,
+}: Props) {
   const maximum = formatPrice(maximumCents)
   const viewer = lot.viewer
   const isLeading = viewer?.standing === 'leading'
@@ -59,13 +70,18 @@ export function BidReview({ lot, maximumCents, busy, refusal, onConfirm, onEdit 
       )}
       <p className={styles.most}>The most you could pay is {maximum}.</p>
       <p className={styles.quiet}>Bids can&apos;t be withdrawn. Test mode: no real money moves.</p>
+      {reconnecting && !busy && (
+        <Message kind="warning" icon="clock">
+          {waitForReturn}
+        </Message>
+      )}
       {refusal && (
         <Message kind="bad" icon={refusal.icon}>
           {refusal.message}
         </Message>
       )}
       <div className={styles.actions}>
-        <Button kind="primary" busy={busy} onClick={onConfirm}>
+        <Button kind="primary" busy={busy} disabled={reconnecting && !busy} onClick={onConfirm}>
           {busy ? 'Placing bid' : 'Confirm bid'}
         </Button>
         <Button disabled={busy} onClick={onEdit}>

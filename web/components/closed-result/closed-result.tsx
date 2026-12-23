@@ -4,9 +4,11 @@ import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
 import { BidLog } from '@/components/bid-log/bid-log'
+import { ButtonLink } from '@/components/button/button'
 import { Message } from '@/components/message/message'
 import { VerifyResult } from '@/components/verify-result/verify-result'
 import type { LotOut } from '@/lib/api/generated/types.gen'
+import { formatPrice } from '@/lib/format'
 import styles from './closed-result.module.css'
 
 export const isClosed = ({ status }: Pick<LotOut, 'status'>) => status === 'sold' || status === 'unsold'
@@ -69,9 +71,21 @@ export function UnsoldResult({ lot }: { lot: LotOut }) {
   )
 }
 
-/** In place of the bid form on a sold lot, whose result sits with its price: its checks. */
+/**
+ * In place of the bid form on a sold lot, whose result sits with its price: its checks, and for the
+ * winner the way to their order first.
+ */
 export function SoldResult({ lot }: { lot: LotOut }) {
-  return <VerifyResult lot={lot} primary />
+  const orderId = lot.viewer?.order_id
+  if (orderId == null) return <VerifyResult lot={lot} primary />
+  return (
+    <div className={styles.actions}>
+      <ButtonLink kind="primary" href={`/orders/${orderId}`}>
+        Pay {formatPrice(lot.price_cents)}
+      </ButtonLink>
+      <VerifyResult lot={lot} />
+    </div>
+  )
 }
 
 /** The day, with the hour under it. */
