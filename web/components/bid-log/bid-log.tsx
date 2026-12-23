@@ -130,6 +130,7 @@ function bidsShown(entries: LogEntryOut[], bidCount: number) {
 }
 
 function entriesShown(shown: number, total: number) {
+  if (total === 1) return 'Showing 1 entry.'
   if (shown >= total) return `Showing all ${total} entries.`
   return `Showing the last ${shown} of ${total} entries.`
 }
