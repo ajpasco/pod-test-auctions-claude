@@ -1,19 +1,17 @@
 # Mockup findings
 
-Rendered again 2026-12-19, after the second `prd` run, in headless Chromium at 1280 and 390 wide without script, again with script, and at 768 for the column count. All 111 sections were captured; every new or redrawn lot, list, log, menu, order and admin screen was viewed. Category for each: visual.
+Rendered again 2026-12-23, after the phase 2 `prd` run (round 3), in headless Chromium at 1280 and 390 wide without script, again with script, and at 768 for the column count, each in light and dark. All 114 sections were captured in `.pod/screenshots/prd/`. Viewed: the restyled browse page at both widths beside `idea/phase-2/screens/s-browse-1280.png`, the new `b-notices`, `b-notices-empty`, `b-banner-one` and the redrawn `b-filter-error`, and the changed lot, refusal, verify, result and zoom screens. Category for each: visual.
 
 ## Findings
 
-None open here. What the last checks left is filed as `stories/BUG-1.md` to `stories/BUG-5.md`.
-
-The seven mockup-check findings and eleven low `design-check` findings from the first round are fixed.
+- `b-lot`, 390: the main action, **Review bid**, now ends 1,121 pixels below the top of the screen, past an 844-pixel phone screen, because the new bid history sits above the bid form; before phase 2 it ended at 786. Rule: at 390, a main action within thumb reach (`guides/prd.md` mockup rules; the design check below). Severity: medium. Possible fix: on phones, put the bid history below **Review bid**, or show fewer rows there.
 
 ## Design checks
 
 - Cards or tiles with no job: not found.
-- Oversized headings: not found. The 58-pixel banner title is the founder's size.
-- Decorative gradients: not found. The banner's fade keeps its text readable, as the founder's spec asks.
+- Oversized headings: not found. The banner title keeps the founder's size, as in `idea/phase-2/mockup.html`.
+- Decorative gradients: not found. The banner's fade keeps its text readable, as the founder's picture draws it.
 - One layout on every screen: not found.
-- At 390, a main action beyond thumb reach or squeezed desktop navigation: not found.
+- At 390, a main action beyond thumb reach or squeezed desktop navigation: found in `b-lot` (above). The phone header folds the navigation into a menu and keeps search and the bell.
 
-Also measured, with no finding: overlapping controls, sideways scrolling, links to missing sections, requests to other sites, script errors, text contrast in light and dark, touch targets, and 4, 3 and 2 columns at 1280, 768 and 390.
+Also measured, with no finding: sideways scrolling (none at any width; the chip row scrolls on its own, as drawn), links to missing sections (none; the opening list links all 114), requests to other sites (none, with or without script), script errors (none; the mockup has no role switch), text contrast in light and dark (none under 4.5:1, or 3:1 for large text; text over the banner picture was not measured), touch targets (the search field and sort menu sit inside 44-pixel pill labels), clipped text (only visually hidden labels), and 4, 3 and 2 columns at 1280, 768 and 390.
