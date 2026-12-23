@@ -31,6 +31,7 @@ class LiveLots {
   private listeners = new Set<() => void>()
   private live: Live | null = null
   private asking = false
+  private down = false
   readonly csrfToken: string | null
 
   /** `csrfToken` is the session's, or null for a visitor. */
@@ -41,6 +42,18 @@ class LiveLots {
   /** A signed-in person's connection opens on every page, for the lots they bid on. */
   start() {
     if (this.csrfToken) this.askSoon()
+    window.addEventListener('online', this.wake)
+    document.addEventListener('visibilitychange', this.wake)
+  }
+
+  /** Back online, or a woken device showing the page again, tries at once. */
+  private wake = () => {
+    if (document.visibilityState === 'visible') this.live?.wake()
+  }
+
+  /** Whether the connection dropped and the page waits for the current state (REQ-5 AC2). */
+  reconnecting() {
+    return this.down
   }
 
   /** Shows a lot until the returned function is called. */
@@ -89,6 +102,8 @@ class LiveLots {
   }
 
   close() {
+    window.removeEventListener('online', this.wake)
+    document.removeEventListener('visibilitychange', this.wake)
     this.live?.close()
     this.live = null
   }
@@ -105,6 +120,7 @@ class LiveLots {
         (state) => this.receive(state),
         undefined,
         csrfToken ? () => liveTicket(csrfToken) : undefined,
+        { onDown: (down) => this.setDown(down) },
       )
       this.live.follow(this.shown.keys())
     })
@@ -132,6 +148,11 @@ class LiveLots {
       this.outbid = [...this.outbid, { lotNumber, title }]
     }
     return true
+  }
+
+  private setDown(down: boolean) {
+    this.down = down
+    this.tell()
   }
 
   private tell() {
@@ -185,6 +206,19 @@ export function useOutbidNotices() {
   const notices = useSyncExternalStore(subscribe, () => lots?.notices() ?? noNotices, () => noNotices)
   const bidding = useSyncExternalStore(subscribe, () => lots?.bidding() ?? false, () => false)
   return { notices, bidding, dismiss: (lotNumber: number) => lots?.dismiss(lotNumber) }
+}
+
+/**
+ * Whether the live connection has dropped and not yet caught up. Until then prices and ends are
+ * the last known ones, and bidding waits (REQ-5 AC2).
+ */
+export function useReconnecting(): boolean {
+  const lots = useContext(LiveContext)
+  return useSyncExternalStore(
+    lots?.subscribe ?? never,
+    () => lots?.reconnecting() ?? false,
+    () => false,
+  )
 }
 
 /** The lot with its latest price, bid count, status and end, which change without a reload. */
