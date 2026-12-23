@@ -5,5 +5,5 @@ export const myBids: Feature = {
   href: '/my-bids',
   place: 'main',
   audience: 'signed-in',
-  ready: false,
+  ready: true,
 }
