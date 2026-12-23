@@ -281,6 +281,7 @@ The architect session's message at 23:14Z. Its five file paths named copies outs
 - `idea/phase-2/mockup.html` and `idea/phase-2/screens/`: the screens it changes, captured at 1280 and 390 pixels.
 - `idea/phase-2/coverage.md`: every line of the founder's originals in `idea/`, its class and its evidence. It names the home page picture `.pod/demo/mockup-compare/original.jpg` as a local reference only: that picture is not in the repository (see below).
 - `idea/phase-2/astra-gap-recheck.md`: the outside reviewer's 51 open notes. Check each against the code before relying on it.
+- Line numbers these files cite in `docs/prd.md` (KP) and the code are those of `main` at 3a08e2a, before this entry was added.
 
 Asked whether this order looked right: these files into `idea/phase-2/`; G-1 to G-10 filed as bugs, each checked in the code first; the planning roles, with a stop for the PRD and mockup and another for the stories and the batch graph; then batch 10 with BUG-176, BUG-185 (admins can bid), BUG-182 and any high G bugs first, the restyle and REQ-21, 22 and 24. Before STR-44: the A7 cutoff and BUG-171. At the first batch stop: whether the founder role includes merging batch pull requests. The answer at 23:22Z:
 
