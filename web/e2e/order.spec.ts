@@ -129,7 +129,10 @@ test("the buyer opens the order from the won lot, My bids and the won email, wit
   await signIn(context, baseURL!, "priya@example.com");
 
   await open(page, "/lots/1254");
-  const pay = main(page).getByRole("link", { name: "Pay $780" });
+  // The lot opens as a dialog over the auctions.
+  const pay = page
+    .getByRole("dialog", { name: technics })
+    .getByRole("link", { name: "Pay $780" });
   await expect(pay).toHaveAttribute("href", address);
   await pay.click();
   await expect(page).toHaveURL(address);
@@ -266,6 +269,8 @@ test("a third account and an admin find no order, and a visitor is asked to sign
   baseURL,
 }) => {
   const { address } = technicsOrder();
+  // The sample admin is not part of the sample data.
+  execFileSync("bin/sample-admin", { cwd: new URL("../../", import.meta.url).pathname });
   for (const email of ["garage@example.com", "admin@example.com"]) {
     const other = await pageFor(browser, baseURL!, email);
     const response = await other.goto(address);
