@@ -162,3 +162,28 @@ test("a listing with bids has no Cancel button", async ({ page }) => {
     bikeRow(page).getByRole("button", { name: "Cancel" }),
   ).toHaveCount(0);
 });
+
+test("Cancel listing on the edit page asks first, then cancels", async ({
+  page,
+}) => {
+  await page.goto("/my-listings");
+  await bikeRow(page).getByRole("link", { name: "Edit" }).click();
+  const save = main(page).getByRole("button", { name: "Save changes" });
+  await expect(save).toBeVisible();
+  await main(page)
+    .getByRole("button", { name: "Cancel listing", exact: true })
+    .click();
+  await expect(confirm(page)).toContainText(
+    `${BIKE} will show as Cancelled. You can't reopen it.`,
+  );
+  await confirm(page).getByRole("button", { name: "Keep listing" }).click();
+  await expect(confirm(page)).toBeHidden();
+  await checkScreens(page, "after-edit");
+
+  await main(page)
+    .getByRole("button", { name: "Cancel listing", exact: true })
+    .click();
+  await confirm(page).getByRole("button", { name: "Cancel listing" }).click();
+  await expect(page).toHaveURL(/\/my-listings$/);
+  await expect(bikeRow(page)).toContainText("Cancelled");
+});
