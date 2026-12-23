@@ -531,7 +531,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC6: A receipt code is the bid number, a hyphen and the first 12 characters of that entry's fingerprint, such as `1-4b19e7e99b7c`. It shows in a copyable, monospaced field. Each bid in the log shows its code. Entering a code finds the bid in its log. For a closed auction, "Receipt found" shows whether the fingerprint matches the log and the maximum matches its seal, marks the bid's entry in the log, and says whether that bid won: "This bid won at $780." or "This bid did not win. Bidder 4 won at $780." Signed-in bidders can pick from their saved receipts instead.
 - AC7: The final fingerprint of each closed auction, with its log, is also published in a public place outside the app, so the app cannot quietly rewrite a log later. Publishing starts as soon as the close is recorded. The result page shows the final fingerprint beside **Compare with the public copy**, and says that the copy's fingerprint must be the same; if they differ, the log was changed after it was published. Until the copy exists, it says "Not published yet."
 - AC8: A receipt for a live auction shows the bid number, recorded time, fingerprint check and time to close.
-- AC9: A closed result shows the winner, the final price, each revealed maximum and whether it matches its seal. **View bid log** lists the newest bid first.
+- AC9: A closed result shows the winner, the final price, each revealed maximum and whether it matches its seal. **View bid log** lists the newest bid first. An Unsold result says "No bids, so there is no winner or price.", shows pass or fail for two checks (entries unbroken and in order, and the rules give no winner), lists the log's entries, and shows the final fingerprint as AC7 says. **Verify result** on an Unsold lot and an Unsold auction under **Verify a bid** both open it.
 - AC10: An unknown code stays in the field, with "No receipt matches that code. Check it and try again." An empty field shows "Enter a receipt code."
 - AC11: When any check fails, the page shows "Check failed", says that the log and the recorded result disagree, marks the failed check and entry, and keeps the log open to read and save.
 - AC12: Worked example: the Technics SL-1200 MK2 sale has nine bids, all matching. The winning maximum is $790, the runner-up offered $770 and the $10 increment gives a $780 price.
@@ -658,7 +658,7 @@ REQ-3 promises a receipt "even if another bidder is still ahead".
 
 AC4 to AC9 are the D-5 proposals, accepted.
 
-- AC1: For a signed-in user, the header shows a bell button named "Notifications", between search and the account button.
+- AC1: For a signed-in user, admins included on every page, the header shows a bell button named "Notifications", between search and the account button. Where the header has no search, the bell sits just before the account button.
 - AC2: A red dot on the bell shows that there is a notice the user has not seen. The dot is never the only sign: the button's name then reads "Notifications, new".
 - AC3: Selecting the bell opens a list of notices. Selecting a notice opens the affected lot.
 - AC4: The list holds a notice for every auction event the app emails about: outbid, ending within the hour, won, lost, sold, unsold and order unpaid, then payment received and listing removed once those emails exist. It shows them whatever the email settings, because those turn off email, not notices. Invite, confirmation and password reset emails are never listed.
@@ -677,8 +677,9 @@ REQ-14 AC4 already lists it.
 - AC2: **Show earlier bids** loads four more. **View bid log** opens the full log, where **Save log** is.
 - AC3: A new bid appears at the top within 1 second. At the close, the list shows the revealed maximums.
 - AC4: The order is the same at every width. On a phone the history sits inside the stacked bidding details, before the bid form.
-- AC5: A lot with no bids shows "No bids yet."
+- AC5: A Scheduled or Live lot with no bids shows "No bids yet." An Unsold lot shows "No bids."
 - AC6: The dialog stays within 90% of the visible height and scrolls inside.
+- AC7: Every state of the lot dialog keeps the history, including after the user bids: Scheduled, Live (leading, outbid or not bid), Sold, won and Unsold. Cancelled lots keep the log of REQ-10 AC13 instead.
 
 ### REQ-25 · Verify a bid lists closed auctions (JRN-6)
 
@@ -815,6 +816,8 @@ Before launch the founder signs a launch checklist with four items: no proof tes
 - Bidders can see their own maximum before the close. Your privacy table says "No one until the close", but your mockup spec shows bidders their own.
 - A password reset signs the account out everywhere. Recommended, in case someone else knew the old password.
 - A removed listing's emails give no reason either, to the bidders or to the seller, because D-22 keeps the reason in the admin log only. Tell the seller the reason by email? Recommended: no for now, since the reason field is free text.
+- A bid sent after the bidder's session has ended sends them to sign in, and is not a refusal, so it offers no report (REQ-18). Recommended, because nothing was refused: the bid was never placed, and signing in again lets them send it.
+- More than 20 unseen notices: opening the panel marks the older ones beyond the 20 shown as seen too, because only the 20 newest are kept (REQ-23 AC5 and AC6). Recommended, so the red dot never stays on for a notice the user cannot reach.
 
 **Settled by the founder's phase 2 decisions (2026-12-23)**
 
@@ -824,8 +827,7 @@ Before launch the founder signs a launch checklist with four items: no proof tes
 - The engineering choices that differ from `idea/tech-spec.md` stay, and are recorded in `docs/spec.md` (D-21). None changes what a user sees.
 - Primary buttons keep `#171719` text, including **View auction** (D-12).
 - The bell's notices for sellers, watchers and payments may arrive within a minute (D-5); a bidder's own outbid, won and lost notices arrive within a second.
-- Refused bids not named in REQ-18 AC1 follow its rule too: any refusal the server gives a sent bid offers the report. A session that has ended sends the bidder to sign in, which is not a refusal.
-- More than 20 unseen notices: opening the panel marks the older ones beyond the 20 shown as seen too, because only the 20 newest are kept.
+- Refused bids not named in REQ-18 AC1 follow its rule too: any refusal the server gives a sent bid offers the report.
 - The phase 2 PRD's increment example "a bid from $995 to $1,000 changes 'Bids rise by $5' to '$25'" is wrong: from $500 the increment is $10. The fix for "Bids rise by" (BUG-190) tests $995 to $1,000 changing "$10" to "$25".
 
 **Settled from the founder's files**
@@ -855,6 +857,8 @@ Before launch the founder signs a launch checklist with four items: no proof tes
 - Rating comments show the stars and the month, but neither the writer nor the lot. A writer's name beside the seller's sold lots could name a lot's winner (founder, 2026-12-20). Admins see the writer, because an admin removing an abusive rating needs to know whose it is (D-24).
 - A payment made before the 48-hour deadline counts even if the provider reports it later.
 - A cancelled auction never reveals its maximums, because there is no result to check.
+- An Unsold result runs only the two checks a log with no bids can fail: entries unbroken and in order, and the rules give no winner. The other three have nothing to check (REQ-10 AC9).
+- Admins see the bell too, because an admin account can also bid and sell (REQ-23 AC1).
 - Lots keep the mockup spec's dialog, and opening a lot's web address shows the same dialog over the catalog.
 - Dark colours are ours, derived from the founder's light ones. In the light setting the founder's colours are used as written.
 - White text on `#F44223` has a contrast of only 3.7:1, so primary buttons use `#171719` text (kept by D-12). Small red text uses a darker red for the same reason.
