@@ -18,7 +18,7 @@ export default async function MyListingsPage() {
     <>
       <SiteHeader />
       <main>
-        <MyListings listings={listings} now={now} />
+        <MyListings listings={listings} now={now} csrfToken={session.csrf_token} />
       </main>
     </>
   )

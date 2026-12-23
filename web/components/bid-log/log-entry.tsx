@@ -1,19 +1,56 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import { useLocalTime } from '@/components/admin-log/local-time'
+import { Tag } from '@/components/tag/tag'
 import type { LogEntryOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import { receiptCode } from '@/lib/verify/fingerprints'
+import { seal } from '@/lib/verify/seals'
 import styles from './bid-log.module.css'
 
+/** A bid's maximum and salt, as the reveal at the close gives them. */
+export interface Revealed {
+  maximum: number
+  salt: string
+}
+
+/** Each revealed bid by its number, from whichever loaded entry reveals them. */
+export function revealedBids(entries: LogEntryOut[]): Map<number, Revealed> {
+  const found = new Map<number, Revealed>()
+  for (const { kind, data } of entries) {
+    if (kind !== 'revealed' || !Array.isArray(data.bids)) continue
+    for (const each of data.bids) {
+      if (typeof each !== 'object' || each === null || Array.isArray(each)) continue
+      const { bid, maximum, salt } = each
+      if (typeof bid === 'number' && typeof maximum === 'number' && typeof salt === 'string') {
+        found.set(bid, { maximum, salt })
+      }
+    }
+  }
+  return found
+}
+
+interface Props {
+  entry: LogEntryOut
+  /** A bid's maximum and salt, once the close has revealed them. */
+  revealed?: Revealed
+}
+
 /** One entry: what happened and who, the bid's maximum, its code and its time. */
-export function LogEntry({ entry }: { entry: LogEntryOut }) {
+export function LogEntry({ entry, revealed }: Props) {
   const { data, hash } = entry
   const time = number(entry.kind === 'opened' ? data.starts : data.time)
   return (
     <li className={styles.entry}>
       <span>{what(entry)}</span>
-      <span className={styles.end}>{detail(entry)}</span>
+      <span className={styles.end}>
+        {revealed && typeof data.seal === 'string' ? (
+          <Maximum revealed={revealed} sealed={data.seal} />
+        ) : (
+          detail(entry)
+        )}
+      </span>
       <span className={styles.code}>
         {entry.kind === 'bid' ? receiptCode(number(data.bid) ?? 0, hash) : hash.slice(0, 12)}
       </span>
@@ -40,16 +77,28 @@ function what({ kind, data }: LogEntryOut) {
     case 'cancelled':
       return (
         <>
-          <b>Cancelled</b> · Admin
+          <b>Cancelled</b> · {data.by === 'seller' ? 'Seller' : 'Admin'}
         </>
       )
-    // STR-27 and STR-33 give these their own details.
+    // STR-27 gives this its own details.
     case 'extended':
       return <b>Extended</b>
-    case 'revealed':
-      return <b>Revealed</b>
-    case 'closed':
-      return <b>Closed</b>
+    case 'revealed': {
+      const count = Array.isArray(data.bids) ? data.bids.length : 0
+      return (
+        <>
+          <b>Revealed</b> · {count} {count === 1 ? 'maximum' : 'maximums'}
+        </>
+      )
+    }
+    case 'closed': {
+      const winner = number(data.winner)
+      return (
+        <>
+          <b>Closed</b> · {winner === undefined ? 'No bids' : `Bidder ${winner} won`}
+        </>
+      )
+    }
   }
 }
 
@@ -57,7 +106,36 @@ function detail({ kind, data }: LogEntryOut) {
   if (kind === 'bid') return 'Sealed'
   const start = number(data.start)
   if (kind === 'opened' && start !== undefined) return `${formatPrice(start)} start`
+  // An unsold lot's closed entry says "No bids" beside it, and its status tag says Unsold.
+  const price = number(data.price)
+  if (kind === 'closed' && price !== undefined) return `${formatPrice(price)} price`
   return null
+}
+
+/** A revealed maximum, and whether it matches the seal its bid published, worked out here. */
+function Maximum({ revealed, sealed }: { revealed: Revealed; sealed: string }) {
+  const { maximum, salt } = revealed
+  const [matches, setMatches] = useState<boolean>()
+  useEffect(() => {
+    let isShown = true
+    void seal(maximum, salt).then((found) => {
+      if (isShown) setMatches(found === sealed)
+    })
+    return () => {
+      isShown = false
+    }
+  }, [maximum, salt, sealed])
+  return (
+    <>
+      {formatPrice(maximum)}{' '}
+      {matches === true && <Tag kind="good">Matches</Tag>}
+      {matches === false && (
+        <Tag kind="bad" icon="x">
+          Doesn’t match
+        </Tag>
+      )}
+    </>
+  )
 }
 
 const number = (value: unknown) => (typeof value === 'number' ? value : undefined)

@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
 import { BidLog } from '@/components/bid-log/bid-log'
 import { Message } from '@/components/message/message'
+import { VerifyResult } from '@/components/verify-result/verify-result'
 import type { LotOut } from '@/lib/api/generated/types.gen'
 import styles from './closed-result.module.css'
 
@@ -55,14 +56,22 @@ export function ClosedTerms({ lot, loaded }: Props) {
   )
 }
 
-/** In place of the bid form on an unsold lot: why there is no winner, and its log. */
+/** In place of the bid form on an unsold lot: why there is no winner, its log and its checks. */
 export function UnsoldResult({ lot }: { lot: LotOut }) {
   return (
     <>
       <Message>No bids, so there is no winner.</Message>
       <BidLog auctionId={lot.auction_id} lotNumber={lot.lot_number} first={2} counts="entries" />
+      <div className={styles.verify}>
+        <VerifyResult lot={lot} />
+      </div>
     </>
   )
+}
+
+/** In place of the bid form on a sold lot, whose result sits with its price: its checks. */
+export function SoldResult({ lot }: { lot: LotOut }) {
+  return <VerifyResult lot={lot} primary />
 }
 
 /** The day, with the hour under it. */

@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
+from app.auctions import cancelling
 from app.dependencies import (
     CurrentUser,
     DbSession,
@@ -11,7 +12,6 @@ from app.dependencies import (
     require_not_suspended,
 )
 from app.listings import editing, photos
-from app.ops.errors import NotAvailable
 from app.schemas.fields import Id
 from app.schemas.listings import ListingIn, ListingOut
 
@@ -55,6 +55,7 @@ async def save_listing(
 @router.post(
     "/{listing_id}/cancel", status_code=204, dependencies=[Depends(csrf_check)]
 )
-async def cancel_listing(listing_id: Id) -> None:
-    """Cancels the auction for good."""
-    raise NotAvailable
+async def cancel_listing(listing_id: Id, db: DbSession, user: CurrentUser) -> None:
+    """Cancels the auction for good, until the first bid. Cancelling again gives the same
+    answer."""
+    await cancelling.cancel_own(db, user.id, listing_id)

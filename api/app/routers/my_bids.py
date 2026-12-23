@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Depends
 
-from app.dependencies import current_user
-from app.ops.errors import NotAvailable
+from app.auctions import my_bids
+from app.dependencies import CurrentUser, DbSession, current_user
 from app.schemas.my_bids import MyBidsOut
 
 router = APIRouter(
@@ -12,5 +12,7 @@ router = APIRouter(
 
 
 @router.get("")
-async def read_my_bids() -> MyBidsOut:
-    raise NotAvailable
+async def read_my_bids(db: DbSession, user: CurrentUser) -> MyBidsOut:
+    return MyBidsOut.model_validate(
+        {"bids": await my_bids.of_bidder(db, user.id)}, from_attributes=True
+    )

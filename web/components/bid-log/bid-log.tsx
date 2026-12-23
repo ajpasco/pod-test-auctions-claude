@@ -8,7 +8,7 @@ import { getLogPage } from '@/lib/api/bid-logs'
 import type { Answer } from '@/lib/api/client'
 import type { BidLogOut, LogEntryOut } from '@/lib/api/generated/types.gen'
 import styles from './bid-log.module.css'
-import { LogEntry } from './log-entry'
+import { LogEntry, type Revealed, revealedBids } from './log-entry'
 
 interface Props {
   auctionId: number
@@ -82,13 +82,15 @@ export function BidLog({ auctionId, lotNumber, first = Infinity, counts = 'bids'
     return <Failed message={problem} busy={busy} retry={retry} />
   }
   const visible = log.entries.slice(0, shown)
+  // The reveal is newer than every bid, so it has loaded before any of them shows.
+  const revealed = revealedBids(log.entries)
   const hasEarlier = visible.length < log.entries.length || log.earlierThan !== null
   const total = log.entries[0]?.seq ?? 0
   return (
     <>
       <ol className={styles.log} aria-label="Bid log">
         {visible.map((entry) => (
-          <LogEntry key={entry.seq} entry={entry} />
+          <LogEntry key={entry.seq} entry={entry} revealed={revealedFor(entry, revealed)} />
         ))}
       </ol>
       <p className={styles.count}>
@@ -106,6 +108,10 @@ export function BidLog({ auctionId, lotNumber, first = Infinity, counts = 'bids'
       </div>
     </>
   )
+}
+
+function revealedFor({ kind, data }: LogEntryOut, revealed: Map<number, Revealed>) {
+  return kind === 'bid' && typeof data.bid === 'number' ? revealed.get(data.bid) : undefined
 }
 
 /** A page added after the entries already loaded, or the first page alone. */
@@ -130,6 +136,7 @@ function bidsShown(entries: LogEntryOut[], bidCount: number) {
 }
 
 function entriesShown(shown: number, total: number) {
+  if (total === 1) return 'Showing 1 entry.'
   if (shown >= total) return `Showing all ${total} entries.`
   return `Showing the last ${shown} of ${total} entries.`
 }

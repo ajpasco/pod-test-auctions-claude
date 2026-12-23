@@ -347,7 +347,8 @@ export const saveListing = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Cancel Listing
  *
- * Cancels the auction for good.
+ * Cancels the auction for good, until the first bid. Cancelling again gives the same
+ * answer.
  */
 export const cancelListing = <ThrowOnError extends boolean = false>(options: Options<CancelListingData, ThrowOnError>): RequestResult<CancelListingResponses, CancelListingErrors, ThrowOnError> => (options.client ?? client).post<CancelListingResponses, CancelListingErrors, ThrowOnError>({ url: '/api/listings/{listing_id}/cancel', ...options });
 

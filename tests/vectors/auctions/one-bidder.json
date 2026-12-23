@@ -1,0 +1,91 @@
+{
+  "name": "one bidder only, who raised their maximum",
+  "log": {
+    "lot": 1256,
+    "title": "Olivetti Lettera 22",
+    "status": "sold",
+    "saved_at": "2026-12-20T12:00:00Z",
+    "winner": 1,
+    "price": 25000,
+    "public_copy_url": null,
+    "entries": [
+      {
+        "seq": 1,
+        "kind": "opened",
+        "data": {
+          "start": 25000,
+          "starts": 1797454800000,
+          "ends": 1797714000000,
+          "seller": 0
+        },
+        "previous": "0000000000000000000000000000000000000000000000000000000000000000",
+        "hash": "831d50f768b1806a1101b5eaaf7e32fa43cd8154681fbf0acd9a602f99f97f28"
+      },
+      {
+        "seq": 2,
+        "kind": "bid",
+        "data": {
+          "bid": 1,
+          "bidder": 1,
+          "time": 1797696000000,
+          "seal": "5fcb3f235fb66d329da3ad5620837e23712f20f79a44cc9285a4534dc71b1d5f"
+        },
+        "previous": "831d50f768b1806a1101b5eaaf7e32fa43cd8154681fbf0acd9a602f99f97f28",
+        "hash": "3a1077c4e4248f8bfaf5f89c16fe07e4e5da0e8d9225c050a45d23ad7467e667"
+      },
+      {
+        "seq": 3,
+        "kind": "bid",
+        "data": {
+          "bid": 2,
+          "bidder": 1,
+          "time": 1797699600000,
+          "seal": "019a9b00a6f0aed8a42bff953dc9f525c2e497d407c9a3de5bc6ca44ab4ce4ef"
+        },
+        "previous": "3a1077c4e4248f8bfaf5f89c16fe07e4e5da0e8d9225c050a45d23ad7467e667",
+        "hash": "c8845581691f89fca109d229d9e6d62ffabfd8ef67a6d6c5685ef1692fb3975a"
+      },
+      {
+        "seq": 4,
+        "kind": "revealed",
+        "data": {
+          "bids": [
+            {
+              "bid": 1,
+              "maximum": 35000,
+              "salt": "a16fbedb291b7303d5e0be4a9559f33e9d24221a0a086cad4367a03f8d821da8"
+            },
+            {
+              "bid": 2,
+              "maximum": 42000,
+              "salt": "ebfb30a69e7b7b1098d5123ac1912eeffca0627e138bd3f24d5fa40baa184663"
+            }
+          ]
+        },
+        "previous": "c8845581691f89fca109d229d9e6d62ffabfd8ef67a6d6c5685ef1692fb3975a",
+        "hash": "f82d1a5bff20d4697b395511f18d0ce154571f3a7c33dfeff1c3328724b9736c"
+      },
+      {
+        "seq": 5,
+        "kind": "closed",
+        "data": {
+          "time": 1797714000000,
+          "winner": 1,
+          "price": 25000
+        },
+        "previous": "f82d1a5bff20d4697b395511f18d0ce154571f3a7c33dfeff1c3328724b9736c",
+        "hash": "627fda9027c97f4d23115c7119117abba30cbb325271d28bbf0520a513ef1cbc"
+      }
+    ]
+  },
+  "expected": {
+    "failed": [],
+    "bids": 2,
+    "winner": 1,
+    "price": 25000,
+    "winning_maximum": 42000,
+    "runner_up_maximum": null,
+    "increment": null,
+    "final_fingerprint": "627fda9027c97f4d23115c7119117abba30cbb325271d28bbf0520a513ef1cbc"
+  }
+}

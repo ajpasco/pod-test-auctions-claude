@@ -12,3 +12,7 @@
 .day > span {
   display: block;
 }
+
+.verify {
+  margin-top: 16px;
+}
