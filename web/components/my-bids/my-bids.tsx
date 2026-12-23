@@ -128,7 +128,14 @@ function Row({ bid, now }: { bid: MyBidOut; now: number }) {
           )}
         </p>
       </div>
-      <div className={styles.end}>{labels[standing]}</div>
+      <div className={styles.end}>
+        {labels[standing]}
+        {standing === 'won' && bid.order_id !== null && (
+          <ButtonLink kind="primary" href={`/orders/${bid.order_id}`}>
+            Pay
+          </ButtonLink>
+        )}
+      </div>
     </li>
   )
 }

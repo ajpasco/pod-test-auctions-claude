@@ -26,7 +26,7 @@ class MyBid:
     price_cents: int
     maximum_cents: int
     ends_at: datetime
-    # The link from a won lot to its order comes with STR-43.
+    # A won lot's order, which only its buyer is given.
     order_id: int | None = None
 
 
@@ -59,6 +59,7 @@ async def of_bidder(db: AsyncSession, user_id: int) -> list[MyBid]:
                 mine.c.maximum_cents,
                 leading.bidder_number,
                 Order.buyer_id,
+                Order.id,
             )
             .join(mine, mine.c.auction_id == Auction.id)
             .join(Listing, Listing.id == Auction.listing_id)
@@ -83,8 +84,9 @@ async def of_bidder(db: AsyncSession, user_id: int) -> list[MyBid]:
             price_cents=auction.current_price_cents,
             maximum_cents=maximum,
             ends_at=auction.ends_at,
+            order_id=order_id if buyer_id == user_id else None,
         )
-        for auction, listing, number, maximum, leader, buyer_id in rows
+        for auction, listing, number, maximum, leader, buyer_id, order_id in rows
     ]
 
 

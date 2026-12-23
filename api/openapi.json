@@ -2289,6 +2289,7 @@
           "orders"
         ],
         "summary": "Read Order",
+        "description": "The order, with the fee and the amount owed only for its seller (REQ-8 AC8). Anyone else is\ntold there is no such order. A suspended buyer can still open theirs.",
         "operationId": "read_order",
         "parameters": [
           {
