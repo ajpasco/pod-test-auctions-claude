@@ -464,8 +464,8 @@ async def test_a_scheduled_lot_takes_no_bid(people: People, db: AsyncSession) ->
     assert await every_row(db) == before
 
 
-@pytest.mark.parametrize("state", ["sold", "unsold", "cancelled"])
-async def test_a_closed_or_cancelled_lot_takes_no_bid(
+@pytest.mark.parametrize("state", ["sold", "unsold"])
+async def test_a_closed_lot_takes_no_bid(
     people: People, db: AsyncSession, lot: int, state: str
 ) -> None:
     priya = await people("Priya Raman")
@@ -473,6 +473,22 @@ async def test_a_closed_or_cancelled_lot_takes_no_bid(
     await db.commit()
     before = await every_row(db)
     assert_refused(await priya.bid(lot, 12_000_00), 409, "auction_ended", ENDED)
+    assert await every_row(db) == before
+
+
+async def test_a_cancelled_lot_takes_no_bid(
+    people: People, db: AsyncSession, lot: int
+) -> None:
+    priya = await people("Priya Raman")
+    await db.execute(update(Auction).values(status="cancelled"))
+    await db.commit()
+    before = await every_row(db)
+    assert_refused(
+        await priya.bid(lot, 12_000_00),
+        409,
+        "auction_cancelled",
+        "This auction was cancelled.",
+    )
     assert await every_row(db) == before
 
 
