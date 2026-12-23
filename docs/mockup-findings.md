@@ -4,7 +4,7 @@ Rendered again 2026-12-23, after the phase 2 `prd` run (round 3), in headless Ch
 
 ## Findings
 
-- `b-lot`, 390: the main action, **Review bid**, now ends 1,121 pixels below the top of the screen, past an 844-pixel phone screen, because the new bid history sits above the bid form; before phase 2 it ended at 786. Rule: at 390, a main action within thumb reach (`guides/prd.md` mockup rules; the design check below). Severity: medium. Possible fix: on phones, put the bid history below **Review bid**, or show fewer rows there.
+- `b-lot`, 390: the main action, **Review bid**, now ends 1,121 pixels below the top of the screen, past an 844-pixel phone screen, because the new bid history sits above the bid form; before phase 2 it ended at 786. Rule: at 390, a main action within thumb reach (`guides/prd.md` mockup rules; the design check below). Severity: medium. **For the founder, not for `prd`:** REQ-24 AC1 and AC4 (the founder's M-23e and M-58) ask for four rows of history before the bid form at every width, so the mockup follows the PRD. Moving the history or showing fewer rows on phones would need the founder's word (`prd-check` 2026-12-23 23:45Z agrees).
 
 ## Design checks
 
