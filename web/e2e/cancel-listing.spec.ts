@@ -187,3 +187,13 @@ test("Cancel listing on the edit page asks first, then cancels", async ({
   await expect(page).toHaveURL(/\/my-listings$/);
   await expect(bikeRow(page)).toContainText("Cancelled");
 });
+
+test("a cancelled listing's one-entry log says so in the singular", async ({
+  page,
+}) => {
+  await askToCancel(page);
+  await confirm(page).getByRole("button", { name: "Cancel listing" }).click();
+  await expect(bikeRow(page)).toContainText("Cancelled");
+  await page.goto("/lots/1312");
+  await expect(page.getByText("Showing 1 entry.")).toBeVisible();
+});
