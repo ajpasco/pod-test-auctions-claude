@@ -83,6 +83,7 @@ async def test_a_live_listing_with_no_bids_is_cancelled_everywhere(
     await cancelled(editor)
 
     auction = await auction_of(db, editor)
+    auction_id = auction.id
     assert auction.status == "cancelled"
     # The lot keeps its page, marked Cancelled.
     lot = await client.get(f"/api/lots/{editor.lot_number}")
@@ -95,9 +96,9 @@ async def test_a_live_listing_with_no_bids_is_cancelled_everywhere(
     assert editor.lot_number not in await lot_numbers(client, "scheduled")
     assert editor.lot_number in await lot_numbers(client, "closed")
     # The log ends with one cancelled entry, which the public log shows too.
-    kinds = [entry.kind for entry in await log_of(db, auction.id)]
+    kinds = [entry.kind for entry in await log_of(db, auction_id)]
     assert kinds == ["opened", "cancelled"]
-    public = await client.get(f"/api/auctions/{auction.id}/log")
+    public = await client.get(f"/api/auctions/{auction_id}/log")
     assert public.status_code == 200, public.text
     assert public.json()["entries"][0]["kind"] == "cancelled"
     assert public.json()["entries"][0]["data"]["by"] == "seller"
@@ -178,8 +179,8 @@ async def test_a_bid_and_a_cancel_at_the_same_moment(
     await db.commit()
     bid, cancel_answer = await tasks["bid"], await tasks["cancel"]
 
-    auction = await auction_of(db, editor)
     kinds = [entry.kind for entry in await log_of(db, auction_id)]
+    auction = await auction_of(db, editor)
     if first == "bid":
         assert bid.status_code == 201, bid.text
         assert_refused(cancel_answer, 409, "listing_has_bid", HAS_BID)
