@@ -12,14 +12,16 @@ import type { LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import { type Check, CHECKS, type Verdict, verify } from '@/lib/verify/checks'
 import type { SavedLog } from '@/lib/verify/types'
+import { explain, type Fault, findFaults } from './faults'
 import styles from './verify-result.module.css'
 
 type Step =
   | { name: 'closed' }
   | { name: 'checking' }
-  | { name: 'checked'; verdict: Verdict }
+  | { name: 'checked'; verdict: Verdict; faults: Fault[]; log: SavedLog }
   | { name: 'unread'; message: string }
-  | { name: 'log' }
+  /** A failed check's faults, for the log to mark. */
+  | { name: 'log'; failure?: Fault[] }
 
 interface Props {
   lot: LotOut
@@ -42,8 +44,10 @@ export function VerifyResult({ lot, primary = false }: Props) {
     const answer = await getSavedLog(lot.auction_id)
     if (mine !== run.current) return
     if (!answer.ok) return setStep({ name: 'unread', message: answer.message })
-    const verdict = await verify(answer.data as unknown as SavedLog)
-    if (mine === run.current) setStep({ name: 'checked', verdict })
+    const log = answer.data as unknown as SavedLog
+    const verdict = await verify(log)
+    const faults = verdict.passed ? [] : await findFaults(log, verdict.failed)
+    if (mine === run.current) setStep({ name: 'checked', verdict, faults, log })
   }
 
   function close() {
@@ -84,11 +88,14 @@ export function VerifyResult({ lot, primary = false }: Props) {
           lot={lot}
           about={about}
           verdict={step.verdict}
+          explained={explain(step.faults, step.log)}
           onClose={close}
-          onLog={() => setStep({ name: 'log' })}
+          onLog={() =>
+            setStep({ name: 'log', failure: step.verdict.passed ? undefined : step.faults })
+          }
         />
       )}
-      {step.name === 'log' && <BidLogDialog lot={lot} onClose={close} />}
+      {step.name === 'log' && <BidLogDialog lot={lot} failure={step.failure} onClose={close} />}
     </>
   )
 }
@@ -97,21 +104,24 @@ interface ResultProps {
   lot: LotOut
   about: string
   verdict: Verdict
+  /** What the failed checks found, entry by entry. */
+  explained: string
   onClose: () => void
   onLog: () => void
 }
 
-/** What the checks found. STR-34 gives a failed check its own screens. */
-function Result({ lot, about, verdict, onClose, onLog }: ResultProps) {
+/** What the checks found. A failed check names the entries it found fault with (REQ-10 AC11). */
+function Result({ lot, about, verdict, explained, onClose, onLog }: ResultProps) {
   return (
     <Dialog title={verdict.passed ? 'Result verified' : 'Check failed'} onClose={onClose}>
       <p className={styles.about}>{about}</p>
-      {!verdict.passed && (
+      {!verdict.passed ? (
         <div className={styles.disagree}>
-          <Message kind="bad">The log and the recorded result disagree.</Message>
+          <Message kind="bad">
+            {`The log and the recorded result disagree. ${explained}`.trim()}
+          </Message>
         </div>
-      )}
-      {verdict.winner === null ? (
+      ) : verdict.winner === null ? (
         <div className={styles.disagree}>
           <Message>No bids, so there is no winner.</Message>
         </div>

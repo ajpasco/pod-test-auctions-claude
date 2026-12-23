@@ -206,6 +206,40 @@ async def test_a_sale_the_app_closed_passes_and_its_file_holds_maximums_and_salt
     )
 
 
+async def test_a_recorded_winner_the_log_does_not_give_fails_the_rules(
+    people: People,
+    db: AsyncSession,
+    client: AsyncClient,
+    lot: int,
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """BUG-164: the file's winner and price are what the app records, not the closed entry's, so
+    a row changed without its log fails the rules check (REQ-10 AC11)."""
+    from app.db.models import Bid
+
+    priya, dana = await people("Priya Raman"), await people("Dana Whitfield")
+    await priya.accepted(lot, 12_000_00)
+    await dana.accepted(lot, 13_000_00)
+    await end_now(db, lot, timedelta(seconds=1))
+    await closing.close_due(sessions)
+    await published(db, lot)
+    priya_bid = select(Bid.id).where(Bid.auction_id == lot, Bid.bidder_number == 1)
+    await db.execute(
+        update(Auction)
+        .where(Auction.id == lot)
+        .values(leading_bid_id=priya_bid.scalar_subquery(), current_price_cents=90_00)
+    )
+    await db.commit()
+
+    response = await client.get(f"/api/auctions/{lot}/log/file")
+    assert response.status_code == 200, response.text
+    saved = json.loads(response.text)
+    closed = next(each for each in saved["entries"] if each["kind"] == "closed")
+    assert (closed["data"]["winner"], closed["data"]["price"]) == (2, 12_100_00)
+    assert (saved["winner"], saved["price"]) == (1, 90_00)
+    assert checks.check(saved).failed == ["rules"]
+
+
 async def test_an_unsold_lot_the_app_closed_passes_with_no_winner(
     db: AsyncSession,
     client: AsyncClient,

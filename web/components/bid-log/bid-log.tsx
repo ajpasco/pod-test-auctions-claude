@@ -7,6 +7,7 @@ import { SaveLog } from '@/components/save-log/save-log'
 import { getLogPage } from '@/lib/api/bid-logs'
 import type { Answer } from '@/lib/api/client'
 import type { BidLogOut, LogEntryOut } from '@/lib/api/generated/types.gen'
+import type { Why } from '@/components/verify-result/faults'
 import styles from './bid-log.module.css'
 import { LogEntry, type Revealed, revealedBids } from './log-entry'
 
@@ -19,6 +20,8 @@ interface Props {
   counts?: 'bids' | 'entries'
   /** The newest entries, when they were asked for before the log opened. */
   newest?: Answer<BidLogOut>
+  /** Entries a failed check found fault with, by number, and why. */
+  marks?: Map<number, Why>
 }
 
 interface Loaded {
@@ -30,7 +33,14 @@ interface Loaded {
 }
 
 /** An auction's public log, newest entry first, with **Show earlier** and **Save log**. */
-export function BidLog({ auctionId, lotNumber, first = Infinity, counts = 'bids', newest }: Props) {
+export function BidLog({
+  auctionId,
+  lotNumber,
+  first = Infinity,
+  counts = 'bids',
+  newest,
+  marks,
+}: Props) {
   const [log, setLog] = useState(newest?.ok ? withPage(newest.data) : undefined)
   const [shown, setShown] = useState(first)
   const [busy, setBusy] = useState(false)
@@ -90,7 +100,12 @@ export function BidLog({ auctionId, lotNumber, first = Infinity, counts = 'bids'
     <>
       <ol className={styles.log} aria-label="Bid log">
         {visible.map((entry) => (
-          <LogEntry key={entry.seq} entry={entry} revealed={revealedFor(entry, revealed)} />
+          <LogEntry
+            key={entry.seq}
+            entry={entry}
+            revealed={revealedFor(entry, revealed)}
+            mark={marks?.get(entry.seq)}
+          />
         ))}
       </ol>
       <p className={styles.count}>

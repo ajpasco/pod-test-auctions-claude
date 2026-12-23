@@ -16,3 +16,9 @@
 .verify {
   margin-top: 16px;
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

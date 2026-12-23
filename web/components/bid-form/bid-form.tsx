@@ -12,6 +12,7 @@ import { Message } from '@/components/message/message'
 import { HIGHEST_CENTS, placeBid, readLotNow } from '@/lib/api/bids'
 import type { BidOut, LotOut, LotViewerOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
+import { waitForReturn } from '@/lib/live'
 import { stepDown, stepUp, toCents } from './amount'
 import styles from './bid-form.module.css'
 
@@ -20,6 +21,8 @@ interface Props {
   viewer: LotViewerOut
   /** The session's. */
   csrfToken: string
+  /** While the live connection is down, nothing is reviewed or sent, and the amount stays. */
+  reconnecting?: boolean
 }
 
 type Step =
@@ -41,7 +44,7 @@ const icons: Record<string, IconName> = { too_many_bids: 'clock' }
  * The maximum a bidder enters, its review and its receipt (REQ-3 AC8 to AC12). Only Confirm bid
  * sends it, and the receipt shows only once the API has taken it.
  */
-export function BidForm({ lot: given, viewer: givenViewer, csrfToken }: Props) {
+export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecting = false }: Props) {
   const router = useRouter()
   const id = useId()
   const [typed, setTyped] = useState(() => formatPrice(givenViewer.suggested_cents))
@@ -60,6 +63,7 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken }: Props) {
 
   function review(event: FormEvent) {
     event.preventDefault()
+    if (reconnecting) return
     const cents = toCents(typed)
     if (cents === null || cents < viewer.minimum_cents || cents > HIGHEST_CENTS) {
       // A leader's range starts where the field was filled in, not a cent above their maximum.
@@ -71,7 +75,7 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken }: Props) {
   }
 
   async function confirm() {
-    if (step.kind !== 'review' || sending.current) return
+    if (step.kind !== 'review' || sending.current || reconnecting) return
     sending.current = true
     setStep({ ...step, busy: true, refusal: undefined })
     clientToken.current ??= crypto.randomUUID()
@@ -162,12 +166,14 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken }: Props) {
             </p>
           )}
           <p id={hintId} className={styles.hint}>
-            {isLeading
+            {reconnecting
+              ? waitForReturn
+              : isLeading
               ? 'You can raise it, not lower it.'
               : `Enter ${formatPrice(viewer.suggested_cents)} or more. Only you can see your maximum until the close.`}
           </p>
           <div className={styles.actions}>
-            <Button kind="primary" wide type="submit">
+            <Button kind="primary" wide type="submit" disabled={reconnecting}>
               Review bid
             </Button>
           </div>
@@ -184,6 +190,7 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken }: Props) {
           lot={lot}
           maximumCents={step.maximumCents}
           busy={step.busy}
+          reconnecting={reconnecting}
           refusal={step.refusal}
           onConfirm={confirm}
           onEdit={() => setStep({ kind: 'form' })}
