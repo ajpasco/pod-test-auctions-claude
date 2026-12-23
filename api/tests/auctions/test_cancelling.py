@@ -32,6 +32,7 @@ __all__ = ["sessions"]
 pytestmark = pytest.mark.anyio
 
 ENDED = (409, "auction_ended", "This auction has ended.")
+CANCELLED = (409, "auction_cancelled", "This auction was cancelled.")
 
 
 def cancel(editor: Editor, headers: dict[str, str] | None = None) -> Any:
@@ -103,7 +104,7 @@ async def test_a_live_listing_with_no_bids_is_cancelled_everywhere(
     assert public.json()["entries"][0]["kind"] == "cancelled"
     assert public.json()["entries"][0]["data"]["by"] == "seller"
     # Nobody can bid.
-    assert_refused(await bid_on(client, db, editor), *ENDED)
+    assert_refused(await bid_on(client, db, editor), *CANCELLED)
 
 
 async def test_a_scheduled_listing_is_cancelled_and_never_opens(
@@ -188,7 +189,7 @@ async def test_a_bid_and_a_cancel_at_the_same_moment(
         assert kinds == ["opened", "bid"]
     else:
         assert cancel_answer.status_code == 204, cancel_answer.text
-        assert_refused(bid, *ENDED)
+        assert_refused(bid, *CANCELLED)
         assert auction.status == "cancelled"
         assert auction.bid_count == 0
         assert kinds == ["opened", "cancelled"]
