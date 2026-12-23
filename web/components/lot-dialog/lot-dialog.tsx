@@ -62,7 +62,8 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
             <div>
               <dt>{priceLabel(lot)}</dt>
               <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
-              {lot.status !== 'scheduled' && lot.status !== 'unsold' && (
+              {/* A cancelled lot shows its log inline instead, as the mockup's b-cancelled draws it. */}
+              {(lot.status === 'live' || lot.status === 'sold') && (
                 <dd>
                   <BidCount lot={lot} />
                 </dd>
