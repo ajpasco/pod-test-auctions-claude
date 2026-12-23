@@ -77,7 +77,7 @@ function what({ kind, data }: LogEntryOut) {
     case 'cancelled':
       return (
         <>
-          <b>Cancelled</b> · Admin
+          <b>Cancelled</b> · {data.by === 'seller' ? 'Seller' : 'Admin'}
         </>
       )
     // STR-27 gives this its own details.

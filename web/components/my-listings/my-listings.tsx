@@ -2,6 +2,7 @@
 
 import { LocalTime } from '@/components/admin-log/local-time'
 import { ButtonLink } from '@/components/button/button'
+import { CancelListing } from '@/components/cancel-listing/cancel-listing'
 import { Countdown } from '@/components/countdown/countdown'
 import { EmptyState } from '@/components/empty-state/empty-state'
 import { useLive } from '@/components/live-provider/live-provider'
@@ -20,10 +21,12 @@ interface Props {
   listings: MyListingOut[]
   /** When the server read them. */
   now: number
+  /** The session's, for cancelling. */
+  csrfToken: string
 }
 
 /** Every listing a seller published, or the way to a first one. */
-export function MyListings({ listings, now }: Props) {
+export function MyListings({ listings, now, csrfToken }: Props) {
   const sell = (
     <ButtonLink kind="primary" href="/sell">
       Sell an item
@@ -42,7 +45,7 @@ export function MyListings({ listings, now }: Props) {
       ) : (
         <ul>
           {listings.map((listing) => (
-            <Row key={listing.id} listing={listing} now={now} />
+            <Row key={listing.id} listing={listing} now={now} csrfToken={csrfToken} />
           ))}
         </ul>
       )}
@@ -51,7 +54,15 @@ export function MyListings({ listings, now }: Props) {
 }
 
 /** One listing, whose price, bids, status and time left change live (REQ-5 AC1). */
-function Row({ listing: first, now }: { listing: MyListingOut; now: number }) {
+function Row({
+  listing: first,
+  now,
+  csrfToken,
+}: {
+  listing: MyListingOut
+  now: number
+  csrfToken: string
+}) {
   const listing = useLive(first)
   return (
     <li className={styles.row}>
@@ -71,7 +82,15 @@ function Row({ listing: first, now }: { listing: MyListingOut; now: number }) {
       <div className={styles.end}>
         <StatusTag status={listing.status} />
         {listing.can_change && (
-          <ButtonLink href={`/my-listings/${listing.id}/edit`}>Edit</ButtonLink>
+          <>
+            <ButtonLink href={`/my-listings/${listing.id}/edit`}>Edit</ButtonLink>
+            <CancelListing
+              id={listing.id}
+              title={listing.title}
+              lotNumber={listing.lot_number}
+              csrfToken={csrfToken}
+            />
+          </>
         )}
       </div>
     </li>

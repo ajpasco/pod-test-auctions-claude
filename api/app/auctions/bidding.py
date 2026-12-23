@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auctions import extension, opening
 from app.auctions.clock import db_now, in_ms
 from app.auctions.errors import (
+    AuctionCancelled,
     AuctionEnded,
     AuctionNotFound,
     BiddingNotOpen,
@@ -90,6 +91,8 @@ async def place(
 
     if auction.status == "scheduled":
         raise BiddingNotOpen
+    if auction.status == "cancelled":
+        raise AuctionCancelled
     if auction.status != "live" or now >= auction.ends_at:
         raise AuctionEnded
     await _check_pace(db, user_id, now)
