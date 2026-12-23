@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useLocalTime } from '@/components/admin-log/local-time'
 import { Tag } from '@/components/tag/tag'
+import type { Why } from '@/components/verify-result/faults'
 import type { LogEntryOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import { receiptCode } from '@/lib/verify/fingerprints'
@@ -35,14 +36,30 @@ interface Props {
   entry: LogEntryOut
   /** A bid's maximum and salt, once the close has revealed them. */
   revealed?: Revealed
+  /** Why a failed check marks this entry. A bad seal shows by its maximum's "No match". */
+  mark?: Why
+}
+
+const marked: Record<Exclude<Why, 'seal'>, string> = {
+  break: 'The log breaks here',
+  result: 'Differs from the recorded result',
+  late: 'After the end',
+  seller: 'From the seller',
 }
 
 /** One entry: what happened and who, the bid's maximum, its code and its time. */
-export function LogEntry({ entry, revealed }: Props) {
+export function LogEntry({ entry, revealed, mark }: Props) {
   const { data, hash } = entry
   const time = number(entry.kind === 'opened' ? data.starts : data.time)
   return (
-    <li className={styles.entry}>
+    <li className={mark ? `${styles.entry} ${styles.mark}` : styles.entry} data-marked={mark}>
+      {mark && mark !== 'seal' && (
+        <span className={styles.all}>
+          <Tag kind="bad" icon="x">
+            {marked[mark]}
+          </Tag>
+        </span>
+      )}
       <span>{what(entry)}</span>
       <span className={styles.end}>
         {revealed && typeof data.seal === 'string' ? (
@@ -127,11 +144,11 @@ function Maximum({ revealed, sealed }: { revealed: Revealed; sealed: string }) {
   }, [maximum, salt, sealed])
   return (
     <>
-      {formatPrice(maximum)}{' '}
+      <span>{formatPrice(maximum)}</span>
       {matches === true && <Tag kind="good">Matches</Tag>}
       {matches === false && (
         <Tag kind="bad" icon="x">
-          Doesn’t match
+          No match
         </Tag>
       )}
     </>
