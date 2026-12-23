@@ -106,10 +106,9 @@ function detail({ kind, data }: LogEntryOut) {
   if (kind === 'bid') return 'Sealed'
   const start = number(data.start)
   if (kind === 'opened' && start !== undefined) return `${formatPrice(start)} start`
-  if (kind === 'closed') {
-    const price = number(data.price)
-    return price === undefined ? 'Unsold' : `${formatPrice(price)} price`
-  }
+  // An unsold lot's closed entry says "No bids" beside it, and its status tag says Unsold.
+  const price = number(data.price)
+  if (kind === 'closed' && price !== undefined) return `${formatPrice(price)} price`
   return null
 }
 
