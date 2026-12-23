@@ -2,7 +2,7 @@
 
 import { BidForm } from '@/components/bid-form/bid-form'
 import { ButtonLink } from '@/components/button/button'
-import { UnsoldResult } from '@/components/closed-result/closed-result'
+import { SoldResult, UnsoldResult } from '@/components/closed-result/closed-result'
 import { ConfirmEmailNotice } from '@/components/confirm-email/confirm-email-notice'
 import { useOwnStanding } from '@/components/live-provider/live-provider'
 import { Message } from '@/components/message/message'
@@ -35,6 +35,7 @@ export function BidPanel({ lot, session }: Props) {
     return <Message icon="clock">Bidding opens when the auction starts.</Message>
   }
   // A sold lot's result sits with its price.
+  if (lot.status === 'sold') return <SoldResult lot={lot} />
   if (lot.status === 'unsold') return <UnsoldResult lot={lot} />
   if (lot.status !== 'live') return null
   if (!session || !lot.viewer) {
