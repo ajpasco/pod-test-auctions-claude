@@ -1,0 +1,32 @@
+.reconnecting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 16px;
+  padding: 12px 16px;
+  border-radius: var(--radius-small);
+  background: var(--orange-bg);
+  color: var(--orange);
+}
+
+.spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--radius-pill);
+  animation: turn 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}

@@ -12,6 +12,8 @@ interface Props {
   lot: LotOut
   /** Null for a visitor. */
   session: SessionOut | null
+  /** While the live connection is down, bidding waits (REQ-5 AC2). */
+  reconnecting?: boolean
 }
 
 /**
@@ -30,7 +32,7 @@ export function BidStanding({ lot }: { lot: LotOut }) {
 }
 
 /** Where a lot's bidding is: what this person can do about it now. */
-export function BidPanel({ lot, session }: Props) {
+export function BidPanel({ lot, session, reconnecting = false }: Props) {
   if (lot.status === 'scheduled') {
     return <Message icon="clock">Bidding opens when the auction starts.</Message>
   }
@@ -73,6 +75,7 @@ export function BidPanel({ lot, session }: Props) {
       lot={lot}
       viewer={lot.viewer}
       csrfToken={session.csrf_token}
+      reconnecting={reconnecting}
     />
   )
 }

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { LocalTime } from '@/components/admin-log/local-time'
 import { Countdown } from '@/components/countdown/countdown'
-import { useLive } from '@/components/live-provider/live-provider'
+import { useLive, useReconnecting } from '@/components/live-provider/live-provider'
 import { WatchFailed, WatchHeart } from '@/components/watch-heart/watch-heart'
 import type { LotCardOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
@@ -28,6 +28,8 @@ function When({ lot, now }: Props) {
  * heart opens the lot over the page, which stays where it was. */
 export function LotCard({ lot: first, now }: Props) {
   const lot = useLive(first)
+  // Until the connection is back, a live lot's price is the last known one (REQ-5 AC2).
+  const lastKnown = useReconnecting() && lot.status === 'live'
   const titleId = `lot-${lot.lot_number}`
   return (
     <article className={styles.card}>
@@ -63,7 +65,7 @@ export function LotCard({ lot: first, now }: Props) {
         <span>
           {lot.status === 'scheduled'
             ? 'Starting price'
-            : `${lot.bid_count} ${lot.bid_count === 1 ? 'bid' : 'bids'}`}
+            : `${lastKnown ? 'Last known · ' : ''}${lot.bid_count} ${lot.bid_count === 1 ? 'bid' : 'bids'}`}
         </span>
       </p>
       <WatchFailed auctionId={lot.auction_id} place="card" />
