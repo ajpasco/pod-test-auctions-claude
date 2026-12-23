@@ -76,8 +76,8 @@ async def test_the_buyer_sees_price_deadline_status_and_seller_with_no_fee_or_am
     client: AsyncClient, db: AsyncSession, priya: User, order: Order, sold: Auction
 ) -> None:
     found = await open_order(client, db, priya, order.id)
-    await db.refresh(sold)
-    assert sold.closed_at is not None
+    closed_at = await db.scalar(select(Auction.closed_at).where(Auction.id == sold.id))
+    assert closed_at is not None
     base = get_settings().r2_public_base_url
     assert found["id"] == order.id
     assert found["role"] == "buyer"
@@ -91,7 +91,7 @@ async def test_the_buyer_sees_price_deadline_status_and_seller_with_no_fee_or_am
     assert found["rating"] is None
     # 48 hours from the close (REQ-8 AC1).
     pay_by = datetime.fromisoformat(found["pay_by_at"])
-    assert pay_by == sold.closed_at + timedelta(hours=48)
+    assert pay_by == closed_at + timedelta(hours=48)
     # Only the seller sees the fee and the amount owed, so the answer has neither (REQ-8 AC8).
     assert "fee_cents" not in found
     assert "seller_amount_cents" not in found
