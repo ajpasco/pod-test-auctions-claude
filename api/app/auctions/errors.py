@@ -37,6 +37,14 @@ class AuctionEnded(AuctionsError):
     message = "This auction has ended."
 
 
+class AuctionCancelled(AuctionsError):
+    """A bid on a cancelled auction (REQ-4 AC3)."""
+
+    status = 409
+    code = "auction_cancelled"
+    message = "This auction was cancelled."
+
+
 class ListingHasBid(AuctionsError):
     """The seller is changing a listing whose auction has had its first bid (REQ-2 AC2)."""
 
