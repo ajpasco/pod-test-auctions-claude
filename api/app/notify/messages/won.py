@@ -29,8 +29,7 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
             ),
         ),
         button=f"Pay {price}",
-        # The order's page comes with STR-43.
-        path=f"/lots/{listing.lot_number}",
+        path=f"/orders/{order.id}",
     )
 
 

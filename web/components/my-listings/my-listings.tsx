@@ -81,6 +81,7 @@ function Row({
       </div>
       <div className={styles.end}>
         <StatusTag status={listing.status} />
+        {listing.order_id !== null && <ButtonLink href={`/orders/${listing.order_id}`}>Order</ButtonLink>}
         {listing.can_change && (
           <>
             <ButtonLink href={`/my-listings/${listing.id}/edit`}>Edit</ButtonLink>

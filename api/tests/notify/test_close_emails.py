@@ -107,8 +107,9 @@ async def test_a_close_with_three_bidders_sends_one_won_two_lost_and_one_sold(
         f"{TITLE} is yours for $4,825. Pay by {deadline}. Test mode: no real money moves."
         in won
     )
-    # Until the order page exists (STR-43), it opens the lot.
-    assert "Pay $4,825: http" in won and f"/lots/{LOT}" in won
+    # It opens the order (STR-43).
+    order_id = await db.scalar(select(Order.id))
+    assert "Pay $4,825: http" in won and f"/orders/{order_id}" in won
     # Won emails are always sent, so there is no link to turn them off.
     assert "/settings" not in won
 
@@ -127,7 +128,7 @@ async def test_a_close_with_three_bidders_sends_one_won_two_lost_and_one_sold(
         f"{TITLE} sold for $4,825. The buyer has until {deadline} to pay. After the $241.25"
         " fee, you’re owed $4,583.75."
     ) in sold
-    assert "View order: http" in sold and f"/lots/{LOT}" in sold
+    assert "View order: http" in sold and f"/orders/{order_id}" in sold
     assert "/settings" not in sold
 
     # The sweep sends nothing more.

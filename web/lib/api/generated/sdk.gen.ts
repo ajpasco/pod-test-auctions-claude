@@ -384,6 +384,9 @@ export const readMyListings = <ThrowOnError extends boolean = false>(options?: O
 
 /**
  * Read Order
+ *
+ * The order, with the fee and the amount owed only for its seller (REQ-8 AC8). Anyone else is
+ * told there is no such order. A suspended buyer can still open theirs.
  */
 export const readOrder = <ThrowOnError extends boolean = false>(options: Options<ReadOrderData, ThrowOnError>): RequestResult<ReadOrderResponses, ReadOrderErrors, ThrowOnError> => (options.client ?? client).get<ReadOrderResponses, ReadOrderErrors, ThrowOnError>({ url: '/api/orders/{order_id}', ...options });
 
