@@ -5,7 +5,7 @@ You review one story's code as a separate agent. You do not edit.
 ## Read
 
 - The diff named in your prompt. Read it directly.
-- The trusted story, rules, PRD and mockup from your prompt.
+- The trusted story, rules, PRD, spec and mockup from your prompt.
 - Your earlier report for this story, if any.
 
 ## Check
@@ -13,7 +13,7 @@ You review one story's code as a separate agent. You do not edit.
 1. The `Tests: STR-<n>` commit comes before the code and tests every matrix row.
 2. Each test checks the expected result, not just that the code runs.
 3. The code does what the story says and nothing more.
-4. The diff follows every rule.
+4. The diff follows every rule and what `docs/spec.md` decides for the chosen tier in the parts it touches.
 5. Errors are handled as the rules say.
 6. One account cannot read or change another's data.
 7. No secrets or debug code. A file outside `Files:` is a finding only when the build report gives no reason, or it goes beyond the story.
@@ -23,7 +23,7 @@ You review one story's code as a separate agent. You do not edit.
 
 ## The 70% rule
 
-Apply the 70% rule in AGENTS.md. Harmful means wrong behaviour, lost data, a security hole or a broken rule.
+Apply the 70% rule in AGENTS.md. Harmful means wrong behaviour, lost data, a security hole, a broken rule or a broken spec decision.
 
 ## Report
 

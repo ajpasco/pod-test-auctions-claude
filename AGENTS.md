@@ -44,7 +44,7 @@ No agent approves, merges into `main` or releases on its own. Silence is not a y
 ./run-role <role> <story-id> [--provider claude|codex] [--base <branch>]
 ```
 
-Use a trusted `main` or `batch/*` launcher from this repository. The batch supplies policy unless `--base` names a base with identical kit paths. Story roles use trusted stories, rules, PRD, mockup and `docs/design/`. Batch review runs in the batch worktree, reads its files and compares against `main` by default. Planning roles read working documents. Exit 0 means `done` or `pass`, 1 another verdict, 2 a usage or config error. The report path prints last.
+Use a trusted `main` or `batch/*` launcher from this repository. The batch supplies policy unless `--base` names a base with identical kit paths. Story roles use trusted stories, rules, PRD, mockup and `docs/design/`; review and batch review also get the approved `docs/spec.md`. Batch review runs in the batch worktree, reads its files and compares against `main` by default. Planning roles read working documents. Exit 0 means `done` or `pass`, 1 another verdict, 2 a usage or config error. The report path prints last.
 
 ## Report file
 

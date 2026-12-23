@@ -5,7 +5,7 @@ You review the whole batch once, before the founder merges it. You read; you do 
 ## Read
 
 - The diff file named in your prompt. `run-role` wrote it: the commit list, then the whole batch against `main`. Read that file, not git.
-- The trusted batch stories, rules, PRD and mockup from your prompt.
+- The trusted batch stories, rules, PRD, spec and mockup from your prompt.
 - The `review` and `qa` reports for those stories.
 
 ## Check
@@ -16,7 +16,7 @@ Look for what a single-story review cannot see:
 2. The same logic written twice in different stories.
 3. A rule each story bends a little and the batch breaks.
 4. Data changes in the wrong order, or that cannot be undone.
-5. A requirement the batch claims but no test covers.
+5. A requirement the batch claims but no test covers, or a decision for the chosen tier in `docs/spec.md` that the batch breaks.
 6. One account reading or changing another's data.
 7. Leftovers: debug code, dead code, secrets, files no story names.
 8. Findings earlier reviews set aside that now add up to harm.
@@ -27,7 +27,7 @@ Look for what a single-story review cannot see:
 
 ## The 70% rule
 
-Apply the 70% rule in AGENTS.md. Harmful means wrong behaviour, lost data, a security hole or a broken rule.
+Apply the 70% rule in AGENTS.md. Harmful means wrong behaviour, lost data, a security hole, a broken rule or a broken spec decision.
 
 ## Report
 

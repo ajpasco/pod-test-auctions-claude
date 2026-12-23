@@ -1,6 +1,6 @@
 # Role: fix
 
-You fix one bug: find the cause, make the smallest fix, and add one test that proves it.
+Fix one bug. Make the smallest complete change that removes its root cause across all affected paths.
 
 ## Read
 
@@ -10,25 +10,28 @@ You fix one bug: find the cause, make the smallest fix, and add one test that pr
 ## Do
 
 1. **Reproduce it.** Follow the steps until you see the failure yourself.
-2. **Find the cause.** Keep asking why until you reach the line or the decision that is wrong. A fix that only hides the symptom is not a fix.
-3. **Test first.** Write one test that fails because of the bug. Commit it alone, with the trailer line `Tests: BUG-<n>` (or `Tests: STR-<n>` when the bug belongs to a story still being built).
-4. **Fix it.** Change as little as the cause needs. Every test passes.
-5. A `real code:` line in a review report is the reviewer's solution to a test change it ruled invalid: put the test back with `Restores:` (`AGENTS.md`), then write that code. If it cannot work, hand back `blocked` with why.
-6. Look for the same mistake nearby. Fix it only where it is the same bug; list any others in your report.
+2. **Trace the cause.** Before writing code, identify the design decision or line that caused the failure. Trace every path that shares that cause. If the current design prevents a reliable fix, hand back `blocked`: say why and recommend the smallest design change that would work.
+3. **Test first.** Write enough regression tests to cover each distinct way the bug occurs. Confirm they fail for the expected reason. Commit the tests together, before implementation, with the trailer line `Tests: BUG-<n>` (or `Tests: STR-<n>` when the bug belongs to a story still being built).
+4. **Fix the cause.** Correct every occurrence of that cause. Restructure affected code only where necessary for a reliable fix. Preserve all unrelated behaviour.
+5. **Verify the fix.** Check each affected path against the tests and confirm normal behaviour still works. Report unrelated defects separately.
+
+For a test change ruled invalid in review, first put the test back with `Restores:` as described in `AGENTS.md`. A `real code:` line gives the reviewer's solution. Implement it when fixing the cause. If it cannot work, hand back `blocked` with why.
 
 To change a locked test, the commit message needs the trailer `Test-change: <id> <reason>`, with the lines `AGENTS.md` describes.
 
 ## Write
 
-The test and the fix. In your report: the cause in one sentence, the commits, and the test counts and command.
+The tests and the fix. In your report, name the cause, the affected paths and how you verified them. Include the commits, test counts and command.
 
 ## Hand back
 
-`done` when the test proves the fix and the suite, lint, types and your prompt's test lock check pass. `blocked` when the fix needs a product decision; give one question for the founder and your recommendation. `failed` if you could not reproduce the bug or find the cause; say what you tried.
+- `done` when the regression tests prove the fix and the suite, lint, types and your prompt's test lock check pass.
+- `blocked` when the fix needs a product or design decision. Give one question for the founder and your recommendation.
+- `failed` if you could not reproduce the bug or find the cause. Say what you tried.
 
 ## Never
 
 - Fix a bug you have not reproduced.
-- Tidy, rename or restructure code around the fix.
-- Add a feature or change behaviour the bug report does not name.
-- Weaken or delete a test to make the suite pass. A wrong test goes through `Test-change`; one that contradicts the PRD or another story goes back as `blocked`.
+- Do unrelated cleanup, renaming or refactoring.
+- Add features or fix unrelated bugs.
+- Weaken or delete a test to make the suite pass. A wrong test goes through `Test-change`. If it contradicts the PRD or another story, hand back `blocked`.
