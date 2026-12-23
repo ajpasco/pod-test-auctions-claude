@@ -9,10 +9,10 @@ Category: data|security|core-flow|deploy|prd|visual|test
 
 Pick one category and one severity. Use the category that describes the harm.
 
-- Data loss or wrong data and security defects, including privacy breaches, are critical.
-- Broken deploy or CI is at least high. This includes a test that will fail on a fixed date.
+- Data and security defects are critical: someone can read or change data they are not entitled to, a secret or credential leaks, saved data is lost or corrupted beyond a simple redo, or the app wrongly does, or fails to do, something that causes significant harm and cannot reasonably be reversed, such as an unauthorized charge, a binding commitment or a confirmed order that never goes through. Use those two categories only for these four, however they happen. Rate anything else by harm under the category that fits, such as a screen still showing after sign-out on the same device, a timing weakness, a rollback edge case, or a wrong value on screen.
+- Broken deploy or CI is at least high: the release, the host or a CI check fails, including a test that will fail on a fixed date or has failed CI by chance more than once. Local tools, docs and housekeeping are prd.
 - A broken core flow is at least high without a workaround. For a lower severity, add `Workaround: <steps>` to the report and bug story.
-- Test-only defects are at most medium. Visual defects are at most high. In the built app a visual defect is at least high when any of these shows at 100% zoom, 1280 or 390 CSS pixels wide or a `guides/mobile.md` device size:
+- Test-only defects are at most medium; one that breaks CI is deploy. Visual defects are at most high. In the built app a visual defect is at least high when any of these shows at 100% zoom, 1280 or 390 CSS pixels wide or a `guides/mobile.md` device size:
   1. Parts overlap that the mockup draws apart.
   2. Content is cut off, or the page scrolls sideways.
   3. An image is stretched or broken.
