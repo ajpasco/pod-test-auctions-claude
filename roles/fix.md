@@ -24,7 +24,7 @@ The test and the fix. In your report: the cause in one sentence, the commits, an
 
 ## Hand back
 
-`done` when the test proves the fix and the suite passes. `blocked` when the fix needs a product decision; give one question for the founder and your recommendation. `failed` if you could not reproduce the bug or find the cause; say what you tried.
+`done` when the test proves the fix and the suite, lint, types and your prompt's test lock check pass. `blocked` when the fix needs a product decision; give one question for the founder and your recommendation. `failed` if you could not reproduce the bug or find the cause; say what you tried.
 
 ## Never
 
