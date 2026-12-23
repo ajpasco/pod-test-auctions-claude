@@ -31,6 +31,11 @@
   font-weight: 600;
 }
 
+/* Where a failed check found fault, above the log. */
+.alert {
+  margin-top: 16px;
+}
+
 /* An entry a failed check found fault with (REQ-10 AC11). */
 .mark {
   margin-block: 8px;

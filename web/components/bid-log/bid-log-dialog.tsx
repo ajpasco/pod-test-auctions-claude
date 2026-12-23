@@ -38,7 +38,7 @@ export function BidLogDialog({ lot, newest, failure, onClose }: Props) {
         </p>
       )}
       {failure && (
-        <div className={styles.failed}>
+        <div className={styles.alert}>
           <Message kind="bad">{failedAt(failure)}</Message>
         </div>
       )}
