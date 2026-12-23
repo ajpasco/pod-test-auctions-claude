@@ -1864,7 +1864,7 @@
           "listings"
         ],
         "summary": "Cancel Listing",
-        "description": "Cancels the auction for good.",
+        "description": "Cancels the auction for good, until the first bid. Cancelling again gives the same\nanswer.",
         "operationId": "cancel_listing",
         "parameters": [
           {

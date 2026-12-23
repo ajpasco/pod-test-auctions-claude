@@ -1,6 +1,10 @@
 import { type Answer, call } from './client.ts'
 import { createClient } from './generated/client/index.ts'
-import { readListing as callReadListing, saveListing as callSaveListing } from './generated/sdk.gen.ts'
+import {
+  cancelListing as callCancelListing,
+  readListing as callReadListing,
+  saveListing as callSaveListing,
+} from './generated/sdk.gen.ts'
 import type { ListingIn, ListingOut } from './generated/types.gen.ts'
 
 /**
@@ -46,4 +50,17 @@ export function saveListing(
       body: listing,
     }),
   )
+}
+
+/** Cancels a listing for good, from the browser. The API refuses it after the first bid. */
+export function cancelListing(id: number, csrfToken: string): Promise<Answer<null>> {
+  return call(async (options) => {
+    const { error, response } = await callCancelListing({
+      ...options,
+      headers: { 'X-CSRF-Token': csrfToken },
+      path: { listing_id: id },
+    })
+    // A 204 has no body, so its data is empty: it is still an answer.
+    return { error, response, data: response?.ok ? null : undefined }
+  })
 }
