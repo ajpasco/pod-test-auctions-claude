@@ -1,0 +1,2171 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.Mp0qQtVR3g/policy/AGENTS.md", Rules for all work)
+
+### a13841b Keep the admin's removal reason out of the public cancelled entry in the STR-23 test
+Test-change: STR-23 the public cancelled entry must not hold the removal reason
+Why: The test asserted last.data["reason"] equals the reason on the public log entry. REQ-11 AC4 and D-22 (docs/spec.md) say the reason goes only into the admin log, because public entries are published as stored and free text can carry a name. The one removed check is that reason equality; it becomes a check that the entry has no "reason". The other three checks stay (status cancelled, kind cancelled, by admin). The name and docstring are corrected to match. The reason is tested in admin_actions through the admin route in STR-48's own test, api/tests/admin/test_remove_listing.py. Founder ruling 2026-12-24, msg_f3bc72dd7689.
+To pass as written: cancelling.cancel would keep writing {"by": "admin", "reason": reason} into the public cancelled entry. That breaks REQ-11 AC4, D-22 and STR-48's matrix row "Read the public log, the saved log and the emails: the reason appears in none of them".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/auctions/test_cancelling.py b/api/tests/auctions/test_cancelling.py
+index bf8ad35..3c59025 100644
+--- a/api/tests/auctions/test_cancelling.py
++++ b/api/tests/auctions/test_cancelling.py
+@@ -264,10 +264,11 @@ async def test_a_closed_listing_cannot_be_cancelled(
+     assert await every_row(db) == before
+ 
+ 
+-async def test_an_admin_removal_cancels_with_its_reason_after_bids(
++async def test_an_admin_removal_cancels_after_bids_and_keeps_its_reason_out_of_the_log(
+     client: AsyncClient, db: AsyncSession, sessions: Sessions
+ ) -> None:
+-    """STR-48 calls `cancelling.cancel` with a reason. The first bid does not stop it."""
++    """STR-48 calls `cancelling.cancel` with a reason. The first bid does not stop it, and the
++    public log entry holds no reason (REQ-11 AC4, D-22)."""
+     editor = await listed(client, db)
+     assert (await bid_on(client, db, editor)).status_code == 201
+     auction_id = (await auction_of(db, editor)).id
+@@ -279,4 +280,4 @@ async def test_an_admin_removal_cancels_with_its_reason_after_bids(
+     last = (await log_of(db, auction_id))[-1]
+     assert last.kind == "cancelled"
+     assert last.data["by"] == "admin"
+-    assert last.data["reason"] == "The maker isn't confirmed."
++    assert "reason" not in last.data
+
+### cdc4ce7 Give the two removals at once one stand-in queue, so it does not leak into later tests
+Test-change: STR-48 the concurrent removal test swapped the task queue twice at once
+Why: test_removing_twice_cancels_once_and_sends_one_set_of_emails ran two removal() helpers under asyncio.gather. Each enters tasks.app.replace_connector, which saves and restores the global connector; interleaved, the second restore puts the first stand-in back, so tests/notify/test_sending.py::test_the_api_can_start_the_task and tests/test_timed_work.py::test_a_failed_opening_does_not_keep_the_queue_shut later failed in the full run (both pass without this file, and with it after this change). No check is removed or loosened: the two removals still go at once, then a third, and the same assertions follow (all 200 and cancelled, one cancelled entry, one admin line, four emails). Only the queue they are recorded in is now one shared stand-in.
+To pass as written: no app code can pass it, because the leak is in the test's own connector swap, which happens before and after the request whatever the endpoint does. Making the router queue nothing would still leave the stand-in in place, and would break the matrix row that every bidder and the seller get their email promptly.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/admin/test_remove_listing.py b/api/tests/admin/test_remove_listing.py
+index 7fa6ef4..7cc56e0 100644
+--- a/api/tests/admin/test_remove_listing.py
++++ b/api/tests/admin/test_remove_listing.py
+@@ -354,13 +354,19 @@ async def test_removing_twice_cancels_once_and_sends_one_set_of_emails(
+     editor = await listed(client, db)
+     auction_id = await six_bids(client, db, editor)
+ 
+-    # Two at once, as from two tabs, then a third later.
+-    (first, first_jobs), (second, second_jobs) = await asyncio.gather(
+-        removal(client, admin, editor.listing_id),
+-        removal(client, admin, editor.listing_id, "A second reason."),
+-    )
++    # Two at once, as from two tabs, then a third later. One queue stands in for both, because
++    # swapping it twice at once would leave the stand-in in place for later tests.
++    def post(reason: str) -> Any:
++        return client.post(
++            f"{PATH}/{editor.listing_id}/remove", json={"reason": reason}, headers=admin
++        )
++
++    queue = InMemoryConnector()
++    with tasks.app.replace_connector(queue):
++        first, second = await asyncio.gather(post(REASON), post("A second reason."))
++    both = [Job(job["task_name"], job["args"]) for job in queue.jobs.values()]
+     third, third_jobs = await removal(client, admin, editor.listing_id, "A third.")
+-    await run_tasks(sessions, *first_jobs, *second_jobs, *third_jobs, sweep=True)
++    await run_tasks(sessions, *both, *third_jobs, sweep=True)
+ 
+     for response in (first, second, third):
+         assert response.status_code == 200, response.text
+
+### 88782bb Test that each admin Listings row has the lot's first photo, or a tidy row without one
+Why: The founder's ruling for this round (msg_62a8f7b29eb7) adds the lot's first photo to AdminListingOut, as mockup a-listings and a-removed draw it. The locked check in test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing compares the whole row to an exact dict, so that dict gains one "photo" key with the photo add_photo gives; no other key or value in it changes, and no check is removed or loosened. The other changed lines only add imports (os, event, Engine, ListingPhoto in the API test; Locator in the e2e spec) for the new tests. New tests: a row with a photo, a lot with none, the row after a removal, the photos read in one query, and the e2e rows at 1280 and 390.
+To pass as written: AdminListingOut would have to keep leaving the photo out, which breaks the founder's scope item 1 for this round, the mockup's row (.ph in a-listings and a-removed), and the new tests in this commit.
+
+Test-change: STR-48 Admin Listings rows gain the lot's first photo
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/admin/test_remove_listing.py b/api/tests/admin/test_remove_listing.py
+index 7cc56e0..c370c03 100644
+--- a/api/tests/admin/test_remove_listing.py
++++ b/api/tests/admin/test_remove_listing.py
+@@ -5,18 +5,28 @@ deleted accounts bid on still opens for a visitor."""
+ 
+ import asyncio
+ import json
++import os
+ from datetime import timedelta
+ from typing import Any
+ 
+ import pytest
+ from httpx import AsyncClient, Response
+ from procrastinate.testing import InMemoryConnector
+-from sqlalchemy import select, update
++from sqlalchemy import event, select, update
++from sqlalchemy.engine import Engine
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
+ from app import tasks
+ from app.auctions import closing
+-from app.db.models import AdminAction, Auction, AuctionBidder, Listing, LogEntry, User
++from app.db.models import (
++    AdminAction,
++    Auction,
++    AuctionBidder,
++    Listing,
++    ListingPhoto,
++    LogEntry,
++    User,
++)
+ from app.jobs import Job
+ from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+ from tests.admin.test_invites import add_admin, browser
+@@ -450,6 +460,7 @@ async def test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing(
+         "price_cents": 242_500,
+         "bid_count": 0,
+         "seller_name": "Theo Lind",
++        "photo": photo_of(1),
+     }
+     for part in ("m6", "LEICA M", "Classic"):
+         found = await find(client, admin, part)
+@@ -469,6 +480,72 @@ async def test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing(
+     ]
+ 
+ 
++def photo_of(position: int) -> dict[str, str]:
++    """The copies `add_photo` gives a listing's photo at this position."""
++    base = os.environ["R2_PUBLIC_BASE_URL"]
++    return {
++        f"{size}_url": f"{base}/photos/{position}/{width}.webp"
++        for size, width in (("small", 400), ("medium", 800), ("large", 1600))
++    }
++
++
++async def without_photo(db: AsyncSession, editor: Editor) -> None:
++    """Its photo was refused after it was published, so it has none to show (BUG-93)."""
++    await db.execute(
++        update(ListingPhoto)
++        .where(ListingPhoto.listing_id == editor.listing_id)
++        .values(small_key=None, medium_key=None, large_key=None)
++    )
++    await db.commit()
++
++
++async def test_each_row_has_the_lots_first_photo_or_none_read_in_one_query(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    with_one = await listed(client, db)
++    with_two = await listed(client, db, name="Marcus Bell", photo_count=2)
++    bare = await listed(client, db, name="Ana Weiss")
++    await without_photo(db, bare)
++
++    photo_queries: list[str] = []
++
++    def count(*args: Any) -> None:
++        statement: str = args[2]
++        if "listing_photos" in statement:
++            photo_queries.append(statement)
++
++    event.listen(Engine, "before_cursor_execute", count)
++    try:
++        found = await find(client, admin, "")
++    finally:
++        event.remove(Engine, "before_cursor_execute", count)
++    photos = {row["id"]: row["photo"] for row in found["listings"]}
++    assert photos == {
++        with_one.listing_id: photo_of(1),
++        with_two.listing_id: photo_of(1),
++        bare.listing_id: None,
++    }
++    # The photos come with the list, not one query per row.
++    assert len(photo_queries) == 1, photo_queries
++
++
++async def test_the_row_after_a_removal_keeps_its_photo_or_none(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
++) -> None:
++    pictured = await listed(client, db)
++    bare = await listed(client, db, name="Marcus Bell")
++    await without_photo(db, bare)
++    assert (await remove(client, admin, sessions, pictured.listing_id))[
++        "photo"
++    ] == photo_of(1)
++    assert (await remove(client, admin, sessions, bare.listing_id))["photo"] is None
++    rows = (await find(client, admin, TITLE))["listings"]
++    assert {row["id"]: row["photo"] for row in rows} == {
++        pictured.listing_id: photo_of(1),
++        bare.listing_id: None,
++    }
++
++
+ async def test_a_removed_listing_is_found_as_cancelled(
+     client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
+ ) -> None:
+diff --git a/web/e2e/admin-listings.spec.ts b/web/e2e/admin-listings.spec.ts
+index f28edf0..6fa581a 100644
+--- a/web/e2e/admin-listings.spec.ts
++++ b/web/e2e/admin-listings.spec.ts
+@@ -1,5 +1,5 @@
+ import { execFileSync } from 'node:child_process'
+-import { expect, type Page, test } from '@playwright/test'
++import { expect, type Locator, type Page, test } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -155,3 +155,49 @@ test('a lot that ended while the dialog was open is refused, and stays as it was
+   await expect(dialog(page).getByText('This auction has ended.')).toBeVisible()
+   await expect(reason(page)).toHaveValue(REASON)
+ })
++
++/** Whether the photo has loaded, rather than an empty box. */
++const loaded = (photo: Locator) =>
++  expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
++
++test('each row starts with the lot’s photo, and a lot with none still lines up', async ({
++  page,
++}) => {
++  // The Braun's photo was refused after it was published, so it has none to show (BUG-93).
++  runSql(
++    `UPDATE listing_photos SET small_key = NULL, medium_key = NULL, large_key = NULL
++       FROM listings WHERE listings.id = listing_id AND lot_number = 1309`,
++  )
++  await page.goto('/admin/listings')
++  await page.waitForLoadState('networkidle')
++  await expect(radioRow(page).getByRole('img')).toHaveCount(0)
++  const pictured = rows(page).filter({ hasNotText: RADIO })
++  expect(await pictured.count()).toBeGreaterThan(1)
++  for (const row of await pictured.all()) {
++    const photo = row.getByRole('img')
++    const title = await row.getByRole('heading').textContent()
++    await expect(photo).toHaveAccessibleName(`Photo of ${title}`)
++    await photo.scrollIntoViewIfNeeded()
++    await loaded(photo)
++  }
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    const bare = (await radioRow(page).getByRole('heading').boundingBox())!
++    const other = (await pictured.first().getByRole('heading').boundingBox())!
++    // The title starts where the others do, beside an empty photo's place.
++    expect(Math.abs(bare.x - other.x)).toBeLessThan(1)
++  }
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await checkScreens(page, 'after-listings-photos')
++
++  // The row keeps its photo once the lot is removed.
++  await search(page, 'leica')
++  const leica = rows(page).first()
++  await leica.getByRole('button', { name: 'Remove' }).click()
++  await reason(page).fill(REASON)
++  await dialog(page).getByRole('button', { name: 'Remove listing' }).click()
++  await expect(dialog(page)).toBeHidden()
++  await expect(leica).toContainText('Cancelled')
++  await loaded(leica.getByRole('img'))
++  await checkScreens(page, 'after-removed-photo')
++})
+
+## All commits and the whole change
+
+cdfd618 Add the STR-48 build report: blocked on a locked STR-23 test
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+423daf3 Merge branch 'planning/str-48-ruling' into story/STR-48
+
+a13841b Keep the admin's removal reason out of the public cancelled entry in the STR-23 test
+Test-change: STR-23 the public cancelled entry must not hold the removal reason
+Why: The test asserted last.data["reason"] equals the reason on the public log entry. REQ-11 AC4 and D-22 (docs/spec.md) say the reason goes only into the admin log, because public entries are published as stored and free text can carry a name. The one removed check is that reason equality; it becomes a check that the entry has no "reason". The other three checks stay (status cancelled, kind cancelled, by admin). The name and docstring are corrected to match. The reason is tested in admin_actions through the admin route in STR-48's own test, api/tests/admin/test_remove_listing.py. Founder ruling 2026-12-24, msg_f3bc72dd7689.
+To pass as written: cancelling.cancel would keep writing {"by": "admin", "reason": reason} into the public cancelled entry. That breaks REQ-11 AC4, D-22 and STR-48's matrix row "Read the public log, the saved log and the emails: the reason appears in none of them".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9f7c9d0 Test that an admin finds and removes a listing, and that a lot two deleted accounts bid on opens
+One test for each row of STR-48's matrix, through the admin routes, plus the
+browser walk of Listings, the Remove dialog and the cancelled lot. BUG-104's
+test gives a lot two bidder rows with no user and opens it as a visitor.
+
+Tests: STR-48
+Tests: BUG-104
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+aa34a54 Let an admin find a listing and remove it with a reason
+Listings searches by part of a title or a lot number. Remove asks for a reason
+in a dialog that says to leave out names and emails, cancels the auction, and
+records the reason only in the admin log (REQ-11 AC4, D-22): the public entry
+says "Removed by an admin". The seller and each bidder get one email with no
+reason. Removing again changes nothing; an ended lot is refused. The lot says
+an admin removed it and no one won.
+
+Fixes BUG-104: a visitor's lot no longer matches every bidder row a deleted
+account left empty.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+cdc4ce7 Give the two removals at once one stand-in queue, so it does not leak into later tests
+Test-change: STR-48 the concurrent removal test swapped the task queue twice at once
+Why: test_removing_twice_cancels_once_and_sends_one_set_of_emails ran two removal() helpers under asyncio.gather. Each enters tasks.app.replace_connector, which saves and restores the global connector; interleaved, the second restore puts the first stand-in back, so tests/notify/test_sending.py::test_the_api_can_start_the_task and tests/test_timed_work.py::test_a_failed_opening_does_not_keep_the_queue_shut later failed in the full run (both pass without this file, and with it after this change). No check is removed or loosened: the two removals still go at once, then a third, and the same assertions follow (all 200 and cancelled, one cancelled entry, one admin line, four emails). Only the queue they are recorded in is now one shared stand-in.
+To pass as written: no app code can pass it, because the leak is in the test's own connector swap, which happens before and after the request whatever the endpoint does. Making the router queue nothing would still leave the stand-in in place, and would break the matrix row that every bidder and the seller get their email promptly.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f26297a Add the STR-48 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+daf4608 Merge branch 'planning/str-48-ruling' into story/STR-48
+
+5a02c95 Add the STR-48 review report: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0a52751 Add the STR-48 QA report: changes (no row thumbnail)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6b6837c Merge branch 'planning/str-48-ruling' into story/STR-48
+
+88782bb Test that each admin Listings row has the lot's first photo, or a tidy row without one
+Why: The founder's ruling for this round (msg_62a8f7b29eb7) adds the lot's first photo to AdminListingOut, as mockup a-listings and a-removed draw it. The locked check in test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing compares the whole row to an exact dict, so that dict gains one "photo" key with the photo add_photo gives; no other key or value in it changes, and no check is removed or loosened. The other changed lines only add imports (os, event, Engine, ListingPhoto in the API test; Locator in the e2e spec) for the new tests. New tests: a row with a photo, a lot with none, the row after a removal, the photos read in one query, and the e2e rows at 1280 and 390.
+To pass as written: AdminListingOut would have to keep leaving the photo out, which breaks the founder's scope item 1 for this round, the mockup's row (.ph in a-listings and a-removed), and the new tests in this commit.
+
+Test-change: STR-48 Admin Listings rows gain the lot's first photo
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7d6fdb1 Show each listing's first photo in the admin Listings rows
+The photos load with the list in one query (photos.first_of). A lot with no ready photo keeps
+an empty photo's place, so its row lines up with the others.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+bf688d8 Add the STR-48 round 3 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 5331a17..203d034 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Lotline is an invite-only web app for auctions that end fairly and that anyone c
+ 
+ It is for invited bidders, sellers and admins in the United States. This README is for the people who build and run it.
+ 
+-So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, choosing which emails to get, describing an item with photos, previewing and publishing it, opening its auction on time, browsing and searching auctions, opening a lot, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
++So far the repository holds the frame: one start page, signing in and out, resetting a forgotten password, inviting a person, joining by invite, confirming an email, reading the admin log, finding and removing a listing, choosing which emails to get, describing an item with photos, previewing and publishing it, opening its auction on time, browsing and searching auctions, opening a lot, the checks and the release scripts. The features follow, story by story, in `stories/`. Their tables, endpoints, background tasks and pages are already in place. Until a feature's story is built, its endpoints check who is calling and then answer 501 with the code `not_available`, its pages answer 404, and `ready: false` in its file in `web/lib/features/` keeps it out of the menus.
+ 
+ | Folder | What it holds |
+ | --- | --- |
+@@ -42,6 +42,8 @@ To invite someone, sign in as the admin and choose **Admin pages** in the profil
+ 
+ To read what admins have done, choose **Admin log** on the admin pages. The sample entries show an invite not yet used, one used and one expired, and an account since deleted.
+ 
++To remove a listing, sign in as the admin and choose **Listings** on the admin pages. Type part of a title or a lot number in **Title or lot number** and press Enter: try `braun` or `1309`. No search lists every published listing, newest first. **Remove** beside a scheduled or live lot opens "Remove this listing?", which needs a reason of up to 500 characters and keeps what was typed when it refuses one. **Remove listing** cancels the auction: the page says "Lot 1309 is cancelled and recorded in its public log.", the lot says "This auction was removed by an admin. No one won, and no payment is due." and its log ends with **Cancelled · Removed by an admin**, its maximums still sealed. The reason is only in the **Admin log**. With `bin/dev` running, `bin/sent-mail` prints one email to the seller and one to each bidder, none with the reason. A lot that has ended is refused with "This auction has ended." Loading the sample data again leaves a removed lot cancelled: name a new database in `POD_DATABASE` for a fresh one.
++
+ To choose which emails an account gets, sign in and choose **Settings** in the profile menu. The emails it lists come with later stories.
+ 
+ To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each shows once the worker has made its smaller copies. A file that is not a JPEG, PNG or HEIC, or is over 10 MB, is refused. Fill in the other fields and choose **Preview** to see the lot as others will. Each empty or wrong field shows what it needs. What you type is saved by itself, so the draft is still there after a reload. A wrong value is not saved: the last right one stays in the draft. Only Theo can see it until they choose **Publish** on the preview. It then gets its lot number, from 2001 up. With **Now** it is Live at once. With a set time it is Scheduled, and the worker, which `bin/dev` runs, opens it at that time. The start page lists it once it is Live, and **See my listings** leads to it.
+@@ -88,7 +90,7 @@ bin/tamper 1254 remove 5        # bid 5's entry leaves the log: "The log breaks
+ 
+ "Check failed" says that the log and the recorded result disagree, names the entry, and shows Pass or Fail beside each check. **View bid log** says "Check failed at bid 6." and marks that entry in red, and **Save log** still downloads the log as it now is. `bin/tamper` turns the log's append-only trigger off for its one change and on again, so it lives in `api/local/`, outside the app, and refuses to run with production settings. Loading the sample data again does not undo it: name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`.
+ 
+-To read a lot's bid log, choose its number of bids, such as **47 bids** on lot 1308. The log lists the newest entry first, with each bid's number, bidder number, "Sealed" in place of its maximum, receipt code and time. **Show earlier bids** goes back to the opened entry, and **Save log** downloads the whole log as `lotline-1308.json`, with no maximum or salt while the lot is live. Cancel lot 1312 as Theo, as above, to see a cancelled lot's log. Admin removal comes with a later story.
++To read a lot's bid log, choose its number of bids, such as **47 bids** on lot 1308. The log lists the newest entry first, with each bid's number, bidder number, "Sealed" in place of its maximum, receipt code and time. **Show earlier bids** goes back to the opened entry, and **Save log** downloads the whole log as `lotline-1308.json`, with no maximum or salt while the lot is live. Cancel lot 1312 as Theo, as above, to see a cancelled lot's log. Remove a lot as the admin, as above, to see **Cancelled · Removed by an admin**.
+ 
+ To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
+ 
+diff --git a/api/app/admin/actions.py b/api/app/admin/actions.py
+index e737658..9544b34 100644
+--- a/api/app/admin/actions.py
++++ b/api/app/admin/actions.py
+@@ -5,9 +5,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from app.db.models import AdminAction
+ 
+ 
+-async def record(db: AsyncSession, admin_id: int, action: str) -> int:
+-    """Adds one line, in the transaction that does what it records, and returns its ID."""
+-    line = AdminAction(admin_id=admin_id, action=action)
++async def record(
++    db: AsyncSession,
++    admin_id: int,
++    action: str,
++    *,
++    listing_id: int | None = None,
++    reason: str | None = None,
++) -> int:
++    """Adds one line, in the transaction that does what it records, and returns its ID. The reason
++    is kept as typed, and only admins read it (REQ-11 AC3, AC4)."""
++    line = AdminAction(
++        admin_id=admin_id, action=action, listing_id=listing_id, reason=reason
++    )
+     db.add(line)
+     await db.flush()
+     return line.id
+diff --git a/api/app/admin/errors.py b/api/app/admin/errors.py
+index c896945..d0d0868 100644
+--- a/api/app/admin/errors.py
++++ b/api/app/admin/errors.py
+@@ -5,3 +5,11 @@ from app.refusals import Refusal
+ 
+ class AdminError(Refusal):
+     """Any refusal with an admin's action."""
++
++
++class ListingNotFound(AdminError):
++    """No published listing has this ID. A draft is not a listing yet."""
++
++    status = 404
++    code = "listing_not_found"
++    message = "That listing isn't there."
+diff --git a/api/app/admin/listings.py b/api/app/admin/listings.py
+new file mode 100644
+index 0000000..4eb9570
+--- /dev/null
++++ b/api/app/admin/listings.py
+@@ -0,0 +1,138 @@
++"""Finding a listing, and removing one with a reason (REQ-11 AC1, AC4, AC5; JRN-7)."""
++
++from collections.abc import Sequence
++from dataclasses import dataclass
++from typing import Any
++
++from sqlalchemy import ColumnElement, RowMapping, Select, case, func, or_, select, true
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.admin import actions
++from app.admin.errors import ListingNotFound
++from app.auctions import cancelling
++from app.auctions.opening import SELLER
++from app.db.models import Auction, AuctionBidder, Listing, User
++from app.jobs import Job
++from app.listings import photos
++from app.notify import queue
++
++PAGE_SIZE = 24
++# The email both the seller and the bidders get (docs/mockup.html#m-removed, #m-removed-seller).
++EMAIL = "listing_removed"
++# Lot numbers are 32-bit, so a longer number cannot be one.
++_LARGEST_LOT_NUMBER = 2**31 - 1
++
++
++@dataclass(frozen=True)
++class Row:
++    id: int
++    lot_number: int
++    title: str
++    status: str
++    price_cents: int
++    bid_count: int
++    seller_name: str
++    photo: photos.Copies | None
++
++
++@dataclass(frozen=True)
++class Found:
++    page: int
++    pages: int
++    listings: list[Row]
++
++
++async def find(db: AsyncSession, search: str, page: int) -> Found:
++    """Published listings whose title holds the search, in any case, or whose lot number it is,
++    newest first. No search lists them all. A page past the end is the last one."""
++    matches = _matching(search)
++    total = await db.scalar(
++        select(func.count())
++        .select_from(Listing)
++        .join(Auction, Auction.listing_id == Listing.id)
++        .where(Listing.status == "published", matches)
++    )
++    pages = max(1, -(-(total or 0) // PAGE_SIZE))
++    page = min(page, pages)
++    rows = await db.execute(
++        _rows()
++        .where(Listing.status == "published", matches)
++        .order_by(Listing.published_at.desc(), Listing.id.desc())
++        .limit(PAGE_SIZE)
++        .offset((page - 1) * PAGE_SIZE)
++    )
++    return Found(page, pages, await _with_photos(db, list(rows.mappings())))
++
++
++async def remove(
++    db: AsyncSession, admin_id: int, listing_id: int, reason: str
++) -> tuple[Row, list[Job]]:
++    """Cancels the listing's auction, records the reason in the admin log only, and asks for one
++    email to the seller and to each bidder. It commits. Removing it again changes nothing. Raises
++    ListingNotFound for a draft or an unknown ID, and AuctionEnded once the auction has ended."""
++    found = (
++        await db.execute(
++            select(Auction.id, Listing.seller_id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.id == listing_id, Listing.status == "published")
++        )
++    ).one_or_none()
++    if found is None:
++        raise ListingNotFound
++    auction_id, seller_id = found
++    jobs: list[Job] = []
++    if await cancelling.cancel(db, auction_id, reason=reason):
++        await actions.record(
++            db, admin_id, "remove_listing", listing_id=listing_id, reason=reason
++        )
++        bidders = await db.scalars(
++            select(AuctionBidder.user_id)
++            .where(
++                AuctionBidder.auction_id == auction_id,
++                AuctionBidder.bidder_number != SELLER,
++                AuctionBidder.user_id.is_not(None),
++            )
++            .order_by(AuctionBidder.bidder_number)
++        )
++        for user_id in (seller_id, *bidders):
++            jobs.append(await queue.add(db, EMAIL, auction_id, user_id=user_id))
++    await db.commit()
++    row = (await db.execute(_rows().where(Listing.id == listing_id))).mappings().one()
++    (shown,) = await _with_photos(db, [row])
++    return shown, jobs
++
++
++async def _with_photos(db: AsyncSession, rows: Sequence[RowMapping]) -> list[Row]:
++    """The rows, each with its listing's first ready photo, read in one query."""
++    first = await photos.first_of(db, [row["id"] for row in rows])
++    return [Row(**row, photo=first.get(row["id"])) for row in rows]
++
++
++def _rows() -> Select[*tuple[Any, ...]]:
++    return (
++        select(
++            Listing.id,
++            Listing.lot_number,
++            Listing.title,
++            Auction.status,
++            Auction.current_price_cents.label("price_cents"),
++            Auction.bid_count,
++            case(
++                (User.deleted_at.is_(None), User.display_name),
++                else_="Deleted user",
++            ).label("seller_name"),
++        )
++        .join(Auction, Auction.listing_id == Listing.id)
++        .join(User, User.id == Listing.seller_id)
++    )
++
++
++def _matching(search: str) -> ColumnElement[bool]:
++    text = search.strip()
++    if not text:
++        return true()
++    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
++    title = Listing.title.ilike(f"%{escaped}%", escape="\\")
++    if text.isascii() and text.isdigit() and int(text) <= _LARGEST_LOT_NUMBER:
++        return or_(title, Listing.lot_number == int(text))
++    return title
+diff --git a/api/app/auctions/cancelling.py b/api/app/auctions/cancelling.py
+index ae89f6c..fd85cb4 100644
+--- a/api/app/auctions/cancelling.py
++++ b/api/app/auctions/cancelling.py
+@@ -16,12 +16,13 @@ from app.log import entries
+ 
+ async def cancel(
+     db: AsyncSession, auction_id: int, *, reason: str | None = None
+-) -> None:
++) -> bool:
+     """Cancels a scheduled or live auction and ends its log with a cancelled entry, so that it never
+     opens, takes no bid and has no result. With no reason it is the seller's, refused with
+-    ListingHasBid after the first bid; with one it is an admin's removal, bids or not. Raises
+-    AuctionEnded once it has closed or its end has passed. Once cancelled, it does nothing. The
+-    caller commits."""
++    ListingHasBid after the first bid; with one it is an admin's removal, bids or not. The public
++    entry says only who, never the reason, which goes in the admin log (REQ-11 AC4, D-22). Raises
++    AuctionEnded once it has closed or its end has passed. Once cancelled, it does nothing and
++    gives False. The caller commits."""
+     auction = await db.scalar(
+         select(Auction)
+         .where(Auction.id == auction_id)
+@@ -31,7 +32,7 @@ async def cancel(
+     if auction is None:
+         raise AuctionNotFound
+     if auction.status == "cancelled":
+-        return
++        return False
+     # Read after the wait for the lock, which a bid can hold.
+     now = await db_now(db)
+     if reason is None and auction.bid_count > 0:
+@@ -41,13 +42,12 @@ async def cancel(
+     auction.status = "cancelled"
+     auction.closed_at = now
+     await db.flush()
+-    data: dict[str, object] = {"time": in_ms(now), "by": "seller"}
+-    if reason is not None:
+-        data = {**data, "by": "admin", "reason": reason}
+-    await entries.add(db, auction.id, "cancelled", data)
++    by = "seller" if reason is None else "admin"
++    await entries.add(db, auction.id, "cancelled", {"time": in_ms(now), "by": by})
+     # PostgreSQL sends it when the transaction commits, and never if it does not.
+     notice = json.dumps({"auction_id": auction.id})
+     await db.execute(select(func.pg_notify(CHANNEL, notice)))
++    return True
+ 
+ 
+ async def cancel_own(db: AsyncSession, seller_id: int, listing_id: int) -> None:
+diff --git a/api/app/listings/lot_view.py b/api/app/listings/lot_view.py
+index 80981c9..5a7c9e0 100644
+--- a/api/app/listings/lot_view.py
++++ b/api/app/listings/lot_view.py
+@@ -4,7 +4,7 @@ from dataclasses import dataclass
+ from datetime import datetime
+ from typing import Literal
+ 
+-from sqlalchemy import select
++from sqlalchemy import exists, false, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.auctions.bidding import highest_maximums
+@@ -13,7 +13,7 @@ from app.auctions.errors import ListingHasGaps
+ from app.auctions.increments import increment
+ from app.auctions.leader_raise import raise_may_add
+ from app.auctions.price import Maximum, lowest_next, standing, suggested_next
+-from app.db.models import Auction, AuctionBidder, Bid, Listing, Order, User
++from app.db.models import AdminAction, Auction, AuctionBidder, Bid, Listing, Order, User
+ from app.listings import photos
+ from app.listings.browse import is_watched
+ from app.listings.errors import LotNotFound
+@@ -59,7 +59,7 @@ class Lot:
+     viewer: OwnView | None
+     # Whether the person looking watches it. Always false for a visitor.
+     is_watched: bool = False
+-    # Set once it is sold. Nobody can remove a lot until STR-48.
++    # Set once it is sold.
+     winner_bidder_number: int | None = None
+     removed_by_admin: bool = False
+ 
+@@ -82,7 +82,9 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
+             .outerjoin(
+                 AuctionBidder,
+                 (AuctionBidder.auction_id == Auction.id)
+-                & (AuctionBidder.user_id == (viewer.id if viewer else None)),
++                # A visitor has no number. Comparing with None would find every bidder row a
++                # deleted account left empty (BUG-104).
++                & (AuctionBidder.user_id == viewer.id if viewer else false()),
+             )
+             .where(Listing.lot_number == lot_number, Listing.status == "published")
+         )
+@@ -119,6 +121,7 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
+         increment_cents=increment(auction.current_price_cents),
+         closed_at=auction.closed_at,
+         winner_bidder_number=await _winner(db, auction),
++        removed_by_admin=await _removed_by_admin(db, auction),
+         now=await db_now(db),
+         is_watched=watched,
+         viewer=await _own_view(db, auction, starting_price, seller, viewer, number)
+@@ -172,6 +175,23 @@ async def _winner(db: AsyncSession, auction: Auction) -> int | None:
+     )
+ 
+ 
++async def _removed_by_admin(db: AsyncSession, auction: Auction) -> bool:
++    """Whether an admin's removal cancelled it (REQ-11 AC4). The admin log says so; the reason
++    stays there."""
++    if auction.status != "cancelled":
++        return False
++    return bool(
++        await db.scalar(
++            select(
++                exists().where(
++                    AdminAction.action == "remove_listing",
++                    AdminAction.listing_id == auction.listing_id,
++                )
++            )
++        )
++    )
++
++
+ def _standing(
+     maximums: list[Maximum], starting_price: int, number: int | None, status: str
+ ) -> Literal["leading", "outbid", "won", "lost"] | None:
+diff --git a/api/app/notify/messages/listing_removed.py b/api/app/notify/messages/listing_removed.py
+new file mode 100644
+index 0000000..4eb10f3
+--- /dev/null
++++ b/api/app/notify/messages/listing_removed.py
+@@ -0,0 +1,45 @@
++"""An admin removed a listing: to its seller, and to each of its bidders. Its subject is the
++auction. It gives no reason, which only the admin log holds (D-22; docs/mockup.html#m-removed,
++#m-removed-seller)."""
++
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, Listing, Notification
++from app.notify.email import Email, Kind
++
++
++async def _write(db: AsyncSession, notification: Notification) -> Email:
++    listing = (
++        await db.scalars(
++            select(Listing)
++            .join(Auction, Auction.listing_id == Listing.id)
++            .where(Auction.id == notification.subject_id)
++        )
++    ).one()
++    if notification.user_id == listing.seller_id:
++        return Email(
++            subject="Your listing was removed",
++            heading="Your listing was removed",
++            paragraphs=(
++                f"An admin removed {listing.title}, and its auction is cancelled.",
++            ),
++            button="See my listings",
++            path="/my-listings",
++        )
++    return Email(
++        subject=f"{listing.title} was cancelled",
++        heading="This auction was cancelled",
++        paragraphs=(
++            (
++                f"An admin removed {listing.title}."
++                " Your bid no longer counts, and no payment is due."
++            ),
++        ),
++        button="View lot",
++        path=f"/lots/{listing.lot_number}",
++    )
++
++
++# Every bidder and the seller must hear of it, so it cannot be turned off.
++KIND = Kind(_write)
+diff --git a/api/app/routers/admin_listings.py b/api/app/routers/admin_listings.py
+index 6013c56..5ec407d 100644
+--- a/api/app/routers/admin_listings.py
++++ b/api/app/routers/admin_listings.py
+@@ -4,8 +4,9 @@ from typing import Annotated
+ 
+ from fastapi import APIRouter, Depends, Query
+ 
+-from app.dependencies import csrf_check, require_admin
+-from app.ops.errors import NotAvailable
++from app import tasks
++from app.admin import listings
++from app.dependencies import AdminUser, DbSession, csrf_check, require_admin
+ from app.schemas.admin_listings import (
+     AdminListingOut,
+     AdminListingsOut,
+@@ -19,15 +20,25 @@ router = APIRouter(
+     dependencies=[Depends(require_admin)],
+ )
+ 
++# The removal is saved by then, so a queue slower than this is left to the sweep, which starts the
++# emails within a minute.
++QUEUE_SECONDS = 1
++
+ 
+ @router.get("")
+ async def find_listings(
+-    query: Annotated[AdminListingsQueryIn, Query()],
++    query: Annotated[AdminListingsQueryIn, Query()], db: DbSession
+ ) -> AdminListingsOut:
+-    raise NotAvailable
++    found = await listings.find(db, query.search, query.page)
++    return AdminListingsOut.model_validate(found, from_attributes=True)
+ 
+ 
+ @router.post("/{listing_id}/remove", dependencies=[Depends(csrf_check)])
+-async def remove_listing(listing_id: Id, form: ReasonIn) -> AdminListingOut:
++async def remove_listing(
++    listing_id: Id, form: ReasonIn, db: DbSession, admin: AdminUser
++) -> AdminListingOut:
+     """Cancels the auction and records why."""
+-    raise NotAvailable
++    row, jobs = await listings.remove(db, admin.id, listing_id, form.reason)
++    for job in jobs:
++        await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
++    return AdminListingOut.model_validate(row, from_attributes=True)
+diff --git a/api/app/schemas/admin_listings.py b/api/app/schemas/admin_listings.py
+index 10cf204..dcfaaff 100644
+--- a/api/app/schemas/admin_listings.py
++++ b/api/app/schemas/admin_listings.py
+@@ -2,6 +2,7 @@ from typing import Annotated
+ 
+ from pydantic import BaseModel, Field
+ 
++from app.schemas.listing_photos import PhotoCopiesOut
+ from app.schemas.listings import ListingStatus
+ from app.schemas.pages import Page, PageOut
+ 
+@@ -21,6 +22,8 @@ class AdminListingOut(BaseModel):
+     price_cents: int
+     bid_count: int
+     seller_name: str
++    # None while a photo added since publishing is checking, or once it was refused (BUG-93).
++    photo: PhotoCopiesOut | None
+ 
+ 
+ class AdminListingsOut(PageOut):
+diff --git a/api/openapi.json b/api/openapi.json
+index c26ccea..9b146c7 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -3209,6 +3209,16 @@
+           "seller_name": {
+             "type": "string",
+             "title": "Seller Name"
++          },
++          "photo": {
++            "anyOf": [
++              {
++                "$ref": "#/components/schemas/PhotoCopiesOut"
++              },
++              {
++                "type": "null"
++              }
++            ]
+           }
+         },
+         "type": "object",
+@@ -3219,7 +3229,8 @@
+           "status",
+           "price_cents",
+           "bid_count",
+-          "seller_name"
++          "seller_name",
++          "photo"
+         ],
+         "title": "AdminListingOut"
+       },
+diff --git a/api/tests/admin/test_remove_listing.py b/api/tests/admin/test_remove_listing.py
+new file mode 100644
+index 0000000..c370c03
+--- /dev/null
++++ b/api/tests/admin/test_remove_listing.py
+@@ -0,0 +1,638 @@
++"""An admin finds a listing and removes it with a reason (STR-48: REQ-11 AC1, AC3 to AC5, REQ-7,
++REQ-10; docs/mockup.html#a-listings, #a-remove, #a-removed, #b-cancelled, #m-removed,
++#m-removed-seller). The reason goes only into the admin log (D-22). Also BUG-104: a lot that two
++deleted accounts bid on still opens for a visitor."""
++
++import asyncio
++import json
++import os
++from datetime import timedelta
++from typing import Any
++
++import pytest
++from httpx import AsyncClient, Response
++from procrastinate.testing import InMemoryConnector
++from sqlalchemy import event, select, update
++from sqlalchemy.engine import Engine
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app import tasks
++from app.auctions import closing
++from app.db.models import (
++    AdminAction,
++    Auction,
++    AuctionBidder,
++    Listing,
++    ListingPhoto,
++    LogEntry,
++    User,
++)
++from app.jobs import Job
++from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
++from tests.admin.test_invites import add_admin, browser
++from tests.auctions.test_bidding import Bidder, bidder_for
++from tests.listings.test_editing import Editor, auction_of, listed
++from tests.notify.conftest import Postmark
++from tests.support.accounts import add_user
++from tests.support.rows import every_row
++from tests.support.tasks import run_tasks
++
++pytestmark = pytest.mark.anyio
++
++Sessions = async_sessionmaker[AsyncSession]
++
++PATH = "/api/admin/listings"
++TITLE = "Leica M6 Classic"
++REASON = "The maker's mark doesn't match the photos."
++NO_REASON = "Give a reason of up to 500 characters."
++ENDED = {"code": "auction_ended", "message": "This auction has ended."}
++TO_SELLER = "Your listing was removed"
++TO_BIDDERS = f"{TITLE} was cancelled"
++
++
++@pytest.fixture
++async def admin(db: AsyncSession) -> dict[str, str]:
++    return await browser(db, await add_admin(db))
++
++
++def address(name: str) -> str:
++    """The email `add_user` gives a person."""
++    return f"{name.lower().replace(' ', '.')}@example.com"
++
++
++async def removal(
++    client: AsyncClient,
++    headers: dict[str, str],
++    listing_id: int,
++    reason: object = REASON,
++) -> tuple[Response, list[Job]]:
++    """Asks to remove a listing, as the dialog does, and gives the jobs the API queued."""
++    queue = InMemoryConnector()
++    with tasks.app.replace_connector(queue):
++        response = await client.post(
++            f"{PATH}/{listing_id}/remove", json={"reason": reason}, headers=headers
++        )
++    jobs = [Job(job["task_name"], job["args"]) for job in queue.jobs.values()]
++    return response, jobs
++
++
++async def remove(
++    client: AsyncClient,
++    headers: dict[str, str],
++    sessions: Sessions,
++    listing_id: int,
++    reason: str = REASON,
++) -> dict[str, Any]:
++    """Removes a listing, then sends whatever email it queued."""
++    response, jobs = await removal(client, headers, listing_id, reason)
++    assert response.status_code == 200, response.text
++    await run_tasks(sessions, *jobs)
++    answer: dict[str, Any] = response.json()
++    return answer
++
++
++async def bidders(client: AsyncClient, db: AsyncSession) -> list[Bidder]:
++    return [
++        await bidder_for(client, db, await add_user(db, name))
++        for name in ("Ana Weiss", "Priya Raman", "Sam Okafor")
++    ]
++
++
++async def six_bids(client: AsyncClient, db: AsyncSession, editor: Editor) -> int:
++    """Ana, Priya and Sam bid twice each, each above the last. Gives the auction's ID."""
++    auction_id = (await auction_of(db, editor)).id
++    people = await bidders(client, db)
++    for turn, dollars in enumerate((2_500, 2_600, 2_700, 2_800, 2_900, 3_000)):
++        await people[turn % 3].accepted(auction_id, dollars * 100)
++    return auction_id
++
++
++async def log_of(db: AsyncSession, auction_id: int) -> list[LogEntry]:
++    await db.rollback()
++    db.expire_all()
++    return list(
++        await db.scalars(
++            select(LogEntry)
++            .where(LogEntry.auction_id == auction_id)
++            .order_by(LogEntry.sequence)
++        )
++    )
++
++
++async def admin_lines(db: AsyncSession) -> list[AdminAction]:
++    await db.rollback()
++    return list(
++        await db.scalars(
++            select(AdminAction).where(AdminAction.action == "remove_listing")
++        )
++    )
++
++
++def removal_emails(postmark: Postmark) -> list[tuple[str, str]]:
++    return sorted(
++        (message["To"], message["Subject"])
++        for message in postmark.messages
++        if message["Subject"] in (TO_SELLER, TO_BIDDERS)
++    )
++
++
++async def status_of(db: AsyncSession, editor: Editor) -> str:
++    return (await auction_of(db, editor)).status
++
++
++# Removing
++
++
++async def test_a_live_lot_with_6_bids_from_3_bidders_is_cancelled_and_4_emails_go(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    admin: dict[str, str],
++    postmark: Postmark,
++) -> None:
++    editor = await listed(client, db)
++    auction_id = await six_bids(client, db, editor)
++
++    answer = await remove(client, admin, sessions, editor.listing_id)
++
++    assert answer["status"] == "cancelled"
++    assert answer["lot_number"] == editor.lot_number
++    assert answer["bid_count"] == 6
++    assert await status_of(db, editor) == "cancelled"
++    log = await log_of(db, auction_id)
++    assert [entry.kind for entry in log].count("bid") == 6
++    last = log[-1]
++    assert last.kind == "cancelled"
++    assert last.data["by"] == "admin"
++    assert "reason" not in last.data
++    # Its maximums stay sealed: no reveal, and no bid entry holds a maximum.
++    assert "revealed" not in [entry.kind for entry in log]
++    for entry in log:
++        assert "maximum" not in json.dumps(entry.data)
++    (line,) = await admin_lines(db)
++    assert (line.listing_id, line.reason) == (editor.listing_id, REASON)
++    assert removal_emails(postmark) == sorted(
++        [
++            (address("Theo Lind"), TO_SELLER),
++            (address("Ana Weiss"), TO_BIDDERS),
++            (address("Priya Raman"), TO_BIDDERS),
++            (address("Sam Okafor"), TO_BIDDERS),
++        ]
++    )
++    to_bidder = next(m for m in postmark.messages if m["Subject"] == TO_BIDDERS)
++    assert (
++        f"An admin removed {TITLE}. Your bid no longer counts, and no payment is due."
++        in to_bidder["TextBody"]
++    )
++    assert "View lot: http://localhost" in to_bidder["TextBody"]
++    assert f"/lots/{editor.lot_number}" in to_bidder["TextBody"]
++    to_seller = next(m for m in postmark.messages if m["Subject"] == TO_SELLER)
++    assert (
++        f"An admin removed {TITLE}, and its auction is cancelled."
++        in to_seller["TextBody"]
++    )
++    assert "See my listings: http" in to_seller["TextBody"]
++    assert "/my-listings" in to_seller["TextBody"]
++
++
++async def test_a_scheduled_lot_with_no_bids_is_cancelled_and_only_the_seller_is_told(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    admin: dict[str, str],
++    postmark: Postmark,
++) -> None:
++    editor = await listed(client, db, starts_in=timedelta(hours=2))
++    assert await status_of(db, editor) == "scheduled"
++
++    answer = await remove(client, admin, sessions, editor.listing_id)
++
++    assert answer["status"] == "cancelled"
++    assert await status_of(db, editor) == "cancelled"
++    assert removal_emails(postmark) == [(address("Theo Lind"), TO_SELLER)]
++    assert len(await admin_lines(db)) == 1
++
++
++async def test_the_reason_is_in_no_public_log_saved_log_or_email(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    admin: dict[str, str],
++    postmark: Postmark,
++) -> None:
++    editor = await listed(client, db)
++    auction_id = await six_bids(client, db, editor)
++    secret = "Ines Moreau at ines.moreau@example.com said it is stolen"
++
++    await remove(client, admin, sessions, editor.listing_id, secret)
++
++    public = await client.get(f"/api/auctions/{auction_id}/log")
++    assert public.status_code == 200, public.text
++    assert public.json()["entries"][0]["kind"] == "cancelled"
++    assert public.json()["entries"][0]["data"]["by"] == "admin"
++    saved = await client.get(f"/api/auctions/{auction_id}/log/file")
++    assert saved.status_code == 200, saved.text
++    lot = await client.get(f"/api/lots/{editor.lot_number}")
++    assert lot.status_code == 200, lot.text
++    stored = json.dumps([entry.data for entry in await log_of(db, auction_id)])
++    emails = json.dumps(postmark.messages)
++    assert removal_emails(postmark)
++    for text in (public.text, saved.text, lot.text, stored, emails):
++        assert secret not in text
++        assert "Ines" not in text
++    # Only the admin log has it.
++    log = await client.get("/api/admin/log", headers=admin)
++    assert log.status_code == 200, log.text
++    assert log.json()["entries"][0]["reason"] == secret
++    assert log.json()["entries"][0]["lot_number"] == editor.lot_number
++
++
++@pytest.mark.parametrize("reason", ["", "   ", "x" * 501, None])
++async def test_no_reason_or_one_too_long_is_refused_and_nothing_changes(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str], reason: object
++) -> None:
++    editor = await listed(client, db)
++    await db.rollback()
++    before = await every_row(db)
++
++    response, jobs = await removal(client, admin, editor.listing_id, reason)
++
++    assert response.status_code == 422, response.text
++    assert response.json()["fields"] == {"reason": NO_REASON}
++    assert jobs == []
++    assert await every_row(db) == before
++
++
++async def test_500_characters_is_enough(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
++) -> None:
++    editor = await listed(client, db)
++    await remove(client, admin, sessions, editor.listing_id, "x" * 500)
++    (line,) = await admin_lines(db)
++    assert line.reason == "x" * 500
++
++
++async def test_a_lot_that_closed_while_the_dialog_was_open_is_refused_and_stands(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
++) -> None:
++    editor = await listed(client, db)
++    auction_id = await six_bids(client, db, editor)
++    await db.execute(
++        update(Auction)
++        .where(Auction.id == auction_id)
++        .values(ends_at=Auction.ends_at - timedelta(days=4))
++    )
++    await db.commit()
++    async with sessions.begin() as worker:
++        await closing.close(worker, auction_id)
++    await db.rollback()
++    before = await every_row(db)
++
++    response, jobs = await removal(client, admin, editor.listing_id)
++
++    assert response.status_code == 409, response.text
++    assert response.json() == ENDED
++    assert jobs == []
++    assert await every_row(db) == before
++    assert await status_of(db, editor) == "sold"
++
++
++async def test_a_lot_past_its_end_but_not_yet_closed_is_refused_too(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    editor = await listed(client, db)
++    auction_id = await six_bids(client, db, editor)
++    await db.execute(
++        update(Auction)
++        .where(Auction.id == auction_id)
++        .values(ends_at=Auction.ends_at - timedelta(days=4))
++    )
++    await db.commit()
++    before = await every_row(db)
++
++    response, _ = await removal(client, admin, editor.listing_id)
++
++    assert response.status_code == 409, response.text
++    assert response.json() == ENDED
++    assert await every_row(db) == before
++
++
++@pytest.mark.parametrize("first", ["bid", "remove"])
++async def test_a_bid_at_the_same_moment_is_logged_before_the_cancellation_or_refused(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str], first: str
++) -> None:
++    editor = await listed(client, db)
++    auction_id = (await auction_of(db, editor)).id
++    priya = await bidder_for(client, db, await add_user(db, "Priya Raman"))
++    # Both wait for the test's lock, in the order they arrive.
++    await db.execute(
++        select(Auction.id).where(Auction.id == auction_id).with_for_update()
++    )
++    starts = {
++        "bid": lambda: priya.bid(auction_id, 250_000),
++        "remove": lambda: removal(client, admin, editor.listing_id),
++    }
++    order = [first, *(name for name in starts if name != first)]
++    running: dict[str, asyncio.Task[Any]] = {}
++    for name in order:
++        running[name] = asyncio.create_task(starts[name]())
++        await asyncio.sleep(0.5)
++    assert not any(task.done() for task in running.values())
++    await db.commit()
++    bid: Response = await running["bid"]
++    removed, _ = await running["remove"]
++
++    assert removed.status_code == 200, removed.text
++    kinds = [entry.kind for entry in await log_of(db, auction_id)]
++    assert kinds[-1] == "cancelled"
++    if first == "bid":
++        assert bid.status_code == 201, bid.text
++        assert kinds == ["opened", "bid", "cancelled"]
++    else:
++        assert bid.status_code == 409, bid.text
++        assert bid.json()["code"] == "auction_cancelled"
++        assert kinds == ["opened", "cancelled"]
++
++
++async def test_removing_twice_cancels_once_and_sends_one_set_of_emails(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    admin: dict[str, str],
++    postmark: Postmark,
++) -> None:
++    editor = await listed(client, db)
++    auction_id = await six_bids(client, db, editor)
++
++    # Two at once, as from two tabs, then a third later. One queue stands in for both, because
++    # swapping it twice at once would leave the stand-in in place for later tests.
++    def post(reason: str) -> Any:
++        return client.post(
++            f"{PATH}/{editor.listing_id}/remove", json={"reason": reason}, headers=admin
++        )
++
++    queue = InMemoryConnector()
++    with tasks.app.replace_connector(queue):
++        first, second = await asyncio.gather(post(REASON), post("A second reason."))
++    both = [Job(job["task_name"], job["args"]) for job in queue.jobs.values()]
++    third, third_jobs = await removal(client, admin, editor.listing_id, "A third.")
++    await run_tasks(sessions, *both, *third_jobs, sweep=True)
++
++    for response in (first, second, third):
++        assert response.status_code == 200, response.text
++        assert response.json()["status"] == "cancelled"
++    kinds = [entry.kind for entry in await log_of(db, auction_id)]
++    assert kinds.count("cancelled") == 1
++    assert len(await admin_lines(db)) == 1
++    assert len(removal_emails(postmark)) == 4
++
++
++async def test_an_ordinary_account_or_a_visitor_is_refused(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    editor = await listed(client, db)
++    ordinary = await browser(db, await add_user(db, "Priya Raman"))
++    await db.rollback()
++    before = await every_row(db)
++
++    removed, jobs = await removal(client, ordinary, editor.listing_id)
++    found = await client.get(PATH, params={"search": TITLE}, headers=ordinary)
++    signed_out = await client.post(
++        f"{PATH}/{editor.listing_id}/remove", json={"reason": REASON}
++    )
++
++    for response in (removed, found):
++        assert response.status_code == 403, response.text
++        assert response.json()["code"] == "not_admin"
++    assert signed_out.status_code in (401, 403), signed_out.text
++    assert jobs == []
++    assert await every_row(db) == before
++
++
++async def test_a_draft_or_an_unknown_listing_is_not_found(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    editor = await listed(client, db)
++    seller = editor.seller
++    await seller.start()
++    await db.rollback()
++    before = await every_row(db)
++
++    for listing_id in (seller.draft, editor.listing_id + 1000):
++        response, _ = await removal(client, admin, listing_id)
++        assert response.status_code == 404, response.text
++        assert response.json()["code"] == "listing_not_found"
++    assert await every_row(db) == before
++
++
++# Finding
++
++
++async def find(
++    client: AsyncClient, headers: dict[str, str], search: str
++) -> dict[str, Any]:
++    response = await client.get(PATH, params={"search": search}, headers=headers)
++    assert response.status_code == 200, response.text
++    answer: dict[str, Any] = response.json()
++    return answer
++
++
++async def test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    leica = await listed(client, db)
++    other = await listed(client, db, name="Marcus Bell")
++    await db.execute(
++        update(Listing).where(Listing.id == other.listing_id).values(title="Braun T3")
++    )
++    await db.commit()
++    # A draft is no listing yet.
++    await other.seller.start()
++
++    by_number = await find(client, admin, str(leica.lot_number))
++    assert [row["id"] for row in by_number["listings"]] == [leica.listing_id]
++    (row,) = by_number["listings"]
++    assert row == {
++        "id": leica.listing_id,
++        "lot_number": leica.lot_number,
++        "title": TITLE,
++        "status": "live",
++        "price_cents": 242_500,
++        "bid_count": 0,
++        "seller_name": "Theo Lind",
++        "photo": photo_of(1),
++    }
++    for part in ("m6", "LEICA M", "Classic"):
++        found = await find(client, admin, part)
++        assert [row["id"] for row in found["listings"]] == [leica.listing_id], part
++    assert [
++        row["title"] for row in (await find(client, admin, "braun"))["listings"]
++    ] == ["Braun T3"]
++    for nothing in ("Rolex", "%", "_", "99999999999"):
++        found = await find(client, admin, nothing)
++        assert found["listings"] == [], nothing
++        assert (found["page"], found["pages"]) == (1, 1)
++    # No search lists them all, newest first.
++    every = await find(client, admin, "")
++    assert [row["id"] for row in every["listings"]] == [
++        other.listing_id,
++        leica.listing_id,
++    ]
++
++
++def photo_of(position: int) -> dict[str, str]:
++    """The copies `add_photo` gives a listing's photo at this position."""
++    base = os.environ["R2_PUBLIC_BASE_URL"]
++    return {
++        f"{size}_url": f"{base}/photos/{position}/{width}.webp"
++        for size, width in (("small", 400), ("medium", 800), ("large", 1600))
++    }
++
++
++async def without_photo(db: AsyncSession, editor: Editor) -> None:
++    """Its photo was refused after it was published, so it has none to show (BUG-93)."""
++    await db.execute(
++        update(ListingPhoto)
++        .where(ListingPhoto.listing_id == editor.listing_id)
++        .values(small_key=None, medium_key=None, large_key=None)
++    )
++    await db.commit()
++
++
++async def test_each_row_has_the_lots_first_photo_or_none_read_in_one_query(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    with_one = await listed(client, db)
++    with_two = await listed(client, db, name="Marcus Bell", photo_count=2)
++    bare = await listed(client, db, name="Ana Weiss")
++    await without_photo(db, bare)
++
++    photo_queries: list[str] = []
++
++    def count(*args: Any) -> None:
++        statement: str = args[2]
++        if "listing_photos" in statement:
++            photo_queries.append(statement)
++
++    event.listen(Engine, "before_cursor_execute", count)
++    try:
++        found = await find(client, admin, "")
++    finally:
++        event.remove(Engine, "before_cursor_execute", count)
++    photos = {row["id"]: row["photo"] for row in found["listings"]}
++    assert photos == {
++        with_one.listing_id: photo_of(1),
++        with_two.listing_id: photo_of(1),
++        bare.listing_id: None,
++    }
++    # The photos come with the list, not one query per row.
++    assert len(photo_queries) == 1, photo_queries
++
++
++async def test_the_row_after_a_removal_keeps_its_photo_or_none(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
++) -> None:
++    pictured = await listed(client, db)
++    bare = await listed(client, db, name="Marcus Bell")
++    await without_photo(db, bare)
++    assert (await remove(client, admin, sessions, pictured.listing_id))[
++        "photo"
++    ] == photo_of(1)
++    assert (await remove(client, admin, sessions, bare.listing_id))["photo"] is None
++    rows = (await find(client, admin, TITLE))["listings"]
++    assert {row["id"]: row["photo"] for row in rows} == {
++        pictured.listing_id: photo_of(1),
++        bare.listing_id: None,
++    }
++
++
++async def test_a_removed_listing_is_found_as_cancelled(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
++) -> None:
++    editor = await listed(client, db)
++    await remove(client, admin, sessions, editor.listing_id)
++    (row,) = (await find(client, admin, TITLE))["listings"]
++    assert row["status"] == "cancelled"
++
++
++# The lot
++
++
++async def test_the_lot_says_an_admin_removed_it_and_no_one_won(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
++) -> None:
++    removed = await listed(client, db)
++    await six_bids(client, db, removed)
++    by_seller = await listed(client, db, name="Marcus Bell")
++    cancelled = await by_seller.seller.client.post(
++        f"{by_seller.path}/cancel", headers=by_seller.seller.headers
++    )
++    assert cancelled.status_code == 204, cancelled.text
++
++    await remove(client, admin, sessions, removed.listing_id)
++
++    lot = (await client.get(f"/api/lots/{removed.lot_number}")).json()
++    assert lot["status"] == "cancelled"
++    assert lot["removed_by_admin"] is True
++    assert lot["winner_bidder_number"] is None
++    own = (await client.get(f"/api/lots/{by_seller.lot_number}")).json()
++    assert own["removed_by_admin"] is False
++
++
++async def test_a_reason_with_accents_and_quotes_is_kept_and_the_log_still_verifies(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
++) -> None:
++    editor = await listed(client, db)
++    auction_id = await six_bids(client, db, editor)
++    reason = 'Pièce « fausse » — l\'étiquette dit "1958", pas 1962.'
++
++    await remove(client, admin, sessions, editor.listing_id, reason)
++
++    (line,) = await admin_lines(db)
++    assert line.reason == reason
++    shown = (await client.get("/api/admin/log", headers=admin)).json()
++    assert shown["entries"][0]["reason"] == reason
++    saved = await client.get(f"/api/auctions/{auction_id}/log/file")
++    assert saved.status_code == 200, saved.text
++    entries = saved.json()["entries"]
++    assert entries[-1]["kind"] == "cancelled"
++    previous = FIRST_PREVIOUS
++    for seq, entry in enumerate(entries, start=1):
++        assert (entry["seq"], entry["previous"]) == (seq, previous)
++        found = fingerprint(
++            seq=seq, kind=entry["kind"], data=entry["data"], previous=previous
++        )
++        assert entry["hash"] == found
++        previous = found
++
++
++# BUG-104
++
++
++async def test_a_lot_two_deleted_accounts_bid_on_still_opens_for_a_visitor(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    editor = await listed(client, db)
++    auction_id = await six_bids(client, db, editor)
++    # Deleting an account empties its links to its bidder numbers (STR-51).
++    deleted = list(
++        await db.scalars(
++            select(User.id).where(
++                User.email.in_([address("Ana Weiss"), address("Sam Okafor")])
++            )
++        )
++    )
++    await db.execute(
++        update(AuctionBidder)
++        .where(
++            AuctionBidder.auction_id == auction_id, AuctionBidder.user_id.in_(deleted)
++        )
++        .values(user_id=None)
++    )
++    await db.commit()
++
++    lot = await client.get(f"/api/lots/{editor.lot_number}")
++
++    assert lot.status_code == 200, lot.text
++    assert lot.json()["viewer"] is None
++    assert lot.json()["bid_count"] == 6
+diff --git a/api/tests/auctions/test_cancelling.py b/api/tests/auctions/test_cancelling.py
+index bf8ad35..3c59025 100644
+--- a/api/tests/auctions/test_cancelling.py
++++ b/api/tests/auctions/test_cancelling.py
+@@ -264,10 +264,11 @@ async def test_a_closed_listing_cannot_be_cancelled(
+     assert await every_row(db) == before
+ 
+ 
+-async def test_an_admin_removal_cancels_with_its_reason_after_bids(
++async def test_an_admin_removal_cancels_after_bids_and_keeps_its_reason_out_of_the_log(
+     client: AsyncClient, db: AsyncSession, sessions: Sessions
+ ) -> None:
+-    """STR-48 calls `cancelling.cancel` with a reason. The first bid does not stop it."""
++    """STR-48 calls `cancelling.cancel` with a reason. The first bid does not stop it, and the
++    public log entry holds no reason (REQ-11 AC4, D-22)."""
+     editor = await listed(client, db)
+     assert (await bid_on(client, db, editor)).status_code == 201
+     auction_id = (await auction_of(db, editor)).id
+@@ -279,4 +280,4 @@ async def test_an_admin_removal_cancels_with_its_reason_after_bids(
+     last = (await log_of(db, auction_id))[-1]
+     assert last.kind == "cancelled"
+     assert last.data["by"] == "admin"
+-    assert last.data["reason"] == "The maker isn't confirmed."
++    assert "reason" not in last.data
+diff --git a/web/app/admin/listings/page.tsx b/web/app/admin/listings/page.tsx
+index f83a3d0..2034025 100644
+--- a/web/app/admin/listings/page.tsx
++++ b/web/app/admin/listings/page.tsx
+@@ -1,6 +1,31 @@
++import type { Metadata } from 'next'
++import { headers } from 'next/headers'
+ import { notFound } from 'next/navigation'
++import { AdminListings } from '@/components/admin-listings/admin-listings'
++import { getAdminListings } from '@/lib/api/admin-listings'
++import { getSession } from '@/lib/api/session'
++import { env } from '@/lib/env'
+ 
+-/** Not there until STR-48 builds it. */
+-export default function AdminListingsPage() {
+-  notFound()
++export const metadata: Metadata = { title: 'Listings · Lotline' }
++
++interface Props {
++  searchParams: Promise<{ search?: string | string[]; page?: string | string[] }>
++}
++
++export default async function AdminListingsPage({ searchParams }: Props) {
++  const cookie = (await headers()).get('cookie') ?? ''
++  const session = await getSession(env().API_INTERNAL_URL, cookie)
++  // The layout does not run again when a link leads here from another admin page.
++  if (!session?.is_admin) notFound()
++  const params = await searchParams
++  const search = typeof params.search === 'string' ? params.search.slice(0, 200) : ''
++  // The API reads anything that is not a page number as the first page.
++  const page = Number(params.page ?? 1)
++  const found = await getAdminListings(env().API_INTERNAL_URL, cookie, search, page)
++  return (
++    <main>
++      {/* Made again for each search, so the box and any message start afresh. */}
++      <AdminListings key={search} found={found} search={search} csrfToken={session.csrf_token} />
++    </main>
++  )
+ }
+diff --git a/web/components/admin-listings/admin-listings.module.css b/web/components/admin-listings/admin-listings.module.css
+new file mode 100644
+index 0000000..91c768b
+--- /dev/null
++++ b/web/components/admin-listings/admin-listings.module.css
+@@ -0,0 +1,92 @@
++.middle {
++  max-width: 760px;
++  margin-inline: auto;
++}
++
++.search {
++  margin-top: 16px;
++  margin-bottom: 8px;
++}
++
++.label {
++  display: block;
++  width: fit-content;
++  margin-bottom: 8px;
++  font-weight: 600;
++}
++
++.input {
++  display: block;
++  width: 100%;
++  min-height: 44px;
++  padding: 8px 12px;
++  border: 1px solid var(--edge);
++  border-radius: var(--radius-small);
++  background-color: var(--bg);
++}
++
++.input:hover {
++  border-color: var(--text);
++}
++
++.none {
++  padding: 24px 0;
++  color: var(--muted);
++}
++
++.row {
++  display: grid;
++  grid-template-columns: 96px minmax(0, 1fr) auto;
++  gap: 16px;
++  align-items: center;
++  padding: 16px 0;
++  border-bottom: 1px solid var(--line);
++}
++
++.photo {
++  display: block;
++  width: 100%;
++  aspect-ratio: 4 / 3;
++  border-radius: var(--radius-small);
++  background: var(--soft);
++  object-fit: cover;
++}
++
++.what h2 {
++  font-size: var(--size-lead);
++  font-weight: 600;
++  line-height: 1.3;
++  letter-spacing: normal;
++  /* A title can be one long word. */
++  overflow-wrap: anywhere;
++}
++
++/* Tall enough to press, while the words take only their own room. */
++.what a {
++  display: block;
++  padding-block: 11px;
++  margin-block: -11px;
++}
++
++.what p {
++  margin-top: 4px;
++  color: var(--muted);
++}
++
++.end {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px;
++}
++
++@media (max-width: 740px) {
++  .row {
++    grid-template-columns: 72px minmax(0, 1fr);
++  }
++
++  .end {
++    grid-column: 1 / -1;
++    justify-self: start;
++  }
++}
+diff --git a/web/components/admin-listings/admin-listings.tsx b/web/components/admin-listings/admin-listings.tsx
+new file mode 100644
+index 0000000..8218e27
+--- /dev/null
++++ b/web/components/admin-listings/admin-listings.tsx
+@@ -0,0 +1,128 @@
++'use client'
++
++import { useRouter } from 'next/navigation'
++import { useId, useState } from 'react'
++import { Button } from '@/components/button/button'
++import { Message } from '@/components/message/message'
++import { Pager } from '@/components/pager/pager'
++import { ReasonDialog } from '@/components/reason-dialog/reason-dialog'
++import { StatusTag } from '@/components/tag/status-tag'
++import { removeListing } from '@/lib/api/admin-listings'
++import type { AdminListingOut, AdminListingsOut } from '@/lib/api/generated/types.gen'
++import { formatPrice } from '@/lib/format'
++import styles from './admin-listings.module.css'
++
++interface Props {
++  found: AdminListingsOut
++  /** What was searched for, as typed. */
++  search: string
++  /** The session's, for removing. */
++  csrfToken: string
++}
++
++/** Finds listings by title or lot number, and removes one with a reason (JRN-7). */
++export function AdminListings({ found, search, csrfToken }: Props) {
++  const router = useRouter()
++  const searchId = useId()
++  const [asking, setAsking] = useState<AdminListingOut>()
++  const [removed, setRemoved] = useState<number>()
++  const href = (page: number) =>
++    `/admin/listings?${new URLSearchParams({ search, page: String(page) })}`
++
++  return (
++    <div className={styles.middle}>
++      <h1>Listings</h1>
++      {/* A plain search form: its address keeps the search, for Back and a reload. */}
++      <form className={styles.search} action="/admin/listings" role="search">
++        <label htmlFor={searchId} className={styles.label}>
++          Title or lot number
++        </label>
++        <input
++          id={searchId}
++          className={styles.input}
++          type="search"
++          name="search"
++          defaultValue={search}
++          autoComplete="off"
++        />
++      </form>
++      {removed !== undefined && (
++        <Message kind="good">Lot {removed} is cancelled and recorded in its public log.</Message>
++      )}
++      {found.listings.length === 0 ? (
++        <p className={styles.none}>
++          {search.trim() ? `No listings match “${search.trim()}”.` : 'No listings yet.'}
++        </p>
++      ) : (
++        <ul>
++          {found.listings.map((listing) => (
++            <li key={listing.id} className={styles.row}>
++              {listing.photo ? (
++                <img
++                  className={styles.photo}
++                  src={listing.photo.small_url}
++                  alt={`Photo of ${listing.title}`}
++                />
++              ) : (
++                // Its place is kept, so the row lines up with the others.
++                <span className={styles.photo} />
++              )}
++              <div className={styles.what}>
++                <h2>
++                  {/* A whole page load: the lot's own address shows it over the catalog. */}
++                  <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
++                </h2>
++                <p>{describe(listing)}</p>
++              </div>
++              <div className={styles.end}>
++                <StatusTag status={listing.status} />
++                {(listing.status === 'live' || listing.status === 'scheduled') && (
++                  <Button kind="danger" onClick={() => setAsking(listing)}>
++                    Remove
++                  </Button>
++                )}
++              </div>
++            </li>
++          ))}
++        </ul>
++      )}
++      <Pager page={found.page} pages={found.pages} href={href} />
++      {asking && (
++        <ReasonDialog
++          title="Remove this listing?"
++          hint="Only admins see the reason, in the admin log, and it can’t be changed. The public log says “Removed by an admin”."
++          confirm="Remove listing"
++          keep="Keep listing"
++          send={(reason) => removeListing(asking.id, reason, csrfToken)}
++          onDone={(listing) => {
++            setAsking(undefined)
++            setRemoved(listing.lot_number)
++            // The row shows it as Cancelled, read again from the API.
++            router.refresh()
++          }}
++          onClose={() => setAsking(undefined)}
++        >
++          <p>
++            {asking.title} has {bids(asking.bid_count)}. The auction will be cancelled, and{' '}
++            {asking.bid_count > 0
++              ? 'the seller and bidders will get an email.'
++              : 'the seller will get an email.'}
++          </p>
++        </ReasonDialog>
++      )}
++    </div>
++  )
++}
++
++function bids(count: number) {
++  if (count === 0) return 'no bids'
++  return `${count} ${count === 1 ? 'bid' : 'bids'}`
++}
++
++/** A cancelled lot has no price to speak of, as the mockup's a-removed shows. */
++function describe(listing: AdminListingOut) {
++  const parts = [`Lot ${listing.lot_number}`]
++  if (listing.status !== 'cancelled') parts.push(formatPrice(listing.price_cents))
++  parts.push(bids(listing.bid_count), listing.seller_name)
++  return parts.join(' · ')
++}
+diff --git a/web/components/bid-log/log-entry.tsx b/web/components/bid-log/log-entry.tsx
+index f150d23..107fd1c 100644
+--- a/web/components/bid-log/log-entry.tsx
++++ b/web/components/bid-log/log-entry.tsx
+@@ -94,7 +94,7 @@ function what({ kind, data }: LogEntryOut) {
+     case 'cancelled':
+       return (
+         <>
+-          <b>Cancelled</b> · {data.by === 'seller' ? 'Seller' : 'Admin'}
++          <b>Cancelled</b> · {data.by === 'seller' ? 'Seller' : 'Removed by an admin'}
+         </>
+       )
+     // STR-27 gives this its own details.
+diff --git a/web/components/bid-panel/bid-panel.tsx b/web/components/bid-panel/bid-panel.tsx
+index 1c6ea3c..f85ab29 100644
+--- a/web/components/bid-panel/bid-panel.tsx
++++ b/web/components/bid-panel/bid-panel.tsx
+@@ -72,6 +72,13 @@ function Bidding({
+   // A sold lot's result sits with its price.
+   if (lot.status === 'sold') return <SoldResult lot={lot} />
+   if (lot.status === 'unsold') return <UnsoldResult lot={lot} />
++  if (lot.status === 'cancelled' && lot.removed_by_admin) {
++    return (
++      <Message icon="lock">
++        This auction was removed by an admin. No one won, and no payment is due.
++      </Message>
++    )
++  }
+   if (lot.status === 'cancelled') return <Message icon="lock">This auction was cancelled.</Message>
+   if (lot.status !== 'live') return null
+   if (!session || !lot.viewer) {
+diff --git a/web/components/reason-dialog/reason-dialog.module.css b/web/components/reason-dialog/reason-dialog.module.css
+new file mode 100644
+index 0000000..6666c6c
+--- /dev/null
++++ b/web/components/reason-dialog/reason-dialog.module.css
+@@ -0,0 +1,10 @@
++.what {
++  margin-top: 12px;
++}
++
++.actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin-top: 20px;
++}
+diff --git a/web/components/reason-dialog/reason-dialog.tsx b/web/components/reason-dialog/reason-dialog.tsx
+new file mode 100644
+index 0000000..7289e4a
+--- /dev/null
++++ b/web/components/reason-dialog/reason-dialog.tsx
+@@ -0,0 +1,78 @@
++'use client'
++
++import { type FormEvent, type ReactNode, useState } from 'react'
++import { Button } from '@/components/button/button'
++import { Dialog } from '@/components/dialog/dialog'
++import { TextArea } from '@/components/field/field'
++import { Message } from '@/components/message/message'
++import type { Answer } from '@/lib/api/client'
++import styles from './reason-dialog.module.css'
++
++interface Props<Data> {
++  title: string
++  /** What will happen. */
++  children: ReactNode
++  /** Where the reason goes, said before the shared words about names and emails. */
++  hint: string
++  /** The button that does it. */
++  confirm: string
++  /** The button that keeps things as they are. */
++  keep: string
++  /** Sends the reason. The dialog stays open, keeping what was typed, until it is done. */
++  send: (reason: string) => Promise<Answer<Data>>
++  onDone: (data: Data) => void
++  onClose: () => void
++}
++
++/**
++ * Asks for an admin's reason, which is kept for good, so it says to leave out names and emails
++ * (REQ-11 AC1, AC3). The API's message shows beside the field.
++ */
++export function ReasonDialog<Data>({
++  title,
++  children,
++  hint,
++  confirm,
++  keep,
++  send,
++  onDone,
++  onClose,
++}: Props<Data>) {
++  const [reason, setReason] = useState('')
++  const [busy, setBusy] = useState(false)
++  const [answer, setAnswer] = useState<Answer<Data>>()
++  const fieldError = answer?.ok === false ? answer.fields.reason : undefined
++
++  async function submit(event: FormEvent) {
++    event.preventDefault()
++    setBusy(true)
++    setAnswer(undefined)
++    const sent = await send(reason)
++    setBusy(false)
++    if (sent.ok) onDone(sent.data)
++    else setAnswer(sent)
++  }
++
++  return (
++    <Dialog title={title} onClose={onClose}>
++      <div className={styles.what}>{children}</div>
++      <form onSubmit={submit} noValidate>
++        <TextArea
++          label="Reason"
++          rows={3}
++          hint={`${hint} Leave out names and emails.`}
++          error={fieldError}
++          value={reason}
++          onChange={(event) => setReason(event.target.value)}
++        />
++        {answer?.ok === false && !fieldError && <Message kind="bad">{answer.message}</Message>}
++        <div className={styles.actions}>
++          <Button type="submit" kind="danger" busy={busy}>
++            {confirm}
++          </Button>
++          <Button onClick={onClose}>{keep}</Button>
++        </div>
++      </form>
++    </Dialog>
++  )
++}
+diff --git a/web/e2e/admin-listings.spec.ts b/web/e2e/admin-listings.spec.ts
+new file mode 100644
+index 0000000..6fa581a
+--- /dev/null
++++ b/web/e2e/admin-listings.spec.ts
+@@ -0,0 +1,203 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-48: an admin finds a listing and removes it (docs/mockup.html#a-listings, #a-remove,
++// #a-removed, #b-cancelled).
++
++const root = new URL('../../', import.meta.url).pathname
++const shots = '../.pod/screenshots/STR-48'
++const RADIO = 'Braun T3 pocket radio'
++const NO_REASON = 'Give a reason of up to 500 characters.'
++const REASON = 'Pièce « fausse » — the label says "1958".'
++
++/** Runs a statement on the tests' own database. */
++function runSql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
++}
++
++const main = (page: Page) => page.getByRole('main')
++const rows = (page: Page) => main(page).getByRole('listitem')
++const radioRow = (page: Page) => rows(page).filter({ hasText: RADIO })
++const dialog = (page: Page) => page.getByRole('dialog', { name: 'Remove this listing?' })
++const reason = (page: Page) => dialog(page).getByLabel('Reason')
++
++/** Screens are checked at each width, in light and dark. */
++async function checkScreens(page: Page, name?: string) {
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    for (const width of [1280, 768, 390]) {
++      await page.setViewportSize({ width, height: 800 })
++      await checkScreen(page)
++      if (name && colorScheme === 'light' && width !== 768) {
++        await page.screenshot({
++          path: `${shots}/${name}-${width === 1280 ? 'desktop' : 'phone'}.png`,
++        })
++      }
++    }
++  }
++  await page.emulateMedia({ colorScheme: 'light' })
++  await page.setViewportSize({ width: 1280, height: 800 })
++}
++
++async function search(page: Page, text: string) {
++  await page.getByLabel('Title or lot number').fill(text)
++  await page.getByLabel('Title or lot number').press('Enter')
++  await page.waitForLoadState('networkidle')
++}
++
++async function askToRemove(page: Page) {
++  await page.goto('/admin/listings')
++  await page.waitForLoadState('networkidle')
++  await search(page, 'braun')
++  await radioRow(page).getByRole('button', { name: 'Remove' }).click()
++  await expect(dialog(page)).toBeVisible()
++}
++
++test.beforeEach(async ({ context, baseURL }) => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  execFileSync('bin/sample-admin', { cwd: root })
++  await signIn(context, baseURL!, 'admin@example.com')
++})
++
++test('an admin finds a lot by part of its title or its number, or is told none match', async ({
++  page,
++}) => {
++  await page.goto('/admin/invites')
++  const link = page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Listings' })
++  await link.click()
++  await expect(page).toHaveURL('/admin/listings')
++  await expect(page).toHaveTitle('Listings · Lotline')
++  await expect(page.getByRole('heading', { name: 'Listings', level: 1 })).toBeVisible()
++  await expect(link).toHaveAttribute('aria-current', 'page')
++
++  await search(page, 'braun')
++  await expect(rows(page)).toHaveCount(1)
++  await expect(radioRow(page)).toContainText('Lot 1309 · $290 · 12 bids')
++  await expect(radioRow(page)).toContainText('Live')
++  await checkScreens(page, 'after-listings')
++
++  await search(page, '1309')
++  await expect(rows(page)).toHaveCount(1)
++  await expect(radioRow(page)).toBeVisible()
++
++  await search(page, 'nothing like this')
++  await expect(rows(page)).toHaveCount(0)
++  await expect(main(page)).toContainText('No listings match “nothing like this”.')
++})
++
++test('a reason is needed, and what was typed stays', async ({ page }) => {
++  await askToRemove(page)
++  await expect(dialog(page)).toContainText(
++    `${RADIO} has 12 bids. The auction will be cancelled, and the seller and bidders will get an email.`,
++  )
++  await expect(dialog(page)).toContainText('Leave out names and emails.')
++  await dialog(page).getByRole('button', { name: 'Remove listing' }).click()
++  await expect(dialog(page).getByText(NO_REASON)).toBeVisible()
++  await expect(reason(page)).toHaveAttribute('aria-invalid', 'true')
++  await checkScreens(page, 'after-reason-missing')
++
++  const long = 'x'.repeat(501)
++  await reason(page).fill(long)
++  await dialog(page).getByRole('button', { name: 'Remove listing' }).click()
++  await expect(dialog(page).getByText(NO_REASON)).toBeVisible()
++  await expect(reason(page)).toHaveValue(long)
++
++  await dialog(page).getByRole('button', { name: 'Keep listing' }).click()
++  await expect(dialog(page)).toBeHidden()
++  await expect(radioRow(page)).toContainText('Live')
++})
++
++test('a removal cancels the lot, which says an admin removed it', async ({ page }) => {
++  await askToRemove(page)
++  await reason(page).fill(REASON)
++  await dialog(page).getByRole('button', { name: 'Remove listing' }).click()
++  await expect(dialog(page)).toBeHidden()
++  await expect(page.getByRole('status')).toHaveText(
++    'Lot 1309 is cancelled and recorded in its public log.',
++  )
++  await expect(radioRow(page)).toContainText('Cancelled')
++  await expect(radioRow(page).getByRole('button', { name: 'Remove' })).toHaveCount(0)
++  await checkScreens(page, 'after-removed')
++
++  await page.goto('/lots/1309')
++  await expect(page.getByRole('heading', { name: RADIO })).toBeVisible()
++  await expect(
++    page.getByText('This auction was removed by an admin. No one won, and no payment is due.'),
++  ).toBeVisible()
++  await expect(page.getByText(/Cancelled · Removed by an admin/)).toBeVisible()
++  await expect(page.getByText(REASON)).toHaveCount(0)
++  await expect(page.getByRole('button', { name: /bid/i })).toHaveCount(0)
++  await checkScreens(page, 'after-lot')
++
++  // Only the admin log has the reason, as typed.
++  await page.goto('/admin/log')
++  await expect(rows(page).first()).toContainText('Removed lot 1309')
++  await expect(rows(page).first()).toContainText(REASON)
++})
++
++test('a lot that ended while the dialog was open is refused, and stays as it was', async ({
++  page,
++}) => {
++  await askToRemove(page)
++  runSql(
++    `UPDATE auctions SET ends_at = now() - interval '1 second' FROM listings
++       WHERE listings.id = listing_id AND lot_number = 1309`,
++  )
++  await reason(page).fill(REASON)
++  await dialog(page).getByRole('button', { name: 'Remove listing' }).click()
++  await expect(dialog(page).getByText('This auction has ended.')).toBeVisible()
++  await expect(reason(page)).toHaveValue(REASON)
++})
++
++/** Whether the photo has loaded, rather than an empty box. */
++const loaded = (photo: Locator) =>
++  expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
++
++test('each row starts with the lot’s photo, and a lot with none still lines up', async ({
++  page,
++}) => {
++  // The Braun's photo was refused after it was published, so it has none to show (BUG-93).
++  runSql(
++    `UPDATE listing_photos SET small_key = NULL, medium_key = NULL, large_key = NULL
++       FROM listings WHERE listings.id = listing_id AND lot_number = 1309`,
++  )
++  await page.goto('/admin/listings')
++  await page.waitForLoadState('networkidle')
++  await expect(radioRow(page).getByRole('img')).toHaveCount(0)
++  const pictured = rows(page).filter({ hasNotText: RADIO })
++  expect(await pictured.count()).toBeGreaterThan(1)
++  for (const row of await pictured.all()) {
++    const photo = row.getByRole('img')
++    const title = await row.getByRole('heading').textContent()
++    await expect(photo).toHaveAccessibleName(`Photo of ${title}`)
++    await photo.scrollIntoViewIfNeeded()
++    await loaded(photo)
++  }
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    const bare = (await radioRow(page).getByRole('heading').boundingBox())!
++    const other = (await pictured.first().getByRole('heading').boundingBox())!
++    // The title starts where the others do, beside an empty photo's place.
++    expect(Math.abs(bare.x - other.x)).toBeLessThan(1)
++  }
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await checkScreens(page, 'after-listings-photos')
++
++  // The row keeps its photo once the lot is removed.
++  await search(page, 'leica')
++  const leica = rows(page).first()
++  await leica.getByRole('button', { name: 'Remove' }).click()
++  await reason(page).fill(REASON)
++  await dialog(page).getByRole('button', { name: 'Remove listing' }).click()
++  await expect(dialog(page)).toBeHidden()
++  await expect(leica).toContainText('Cancelled')
++  await loaded(leica.getByRole('img'))
++  await checkScreens(page, 'after-removed-photo')
++})
+diff --git a/web/lib/api/admin-listings.ts b/web/lib/api/admin-listings.ts
+new file mode 100644
+index 0000000..c85148e
+--- /dev/null
++++ b/web/lib/api/admin-listings.ts
+@@ -0,0 +1,41 @@
++import { type Answer, call } from './client.ts'
++import { createClient } from './generated/client/index.ts'
++import { findListings, removeListing as callRemoveListing } from './generated/sdk.gen.ts'
++import type { AdminListingOut, AdminListingsOut } from './generated/types.gen.ts'
++
++/** Listings whose title holds `search`, or whose lot number it is. For server components, which
++ * pass on the admin's cookies. */
++export async function getAdminListings(
++  apiUrl: string,
++  cookie: string,
++  search: string,
++  page: number,
++): Promise<AdminListingsOut> {
++  const { data, response, error } = await findListings({
++    client: createClient({ baseUrl: apiUrl }),
++    headers: { cookie },
++    query: { search, page },
++    cache: 'no-store',
++    signal: AbortSignal.timeout(10_000),
++  })
++  if (data) return data
++  throw new Error(`The API did not give the listings: ${response?.status ?? 'no answer'}`, {
++    cause: error,
++  })
++}
++
++/** Removes a listing for good, from the browser. The reason goes only into the admin log. */
++export function removeListing(
++  id: number,
++  reason: string,
++  csrfToken: string,
++): Promise<Answer<AdminListingOut>> {
++  return call((options) =>
++    callRemoveListing({
++      ...options,
++      headers: { 'X-CSRF-Token': csrfToken },
++      path: { listing_id: id },
++      body: { reason },
++    }),
++  )
++}
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index ebfdb9c..9ff17f1 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -92,6 +92,7 @@ export type AdminListingOut = {
+      * Seller Name
+      */
+     seller_name: string;
++    photo: PhotoCopiesOut | null;
+ };
+ 
+ /**
+diff --git a/web/lib/features/admin.ts b/web/lib/features/admin.ts
+index 9e9111f..f3e21d9 100644
+--- a/web/lib/features/admin.ts
++++ b/web/lib/features/admin.ts
+@@ -3,7 +3,7 @@ import type { Feature } from './feature.ts'
+ /** The way in to the admin pages, then each of them. */
+ export const admin: Feature[] = [
+   { label: 'Admin pages', href: '/admin/invites', place: 'profile', audience: 'admins', ready: true },
+-  { label: 'Listings', href: '/admin/listings', place: 'admin', audience: 'admins', ready: false },
++  { label: 'Listings', href: '/admin/listings', place: 'admin', audience: 'admins', ready: true },
+   { label: 'Accounts', href: '/admin/accounts', place: 'admin', audience: 'admins', ready: false },
+   { label: 'Invites', href: '/admin/invites', place: 'admin', audience: 'admins', ready: true },
+   { label: 'Admin log', href: '/admin/log', place: 'admin', audience: 'admins', ready: true },

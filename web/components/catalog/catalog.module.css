@@ -34,16 +34,24 @@
   width: 60%;
 }
 
-.heading {
+/* On the line of the catalog's controls, taking the room they leave. */
+.title {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 10px;
+  min-width: 200px;
 }
 
-.title {
-  flex: 1;
-  min-width: 200px;
+.title svg {
+  width: var(--size-heading-icon);
+  height: var(--size-heading-icon);
+  color: var(--brand);
+}
+
+/* At 740 pixels and below, Filters and the sort menu go under the heading (REQ-28 AC7). */
+@media (max-width: 740px) {
+  .title {
+    flex-basis: 100%;
+  }
 }

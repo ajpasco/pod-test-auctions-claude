@@ -1,0 +1,105 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.ePRT6QkIs0/policy/AGENTS.md", Rules for all work)
+
+### d87d9cf Match "4242" and "cvc" only as whole tokens in the no-card-data test
+Tests: BUG-235
+Test-change: STR-44 the test fails on correct code when a timestamp, hash or key holds 4242 by chance
+
+Why: test_only_stripes_references_are_kept_with_no_card_details looked for "4242" and "cvc" as plain substrings of every table row and "4242" in the captured log text. A timestamp's microseconds (procrastinate_events, CI on PR #107 and #109) or a log_entries hash (seen locally, 1 of 25 runs) can hold those digits by chance, so the test failed at random with no card data stored. Loosened: "4242" and "cvc" in rows, and "4242" in the log text, now count only when no letter or digit touches them on either side (the CARD_TEXT pattern), per the founder's fix for BUG-235. That is safe because real card data still matches: a stored last4 ("4242" in quotes), a spaced card number and Stripe's cvc_check field all hit, and the new test_card_text_check_catches_card_details_but_not_chance_digits proves it. The full card number and "exp_month" are still checked as plain text in every table, and the full card number in the logs; the log check now also covers a standalone "cvc", which is stricter.
+To pass as written: the app would have to make sure no timestamp, hash, id or random key it or Procrastinate stores or logs ever contains the digits 4242, for example by rewriting fingerprints or microseconds. That is wrong: it breaks REQ-19's fingerprint formula (STR-35's locked tests) and the database clock times of rule 13, and is a special case for the test's input rather than card handling.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/payments/test_payment.py b/api/tests/payments/test_payment.py
+index cb39149..3d399fb 100644
+--- a/api/tests/payments/test_payment.py
++++ b/api/tests/payments/test_payment.py
+@@ -9,6 +9,7 @@ import hashlib
+ import hmac
+ import json
+ import logging
++import re
+ import time
+ from collections.abc import Iterator
+ 
+@@ -30,6 +31,9 @@ from tests.support.servers import port, running, status, wait_until
+ pytestmark = pytest.mark.anyio
+ 
+ GOOD_CARD = "4242424242424242"
++# "4242" or "cvc" with no letter or digit touching either side, so a timestamp's
++# microseconds, a hash or a random key that happens to hold them doesn't count.
++CARD_TEXT = re.compile(r"(?<![A-Za-z0-9])(?:4242|cvc)(?![A-Za-z0-9])")
+ DECLINED_CARD = "4000000000000002"
+ ORIGIN = get_settings().app_origin
+ LOT = 3254
+@@ -497,7 +501,14 @@ async def test_only_stripes_references_are_kept_with_no_card_details(
+             await db.scalars(text(f'SELECT row_to_json(t)::text FROM "{table}" t'))
+         ).all()
+         for row in rows:
+-            for secret in (GOOD_CARD, "4242", "cvc", "exp_month"):
++            for secret in (GOOD_CARD, "exp_month"):
+                 assert secret not in row, table
++            assert not CARD_TEXT.search(row), table
+     assert GOOD_CARD not in caplog.text
+-    assert "4242" not in caplog.text
++    assert not CARD_TEXT.search(caplog.text)
++
++
++def test_card_text_check_catches_card_details_but_not_chance_digits() -> None:
++    for found in ('{"last4": "4242"}', "4242 4242 4242 4242", "cvc_check"):
++        assert CARD_TEXT.search(found), found
++    assert not CARD_TEXT.search("2026-12-24T18:29:58.984242+00:00")
+
+## All commits and the whole change
+
+d87d9cf Match "4242" and "cvc" only as whole tokens in the no-card-data test
+Tests: BUG-235
+Test-change: STR-44 the test fails on correct code when a timestamp, hash or key holds 4242 by chance
+
+Why: test_only_stripes_references_are_kept_with_no_card_details looked for "4242" and "cvc" as plain substrings of every table row and "4242" in the captured log text. A timestamp's microseconds (procrastinate_events, CI on PR #107 and #109) or a log_entries hash (seen locally, 1 of 25 runs) can hold those digits by chance, so the test failed at random with no card data stored. Loosened: "4242" and "cvc" in rows, and "4242" in the log text, now count only when no letter or digit touches them on either side (the CARD_TEXT pattern), per the founder's fix for BUG-235. That is safe because real card data still matches: a stored last4 ("4242" in quotes), a spaced card number and Stripe's cvc_check field all hit, and the new test_card_text_check_catches_card_details_but_not_chance_digits proves it. The full card number and "exp_month" are still checked as plain text in every table, and the full card number in the logs; the log check now also covers a standalone "cvc", which is stricter.
+To pass as written: the app would have to make sure no timestamp, hash, id or random key it or Procrastinate stores or logs ever contains the digits 4242, for example by rewriting fingerprints or microseconds. That is wrong: it breaks REQ-19's fingerprint formula (STR-35's locked tests) and the database clock times of rule 13, and is a special case for the test's input rather than card handling.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+38731b9 Add the BUG-235 fix report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/api/tests/payments/test_payment.py b/api/tests/payments/test_payment.py
+index cb39149..3d399fb 100644
+--- a/api/tests/payments/test_payment.py
++++ b/api/tests/payments/test_payment.py
+@@ -9,6 +9,7 @@ import hashlib
+ import hmac
+ import json
+ import logging
++import re
+ import time
+ from collections.abc import Iterator
+ 
+@@ -30,6 +31,9 @@ from tests.support.servers import port, running, status, wait_until
+ pytestmark = pytest.mark.anyio
+ 
+ GOOD_CARD = "4242424242424242"
++# "4242" or "cvc" with no letter or digit touching either side, so a timestamp's
++# microseconds, a hash or a random key that happens to hold them doesn't count.
++CARD_TEXT = re.compile(r"(?<![A-Za-z0-9])(?:4242|cvc)(?![A-Za-z0-9])")
+ DECLINED_CARD = "4000000000000002"
+ ORIGIN = get_settings().app_origin
+ LOT = 3254
+@@ -497,7 +501,14 @@ async def test_only_stripes_references_are_kept_with_no_card_details(
+             await db.scalars(text(f'SELECT row_to_json(t)::text FROM "{table}" t'))
+         ).all()
+         for row in rows:
+-            for secret in (GOOD_CARD, "4242", "cvc", "exp_month"):
++            for secret in (GOOD_CARD, "exp_month"):
+                 assert secret not in row, table
++            assert not CARD_TEXT.search(row), table
+     assert GOOD_CARD not in caplog.text
+-    assert "4242" not in caplog.text
++    assert not CARD_TEXT.search(caplog.text)
++
++
++def test_card_text_check_catches_card_details_but_not_chance_digits() -> None:
++    for found in ('{"last4": "4242"}', "4242 4242 4242 4242", "cvc_check"):
++        assert CARD_TEXT.search(found), found
++    assert not CARD_TEXT.search("2026-12-24T18:29:58.984242+00:00")

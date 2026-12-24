@@ -25,3 +25,5 @@ Editing or deleting a rating, and removal by an admin (STR-50).
 ## Notes
 Needs STR-43 and STR-46.
 Show stars, not numbered boxes (BUG-5).
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

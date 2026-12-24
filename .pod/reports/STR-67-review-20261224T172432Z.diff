@@ -1,0 +1,1614 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.mKXvK7nLbr/policy/AGENTS.md", Rules for all work)
+
+### b1a7680 Add the STR-67 tests: the heading line, the Filters panel and the card heart
+Tests for each row of STR-67's matrix, and for the bugs it fixes:
+BUG-204 (the price message goes once both prices are cleared), BUG-205
+(a typed price, a chip and a search end as the last choice), BUG-155 (a
+heart asks to sign in after another tab signs out), BUG-99 (the sort
+alone is no filter) and BUG-108 (a 201-character search still loads).
+
+Tests: STR-67
+Test-change: STR-18 Show and the prices move into the Filters panel, closed when the page opens
+Test-change: STR-19 the highest price is in the Filters panel, opened first
+Test-change: STR-68 the price fields are in the Filters panel, opened first
+Test-change: STR-15 add the card heart and BUG-155 tests to browse.spec.ts
+Why: browse.spec.ts only gains two tests at its end, with no line removed or changed. STR-67 (REQ-28 AC3, AC7) moves Show, Lowest price and Highest price into a Filters panel that is closed when the page opens, and Show takes effect with Apply. filters.spec.ts: each test now opens the panel before it reads or types into those fields (openFilters), and picks a status with chooseShow (open, select, Apply) in place of a bare selectOption. The one moved line is "Clear filters has count 0", now checked before the panel opens, because the open panel holds its own Clear filters button; it still checks that a page with no filter has no Clear filters link. search.spec.ts and categories.spec.ts only gain one line that opens the panel. No assertion is removed or loosened: every value, address, heading, order and side-by-side check stays as it was.
+To pass as written: Show and both price fields would have to stay on the page at all times, with Show taking effect on change, which breaks REQ-28 AC7 ("Filters are closed when the page opens") and AC3 (Show in the panel, with Apply), and fails STR-67's own tests that the panel is closed on open and after a reload.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/browse.spec.ts b/web/e2e/browse.spec.ts
+index 922c75b..0f0e6b6 100644
+--- a/web/e2e/browse.spec.ts
++++ b/web/e2e/browse.spec.ts
+@@ -296,3 +296,60 @@ test('a title of 80 characters keeps the shape of its card', async ({ page }) =>
+     }
+   }
+ })
++
++// STR-67: a card's heart is a white circle about 36 pixels across, 13 in from the photo's corner,
++// with a 44-pixel target (REQ-28 AC8).
++test("a card's heart is a 36-pixel circle 13 pixels in, with a 44-pixel target, and does not open the lot", async ({ page }) => {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await page.goto('/')
++    const card = cards(page).first()
++    const heart = card.getByRole('button', { name: /^Watch / })
++    const [photo, target] = [(await card.getByRole('img').boundingBox())!, (await heart.boundingBox())!]
++    expect(target.width, `at ${width}`).toBeGreaterThanOrEqual(44)
++    expect(target.height, `at ${width}`).toBeGreaterThanOrEqual(44)
++    const circle = await heart.evaluate((button) => {
++      const box = button.getBoundingClientRect()
++      const drawn = getComputedStyle(button, '::before')
++      const inset = parseFloat(drawn.top)
++      return {
++        size: parseFloat(drawn.width),
++        right: box.right - inset,
++        top: box.top + inset,
++        colour: drawn.backgroundColor,
++        radius: drawn.borderRadius,
++        background: getComputedStyle(button).backgroundColor,
++      }
++    })
++    expect(circle.size, `at ${width}`).toBeGreaterThan(34)
++    expect(circle.size, `at ${width}`).toBeLessThan(38)
++    expect(photo.x + photo.width - circle.right, `at ${width}`).toBeCloseTo(13, -0.5)
++    expect(circle.top - photo.y, `at ${width}`).toBeCloseTo(13, -0.5)
++    expect(circle.colour, `at ${width}`).toBe('rgb(255, 255, 255)')
++    expect(circle.radius, `at ${width}`).toBe('50%')
++    expect(circle.background, `at ${width}`).toBe('rgba(0, 0, 0, 0)')
++    // A visitor is asked to sign in, and the lot does not open.
++    await heart.click()
++    await expect(page.getByRole('dialog', { name: 'Sign in to watch' })).toBeVisible()
++    await expect(page).toHaveURL(/\/$/)
++  }
++})
++
++// BUG-155: after the other tab signs out, the next heart selected asks the next person to sign in.
++test('after another tab signs out, a heart on a visitor page asks to sign in', async ({ page, context, baseURL }) => {
++  const hasselblad = 'Hasselblad 500C/M'
++  const heart = () => cards(page).filter({ hasText: hasselblad }).getByRole('button', { name: `Watch ${hasselblad}` })
++  await page.goto('/')
++  await page.waitForLoadState('networkidle')
++  // Priya signs in in tab 2, and selects a heart in tab 1, which is out of date.
++  await signIn(context, baseURL!, 'priya@example.com')
++  const other = await context.newPage()
++  await other.goto('/')
++  await heart().click()
++  await expect(cards(page).filter({ hasText: hasselblad }).getByRole('alert')).toBeVisible()
++  // She signs out in tab 2. The next person selects the heart in tab 1, without a reload.
++  await context.clearCookies()
++  await other.close()
++  await heart().click()
++  await expect(page.getByRole('dialog', { name: 'Sign in to watch' })).toBeVisible()
++})
+diff --git a/web/e2e/categories.spec.ts b/web/e2e/categories.spec.ts
+index 7ae9be6..78cc79a 100644
+--- a/web/e2e/categories.spec.ts
++++ b/web/e2e/categories.spec.ts
+@@ -124,6 +124,7 @@ test('leaving an untouched price field keeps the page and the sort', async ({ pa
+     await page.setViewportSize({ width, height: 800 })
+     await page.goto('/?sort=most_bids&page=2')
+     await expect(titles(page).first()).toBeVisible()
++    await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
+     await page.getByLabel('Lowest price').click()
+     await page.getByRole('heading', { level: 1 }).click()
+     // Give a navigation the time it would take.
+diff --git a/web/e2e/filters.spec.ts b/web/e2e/filters.spec.ts
+index dcbf2e5..416220f 100644
+--- a/web/e2e/filters.spec.ts
++++ b/web/e2e/filters.spec.ts
+@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+-import { loadSampleData } from './support/session.ts'
++import { loadSampleData, signIn } from './support/session.ts'
+ 
+ const wrongPrices = 'Enter a lowest price below the highest.'
+ const noMatch = 'No auctions match. Try fewer words or another category.'
+@@ -20,6 +20,22 @@ const lowest = (page: Page) => page.getByLabel('Lowest price')
+ const highest = (page: Page) => page.getByLabel('Highest price')
+ const clearFilters = (page: Page) => main(page).getByRole('button', { name: 'Clear filters' }).or(main(page).getByRole('link', { name: 'Clear filters' }))
+ const pager = (page: Page) => page.getByRole('navigation', { name: 'Pages' })
++const filters = (page: Page) => main(page).getByRole('button', { name: /^Filters/ })
++const panel = (page: Page) => page.getByRole('dialog', { name: 'Filters' })
++const apply = (page: Page) => panel(page).getByRole('button', { name: 'Apply' })
++
++/** Opens the Filters panel, which is closed when the page opens (REQ-28 AC7). */
++async function openFilters(page: Page) {
++  if ((await filters(page).getAttribute('aria-expanded')) !== 'true') await filters(page).click()
++  await expect(panel(page)).toBeVisible()
++}
++
++/** Chooses a status in the panel and applies it. */
++async function chooseShow(page: Page, label: string) {
++  await openFilters(page)
++  await show(page).selectOption({ label })
++  await apply(page).click()
++}
+ 
+ /** Runs a statement on the tests' own database. */
+ function sql(statement: string) {
+@@ -80,13 +96,14 @@ test('everyone gets the same controls above the catalog', async ({ page }) => {
+   await page.goto('/')
+   await expect(chips(page)).toHaveText(categories)
+   await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
++  await expect(clearFilters(page)).toHaveCount(0)
++  await openFilters(page)
+   await expect(show(page).locator('option')).toHaveText(['Live', 'Ending soon', 'Scheduled', 'Closed'])
+   await expect(sortBy(page).locator('option')).toHaveText(['Ending soon', 'Newest', 'Most bids', 'Lowest price', 'Highest price'])
+   await expect(show(page)).toHaveValue('live')
+   await expect(sortBy(page)).toHaveValue('ending_soon')
+   await expect(lowest(page)).toHaveValue('')
+   await expect(highest(page)).toHaveValue('')
+-  await expect(clearFilters(page)).toHaveCount(0)
+   await expectPricesSideBySide(page)
+   await checkScreens(page)
+ })
+@@ -96,12 +113,14 @@ test('Cameras with a highest price of $2,600 leave only the Hasselblad', async (
+   await chip(page, 'Cameras').click()
+   await expect(page).toHaveURL(/category=Cameras/)
+   await expect(titles(page)).toHaveText(['Leica M6 Classic', 'Hasselblad 500C/M'])
++  await openFilters(page)
+   await highest(page).fill('$2,600')
+   await highest(page).press('Enter')
+   await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
+   await expect(page).toHaveURL(/highest=2600/)
+   await expect(heading(page)).toHaveText('1 auction')
+   await expect(clearFilters(page)).toBeVisible()
++  await openFilters(page)
+   await expect(highest(page)).toHaveValue('$2,600')
+   // The chosen category keeps its place in the row (BUG-5).
+   await expect(chips(page)).toHaveText(categories)
+@@ -131,12 +150,12 @@ test('each Show value lists only lots of that status', async ({ page }) => {
+   await page.goto('/')
+   await expect(cards(page)).toHaveCount(10)
+ 
+-  await show(page).selectOption({ label: 'Ending soon' })
++  await chooseShow(page, 'Ending soon')
+   await expect(page).toHaveURL(/show=ending_soon/)
+   await expect(titles(page)).toHaveText(['1971 Rolex Submariner 1680', 'Eames lounge chair and ottoman'])
+   await expect(heading(page)).toHaveText('Ending soon')
+ 
+-  await show(page).selectOption({ label: 'Scheduled' })
++  await chooseShow(page, 'Scheduled')
+   await expect(heading(page)).toHaveText('Scheduled auctions')
+   await expect(titles(page)).toHaveText(['1982 Masi Gran Criterium'])
+   // Its start, in place of a countdown, and its starting price.
+@@ -146,7 +165,7 @@ test('each Show value lists only lots of that status', async ({ page }) => {
+   await expect(scheduled).toContainText('Starting price')
+   await checkScreens(page)
+ 
+-  await show(page).selectOption({ label: 'Closed' })
++  await chooseShow(page, 'Closed')
+   await expect(heading(page)).toHaveText('Closed auctions')
+   // Ending soon first: the sample data's unsold paper lamp and sold Technics ended days ago, the
+   // print ended an hour ago, and the Noguchi lamp was cancelled before its end.
+@@ -161,7 +180,7 @@ test('each Show value lists only lots of that status', async ({ page }) => {
+   await expect(cards(page).locator('time')).toHaveCount(0)
+   await checkScreens(page)
+ 
+-  await show(page).selectOption({ label: 'Live' })
++  await chooseShow(page, 'Live')
+   await expect(heading(page)).toHaveText('Live auctions')
+   await expect(cards(page)).toHaveCount(10)
+ })
+@@ -169,6 +188,7 @@ test('each Show value lists only lots of that status', async ({ page }) => {
+ test('wrong price bounds show the message, and the typed values and last results stay', async ({ page }) => {
+   await page.goto('/?category=Cameras')
+   await expect(titles(page)).toHaveText(['Leica M6 Classic', 'Hasselblad 500C/M'])
++  await openFilters(page)
+   for (const [low, high] of [['$3,000', '$2,600'], ['abc', ''], ['', 'abc']]) {
+     await lowest(page).fill(low)
+     await highest(page).fill(high)
+@@ -192,6 +212,7 @@ test('wrong price bounds show the message, and the typed values and last results
+   await highest(page).press('Enter')
+   await expect(main(page).getByText(wrongPrices)).toHaveCount(0)
+   await expect(page).toHaveURL(/lowest=3000/)
++  await openFilters(page)
+   await expect(lowest(page)).not.toHaveAttribute('aria-invalid')
+ })
+ 
+@@ -207,6 +228,7 @@ test('with no match the page says so, and Clear filters shows every live lot', a
+   await page.goto('/')
+   await chip(page, 'Cameras').click()
+   await expect(cards(page)).toHaveCount(2)
++  await openFilters(page)
+   await lowest(page).fill('100000')
+   await lowest(page).press('Enter')
+   await expect(main(page)).toContainText(noMatch)
+@@ -217,6 +239,7 @@ test('with no match the page says so, and Clear filters shows every live lot', a
+   await expect(cards(page)).toHaveCount(12)
+   await expect(heading(page)).toHaveText('Live auctions')
+   await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
++  await openFilters(page)
+   await expect(lowest(page)).toHaveValue('')
+ })
+ 
+@@ -261,3 +284,203 @@ test('filters are kept on reload, Back and the next page', async ({ page }) => {
+   await expect(chip(page, 'Cameras')).toHaveAttribute('aria-pressed', 'true')
+   await expect(heading(page)).toHaveText('32 auctions')
+ })
++
++// STR-67: the heading's line, the Filters panel and the sort menu (REQ-28).
++
++const searchBox = (page: Page) => page.getByRole('banner').getByRole('searchbox')
++
++/** The names of the controls above the catalog, closed and with the panel open. */
++async function controlNames(page: Page) {
++  const names = async () =>
++    (await main(page).getByRole('button').or(main(page).getByRole('combobox')).or(main(page).getByRole('textbox'))
++      .evaluateAll((all) => all.filter((one) => !one.closest('article')).map((one) =>
++        one.getAttribute('aria-label') ?? (one as HTMLInputElement).labels?.[0]?.textContent ?? one.textContent)))
++  const closed = await names()
++  await openFilters(page)
++  const open = await names()
++  await page.keyboard.press('Escape')
++  return { closed, open }
++}
++
++test('the heading line holds the live icon, Filters and Ending soon, with the panel closed', async ({ page }) => {
++  await page.goto('/')
++  await expect(heading(page)).toHaveText('Live auctions')
++  // The icon is decorative: it has no name and is not read out.
++  await expect(heading(page)).toHaveAccessibleName('Live auctions')
++  const icon = heading(page).locator('svg')
++  await expect(icon).toHaveCount(1)
++  await expect(icon).toHaveAttribute('aria-hidden', 'true')
++  const [title, mark] = [(await heading(page).getByText('Live auctions').boundingBox())!, (await icon.boundingBox())!]
++  expect(mark.x, 'after the words').toBeGreaterThan(title.x + title.width - 1)
++  expect(await icon.evaluate((svg) => getComputedStyle(svg).color)).toBe(
++    await page.evaluate(() => {
++      const probe = document.createElement('span')
++      probe.style.color = 'var(--brand)'
++      document.body.append(probe)
++      const colour = getComputedStyle(probe).color
++      probe.remove()
++      return colour
++    }),
++  )
++
++  await expect(filters(page)).toHaveText('Filters')
++  await expect(filters(page).locator('svg')).toHaveCount(1)
++  await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++  await expect(panel(page)).toHaveCount(0)
++  await expect(sortBy(page)).toHaveValue('ending_soon')
++  await expect(sortBy(page).locator('option')).toHaveText(['Ending soon', 'Newest', 'Most bids', 'Lowest price', 'Highest price'])
++  // One line: the heading at the left, Filters and the sort menu at the right.
++  const [line, button, sort] = [
++    (await heading(page).boundingBox())!,
++    (await filters(page).boundingBox())!,
++    (await sortBy(page).boundingBox())!,
++  ]
++  const middle = (box: { y: number; height: number }) => box.y + box.height / 2
++  expect(Math.abs(middle(button) - middle(line))).toBeLessThan(12)
++  expect(Math.abs(middle(sort) - middle(button))).toBeLessThan(4)
++  expect(button.x).toBeGreaterThan(line.x + 300)
++  expect(sort.x).toBeGreaterThan(button.x + button.width)
++  // Above the category row.
++  const row = (await page.getByRole('group', { name: 'Category' }).boundingBox())!
++  expect(row.y).toBeGreaterThan(button.y + button.height - 1)
++  await checkScreens(page)
++})
++
++test('Show Live and a lowest price of $100 are two filters; a chip is not counted', async ({ page, request }) => {
++  const { lots } = await (await request.get('/api/lots?show=live&lowest_price_cents=10000')).json()
++  await page.goto('/')
++  await openFilters(page)
++  await show(page).selectOption({ label: 'Live' })
++  await lowest(page).fill('$100')
++  await apply(page).click()
++  await expect(page).toHaveURL(/show=live/)
++  await expect(page).toHaveURL(/lowest=100/)
++  await expect(titles(page)).toHaveText(lots.map((lot: { title: string }) => lot.title))
++  await expect(filters(page)).toHaveText('Filters · 2')
++  await expect(panel(page)).toHaveCount(0)
++
++  await chip(page, 'Cameras').click()
++  await expect(page).toHaveURL(/category=Cameras/)
++  await expect(chip(page, 'Cameras')).toHaveAttribute('aria-pressed', 'true')
++  await expect(filters(page)).toHaveText('Filters · 2')
++  await page.goto('/?category=Cameras')
++  await expect(filters(page)).toHaveText('Filters')
++})
++
++test('Clear filters in the panel clears every panel filter', async ({ page }) => {
++  await page.goto('/?show=ending_soon&lowest=100&highest=20000&sort=newest&category=Watches')
++  await expect(filters(page)).toHaveText('Filters · 3')
++  await openFilters(page)
++  await panel(page).getByRole('button', { name: 'Clear filters' }).click()
++  await expect(filters(page)).toHaveText('Filters')
++  await expect(page).not.toHaveURL(/show=|lowest=|highest=/)
++  await openFilters(page)
++  await expect(show(page)).toHaveValue('live')
++  await expect(lowest(page)).toHaveValue('')
++  await expect(highest(page)).toHaveValue('')
++})
++
++test('a reload with filters in the address keeps the results and the count, with the panel closed', async ({ page }) => {
++  await page.goto('/?category=Cameras&highest=2600&show=live')
++  await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
++  await expect(filters(page)).toHaveText('Filters · 2')
++  await page.reload()
++  await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
++  await expect(filters(page)).toHaveText('Filters · 2')
++  await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++  await expect(panel(page)).toHaveCount(0)
++})
++
++test('at 390 wide Filters and the sort sit on one line under the heading, and the panel is full width', async ({ page }) => {
++  await page.setViewportSize({ width: 390, height: 800 })
++  await page.goto('/')
++  const [line, button, sort] = [
++    (await heading(page).boundingBox())!,
++    (await filters(page).boundingBox())!,
++    (await sortBy(page).boundingBox())!,
++  ]
++  expect(button.y).toBeGreaterThan(line.y + line.height - 1)
++  expect(Math.abs(sort.y + sort.height / 2 - (button.y + button.height / 2))).toBeLessThan(4)
++  await openFilters(page)
++  const [box, content] = [(await panel(page).boundingBox())!, (await heading(page).boundingBox())!]
++  expect(Math.abs(box.x - content.x)).toBeLessThan(2)
++  expect(Math.abs(box.width - content.width)).toBeLessThan(2)
++  await checkScreens(page)
++  await page.setViewportSize({ width: 390, height: 800 })
++  await lowest(page).focus()
++  await page.keyboard.press('Escape')
++  await expect(panel(page)).toHaveCount(0)
++  await expect(filters(page)).toBeFocused()
++  await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++})
++
++test('a visitor and a signed-in user get the same controls on the Closed view', async ({ page, context, baseURL }) => {
++  await page.goto('/?show=closed')
++  await expect(heading(page)).toHaveText('Closed auctions')
++  const visitor = await controlNames(page)
++  await signIn(context, baseURL!, 'priya@example.com')
++  await page.goto('/?show=closed')
++  await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0)
++  const member = await controlNames(page)
++  expect(member).toEqual(visitor)
++  expect(visitor.closed).toContain('Filters · 1')
++  expect(visitor.open).toEqual(expect.arrayContaining(['Show', 'Lowest price', 'Highest price', 'Apply', 'Clear filters']))
++})
++
++// BUG-204: put right by clearing both prices, the message goes.
++test('clearing both prices and applying takes the price message away', async ({ page }) => {
++  await page.goto('/')
++  await openFilters(page)
++  await lowest(page).fill('500')
++  await highest(page).fill('100')
++  await apply(page).click()
++  await expect(panel(page).getByText(wrongPrices)).toBeVisible()
++  await lowest(page).fill('')
++  await highest(page).fill('')
++  await apply(page).click()
++  await expect(main(page).getByText(wrongPrices)).toHaveCount(0)
++  await expect(page).toHaveURL(/\/$/)
++})
++
++// BUG-205: a typed price, then a chip and a search, end as the last choice, in one address.
++test('with a price typed, a chip and then a search each keep the other', async ({ page }) => {
++  await page.goto('/')
++  await openFilters(page)
++  await lowest(page).fill('$100')
++  await chip(page, 'Cameras').click()
++  await expect(page).toHaveURL(/category=Cameras/)
++  await searchBox(page).fill('hasselblad')
++  await searchBox(page).press('Enter')
++  await expect(page).toHaveURL(/q=hasselblad/)
++  await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
++  // Give a late navigation the time it would take.
++  await page.waitForTimeout(1000)
++  await expect(page).toHaveURL(/category=Cameras/)
++  await expect(page).toHaveURL(/q=hasselblad/)
++
++  // A chip chosen while Apply is still being checked wins.
++  await page.goto('/')
++  await openFilters(page)
++  await lowest(page).fill('$100')
++  await apply(page).click()
++  await chip(page, 'Watches').click()
++  await page.waitForTimeout(1000)
++  await expect(page).toHaveURL(/category=Watches/)
++})
++
++// BUG-99: only the sort changed is no filter, so no live lots says so.
++test('with no live auctions and only the sort changed, the page says there are none', async ({ page }) => {
++  sql("UPDATE auctions SET status = 'scheduled', starts_at = now() + interval '1 day' WHERE status = 'live'")
++  await page.goto('/?sort=newest')
++  await expect(main(page)).toContainText('No live auctions right now.')
++  await expect(main(page)).not.toContainText(noMatch)
++})
++
++// BUG-108: a search longer than the API takes is cut to 200 characters, not a load error.
++test('a search of 201 characters still loads the catalog', async ({ page }) => {
++  const long = 'a'.repeat(201)
++  await page.goto(`/?q=${long}`)
++  await expect(main(page)).not.toContainText("We couldn't load auctions.")
++  await expect(main(page)).toContainText(noMatch)
++  await expect(searchBox(page)).toHaveValue('a'.repeat(200))
++})
+diff --git a/web/e2e/search.spec.ts b/web/e2e/search.spec.ts
+index fa581a2..cadc666 100644
+--- a/web/e2e/search.spec.ts
++++ b/web/e2e/search.spec.ts
+@@ -103,6 +103,7 @@ test('a search combines with the filters and keeps to the view', async ({ page }
+   await chip(page, 'Cameras').click()
+   await expect(page).toHaveURL(/category=Cameras/)
+   await expect(page).toHaveURL(/q=cameras/)
++  await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
+   await highest(page).fill('$2,600')
+   await highest(page).press('Enter')
+   await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
+
+## All commits and the whole change
+
+b1a7680 Add the STR-67 tests: the heading line, the Filters panel and the card heart
+Tests for each row of STR-67's matrix, and for the bugs it fixes:
+BUG-204 (the price message goes once both prices are cleared), BUG-205
+(a typed price, a chip and a search end as the last choice), BUG-155 (a
+heart asks to sign in after another tab signs out), BUG-99 (the sort
+alone is no filter) and BUG-108 (a 201-character search still loads).
+
+Tests: STR-67
+Test-change: STR-18 Show and the prices move into the Filters panel, closed when the page opens
+Test-change: STR-19 the highest price is in the Filters panel, opened first
+Test-change: STR-68 the price fields are in the Filters panel, opened first
+Test-change: STR-15 add the card heart and BUG-155 tests to browse.spec.ts
+Why: browse.spec.ts only gains two tests at its end, with no line removed or changed. STR-67 (REQ-28 AC3, AC7) moves Show, Lowest price and Highest price into a Filters panel that is closed when the page opens, and Show takes effect with Apply. filters.spec.ts: each test now opens the panel before it reads or types into those fields (openFilters), and picks a status with chooseShow (open, select, Apply) in place of a bare selectOption. The one moved line is "Clear filters has count 0", now checked before the panel opens, because the open panel holds its own Clear filters button; it still checks that a page with no filter has no Clear filters link. search.spec.ts and categories.spec.ts only gain one line that opens the panel. No assertion is removed or loosened: every value, address, heading, order and side-by-side check stays as it was.
+To pass as written: Show and both price fields would have to stay on the page at all times, with Show taking effect on change, which breaks REQ-28 AC7 ("Filters are closed when the page opens") and AC3 (Show in the panel, with Apply), and fails STR-67's own tests that the panel is closed on open and after a reload.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+c4d853c Put Filters and the sort on the heading's line, with a Filters panel (STR-67)
+"Live auctions" carries the red live icon, and at the right of its line
+sit Filters, which counts the panel's filters set, and the sort menu, a
+native select drawn as a pill. Filters opens a panel with Show, the two
+prices, Apply and Clear filters; it is closed when the page opens, full
+width at 740 pixels and below, and Escape closes it. A card's heart is a
+36-pixel circle 13 pixels in, inside its 44-pixel target.
+
+Fixes BUG-204 (Apply clears the price message even when the address
+stays), BUG-205 (prices are taken only by Apply, and a later chip or
+sort wins over a check still under way), BUG-155 (the out-of-date heart
+reads the session again next time), BUG-99 in part (the sort is no
+filter) and BUG-108 in part (an address's search is cut to 200).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+8555b81 Add the STR-67 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/web/app/(public)/page.tsx b/web/app/(public)/page.tsx
+index 1b2778a..12f018a 100644
+--- a/web/app/(public)/page.tsx
++++ b/web/app/(public)/page.tsx
+@@ -1,7 +1,7 @@
+ import { headers } from 'next/headers'
+ import { Suspense } from 'react'
+ import { ButtonLink } from '@/components/button/button'
+-import { Catalog, CatalogHeading, CatalogLoading, CatalogTitle } from '@/components/catalog/catalog'
++import { Catalog, CatalogClear, CatalogHeading, CatalogLoading, CatalogTitle } from '@/components/catalog/catalog'
+ import { CatalogControls } from '@/components/catalog-controls/catalog-controls'
+ import { Featured, showsFeatured } from '@/components/featured-banner/featured'
+ import { lotsQuery, readView, viewHref } from '@/components/catalog-controls/view'
+@@ -49,11 +49,22 @@ export default async function BrowsePage({ searchParams }: Props) {
+           <Featured found={featured} />
+         </Suspense>
+       )}
+-      <Suspense key={`heading ${address}`} fallback={<CatalogTitle view={view} />}>
+-        <CatalogHeading view={view} found={found} />
+-      </Suspense>
+-      {/* Made again for each address, so that it shows what the address holds after Back. */}
+-      <CatalogControls key={`controls ${address}`} view={view} />
++      {/* Made again for each address, so that it shows what the address holds after Back. The
++          heading and Clear filters wait for the lots; the controls beside them do not. */}
++      <CatalogControls
++        key={`controls ${address}`}
++        view={view}
++        heading={
++          <Suspense key={`heading ${address}`} fallback={<CatalogTitle view={view} />}>
++            <CatalogHeading view={view} found={found} />
++          </Suspense>
++        }
++        after={
++          <Suspense key={`clear ${address}`} fallback={null}>
++            <CatalogClear view={view} found={found} />
++          </Suspense>
++        }
++      />
+       {/* Not a `loading` file, which would stand in for every public page. The key shows the
+           placeholder again for another view or page of lots. */}
+       <Suspense key={`cards ${address}`} fallback={<CatalogLoading />}>
+diff --git a/web/components/catalog-controls/catalog-controls.module.css b/web/components/catalog-controls/catalog-controls.module.css
+index 5c30ad3..7b8c5b5 100644
+--- a/web/components/catalog-controls/catalog-controls.module.css
++++ b/web/components/catalog-controls/catalog-controls.module.css
+@@ -4,6 +4,7 @@
+   display: flex;
+   gap: 8px;
+   margin-inline: -8px;
++  margin-bottom: 16px;
+   padding: 8px;
+   overflow-x: auto;
+ }
+@@ -39,26 +40,119 @@
+   color: var(--bg);
+ }
+ 
+-/* Show, Sort by and the two prices, which stay side by side with or without an error (BUG-5). */
+-.controls {
+-  display: grid;
+-  grid-template-columns: repeat(4, minmax(0, 176px));
+-  align-items: start;
+-  gap: 8px 16px;
+-  margin: 8px 0 24px;
++/* The heading, then Filters and the sort menu at the right, then Clear filters when it shows
++   (REQ-28 AC2). */
++.line {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 12px;
++  margin-bottom: 8px;
++}
++
++.tools {
++  position: relative;
++  display: flex;
++  gap: 8px;
++}
++
++.pill {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  min-height: 44px;
++  padding: 0 16px;
++  border: 1px solid var(--line);
++  border-radius: var(--radius-pill);
++  background: var(--bg);
++  color: var(--text);
++  font-weight: 600;
++  white-space: nowrap;
++  cursor: pointer;
++}
++
++.pill:hover {
++  background: var(--soft);
+ }
+ 
++.pill[aria-expanded='true'] {
++  border-color: var(--text);
++}
++
++/* The sort menu is a native select drawn as a pill, as tall as the pill's outside so that it is a
++   44-pixel target. The pill shows its focus. */
++.pill select {
++  min-height: 44px;
++  margin: -1px 0;
++  padding: 0;
++  border: 0;
++  background: none;
++  color: inherit;
++  font: inherit;
++  appearance: none;
++  cursor: pointer;
++}
++
++.pill select:focus-visible {
++  outline: none;
++}
++
++.pill:has(select:focus-visible) {
++  outline: 3px solid var(--text);
++  outline-offset: 2px;
++}
++
++/* Below the Filters button, at the right; full width at 740 pixels and below (REQ-28 AC7). */
++.panel {
++  position: absolute;
++  top: calc(100% + 8px);
++  right: 0;
++  z-index: 20;
++  width: var(--width-filters);
++  padding: 20px;
++  border: 1px solid var(--line);
++  border-radius: var(--radius-medium);
++  background: var(--bg);
++  box-shadow: var(--lift);
++}
++
++.panelTitle {
++  font-size: var(--size-lead);
++}
++
++/* The two prices stay side by side, with or without an error (BUG-5). */
+ .prices {
+-  display: contents;
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  align-items: start;
++  gap: 0 16px;
+ }
+ 
+-.controls > div,
+-.prices > div {
+-  margin-top: 0;
++.actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin-top: 20px;
+ }
+ 
+ @media (max-width: 740px) {
+-  .controls {
+-    grid-template-columns: repeat(2, minmax(0, 1fr));
++  .line {
++    position: relative;
++  }
++
++  .tools {
++    position: static;
++    width: 100%;
++  }
++
++  .tools > * {
++    flex: 1;
++    justify-content: center;
++  }
++
++  .panel {
++    right: 0;
++    left: 0;
++    width: auto;
+   }
+ }
+diff --git a/web/components/catalog-controls/catalog-controls.tsx b/web/components/catalog-controls/catalog-controls.tsx
+index 1c816bd..61bab32 100644
+--- a/web/components/catalog-controls/catalog-controls.tsx
++++ b/web/components/catalog-controls/catalog-controls.tsx
+@@ -1,123 +1,174 @@
+ 'use client'
+ 
+ import { useRouter } from 'next/navigation'
+-import { type FocusEvent, type KeyboardEvent, useRef, useState } from 'react'
++import { type FormEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react'
++import { Button } from '@/components/button/button'
+ import { SelectField, TextField } from '@/components/field/field'
+ import { Icon } from '@/components/icon/icon'
+ import { tryLots } from '@/lib/api/lots'
+ import { type Category, categories, categoryIcons } from '@/lib/categories'
+ import { formatPrice } from '@/lib/format'
+ import styles from './catalog-controls.module.css'
+-import { cents, lotsQuery, shows, sorts, type View, viewHref } from './view'
++import { cents, firstView, lotsQuery, panelFilters, shows, sorts, type View, viewHref } from './view'
+ 
+ const typedFrom = (price: number | null) => (price === null ? '' : formatPrice(price))
+ 
++interface Props {
++  view: View
++  /** The view's heading, at the start of the line that holds Filters and the sort menu. */
++  heading: ReactNode
++  /** What follows them on that line, such as Clear filters. */
++  after?: ReactNode
++}
++
+ /**
+- * The category row, Show, Sort by and the price bounds, the same for everyone on every view. Each
+- * choice goes to the address of its view. Give it a `key` of that address, so that Back and Forward
+- * show what the address holds.
++ * The heading's line, with Filters and the sort menu, then the category row: the same for everyone
++ * on every view (REQ-28). Each choice goes to the address of its view. Give it a `key` of that
++ * address, so that Back and Forward show what the address holds, and the panel starts closed.
+  */
+-export function CatalogControls({ view }: { view: View }) {
++export function CatalogControls({ view, heading, after }: Props) {
+   const router = useRouter()
+-  const root = useRef<HTMLDivElement>(null)
++  const button = useRef<HTMLButtonElement>(null)
++  const panelId = useId()
++  const [isOpen, setIsOpen] = useState(false)
++  const [show, setShow] = useState(view.show)
++  const [isShowChosen, setIsShowChosen] = useState(view.showChosen)
+   const [lowest, setLowest] = useState(typedFrom(view.lowest))
+   const [highest, setHighest] = useState(typedFrom(view.highest))
+   const [error, setError] = useState<string>()
++  // Each choice is numbered, so that one still being checked never undoes a later one (BUG-205).
++  const latest = useRef(0)
+ 
+-  const typedChanged = lowest !== typedFrom(view.lowest) || highest !== typedFrom(view.highest)
++  function go(next: View) {
++    latest.current++
++    router.push(viewHref({ ...next, page: 1 }))
++  }
+ 
+-  /** Goes to the view with these changes, and with the prices as typed if the API takes them. */
+-  async function go(changes: Partial<View>) {
+-    let next: View = { ...view, ...changes, page: 1 }
+-    if (typedChanged) {
++  /** Takes the panel's filters, with the prices as typed if the API takes them. */
++  async function apply(event: FormEvent) {
++    event.preventDefault()
++    const asked = ++latest.current
++    let next: View = { ...view, show, showChosen: isShowChosen, page: 1 }
++    if (lowest !== typedFrom(view.lowest) || highest !== typedFrom(view.highest)) {
+       const [low, high] = [cents(lowest), cents(highest)]
+-      const answer = await tryLots({
+-        ...lotsQuery(next),
+-        lowest_price_cents: low,
+-        highest_price_cents: high,
+-      })
++      const answer = await tryLots({ ...lotsQuery(next), lowest_price_cents: low, highest_price_cents: high })
++      if (asked !== latest.current) return
+       // The last results stay, and so does what was typed.
+       if (!answer.ok) return setError(answer.message)
+       next = { ...next, lowest: low as number | null, highest: high as number | null }
+     }
++    // Even when the address stays the same, the message goes (BUG-204).
+     setError(undefined)
+-    router.push(viewHref(next))
++    go(next)
+   }
+ 
+-  function send(event: KeyboardEvent<HTMLDivElement>) {
+-    if (event.key !== 'Enter') return
+-    event.preventDefault()
+-    void go({})
++  function clear() {
++    go({ ...view, show: firstView.show, showChosen: false, lowest: null, highest: null })
+   }
+ 
+-  // A phone's number pad may have no Enter key. Another control here takes the prices with it.
+-  // Prices that are still the view's own leave nothing to take, so the page stays (BUG-98).
+-  function leave(event: FocusEvent<HTMLDivElement>) {
+-    if (!typedChanged || root.current?.contains(event.relatedTarget)) return
+-    void go({})
++  function close(event: KeyboardEvent) {
++    if (event.key !== 'Escape' || !isOpen) return
++    event.preventDefault()
++    setIsOpen(false)
++    button.current?.focus()
+   }
+ 
+-  const choose = (category: Category | null) => () => void go({ category })
++  const count = panelFilters(view)
+   return (
+-    <div ref={root}>
++    <>
++      <div className={styles.line}>
++        {heading}
++        <div className={styles.tools} onKeyDown={close}>
++          <button
++            ref={button}
++            type="button"
++            className={styles.pill}
++            aria-expanded={isOpen}
++            aria-controls={isOpen ? panelId : undefined}
++            onClick={() => setIsOpen(!isOpen)}
++          >
++            <Icon name="sliders" />
++            {count ? `Filters · ${count}` : 'Filters'}
++          </button>
++          <div className={styles.pill}>
++            <Icon name="sort" />
++            <select
++              aria-label="Sort by"
++              value={view.sort}
++              onChange={(event) => go({ ...view, sort: event.target.value as View['sort'] })}
++            >
++              {Object.entries(sorts).map(([value, label]) => (
++                <option key={value} value={value}>
++                  {label}
++                </option>
++              ))}
++            </select>
++            <Icon name="chev" />
++          </div>
++          {isOpen && (
++            <div id={panelId} className={styles.panel} role="dialog" aria-label="Filters">
++              <h2 className={styles.panelTitle}>Filters</h2>
++              {/* Enter in a price takes the filters, as Apply does. */}
++              <form onSubmit={apply} noValidate>
++                <SelectField
++                  label="Show"
++                  value={show}
++                  onChange={(event) => {
++                    setShow(event.target.value as View['show'])
++                    setIsShowChosen(true)
++                  }}
++                >
++                  {Object.entries(shows).map(([value, label]) => (
++                    <option key={value} value={value}>
++                      {label}
++                    </option>
++                  ))}
++                </SelectField>
++                <div className={styles.prices}>
++                  <TextField
++                    label="Lowest price"
++                    inputMode="decimal"
++                    enterKeyHint="search"
++                    placeholder="Any"
++                    value={lowest}
++                    error={error}
++                    onChange={(event) => setLowest(event.target.value)}
++                  />
++                  <TextField
++                    label="Highest price"
++                    inputMode="decimal"
++                    enterKeyHint="search"
++                    placeholder="Any"
++                    value={highest}
++                    onChange={(event) => setHighest(event.target.value)}
++                  />
++                </div>
++                <div className={styles.actions}>
++                  <Button kind="primary" type="submit">
++                    Apply
++                  </Button>
++                  <Button onClick={clear}>Clear filters</Button>
++                </div>
++              </form>
++            </div>
++          )}
++        </div>
++        {after}
++      </div>
+       <div className={styles.chips} role="group" aria-label="Category">
+-        {[null, ...categories].map((category) => (
++        {[null, ...categories].map((category: Category | null) => (
+           <button
+             key={category ?? 'All items'}
+             type="button"
+             className={styles.chip}
+             aria-pressed={view.category === category}
+-            onClick={choose(category)}
++            onClick={() => go({ ...view, category })}
+           >
+             <Icon name={category ? categoryIcons[category] : 'grid'} />
+             {category ?? 'All items'}
+           </button>
+         ))}
+       </div>
+-      <div className={styles.controls}>
+-        <SelectField
+-          label="Show"
+-          value={view.show}
+-          onChange={(event) => void go({ show: event.target.value as View['show'] })}
+-        >
+-          {Object.entries(shows).map(([value, label]) => (
+-            <option key={value} value={value}>
+-              {label}
+-            </option>
+-          ))}
+-        </SelectField>
+-        <SelectField
+-          label="Sort by"
+-          value={view.sort}
+-          onChange={(event) => void go({ sort: event.target.value as View['sort'] })}
+-        >
+-          {Object.entries(sorts).map(([value, label]) => (
+-            <option key={value} value={value}>
+-              {label}
+-            </option>
+-          ))}
+-        </SelectField>
+-        {/* Enter in either field takes the prices. */}
+-        <div className={styles.prices} onKeyDown={send} onBlur={leave}>
+-          <TextField
+-            label="Lowest price"
+-            inputMode="decimal"
+-            enterKeyHint="search"
+-            placeholder="Any"
+-            value={lowest}
+-            error={error}
+-            onChange={(event) => setLowest(event.target.value)}
+-          />
+-          <TextField
+-            label="Highest price"
+-            inputMode="decimal"
+-            enterKeyHint="search"
+-            placeholder="Any"
+-            value={highest}
+-            onChange={(event) => setHighest(event.target.value)}
+-          />
+-        </div>
+-      </div>
+-    </div>
++    </>
+   )
+ }
+diff --git a/web/components/catalog-controls/view.ts b/web/components/catalog-controls/view.ts
+index 388f071..1522748 100644
+--- a/web/components/catalog-controls/view.ts
++++ b/web/components/catalog-controls/view.ts
+@@ -11,6 +11,8 @@ export interface View {
+   /** The words searched for, as typed. Empty for no search. */
+   search: string
+   show: Show
++  /** Show was chosen in the Filters panel, even as Live, so it counts as one of its filters. */
++  showChosen: boolean
+   sort: Sort
+   category: Category | null
+   lowest: number | null
+@@ -43,6 +45,7 @@ const titles = {
+ export const firstView: View = {
+   search: '',
+   show: 'live',
++  showChosen: false,
+   sort: 'ending_soon',
+   category: null,
+   lowest: null,
+@@ -69,15 +72,20 @@ const first = (value: string | string[] | undefined) => (Array.isArray(value) ?
+ const oneOf = <Value extends string>(value: string | undefined, values: readonly Value[]) =>
+   values.find((known) => known === value)
+ 
++/** The longest search the API takes. A longer one in an address is cut, not refused (BUG-108). */
++export const searchLength = 200
++
+ /** The view an address asks for. What it cannot read is left as it first is. */
+ export function readView(params: Params): View {
+   const price = (name: string) => {
+     const read = cents(first(params[name]) ?? '')
+     return typeof read === 'number' ? read : null
+   }
++  const show = oneOf(first(params.show), Object.keys(shows) as Show[])
+   return {
+-    search: (first(params.q) ?? '').trim(),
+-    show: oneOf(first(params.show), Object.keys(shows) as Show[]) ?? firstView.show,
++    search: (first(params.q) ?? '').trim().slice(0, searchLength).trim(),
++    show: show ?? firstView.show,
++    showChosen: show !== undefined,
+     sort: oneOf(first(params.sort), Object.keys(sorts) as Sort[]) ?? firstView.sort,
+     category: oneOf(first(params.category), categories) ?? null,
+     lowest: price('lowest'),
+@@ -91,7 +99,7 @@ export function readView(params: Params): View {
+ export function viewHref(view: View) {
+   const params = new URLSearchParams()
+   if (view.search.trim()) params.set('q', view.search.trim())
+-  if (view.show !== firstView.show) params.set('show', view.show)
++  if (view.show !== firstView.show || view.showChosen) params.set('show', view.show)
+   if (view.sort !== firstView.sort) params.set('sort', view.sort)
+   if (view.category) params.set('category', view.category)
+   if (view.lowest !== null) params.set('lowest', String(view.lowest / 100))
+@@ -118,9 +126,17 @@ export function isFiltered(view: View) {
+   return view.search.trim() !== '' || view.category !== null || view.lowest !== null || view.highest !== null
+ }
+ 
+-/** Anything but the first view, where no lots at all means no live auctions. */
++/** Narrowed, or another status than Live. With neither, no lots at all means no live auctions. The
++ * sort chooses no lots (BUG-99). */
+ export function isChosen(view: View) {
+-  return viewHref({ ...view, page: 1 }) !== '/'
++  return isFiltered(view) || view.show !== firstView.show
++}
++
++/** How many of the Filters panel's filters are set: Show, and each price bound. The category
++ * chips are not counted, because they stay in view (REQ-28 AC4). */
++export function panelFilters(view: View) {
++  return [view.showChosen || view.show !== firstView.show, view.lowest !== null, view.highest !== null].filter(Boolean)
++    .length
+ }
+ 
+ export function viewTitle(view: View) {
+diff --git a/web/components/catalog/catalog.module.css b/web/components/catalog/catalog.module.css
+index 1018ca7..ff7cca6 100644
+--- a/web/components/catalog/catalog.module.css
++++ b/web/components/catalog/catalog.module.css
+@@ -34,16 +34,24 @@
+   width: 60%;
+ }
+ 
+-.heading {
++/* On the line of the catalog's controls, taking the room they leave. */
++.title {
+   display: flex;
+-  flex-wrap: wrap;
++  flex: 1;
+   align-items: center;
+-  justify-content: space-between;
+-  gap: 8px;
+-  margin-bottom: 8px;
++  gap: 10px;
++  min-width: 200px;
+ }
+ 
+-.title {
+-  flex: 1;
+-  min-width: 200px;
++.title svg {
++  width: var(--size-heading-icon);
++  height: var(--size-heading-icon);
++  color: var(--brand);
++}
++
++/* At 740 pixels and below, Filters and the sort menu go under the heading (REQ-28 AC7). */
++@media (max-width: 740px) {
++  .title {
++    flex-basis: 100%;
++  }
+ }
+diff --git a/web/components/catalog/catalog.tsx b/web/components/catalog/catalog.tsx
+index 8496ae1..ff81960 100644
+--- a/web/components/catalog/catalog.tsx
++++ b/web/components/catalog/catalog.tsx
+@@ -1,6 +1,7 @@
+ import { ButtonLink } from '@/components/button/button'
+ import { isChosen, isFiltered, type View, viewHref, viewTitle } from '@/components/catalog-controls/view'
+ import { EmptyState } from '@/components/empty-state/empty-state'
++import { Icon } from '@/components/icon/icon'
+ import { LotCard } from '@/components/lot-card/lot-card'
+ import { Pager } from '@/components/pager/pager'
+ import type { LotsOut } from '@/lib/api/generated/types.gen'
+@@ -18,30 +19,36 @@ const clearFilters = (
+   </ButtonLink>
+ )
+ 
+-/** The view's name, or how many lots a filtered view holds, with Clear filters. */
++/** The view's name, or how many lots a filtered view holds. */
+ export async function CatalogHeading({ view, found }: Props) {
+   if (!isFiltered(view)) return <CatalogTitle view={view} />
+   const { total } = await found
+   return (
+-    <div className={styles.heading}>
+-      <h1 className={styles.title}>
+-        {total} {total === 1 ? 'auction' : 'auctions'}
+-      </h1>
+-      {/* With none, the empty state has it. */}
+-      {total > 0 && clearFilters}
+-    </div>
++    <h1 className={styles.title}>
++      {total} {total === 1 ? 'auction' : 'auctions'}
++    </h1>
+   )
+ }
+ 
+-/** The view's name, while its lots load. */
++/** The view's name, while its lots load. "Live auctions" has the red live icon after it, which
++ * says nothing more and is not read out (REQ-28 AC1). */
+ export function CatalogTitle({ view }: { view: View }) {
+   return (
+-    <div className={styles.heading}>
+-      <h1 className={styles.title}>{viewTitle(view)}</h1>
+-    </div>
++    <h1 className={styles.title}>
++      <span>{viewTitle(view)}</span>
++      {view.show === 'live' && <Icon name="live" />}
++    </h1>
+   )
+ }
+ 
++/** Clear filters, on the heading's line of a filtered view that holds lots. With none, the empty
++ * state has it. */
++export async function CatalogClear({ view, found }: Props) {
++  if (!isFiltered(view)) return null
++  const { total } = await found
++  return total > 0 ? clearFilters : null
++}
++
+ /** One page of the view's lots. Show `CatalogLoading` until it is there. */
+ export async function Catalog({ view, found }: Props) {
+   const { lots, page, pages, now } = await found
+diff --git a/web/components/icon/icon.tsx b/web/components/icon/icon.tsx
+index 21eb194..dd6456d 100644
+--- a/web/components/icon/icon.tsx
++++ b/web/components/icon/icon.tsx
+@@ -21,6 +21,11 @@ const shapes = {
+   lock: <><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></>,
+   star: <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.9-5.2 2.9 1-5.9L3.5 9.7l5.9-.8z" />,
+   mail: <><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4 7 8 6 8-6" /></>,
++  // The catalog's heading line (REQ-28).
++  live: <><circle cx="12" cy="12" r="2" /><path d="M8.5 8.5a5 5 0 0 0 0 7m7-7a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13m13-13a9.2 9.2 0 0 1 0 13" /></>,
++  sliders: <><path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
++  sort: <path d="M8 4v16m0 0-3.5-3.5M8 20l3.5-3.5M16 20V4m0 0-3.5 3.5M16 4l3.5 3.5" />,
++  chev: <path d="m7 10 5 5 5-5" />,
+   // The category chips: All items, then each category's own (REQ-28 AC6).
+   grid: <><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></>,
+   watch: <><circle cx="12" cy="12" r="5" /><path d="M9 7.5 9.5 3h5l.5 4.5M9 16.5l.5 4.5h5l.5-4.5M12 10v2l1.5 1" /></>,
+diff --git a/web/components/watch-heart/watch-heart.module.css b/web/components/watch-heart/watch-heart.module.css
+index aa4cef6..945c7bd 100644
+--- a/web/components/watch-heart/watch-heart.module.css
++++ b/web/components/watch-heart/watch-heart.module.css
+@@ -12,6 +12,13 @@
+   z-index: 1;
+ }
+ 
++/* On a card, a white circle about 36 pixels across, 13 in from the corner, inside a 44-pixel target
++   (REQ-28 AC8). */
++.card {
++  top: 9px;
++  right: 9px;
++}
++
+ .heart {
+   display: grid;
+   place-items: center;
+@@ -29,6 +36,28 @@
+   background: var(--soft);
+ }
+ 
++.card .heart,
++.card .heart:hover {
++  position: relative;
++  background: none;
++}
++
++.card .heart::before {
++  position: absolute;
++  inset: 4px;
++  border-radius: var(--radius-round);
++  background: var(--bg);
++  content: '';
++}
++
++.card .heart:hover::before {
++  background: var(--soft);
++}
++
++.card .heart svg {
++  position: relative;
++}
++
+ /* Filled as well as red, so the state is not shown by colour alone. */
+ .heart[aria-pressed='true'] {
+   color: var(--red);
+diff --git a/web/components/watch-heart/watch-store.ts b/web/components/watch-heart/watch-store.ts
+index 9e13189..a309651 100644
+--- a/web/components/watch-heart/watch-store.ts
++++ b/web/components/watch-heart/watch-store.ts
+@@ -104,7 +104,9 @@ export async function toggle(auctionId: number, fromServer: boolean, place: Plac
+     lots.set(key, lot)
+   }
+   if (found === 'failed' || (owner !== undefined && found.account_id !== owner)) {
+-    // Not this page's account, or a visitor's page with a session: out of date, and not sent.
++    // Not this page's account, or a visitor's page with a session: out of date, and not sent. The
++    // session is read again next time, as it may have ended by then (BUG-155).
++    session = null
+     lots.set(key, { ...lot, failedAt: place })
+     changed()
+     return 'done'
+diff --git a/web/e2e/browse.spec.ts b/web/e2e/browse.spec.ts
+index 922c75b..0f0e6b6 100644
+--- a/web/e2e/browse.spec.ts
++++ b/web/e2e/browse.spec.ts
+@@ -296,3 +296,60 @@ test('a title of 80 characters keeps the shape of its card', async ({ page }) =>
+     }
+   }
+ })
++
++// STR-67: a card's heart is a white circle about 36 pixels across, 13 in from the photo's corner,
++// with a 44-pixel target (REQ-28 AC8).
++test("a card's heart is a 36-pixel circle 13 pixels in, with a 44-pixel target, and does not open the lot", async ({ page }) => {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await page.goto('/')
++    const card = cards(page).first()
++    const heart = card.getByRole('button', { name: /^Watch / })
++    const [photo, target] = [(await card.getByRole('img').boundingBox())!, (await heart.boundingBox())!]
++    expect(target.width, `at ${width}`).toBeGreaterThanOrEqual(44)
++    expect(target.height, `at ${width}`).toBeGreaterThanOrEqual(44)
++    const circle = await heart.evaluate((button) => {
++      const box = button.getBoundingClientRect()
++      const drawn = getComputedStyle(button, '::before')
++      const inset = parseFloat(drawn.top)
++      return {
++        size: parseFloat(drawn.width),
++        right: box.right - inset,
++        top: box.top + inset,
++        colour: drawn.backgroundColor,
++        radius: drawn.borderRadius,
++        background: getComputedStyle(button).backgroundColor,
++      }
++    })
++    expect(circle.size, `at ${width}`).toBeGreaterThan(34)
++    expect(circle.size, `at ${width}`).toBeLessThan(38)
++    expect(photo.x + photo.width - circle.right, `at ${width}`).toBeCloseTo(13, -0.5)
++    expect(circle.top - photo.y, `at ${width}`).toBeCloseTo(13, -0.5)
++    expect(circle.colour, `at ${width}`).toBe('rgb(255, 255, 255)')
++    expect(circle.radius, `at ${width}`).toBe('50%')
++    expect(circle.background, `at ${width}`).toBe('rgba(0, 0, 0, 0)')
++    // A visitor is asked to sign in, and the lot does not open.
++    await heart.click()
++    await expect(page.getByRole('dialog', { name: 'Sign in to watch' })).toBeVisible()
++    await expect(page).toHaveURL(/\/$/)
++  }
++})
++
++// BUG-155: after the other tab signs out, the next heart selected asks the next person to sign in.
++test('after another tab signs out, a heart on a visitor page asks to sign in', async ({ page, context, baseURL }) => {
++  const hasselblad = 'Hasselblad 500C/M'
++  const heart = () => cards(page).filter({ hasText: hasselblad }).getByRole('button', { name: `Watch ${hasselblad}` })
++  await page.goto('/')
++  await page.waitForLoadState('networkidle')
++  // Priya signs in in tab 2, and selects a heart in tab 1, which is out of date.
++  await signIn(context, baseURL!, 'priya@example.com')
++  const other = await context.newPage()
++  await other.goto('/')
++  await heart().click()
++  await expect(cards(page).filter({ hasText: hasselblad }).getByRole('alert')).toBeVisible()
++  // She signs out in tab 2. The next person selects the heart in tab 1, without a reload.
++  await context.clearCookies()
++  await other.close()
++  await heart().click()
++  await expect(page.getByRole('dialog', { name: 'Sign in to watch' })).toBeVisible()
++})
+diff --git a/web/e2e/categories.spec.ts b/web/e2e/categories.spec.ts
+index 7ae9be6..78cc79a 100644
+--- a/web/e2e/categories.spec.ts
++++ b/web/e2e/categories.spec.ts
+@@ -124,6 +124,7 @@ test('leaving an untouched price field keeps the page and the sort', async ({ pa
+     await page.setViewportSize({ width, height: 800 })
+     await page.goto('/?sort=most_bids&page=2')
+     await expect(titles(page).first()).toBeVisible()
++    await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
+     await page.getByLabel('Lowest price').click()
+     await page.getByRole('heading', { level: 1 }).click()
+     // Give a navigation the time it would take.
+diff --git a/web/e2e/filters.spec.ts b/web/e2e/filters.spec.ts
+index dcbf2e5..416220f 100644
+--- a/web/e2e/filters.spec.ts
++++ b/web/e2e/filters.spec.ts
+@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+-import { loadSampleData } from './support/session.ts'
++import { loadSampleData, signIn } from './support/session.ts'
+ 
+ const wrongPrices = 'Enter a lowest price below the highest.'
+ const noMatch = 'No auctions match. Try fewer words or another category.'
+@@ -20,6 +20,22 @@ const lowest = (page: Page) => page.getByLabel('Lowest price')
+ const highest = (page: Page) => page.getByLabel('Highest price')
+ const clearFilters = (page: Page) => main(page).getByRole('button', { name: 'Clear filters' }).or(main(page).getByRole('link', { name: 'Clear filters' }))
+ const pager = (page: Page) => page.getByRole('navigation', { name: 'Pages' })
++const filters = (page: Page) => main(page).getByRole('button', { name: /^Filters/ })
++const panel = (page: Page) => page.getByRole('dialog', { name: 'Filters' })
++const apply = (page: Page) => panel(page).getByRole('button', { name: 'Apply' })
++
++/** Opens the Filters panel, which is closed when the page opens (REQ-28 AC7). */
++async function openFilters(page: Page) {
++  if ((await filters(page).getAttribute('aria-expanded')) !== 'true') await filters(page).click()
++  await expect(panel(page)).toBeVisible()
++}
++
++/** Chooses a status in the panel and applies it. */
++async function chooseShow(page: Page, label: string) {
++  await openFilters(page)
++  await show(page).selectOption({ label })
++  await apply(page).click()
++}
+ 
+ /** Runs a statement on the tests' own database. */
+ function sql(statement: string) {
+@@ -80,13 +96,14 @@ test('everyone gets the same controls above the catalog', async ({ page }) => {
+   await page.goto('/')
+   await expect(chips(page)).toHaveText(categories)
+   await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
++  await expect(clearFilters(page)).toHaveCount(0)
++  await openFilters(page)
+   await expect(show(page).locator('option')).toHaveText(['Live', 'Ending soon', 'Scheduled', 'Closed'])
+   await expect(sortBy(page).locator('option')).toHaveText(['Ending soon', 'Newest', 'Most bids', 'Lowest price', 'Highest price'])
+   await expect(show(page)).toHaveValue('live')
+   await expect(sortBy(page)).toHaveValue('ending_soon')
+   await expect(lowest(page)).toHaveValue('')
+   await expect(highest(page)).toHaveValue('')
+-  await expect(clearFilters(page)).toHaveCount(0)
+   await expectPricesSideBySide(page)
+   await checkScreens(page)
+ })
+@@ -96,12 +113,14 @@ test('Cameras with a highest price of $2,600 leave only the Hasselblad', async (
+   await chip(page, 'Cameras').click()
+   await expect(page).toHaveURL(/category=Cameras/)
+   await expect(titles(page)).toHaveText(['Leica M6 Classic', 'Hasselblad 500C/M'])
++  await openFilters(page)
+   await highest(page).fill('$2,600')
+   await highest(page).press('Enter')
+   await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
+   await expect(page).toHaveURL(/highest=2600/)
+   await expect(heading(page)).toHaveText('1 auction')
+   await expect(clearFilters(page)).toBeVisible()
++  await openFilters(page)
+   await expect(highest(page)).toHaveValue('$2,600')
+   // The chosen category keeps its place in the row (BUG-5).
+   await expect(chips(page)).toHaveText(categories)
+@@ -131,12 +150,12 @@ test('each Show value lists only lots of that status', async ({ page }) => {
+   await page.goto('/')
+   await expect(cards(page)).toHaveCount(10)
+ 
+-  await show(page).selectOption({ label: 'Ending soon' })
++  await chooseShow(page, 'Ending soon')
+   await expect(page).toHaveURL(/show=ending_soon/)
+   await expect(titles(page)).toHaveText(['1971 Rolex Submariner 1680', 'Eames lounge chair and ottoman'])
+   await expect(heading(page)).toHaveText('Ending soon')
+ 
+-  await show(page).selectOption({ label: 'Scheduled' })
++  await chooseShow(page, 'Scheduled')
+   await expect(heading(page)).toHaveText('Scheduled auctions')
+   await expect(titles(page)).toHaveText(['1982 Masi Gran Criterium'])
+   // Its start, in place of a countdown, and its starting price.
+@@ -146,7 +165,7 @@ test('each Show value lists only lots of that status', async ({ page }) => {
+   await expect(scheduled).toContainText('Starting price')
+   await checkScreens(page)
+ 
+-  await show(page).selectOption({ label: 'Closed' })
++  await chooseShow(page, 'Closed')
+   await expect(heading(page)).toHaveText('Closed auctions')
+   // Ending soon first: the sample data's unsold paper lamp and sold Technics ended days ago, the
+   // print ended an hour ago, and the Noguchi lamp was cancelled before its end.
+@@ -161,7 +180,7 @@ test('each Show value lists only lots of that status', async ({ page }) => {
+   await expect(cards(page).locator('time')).toHaveCount(0)
+   await checkScreens(page)
+ 
+-  await show(page).selectOption({ label: 'Live' })
++  await chooseShow(page, 'Live')
+   await expect(heading(page)).toHaveText('Live auctions')
+   await expect(cards(page)).toHaveCount(10)
+ })
+@@ -169,6 +188,7 @@ test('each Show value lists only lots of that status', async ({ page }) => {
+ test('wrong price bounds show the message, and the typed values and last results stay', async ({ page }) => {
+   await page.goto('/?category=Cameras')
+   await expect(titles(page)).toHaveText(['Leica M6 Classic', 'Hasselblad 500C/M'])
++  await openFilters(page)
+   for (const [low, high] of [['$3,000', '$2,600'], ['abc', ''], ['', 'abc']]) {
+     await lowest(page).fill(low)
+     await highest(page).fill(high)
+@@ -192,6 +212,7 @@ test('wrong price bounds show the message, and the typed values and last results
+   await highest(page).press('Enter')
+   await expect(main(page).getByText(wrongPrices)).toHaveCount(0)
+   await expect(page).toHaveURL(/lowest=3000/)
++  await openFilters(page)
+   await expect(lowest(page)).not.toHaveAttribute('aria-invalid')
+ })
+ 
+@@ -207,6 +228,7 @@ test('with no match the page says so, and Clear filters shows every live lot', a
+   await page.goto('/')
+   await chip(page, 'Cameras').click()
+   await expect(cards(page)).toHaveCount(2)
++  await openFilters(page)
+   await lowest(page).fill('100000')
+   await lowest(page).press('Enter')
+   await expect(main(page)).toContainText(noMatch)
+@@ -217,6 +239,7 @@ test('with no match the page says so, and Clear filters shows every live lot', a
+   await expect(cards(page)).toHaveCount(12)
+   await expect(heading(page)).toHaveText('Live auctions')
+   await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
++  await openFilters(page)
+   await expect(lowest(page)).toHaveValue('')
+ })
+ 
+@@ -261,3 +284,203 @@ test('filters are kept on reload, Back and the next page', async ({ page }) => {
+   await expect(chip(page, 'Cameras')).toHaveAttribute('aria-pressed', 'true')
+   await expect(heading(page)).toHaveText('32 auctions')
+ })
++
++// STR-67: the heading's line, the Filters panel and the sort menu (REQ-28).
++
++const searchBox = (page: Page) => page.getByRole('banner').getByRole('searchbox')
++
++/** The names of the controls above the catalog, closed and with the panel open. */
++async function controlNames(page: Page) {
++  const names = async () =>
++    (await main(page).getByRole('button').or(main(page).getByRole('combobox')).or(main(page).getByRole('textbox'))
++      .evaluateAll((all) => all.filter((one) => !one.closest('article')).map((one) =>
++        one.getAttribute('aria-label') ?? (one as HTMLInputElement).labels?.[0]?.textContent ?? one.textContent)))
++  const closed = await names()
++  await openFilters(page)
++  const open = await names()
++  await page.keyboard.press('Escape')
++  return { closed, open }
++}
++
++test('the heading line holds the live icon, Filters and Ending soon, with the panel closed', async ({ page }) => {
++  await page.goto('/')
++  await expect(heading(page)).toHaveText('Live auctions')
++  // The icon is decorative: it has no name and is not read out.
++  await expect(heading(page)).toHaveAccessibleName('Live auctions')
++  const icon = heading(page).locator('svg')
++  await expect(icon).toHaveCount(1)
++  await expect(icon).toHaveAttribute('aria-hidden', 'true')
++  const [title, mark] = [(await heading(page).getByText('Live auctions').boundingBox())!, (await icon.boundingBox())!]
++  expect(mark.x, 'after the words').toBeGreaterThan(title.x + title.width - 1)
++  expect(await icon.evaluate((svg) => getComputedStyle(svg).color)).toBe(
++    await page.evaluate(() => {
++      const probe = document.createElement('span')
++      probe.style.color = 'var(--brand)'
++      document.body.append(probe)
++      const colour = getComputedStyle(probe).color
++      probe.remove()
++      return colour
++    }),
++  )
++
++  await expect(filters(page)).toHaveText('Filters')
++  await expect(filters(page).locator('svg')).toHaveCount(1)
++  await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++  await expect(panel(page)).toHaveCount(0)
++  await expect(sortBy(page)).toHaveValue('ending_soon')
++  await expect(sortBy(page).locator('option')).toHaveText(['Ending soon', 'Newest', 'Most bids', 'Lowest price', 'Highest price'])
++  // One line: the heading at the left, Filters and the sort menu at the right.
++  const [line, button, sort] = [
++    (await heading(page).boundingBox())!,
++    (await filters(page).boundingBox())!,
++    (await sortBy(page).boundingBox())!,
++  ]
++  const middle = (box: { y: number; height: number }) => box.y + box.height / 2
++  expect(Math.abs(middle(button) - middle(line))).toBeLessThan(12)
++  expect(Math.abs(middle(sort) - middle(button))).toBeLessThan(4)
++  expect(button.x).toBeGreaterThan(line.x + 300)
++  expect(sort.x).toBeGreaterThan(button.x + button.width)
++  // Above the category row.
++  const row = (await page.getByRole('group', { name: 'Category' }).boundingBox())!
++  expect(row.y).toBeGreaterThan(button.y + button.height - 1)
++  await checkScreens(page)
++})
++
++test('Show Live and a lowest price of $100 are two filters; a chip is not counted', async ({ page, request }) => {
++  const { lots } = await (await request.get('/api/lots?show=live&lowest_price_cents=10000')).json()
++  await page.goto('/')
++  await openFilters(page)
++  await show(page).selectOption({ label: 'Live' })
++  await lowest(page).fill('$100')
++  await apply(page).click()
++  await expect(page).toHaveURL(/show=live/)
++  await expect(page).toHaveURL(/lowest=100/)
++  await expect(titles(page)).toHaveText(lots.map((lot: { title: string }) => lot.title))
++  await expect(filters(page)).toHaveText('Filters · 2')
++  await expect(panel(page)).toHaveCount(0)
++
++  await chip(page, 'Cameras').click()
++  await expect(page).toHaveURL(/category=Cameras/)
++  await expect(chip(page, 'Cameras')).toHaveAttribute('aria-pressed', 'true')
++  await expect(filters(page)).toHaveText('Filters · 2')
++  await page.goto('/?category=Cameras')
++  await expect(filters(page)).toHaveText('Filters')
++})
++
++test('Clear filters in the panel clears every panel filter', async ({ page }) => {
++  await page.goto('/?show=ending_soon&lowest=100&highest=20000&sort=newest&category=Watches')
++  await expect(filters(page)).toHaveText('Filters · 3')
++  await openFilters(page)
++  await panel(page).getByRole('button', { name: 'Clear filters' }).click()
++  await expect(filters(page)).toHaveText('Filters')
++  await expect(page).not.toHaveURL(/show=|lowest=|highest=/)
++  await openFilters(page)
++  await expect(show(page)).toHaveValue('live')
++  await expect(lowest(page)).toHaveValue('')
++  await expect(highest(page)).toHaveValue('')
++})
++
++test('a reload with filters in the address keeps the results and the count, with the panel closed', async ({ page }) => {
++  await page.goto('/?category=Cameras&highest=2600&show=live')
++  await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
++  await expect(filters(page)).toHaveText('Filters · 2')
++  await page.reload()
++  await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
++  await expect(filters(page)).toHaveText('Filters · 2')
++  await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++  await expect(panel(page)).toHaveCount(0)
++})
++
++test('at 390 wide Filters and the sort sit on one line under the heading, and the panel is full width', async ({ page }) => {
++  await page.setViewportSize({ width: 390, height: 800 })
++  await page.goto('/')
++  const [line, button, sort] = [
++    (await heading(page).boundingBox())!,
++    (await filters(page).boundingBox())!,
++    (await sortBy(page).boundingBox())!,
++  ]
++  expect(button.y).toBeGreaterThan(line.y + line.height - 1)
++  expect(Math.abs(sort.y + sort.height / 2 - (button.y + button.height / 2))).toBeLessThan(4)
++  await openFilters(page)
++  const [box, content] = [(await panel(page).boundingBox())!, (await heading(page).boundingBox())!]
++  expect(Math.abs(box.x - content.x)).toBeLessThan(2)
++  expect(Math.abs(box.width - content.width)).toBeLessThan(2)
++  await checkScreens(page)
++  await page.setViewportSize({ width: 390, height: 800 })
++  await lowest(page).focus()
++  await page.keyboard.press('Escape')
++  await expect(panel(page)).toHaveCount(0)
++  await expect(filters(page)).toBeFocused()
++  await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++})
++
++test('a visitor and a signed-in user get the same controls on the Closed view', async ({ page, context, baseURL }) => {
++  await page.goto('/?show=closed')
++  await expect(heading(page)).toHaveText('Closed auctions')
++  const visitor = await controlNames(page)
++  await signIn(context, baseURL!, 'priya@example.com')
++  await page.goto('/?show=closed')
++  await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0)
++  const member = await controlNames(page)
++  expect(member).toEqual(visitor)
++  expect(visitor.closed).toContain('Filters · 1')
++  expect(visitor.open).toEqual(expect.arrayContaining(['Show', 'Lowest price', 'Highest price', 'Apply', 'Clear filters']))
++})
++
++// BUG-204: put right by clearing both prices, the message goes.
++test('clearing both prices and applying takes the price message away', async ({ page }) => {
++  await page.goto('/')
++  await openFilters(page)
++  await lowest(page).fill('500')
++  await highest(page).fill('100')
++  await apply(page).click()
++  await expect(panel(page).getByText(wrongPrices)).toBeVisible()
++  await lowest(page).fill('')
++  await highest(page).fill('')
++  await apply(page).click()
++  await expect(main(page).getByText(wrongPrices)).toHaveCount(0)
++  await expect(page).toHaveURL(/\/$/)
++})
++
++// BUG-205: a typed price, then a chip and a search, end as the last choice, in one address.
++test('with a price typed, a chip and then a search each keep the other', async ({ page }) => {
++  await page.goto('/')
++  await openFilters(page)
++  await lowest(page).fill('$100')
++  await chip(page, 'Cameras').click()
++  await expect(page).toHaveURL(/category=Cameras/)
++  await searchBox(page).fill('hasselblad')
++  await searchBox(page).press('Enter')
++  await expect(page).toHaveURL(/q=hasselblad/)
++  await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
++  // Give a late navigation the time it would take.
++  await page.waitForTimeout(1000)
++  await expect(page).toHaveURL(/category=Cameras/)
++  await expect(page).toHaveURL(/q=hasselblad/)
++
++  // A chip chosen while Apply is still being checked wins.
++  await page.goto('/')
++  await openFilters(page)
++  await lowest(page).fill('$100')
++  await apply(page).click()
++  await chip(page, 'Watches').click()
++  await page.waitForTimeout(1000)
++  await expect(page).toHaveURL(/category=Watches/)
++})
++
++// BUG-99: only the sort changed is no filter, so no live lots says so.
++test('with no live auctions and only the sort changed, the page says there are none', async ({ page }) => {
++  sql("UPDATE auctions SET status = 'scheduled', starts_at = now() + interval '1 day' WHERE status = 'live'")
++  await page.goto('/?sort=newest')
++  await expect(main(page)).toContainText('No live auctions right now.')
++  await expect(main(page)).not.toContainText(noMatch)
++})
++
++// BUG-108: a search longer than the API takes is cut to 200 characters, not a load error.
++test('a search of 201 characters still loads the catalog', async ({ page }) => {
++  const long = 'a'.repeat(201)
++  await page.goto(`/?q=${long}`)
++  await expect(main(page)).not.toContainText("We couldn't load auctions.")
++  await expect(main(page)).toContainText(noMatch)
++  await expect(searchBox(page)).toHaveValue('a'.repeat(200))
++})
+diff --git a/web/e2e/search.spec.ts b/web/e2e/search.spec.ts
+index fa581a2..cadc666 100644
+--- a/web/e2e/search.spec.ts
++++ b/web/e2e/search.spec.ts
+@@ -103,6 +103,7 @@ test('a search combines with the filters and keeps to the view', async ({ page }
+   await chip(page, 'Cameras').click()
+   await expect(page).toHaveURL(/category=Cameras/)
+   await expect(page).toHaveURL(/q=cameras/)
++  await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
+   await highest(page).fill('$2,600')
+   await highest(page).press('Enter')
+   await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
+diff --git a/web/styles/tokens.css b/web/styles/tokens.css
+index c61afbf..1f2de6f 100644
+--- a/web/styles/tokens.css
++++ b/web/styles/tokens.css
+@@ -44,6 +44,10 @@
+   --size-body: 14px;
+   /* Small capitals, such as the banner's "Featured auction". */
+   --size-label: 12px;
++  /* The red live icon after the "Live auctions" heading (REQ-28 AC1). */
++  --size-heading-icon: 26px;
++  /* The Filters panel, wider than 740 pixels (REQ-28 AC3). */
++  --width-filters: 380px;
+ 
+   --radius-large: 22px;
+   --radius-medium: 16px;

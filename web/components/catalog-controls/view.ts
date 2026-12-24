@@ -11,6 +11,8 @@ export interface View {
   /** The words searched for, as typed. Empty for no search. */
   search: string
   show: Show
+  /** Show was chosen in the Filters panel, even as Live, so it counts as one of its filters. */
+  showChosen: boolean
   sort: Sort
   category: Category | null
   lowest: number | null
@@ -43,6 +45,7 @@ const titles = {
 export const firstView: View = {
   search: '',
   show: 'live',
+  showChosen: false,
   sort: 'ending_soon',
   category: null,
   lowest: null,
@@ -69,15 +72,20 @@ const first = (value: string | string[] | undefined) => (Array.isArray(value) ? 
 const oneOf = <Value extends string>(value: string | undefined, values: readonly Value[]) =>
   values.find((known) => known === value)
 
+/** The longest search the API takes. A longer one in an address is cut, not refused (BUG-108). */
+export const searchLength = 200
+
 /** The view an address asks for. What it cannot read is left as it first is. */
 export function readView(params: Params): View {
   const price = (name: string) => {
     const read = cents(first(params[name]) ?? '')
     return typeof read === 'number' ? read : null
   }
+  const show = oneOf(first(params.show), Object.keys(shows) as Show[])
   return {
-    search: (first(params.q) ?? '').trim(),
-    show: oneOf(first(params.show), Object.keys(shows) as Show[]) ?? firstView.show,
+    search: (first(params.q) ?? '').trim().slice(0, searchLength).trim(),
+    show: show ?? firstView.show,
+    showChosen: show !== undefined,
     sort: oneOf(first(params.sort), Object.keys(sorts) as Sort[]) ?? firstView.sort,
     category: oneOf(first(params.category), categories) ?? null,
     lowest: price('lowest'),
@@ -91,7 +99,7 @@ export function readView(params: Params): View {
 export function viewHref(view: View) {
   const params = new URLSearchParams()
   if (view.search.trim()) params.set('q', view.search.trim())
-  if (view.show !== firstView.show) params.set('show', view.show)
+  if (view.show !== firstView.show || view.showChosen) params.set('show', view.show)
   if (view.sort !== firstView.sort) params.set('sort', view.sort)
   if (view.category) params.set('category', view.category)
   if (view.lowest !== null) params.set('lowest', String(view.lowest / 100))
@@ -118,9 +126,17 @@ export function isFiltered(view: View) {
   return view.search.trim() !== '' || view.category !== null || view.lowest !== null || view.highest !== null
 }
 
-/** Anything but the first view, where no lots at all means no live auctions. */
+/** Narrowed, or another status than Live. With neither, no lots at all means no live auctions. The
+ * sort chooses no lots (BUG-99). */
 export function isChosen(view: View) {
-  return viewHref({ ...view, page: 1 }) !== '/'
+  return isFiltered(view) || view.show !== firstView.show
+}
+
+/** How many of the Filters panel's filters are set: Show, and each price bound. The category
+ * chips are not counted, because they stay in view (REQ-28 AC4). */
+export function panelFilters(view: View) {
+  return [view.showChosen || view.show !== firstView.show, view.lowest !== null, view.highest !== null].filter(Boolean)
+    .length
 }
 
 export function viewTitle(view: View) {

@@ -2,16 +2,19 @@
 web/tests/fingerprints.test.ts."""
 
 import asyncio
+import hashlib
 import json
+import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+import psycopg
 import pytest
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.engine import make_engine, make_sessions
@@ -29,6 +32,8 @@ FINGERPRINTS = json.loads((VECTORS / "fingerprints.json").read_text("utf-8"))
 SEALS = json.loads((VECTORS / "seals.json").read_text("utf-8"))["seals"]
 ZEROS = "0" * 64
 NOW = datetime(2026, 12, 19, tzinfo=UTC)
+# Each auction's listing has its own lot number, which every entry's fingerprint covers (REQ-19 AC2).
+FIRST_LOT = 3001
 
 
 @pytest.fixture
@@ -45,7 +50,10 @@ async def auction(db: AsyncSession) -> int:
 
 
 async def add_auction(db: AsyncSession, seller: str) -> int:
-    listing = Listing(seller_id=(await add_user(db, seller)).id)
+    count = await db.scalar(select(func.count()).select_from(Listing))
+    listing = Listing(
+        seller_id=(await add_user(db, seller)).id, lot_number=FIRST_LOT + (count or 0)
+    )
     db.add(listing)
     await db.flush()
     auction = Auction(
@@ -74,13 +82,29 @@ async def saved(db: AsyncSession, auction_id: int) -> list[LogEntry]:
     return list(await db.scalars(query.order_by(LogEntry.sequence)))
 
 
-def assert_unbroken(log: list[LogEntry]) -> None:
+def lot_of(auction_id: int) -> int | None:
+    """The lot number of the auction's listing, as the database holds it now. None for a draft."""
+    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        row = connection.execute(
+            "SELECT lot_number FROM listings"
+            " JOIN auctions ON auctions.listing_id = listings.id WHERE auctions.id = %s",
+            (auction_id,),
+        ).fetchone()
+    return None if row is None else row[0]
+
+
+def assert_unbroken(log: list[LogEntry], lot: int | None = None) -> None:
+    """Each entry follows the one before, and its fingerprint covers its lot: `lot`, or else its
+    auction's lot number as the database holds it."""
+    if lot is None and log:
+        lot = lot_of(log[0].auction_id)
     previous = ZEROS
     for number, entry in enumerate(log, start=1):
         assert entry.sequence == number
         assert entry.previous_fingerprint == previous
         previous = fingerprints.fingerprint(
-            seq=number, kind=entry.kind, data=entry.data, previous=previous
+            previous,
+            fingerprints.body(lot=lot, seq=number, kind=entry.kind, data=entry.data),
         )
         assert entry.fingerprint == previous
 
@@ -90,9 +114,29 @@ def assert_unbroken(log: list[LogEntry]) -> None:
 
 @pytest.mark.parametrize("case", FINGERPRINTS["entries"], ids=lambda case: case["name"])
 def test_a_fingerprint_matches_its_vector(case: dict[str, Any]) -> None:
-    fields = {name: case[name] for name in ("seq", "kind", "data", "previous")}
-    assert fingerprints.canonical(fields) == case["canonical"].encode()
-    assert fingerprints.fingerprint(**fields) == case["hash"]
+    body = fingerprints.body(
+        lot=case["lot"], seq=case["seq"], kind=case["kind"], data=case["data"]
+    )
+    assert fingerprints.canonical(body) == case["canonical"].encode()
+    assert fingerprints.fingerprint(case["previous"], body) == case["hash"]
+
+
+def test_a_fingerprint_is_the_sha256_of_the_previous_followed_by_the_body() -> None:
+    """REQ-19 AC1, worked out here without the app's function."""
+    assert FINGERPRINTS["entries"]
+    for case in FINGERPRINTS["entries"]:
+        joined = case["previous"] + case["canonical"]
+        assert hashlib.sha256(joined.encode()).hexdigest() == case["hash"], case["name"]
+    first = FINGERPRINTS["entries"][0]
+    assert (first["seq"], first["previous"]) == (1, ZEROS)
+
+
+@pytest.mark.parametrize("previous", ["", "0" * 63, "A" * 64, "g" * 64, None], ids=repr)
+def test_a_previous_fingerprint_that_is_not_64_lowercase_hex_is_refused(
+    previous: Any,
+) -> None:
+    with pytest.raises(NotCanonical):
+        fingerprints.fingerprint(previous, {"lot": 1})
 
 
 def test_a_receipt_code_matches_its_vector() -> None:
@@ -111,7 +155,9 @@ def test_the_order_of_keys_changes_nothing() -> None:
     data = {"bidder": 1, "more": {"a": 1, "b": 2}}
     turned = {"more": {"b": 2, "a": 1}, "bidder": 1}
     first, second = (
-        fingerprints.fingerprint(seq=1, kind="bid", data=each, previous=ZEROS)
+        fingerprints.fingerprint(
+            ZEROS, fingerprints.body(lot=FIRST_LOT, seq=1, kind="bid", data=each)
+        )
         for each in (data, turned)
     )
     assert first == second
@@ -139,9 +185,22 @@ async def test_entries_join_the_chain_in_order(db: AsyncSession, auction: int) -
     assert [entry.kind for entry in log] == ["opened", "bid", "cancelled"]
     assert log[2].data == {"reason": 'Zoë "é" 📷'}
     assert [entry.fingerprint for entry in log] == fingerprints_given
-    assert_unbroken(log)
-    # Another auction has a chain of its own.
-    assert_unbroken(await saved(db, other))
+    assert_unbroken(log, FIRST_LOT)
+    # Another auction has a chain of its own, under its own lot number.
+    assert_unbroken(await saved(db, other), FIRST_LOT + 1)
+
+
+async def test_a_new_auctions_first_entry_follows_64_zeros_and_names_its_lot(
+    db: AsyncSession, auction: int
+) -> None:
+    await lock(db, auction)
+    data = {"start": 80_00, "reason": "Déjà vu"}
+    added = await entries.add(db, auction, "opened", data)
+    await db.commit()
+    assert added.previous_fingerprint == ZEROS
+    body = {"lot": FIRST_LOT, "seq": 1, "kind": "opened", "data": data}
+    text = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    assert added.fingerprint == hashlib.sha256((ZEROS + text).encode()).hexdigest()
 
 
 @pytest.mark.parametrize(
@@ -204,12 +263,12 @@ async def test_two_writers_at_once_take_turns(
     await second
     log = await saved(db, auction)
     assert [entry.data["bidder"] for entry in log] == [1, 2]
-    assert_unbroken(log)
+    assert_unbroken(log, FIRST_LOT)
 
     await asyncio.gather(*(write(bidder) for bidder in range(3, 13)))
     log = await saved(db, auction)
     assert len(log) == 12
-    assert_unbroken(log)
+    assert_unbroken(log, FIRST_LOT)
 
 
 async def test_an_entry_without_a_lock_is_refused(

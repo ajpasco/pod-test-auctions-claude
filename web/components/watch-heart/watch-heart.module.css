@@ -12,6 +12,13 @@
   z-index: 1;
 }
 
+/* On a card, a white circle about 36 pixels across, 13 in from the corner, inside a 44-pixel target
+   (REQ-28 AC8). */
+.card {
+  top: 9px;
+  right: 9px;
+}
+
 .heart {
   display: grid;
   place-items: center;
@@ -27,6 +34,28 @@
 
 .heart:hover {
   background: var(--soft);
+}
+
+.card .heart,
+.card .heart:hover {
+  position: relative;
+  background: none;
+}
+
+.card .heart::before {
+  position: absolute;
+  inset: 4px;
+  border-radius: var(--radius-round);
+  background: var(--bg);
+  content: '';
+}
+
+.card .heart:hover::before {
+  background: var(--soft);
+}
+
+.card .heart svg {
+  position: relative;
 }
 
 /* Filled as well as red, so the state is not shown by colour alone. */

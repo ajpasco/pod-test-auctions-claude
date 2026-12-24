@@ -26,3 +26,5 @@ Editing a rating, and putting one back. Showing writers on public profiles.
 Needs STR-47 and STR-48.
 The public profile lists comments only, so an admin's view lists every rating.
 Admins see who wrote a rating so they can judge one reported as abusive (REQ-9 AC2, D-24).
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

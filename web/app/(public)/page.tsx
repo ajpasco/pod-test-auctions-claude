@@ -1,7 +1,7 @@
 import { headers } from 'next/headers'
 import { Suspense } from 'react'
 import { ButtonLink } from '@/components/button/button'
-import { Catalog, CatalogHeading, CatalogLoading, CatalogTitle } from '@/components/catalog/catalog'
+import { Catalog, CatalogClear, CatalogHeading, CatalogLoading, CatalogTitle } from '@/components/catalog/catalog'
 import { CatalogControls } from '@/components/catalog-controls/catalog-controls'
 import { Featured, showsFeatured } from '@/components/featured-banner/featured'
 import { lotsQuery, readView, viewHref } from '@/components/catalog-controls/view'
@@ -49,11 +49,22 @@ export default async function BrowsePage({ searchParams }: Props) {
           <Featured found={featured} />
         </Suspense>
       )}
-      <Suspense key={`heading ${address}`} fallback={<CatalogTitle view={view} />}>
-        <CatalogHeading view={view} found={found} />
-      </Suspense>
-      {/* Made again for each address, so that it shows what the address holds after Back. */}
-      <CatalogControls key={`controls ${address}`} view={view} />
+      {/* Made again for each address, so that it shows what the address holds after Back. The
+          heading and Clear filters wait for the lots; the controls beside them do not. */}
+      <CatalogControls
+        key={`controls ${address}`}
+        view={view}
+        heading={
+          <Suspense key={`heading ${address}`} fallback={<CatalogTitle view={view} />}>
+            <CatalogHeading view={view} found={found} />
+          </Suspense>
+        }
+        after={
+          <Suspense key={`clear ${address}`} fallback={null}>
+            <CatalogClear view={view} found={found} />
+          </Suspense>
+        }
+      />
       {/* Not a `loading` file, which would stand in for every public page. The key shows the
           placeholder again for another view or page of lots. */}
       <Suspense key={`cards ${address}`} fallback={<CatalogLoading />}>

@@ -3209,6 +3209,16 @@
           "seller_name": {
             "type": "string",
             "title": "Seller Name"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCopiesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3219,7 +3229,8 @@
           "status",
           "price_cents",
           "bid_count",
-          "seller_name"
+          "seller_name",
+          "photo"
         ],
         "title": "AdminListingOut"
       },
@@ -5569,6 +5580,68 @@
         "title": "ResetTokenIn",
         "description": "The token of a reset link."
       },
+      "SavedLogEntryOut": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "opened",
+              "bid",
+              "extended",
+              "revealed",
+              "closed",
+              "cancelled"
+            ],
+            "title": "Kind"
+          },
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Data"
+          },
+          "previous": {
+            "type": "string",
+            "title": "Previous"
+          },
+          "hash": {
+            "type": "string",
+            "title": "Hash"
+          },
+          "lot": {
+            "type": "integer",
+            "title": "Lot"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "kind",
+          "data",
+          "previous",
+          "hash",
+          "lot",
+          "code"
+        ],
+        "title": "SavedLogEntryOut",
+        "description": "An entry of the saved file. It also names its lot, which its fingerprint covers, and a bid\ncarries its receipt code (REQ-19 AC2, REQ-20 AC1)."
+      },
       "SavedLogOut": {
         "properties": {
           "lot": {
@@ -5594,6 +5667,10 @@
             "type": "string",
             "format": "date-time",
             "title": "Saved At"
+          },
+          "start": {
+            "type": "integer",
+            "title": "Start"
           },
           "winner": {
             "anyOf": [
@@ -5630,7 +5707,7 @@
           },
           "entries": {
             "items": {
-              "$ref": "#/components/schemas/LogEntryOut"
+              "$ref": "#/components/schemas/SavedLogEntryOut"
             },
             "type": "array",
             "title": "Entries"
@@ -5642,6 +5719,7 @@
           "title",
           "status",
           "saved_at",
+          "start",
           "winner",
           "price",
           "public_copy_url",

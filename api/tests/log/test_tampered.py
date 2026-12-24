@@ -18,9 +18,9 @@ from app.auctions import closing
 from app.db.models import LogEntry
 from app.log import checks
 from local import tamper
-from tests.auctions.test_bidding import People, lot, people
+from tests.auctions.test_bidding import People, people
 from tests.auctions.test_closing import end_now, sessions
-from tests.log.test_checks import published
+from tests.log.test_checks import lot, published
 from tests.support.servers import API, run
 
 __all__ = ["lot", "people", "sessions"]

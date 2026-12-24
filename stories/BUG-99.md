@@ -13,3 +13,5 @@ Found by: .pod/reports/STR-18-review-20261220T220040Z.md, findings 2 to 7
 - `web/app/(public)/page.module.css:1`: the `.title` class is no longer used.
 
 Fix: do not count the sort as a filter; show the PRD's own messages for bad bounds in an address; remove the unused class. Ask the founder whether closed lots should list newest first.
+
+Partly fixed by STR-67 (PR #108): the sort no longer counts as a filter. Still open, all outside STR-67's Files: bad bounds in an address (web/lib/api/lots.ts must tell a refusal from a failure), the unused class (page.module.css), the API points, and the founder's question on the closed lots' order (.pod/reports/STR-67-build-20261224T162032Z.md).

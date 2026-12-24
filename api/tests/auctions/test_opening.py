@@ -19,11 +19,12 @@ from app import worker
 from app.auctions import clock, opening
 from app.db.engine import make_engine, make_sessions
 from app.db.models import Auction, AuctionBidder, Listing, ListingPhoto, LogEntry, User
-from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.log.fingerprints import FIRST_PREVIOUS, body, fingerprint
 from app.seed import sample
 from app.settings import get_settings
 from local.storage import file_of
 from tests.listings.test_drafts import NOT_FOUND, Seller, add_photo, seller_for
+from tests.log.test_chain import lot_of
 from tests.support.accounts import add_user
 from tests.support.rows import every_row
 from tests.support.servers import API, port, run, running, status, wait_until
@@ -129,8 +130,10 @@ def assert_opened(entry: LogEntry, auction: Auction, start: int | None = None) -
         data,
     )
     assert entry.previous_fingerprint == FIRST_PREVIOUS
+    # REQ-19: the body names the auction's lot.
+    lot = lot_of(auction.id)
     assert entry.fingerprint == fingerprint(
-        seq=1, kind="opened", data=data, previous=FIRST_PREVIOUS
+        FIRST_PREVIOUS, body(lot=lot, seq=1, kind="opened", data=data)
     )
     # The row holds no part of a second that the log leaves out.
     assert auction.starts_at.microsecond % 1000 == 0

@@ -28,3 +28,5 @@ The bell (STR-70). Turning the "/" shortcut off, which is BUG-198.
 ## Notes
 Needs STR-2, STR-19 and STR-36.
 The "/" key is one listener on the document (REQ-29 AC6). The shortcut cannot be turned off, a known WCAG 2.1.4 departure the founder accepted.
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
