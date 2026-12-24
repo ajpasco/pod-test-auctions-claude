@@ -500,7 +500,7 @@ Added after the second spec-check:
 - `release.migrations` is `api/alembic/**`, wider than the tech spec's `api/alembic/versions/*.py`, so that a Procrastinate upgrade also makes `./release` take a backup. Replaced on 2026-12-23 by D-14: it is now `**/*`, every file.
 - The Alembic page I opened shows `heads`, `base` and `<branch>@head` [44], but not the round trip's exact order of commands. Story 0 proves the order by running it.
 - Payments accept cards only, so Stripe confirms every payment at once.
-- A payment that Stripe completes in the moments between an order's deadline and the sweep closing its session counts as paid, because the app makes no refunds.
+- The close decides (REQ-8 AC9). The sweep expires the order's open session at the deadline, or on its first run after it if the worker was down, then reads the session from Stripe. A payment Stripe completed before that close counts as paid, however late its event arrives, even when it completed a few minutes past the deadline, because the app makes no refunds. Once the session is expired nobody can pay.
 - A Stripe session lasts at least 30 minutes [46]. One made in an order's last half hour is closed by the sweep at the deadline.
 - "At least daily" backups means a new one starts within a minute of the newest turning 24 hours old.
 - The first admin's display name is given to the seed command, because names cannot be changed later. The seed sends no email: the admin uses **Forgot password**.

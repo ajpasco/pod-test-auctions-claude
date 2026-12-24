@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { expect, type Page, test } from '@playwright/test'
-import { fingerprint, receiptCode } from '../lib/verify/fingerprints.ts'
+import { body, fingerprint, receiptCode } from '../lib/verify/fingerprints.ts'
 import type { LogEntry } from '../lib/verify/types.ts'
 import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
@@ -183,19 +183,23 @@ test('save log on a live lot downloads the pinned JSON with no maximum or salt',
   const saved = JSON.parse(text)
 
   expect(Object.keys(saved).sort()).toEqual(
-    ['entries', 'lot', 'price', 'public_copy_url', 'saved_at', 'status', 'title', 'winner'].sort(),
+    ['entries', 'lot', 'price', 'public_copy_url', 'saved_at', 'start', 'status', 'title', 'winner'].sort(),
   )
-  expect(saved).toMatchObject({ lot: 1308, status: 'live', winner: null, price: null })
+  // While live, `price` is the price the lot shows (REQ-20 AC2): $128,500 after 47 bids.
+  expect(saved).toMatchObject({ lot: 1308, status: 'live', winner: null, price: 128_500_00 })
   const log: LogEntry[] = saved.entries
   expect(log).toHaveLength(48)
   let previous = '0'.repeat(64)
   for (const [index, entry] of log.entries()) {
-    expect(Object.keys(entry).sort()).toEqual(['data', 'hash', 'kind', 'previous', 'seq'])
+    expect(Object.keys(entry).sort()).toEqual(['code', 'data', 'hash', 'kind', 'lot', 'previous', 'seq'])
+    expect(entry.lot).toBe(1308)
     expect(entry.seq).toBe(index + 1)
     expect(entry.previous).toBe(previous)
-    expect(await fingerprint(entry)).toBe(entry.hash)
+    expect(await fingerprint(previous, body(entry))).toBe(entry.hash)
+    expect(entry.code).toBe(entry.kind === 'bid' ? receiptCode(entry.data.bid as number, entry.hash) : null)
     previous = entry.hash
   }
+  expect(saved.start).toBe(log[0].data.start)
   expect(log[0].kind).toBe('opened')
   for (const entry of log.slice(1)) {
     expect(entry.kind).toBe('bid')

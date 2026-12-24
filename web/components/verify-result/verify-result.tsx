@@ -10,15 +10,16 @@ import { Tag } from '@/components/tag/tag'
 import { getSavedLog } from '@/lib/api/bid-logs'
 import type { LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
-import { type Check, CHECKS, type Verdict, verify } from '@/lib/verify/checks'
+import { CHECKS, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
+import { label } from '@/lib/verify/explain'
 import type { SavedLog } from '@/lib/verify/types'
-import { explain, type Fault, findFaults } from './faults'
+import { entryFaults, explain, type Fault } from './faults'
 import styles from './verify-result.module.css'
 
 type Step =
   | { name: 'closed' }
   | { name: 'checking' }
-  | { name: 'checked'; verdict: Verdict; faults: Fault[]; log: SavedLog }
+  | { name: 'checked'; verdict: Verdict; log: SavedLog }
   | { name: 'unread'; message: string }
   /** A failed check's faults, for the log to mark. */
   | { name: 'log'; failure?: Fault[] }
@@ -45,9 +46,9 @@ export function VerifyResult({ lot, primary = false }: Props) {
     if (mine !== run.current) return
     if (!answer.ok) return setStep({ name: 'unread', message: answer.message })
     const log = answer.data as unknown as SavedLog
-    const verdict = await verify(log)
-    const faults = verdict.passed ? [] : await findFaults(log, verdict.failed)
-    if (mine === run.current) setStep({ name: 'checked', verdict, faults, log })
+    // The file must be this lot's, with the result this page shows, and every check runs (BUG-181).
+    const verdict = await verify(log, shown(lot))
+    if (mine === run.current) setStep({ name: 'checked', verdict, log })
   }
 
   function close() {
@@ -88,10 +89,14 @@ export function VerifyResult({ lot, primary = false }: Props) {
           lot={lot}
           about={about}
           verdict={step.verdict}
-          explained={explain(step.faults, step.log)}
+          log={step.log}
+          explained={explain(step.verdict.faults, step.log)}
           onClose={close}
           onLog={() =>
-            setStep({ name: 'log', failure: step.verdict.passed ? undefined : step.faults })
+            setStep({
+              name: 'log',
+              failure: step.verdict.passed ? undefined : entryFaults(step.verdict),
+            })
           }
         />
       )}
@@ -100,10 +105,23 @@ export function VerifyResult({ lot, primary = false }: Props) {
   )
 }
 
+/** What this page shows of the lot, for the checks to compare with the file. */
+function shown(lot: LotOut): Shown {
+  const sold = lot.status === 'sold'
+  return {
+    lot: lot.lot_number,
+    status: lot.status,
+    winner: sold ? lot.winner_bidder_number : null,
+    price: sold ? lot.price_cents : null,
+  }
+}
+
 interface ResultProps {
   lot: LotOut
   about: string
   verdict: Verdict
+  /** The copy the checks read, which **Save log** saves. */
+  log: SavedLog
   /** What the failed checks found, entry by entry. */
   explained: string
   onClose: () => void
@@ -111,11 +129,12 @@ interface ResultProps {
 }
 
 /** What the checks found. A failed check names the entries it found fault with (REQ-10 AC11). */
-function Result({ lot, about, verdict, explained, onClose, onLog }: ResultProps) {
+function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultProps) {
+  const verified = CHECKS.every((check) => passes(verdict, check))
   return (
-    <Dialog title={verdict.passed ? 'Result verified' : 'Check failed'} onClose={onClose}>
+    <Dialog title={verified ? 'Result verified' : 'Check failed'} onClose={onClose}>
       <p className={styles.about}>{about}</p>
-      {!verdict.passed ? (
+      {!verified ? (
         <div className={styles.disagree}>
           <Message kind="bad">
             {`The log and the recorded result disagree. ${explained}`.trim()}
@@ -142,7 +161,8 @@ function Result({ lot, about, verdict, explained, onClose, onLog }: ResultProps)
         {CHECKS.map((check) => (
           <li key={check}>
             {label(check, verdict.bids)}
-            {verdict.failed.includes(check) ? (
+            {/* A check that did not run is never shown as passing. */}
+            {!passes(verdict, check) ? (
               <Tag kind="bad" icon="x">
                 Fail
               </Tag>
@@ -163,7 +183,7 @@ function Result({ lot, about, verdict, explained, onClose, onLog }: ResultProps)
         <Button kind="primary" onClick={onLog}>
           View bid log
         </Button>
-        <SaveLog auctionId={lot.auction_id} lotNumber={lot.lot_number} />
+        <SaveLog auctionId={lot.auction_id} lotNumber={lot.lot_number} checked={log} />
       </div>
     </Dialog>
   )
@@ -179,19 +199,3 @@ function Pair({ term, children }: { term: string; children: ReactNode }) {
 }
 
 const amount = (cents: number | null) => (cents === null ? '–' : formatPrice(cents))
-
-function label(check: Check, bids: number) {
-  switch (check) {
-    case 'chain':
-      return 'Entries are unbroken and in order'
-    case 'seals':
-      if (bids === 1) return 'The maximum matches its seal'
-      return bids > 1 ? `All ${bids} maximums match their seals` : 'Maximums match their seals'
-    case 'rules':
-      return 'The rules give the same winner and price'
-    case 'late':
-      return 'No bids after the end'
-    case 'seller':
-      return 'No bids from the seller'
-  }
-}

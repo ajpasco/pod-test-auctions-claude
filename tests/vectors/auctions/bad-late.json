@@ -5,6 +5,7 @@
     "title": "Technics SL-1200 MK2",
     "status": "sold",
     "saved_at": "2026-12-20T12:00:00Z",
+    "start": 40000,
     "winner": 4,
     "price": 78000,
     "public_copy_url": null,
@@ -19,7 +20,9 @@
           "seller": 0
         },
         "previous": "0000000000000000000000000000000000000000000000000000000000000000",
-        "hash": "9b3f9bdae08b952026563d76d4af21b0105468bc57f949758008e6631e6f3982"
+        "hash": "4f06bb23e26a1a511bbfe51e567e040d37f281c716a4b8f89a15b561a9e1bbfc",
+        "lot": 1254,
+        "code": null
       },
       {
         "seq": 2,
@@ -30,8 +33,10 @@
           "time": 1797462000000,
           "seal": "6474334b43b43bcf91cb0108ca6fcf03f4e06d1c34c5fa885849f96c1e05448c"
         },
-        "previous": "9b3f9bdae08b952026563d76d4af21b0105468bc57f949758008e6631e6f3982",
-        "hash": "14303c5de4e7dd995dd1ab79672fc950eb30d120edf53e84a7b54ff755a9bd81"
+        "previous": "4f06bb23e26a1a511bbfe51e567e040d37f281c716a4b8f89a15b561a9e1bbfc",
+        "hash": "11e998a75b75676fd8381780df8bc2420b3ce93a743f382bba192b39be3c12ef",
+        "lot": 1254,
+        "code": "1-11e998a75b75"
       },
       {
         "seq": 3,
@@ -42,8 +47,10 @@
           "time": 1797498000000,
           "seal": "3c69be406128e8c9a718e10dbf43ccedfd4143877f8401e378a7db12806ae792"
         },
-        "previous": "14303c5de4e7dd995dd1ab79672fc950eb30d120edf53e84a7b54ff755a9bd81",
-        "hash": "1ba372e9a38ff8e2a4e689487f7b8baed2a4faebeee9a761648b7d8b42a1f9be"
+        "previous": "11e998a75b75676fd8381780df8bc2420b3ce93a743f382bba192b39be3c12ef",
+        "hash": "ae23c17d3f35f3fadd3ee4e7c24bc4022578b21174c984b3af8407b21d15384a",
+        "lot": 1254,
+        "code": "2-ae23c17d3f35"
       },
       {
         "seq": 4,
@@ -54,8 +61,10 @@
           "time": 1797534000000,
           "seal": "c7f92feb81fefaf129a4d32f28a14b992d397ee935ed0595be86f6cdad69e390"
         },
-        "previous": "1ba372e9a38ff8e2a4e689487f7b8baed2a4faebeee9a761648b7d8b42a1f9be",
-        "hash": "ffb60128150a6e021e3a3ddd58cd4d14c6611eaad2d8ab449fdb978170ee681c"
+        "previous": "ae23c17d3f35f3fadd3ee4e7c24bc4022578b21174c984b3af8407b21d15384a",
+        "hash": "421efa91d283d47c9aa4df8e2ddc8998dd0da3b7b5a77cb741fb88cb597e5697",
+        "lot": 1254,
+        "code": "3-421efa91d283"
       },
       {
         "seq": 5,
@@ -66,8 +75,10 @@
           "time": 1797570000000,
           "seal": "42292d3d01e8bbaa5ebc6090aa628670160615a2d12ce7390cf26de4139a325f"
         },
-        "previous": "ffb60128150a6e021e3a3ddd58cd4d14c6611eaad2d8ab449fdb978170ee681c",
-        "hash": "60f42c359c67ab7812d9aa0a16f115cff4c9cb7ce2560575569eb438d9bb359f"
+        "previous": "421efa91d283d47c9aa4df8e2ddc8998dd0da3b7b5a77cb741fb88cb597e5697",
+        "hash": "7eae7a60001e730c7e8a05bb77ed276b6c421a8d14413e62d77ea1beb9688804",
+        "lot": 1254,
+        "code": "4-7eae7a60001e"
       },
       {
         "seq": 6,
@@ -78,8 +89,10 @@
           "time": 1797606000000,
           "seal": "788abe3fd428272e31d042927c3278af64ca6204c5836e25927b9290f76d037c"
         },
-        "previous": "60f42c359c67ab7812d9aa0a16f115cff4c9cb7ce2560575569eb438d9bb359f",
-        "hash": "e9161f154fec14e9bea95f41813730c194a27f83cead6e2da85da3dfa307613b"
+        "previous": "7eae7a60001e730c7e8a05bb77ed276b6c421a8d14413e62d77ea1beb9688804",
+        "hash": "7d9ca17cbff451a6cea831149a1203986e14364f1f7082bfe24de94b91673700",
+        "lot": 1254,
+        "code": "5-7d9ca17cbff4"
       },
       {
         "seq": 7,
@@ -90,8 +103,10 @@
           "time": 1797642000000,
           "seal": "4ddf8c360a73ce0c86adeb937a114328fb6f35b71aed60c48ea51e4b307225b6"
         },
-        "previous": "e9161f154fec14e9bea95f41813730c194a27f83cead6e2da85da3dfa307613b",
-        "hash": "fedd24525d8c07e644fb17c37450ec7f0c3534d08973da8921cf29e62f4ef471"
+        "previous": "7d9ca17cbff451a6cea831149a1203986e14364f1f7082bfe24de94b91673700",
+        "hash": "c3a0f03b279efb8aef836264f92e16694e1acaf1577edcdef536d14906e93498",
+        "lot": 1254,
+        "code": "6-c3a0f03b279e"
       },
       {
         "seq": 8,
@@ -102,8 +117,10 @@
           "time": 1797678000000,
           "seal": "4caefa8b1f08ef9c2883836ce4fa5acdd7092e2b2adcbc843514ce2f2903231b"
         },
-        "previous": "fedd24525d8c07e644fb17c37450ec7f0c3534d08973da8921cf29e62f4ef471",
-        "hash": "a4033d9f3c0b194425faa82b566f871ff0d940880974d59a0cacbb6ca6a08163"
+        "previous": "c3a0f03b279efb8aef836264f92e16694e1acaf1577edcdef536d14906e93498",
+        "hash": "5017399e6d0fc1295855fb53c9bd615277b2449354f861cbf4db4ce2de316ac2",
+        "lot": 1254,
+        "code": "7-5017399e6d0f"
       },
       {
         "seq": 9,
@@ -114,8 +131,10 @@
           "time": 1797706800000,
           "seal": "29223dbd4d091e146ac63e664b43c311ccb6c8d5c0fb5c824a15d4f1e0a92f97"
         },
-        "previous": "a4033d9f3c0b194425faa82b566f871ff0d940880974d59a0cacbb6ca6a08163",
-        "hash": "56dd873ac19544a65ac517cb63e9f50d7cd3a12ebe5908d9010310c31d7e7f1e"
+        "previous": "5017399e6d0fc1295855fb53c9bd615277b2449354f861cbf4db4ce2de316ac2",
+        "hash": "b2874321713bcae3150684deaa54a19a1052c887ca14b2c82a4c5caea3bf1f64",
+        "lot": 1254,
+        "code": "8-b2874321713b"
       },
       {
         "seq": 10,
@@ -126,8 +145,10 @@
           "time": 1797710400000,
           "seal": "609ee28961418e3d6f0a94fa8814b9c609afd120b5cef0b7c636a83f2c0de23d"
         },
-        "previous": "56dd873ac19544a65ac517cb63e9f50d7cd3a12ebe5908d9010310c31d7e7f1e",
-        "hash": "1864899024b11c70a4468d2986baa41ac6dac14ce87efe78ef4b80bb09b1183c"
+        "previous": "b2874321713bcae3150684deaa54a19a1052c887ca14b2c82a4c5caea3bf1f64",
+        "hash": "fe68f63b83ded74410ad8cd2c3a6e80281fc1def4e6a0a9ff50c946271d3dd09",
+        "lot": 1254,
+        "code": "9-fe68f63b83de"
       },
       {
         "seq": 11,
@@ -138,8 +159,10 @@
           "time": 1797714001000,
           "seal": "a474b844c272e75377e79ab98bc8e641791cf72ff4e6165af50ea0524a4b931f"
         },
-        "previous": "1864899024b11c70a4468d2986baa41ac6dac14ce87efe78ef4b80bb09b1183c",
-        "hash": "ed6f99310969b1a292492b1dd86ad9c9d7946d79e0ed76a8f195949ec0094c26"
+        "previous": "fe68f63b83ded74410ad8cd2c3a6e80281fc1def4e6a0a9ff50c946271d3dd09",
+        "hash": "beab2c06c0097e44fc5639fc8540bc56499bf56988e106aa6357280f17066c47",
+        "lot": 1254,
+        "code": "10-beab2c06c009"
       },
       {
         "seq": 12,
@@ -198,8 +221,10 @@
             }
           ]
         },
-        "previous": "ed6f99310969b1a292492b1dd86ad9c9d7946d79e0ed76a8f195949ec0094c26",
-        "hash": "eca1e35082c9e973f06842440891952efdb7ddc9ae86ba7d81ad9194976ae0bf"
+        "previous": "beab2c06c0097e44fc5639fc8540bc56499bf56988e106aa6357280f17066c47",
+        "hash": "c939a32fef79fb37250344f6b4f5c88ef505158622c93f4a54c78261b0d42c46",
+        "lot": 1254,
+        "code": null
       },
       {
         "seq": 13,
@@ -209,8 +234,10 @@
           "winner": 4,
           "price": 78000
         },
-        "previous": "eca1e35082c9e973f06842440891952efdb7ddc9ae86ba7d81ad9194976ae0bf",
-        "hash": "41ff3395f1875eccc6e591060d86433da90062db4a69123531c01751e380ff70"
+        "previous": "c939a32fef79fb37250344f6b4f5c88ef505158622c93f4a54c78261b0d42c46",
+        "hash": "0c08da720a10d0e5b5138981212ad9720815ce27cab29c8307a778dec40b8590",
+        "lot": 1254,
+        "code": null
       }
     ]
   },
@@ -224,6 +251,12 @@
     "winning_maximum": 79000,
     "runner_up_maximum": 77000,
     "increment": 1000,
-    "final_fingerprint": "41ff3395f1875eccc6e591060d86433da90062db4a69123531c01751e380ff70"
-  }
+    "final_fingerprint": "0c08da720a10d0e5b5138981212ad9720815ce27cab29c8307a778dec40b8590"
+  },
+  "marked": [
+    {
+      "seq": 11,
+      "why": "late"
+    }
+  ]
 }

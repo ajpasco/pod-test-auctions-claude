@@ -5,8 +5,12 @@ here, so the two copies of the checks give the same answers. Run it from api/ af
 
     PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py
 
-Each file holds `log`, as **Save log** downloads it, and `expected`: the checks that fail, and the
-result the page shows.
+Each file holds `log`, as **Save log** downloads it, `expected`: the checks that fail, and the
+result the page shows, and `marked`: each entry the page and tools/verifier/ name, by its number and
+why, as `web/lib/verify/checks.ts` finds them. Python does not name entries, so only Node reads it.
+
+It also writes ../sealed/: logs whose maximums are still sealed, for tools/verifier/'s tests. The app's
+page checks only closed lots, so Python's copy of the checks does not read them.
 """
 
 import copy
@@ -17,10 +21,11 @@ from typing import Any
 
 from app.auctions.increments import increment
 from app.auctions.price import Maximum, standing
-from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.log.fingerprints import FIRST_PREVIOUS, body, fingerprint, receipt_code
 from app.log.seals import seal
 
 HERE = Path(__file__).parent
+SEALED = HERE.parent / "sealed"
 SELLER = 0
 MINUTE = 60_000
 HOUR = 60 * MINUTE
@@ -35,14 +40,23 @@ def salt(name: str, bid: int) -> str:
     return hashlib.sha256(f"{name} {bid}".encode()).hexdigest()
 
 
-def chained(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Numbers the entries and fingerprints each after the one before."""
+def chained(entries: list[dict[str, Any]], lot: int) -> list[dict[str, Any]]:
+    """Numbers the entries and fingerprints each after the one before, as the app's file gives
+    them: each names its lot, which its fingerprint covers, and a bid carries its receipt code."""
     previous = FIRST_PREVIOUS
     done = []
     for seq, entry in enumerate(entries, start=1):
+        named = entry.get("lot", lot)
         each = {"seq": seq, "kind": entry["kind"], "data": entry["data"]}
         each["previous"] = previous
-        each["hash"] = previous = fingerprint(**each)
+        each["hash"] = previous = fingerprint(
+            previous, body(lot=named, seq=seq, kind=entry["kind"], data=entry["data"])
+        )
+        each["lot"] = named
+        is_bid = entry["kind"] == "bid"
+        each["code"] = (
+            receipt_code(entry["data"]["bid"], each["hash"]) if is_bid else None
+        )
         done.append(each)
     return done
 
@@ -55,6 +69,7 @@ def auction(
     lot: int,
     title: str,
     closed_at: int | None = None,
+    status: str | None = None,
 ) -> Log:
     """A closed auction's saved log, as the app writes it. Each bid is a bidder number, a maximum
     and a time, and a bid in the last two minutes moves the end."""
@@ -89,25 +104,43 @@ def auction(
             end = time + EXTENSION
             entries.append({"kind": "extended", "data": {"bid": number, "ends": end}})
     winner = price = None
-    if bids:
-        entries.append({"kind": "revealed", "data": {"bids": shown}})
-        result = standing(
-            [Maximum(bidder, maximum) for bidder, maximum, _ in bids], start
-        )
-        winner, price = result.leader, result.price_cents
-    closed = closed_at if closed_at is not None else end
-    entries.append(
-        {"kind": "closed", "data": {"time": closed, "winner": winner, "price": price}}
+    result = (
+        standing([Maximum(bidder, maximum) for bidder, maximum, _ in bids], start)
+        if bids
+        else None
     )
+    if status == "live":
+        # Still running: the price shown is the current one, and nothing is revealed.
+        price = result.price_cents if result else start
+    elif status == "cancelled":
+        entries.append(
+            {
+                "kind": "cancelled",
+                "data": {"time": END - HOUR, "reason": "Removed by an admin"},
+            }
+        )
+    else:
+        if result:
+            entries.append({"kind": "revealed", "data": {"bids": shown}})
+            winner, price = result.leader, result.price_cents
+        closed = closed_at if closed_at is not None else end
+        entries.append(
+            {
+                "kind": "closed",
+                "data": {"time": closed, "winner": winner, "price": price},
+            }
+        )
+        status = "sold" if bids else "unsold"
     return {
         "lot": lot,
         "title": title,
-        "status": "sold" if bids else "unsold",
+        "status": status,
         "saved_at": "2026-12-20T12:00:00Z",
+        "start": start,
         "winner": winner,
         "price": price,
         "public_copy_url": None,
-        "entries": chained(entries),
+        "entries": chained(entries, lot),
     }
 
 
@@ -167,8 +200,22 @@ EXTENDED = {"lot": 1255, "title": "Braun SK 4 record player"}
 
 def rehashed(log: Log) -> Log:
     """The log fingerprinted again after a change, as a dishonest server would."""
-    log["entries"] = chained(log["entries"])
+    log["entries"] = chained(log["entries"], log["lot"])
     return log
+
+
+def seq_of(log: Log, bid: int) -> int:
+    """The entry number of bid `bid`."""
+    return next(
+        each["seq"]
+        for each in log["entries"]
+        if each["kind"] == "bid" and each["data"]["bid"] == bid
+    )
+
+
+def last(log: Log) -> int:
+    seq: int = log["entries"][-1]["seq"]
+    return seq
 
 
 def with_bid(
@@ -181,9 +228,21 @@ def with_bid(
     return auction(log_name, 400_00, more, **TECHNICS, closed_at=END), more
 
 
-def write(name: str, log: Log, found: dict[str, Any], about: str) -> None:
-    file = HERE / f"{name}.json"
-    content = {"name": about, "log": log, "expected": found}
+def write(
+    name: str,
+    log: Log,
+    found: dict[str, Any],
+    about: str,
+    marked: list[tuple[int, str]] | None = None,
+    folder: Path = HERE,
+) -> None:
+    file = folder / f"{name}.json"
+    content = {
+        "name": about,
+        "log": log,
+        "expected": found,
+        "marked": [{"seq": seq, "why": why} for seq, why in marked or []],
+    }
     file.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", "utf-8")
 
 
@@ -211,7 +270,7 @@ def main() -> None:
         "an auction with extensions, ties and a leader's raise",
     )
 
-    # Spoiled copies. Each one fails one check.
+    # Spoiled copies. Each one fails one check, unless it says otherwise.
     changed = copy.deepcopy(technics)
     changed["entries"][3]["data"]["time"] += 1
     write(
@@ -219,19 +278,26 @@ def main() -> None:
         changed,
         expected(technics, TECHNICS_BIDS, ["chain"]),
         "an entry changed after it was written",
+        [(4, "break")],
     )
 
-    missing = copy.deepcopy(extended)
-    # The first extended entry: the next bid still came before the first end.
-    first_extension = next(
-        i for i, each in enumerate(missing["entries"]) if each["kind"] == "extended"
-    )
-    del missing["entries"][first_extension]
+    # Bid 1's entry left out, and the reveal written again without it, so its maximums still
+    # match their seals and give the same result: only the chain shows the gap.
+    missing = copy.deepcopy(technics)
+    del missing["entries"][1]
+    reveal = next(each for each in missing["entries"] if each["kind"] == "revealed")
+    reveal["data"]["bids"] = reveal["data"]["bids"][1:]
     write(
         "bad-missing",
         missing,
-        expected(extended, EXTENDED_BIDS, ["chain"]),
+        expected(missing, TECHNICS_BIDS[1:], ["chain"]),
         "an entry left out",
+        [(3, "break"), (reveal["seq"], "break")],
+    )
+
+    # The first extended entry, for BUG-186's case below.
+    first_extension = next(
+        i for i, each in enumerate(extended["entries"]) if each["kind"] == "extended"
     )
 
     swapped = copy.deepcopy(technics)
@@ -242,6 +308,8 @@ def main() -> None:
         swapped,
         expected(technics, TECHNICS_BIDS, ["chain"]),
         "two entries swapped",
+        # Each follows an entry it was not written after.
+        [(5, "break"), (6, "break"), (7, "break")],
     )
 
     late, late_bids = with_bid(
@@ -249,7 +317,13 @@ def main() -> None:
     )
     late["entries"][-1]["data"]["time"] = END + 2_000
     rehashed(late)
-    write("bad-late", late, expected(late, late_bids, ["late"]), "a bid after the end")
+    write(
+        "bad-late",
+        late,
+        expected(late, late_bids, ["late"]),
+        "a bid after the end",
+        [(seq_of(late, 10), "late")],
+    )
 
     wrong_salt = copy.deepcopy(technics)
     revealed = next(
@@ -262,6 +336,7 @@ def main() -> None:
         wrong_salt,
         expected(wrong_salt, TECHNICS_BIDS, ["seals"]),
         "a salt that does not open its seal",
+        [(seq_of(wrong_salt, 6), "seal")],
     )
 
     wrong_price = copy.deepcopy(technics)
@@ -273,16 +348,158 @@ def main() -> None:
         wrong_price,
         expected(wrong_price, TECHNICS_BIDS, ["rules"]),
         "a price the rules do not give",
+        [(last(wrong_price), "result")],
     )
 
+    # $480 was a maximum the seller could have entered then, so only the seller check fails.
     seller, seller_bids = with_bid(
-        "seller", TECHNICS_BIDS, (SELLER, 420_00, END - 45 * HOUR), 3
+        "seller", TECHNICS_BIDS, (SELLER, 480_00, END - 45 * HOUR), 3
     )
     write(
         "bad-seller",
         seller,
         expected(seller, seller_bids, ["seller"]),
         "a bid from the seller",
+        [(seq_of(seller, 4), "seller")],
+    )
+
+    # REQ-19 AC2: an entry of another lot, fingerprinted as that lot's, so only its lot differs.
+    other_lot = copy.deepcopy(technics)
+    other_lot["entries"][3]["lot"] = 1300
+    rehashed(other_lot)
+    write(
+        "bad-lot",
+        other_lot,
+        expected(other_lot, TECHNICS_BIDS, ["chain"]),
+        "an entry that names another lot",
+        [(4, "break")],
+    )
+
+    # REQ-20 AC3: a receipt code that is not the bid's number and fingerprint.
+    wrong_code = copy.deepcopy(technics)
+    wrong_code["entries"][5]["code"] = "5-000000000000"
+    write(
+        "bad-code",
+        wrong_code,
+        expected(technics, TECHNICS_BIDS, ["chain"]),
+        "a bid whose code does not match its number and fingerprint",
+        [(6, "break")],
+    )
+
+    # REQ-20 AC2: a starting price that is not the opened entry's.
+    wrong_start = copy.deepcopy(technics)
+    wrong_start["start"] = 450_00
+    write(
+        "bad-start",
+        wrong_start,
+        expected(technics, TECHNICS_BIDS, ["chain"]),
+        "a starting price that differs from the opened entry's",
+        [(1, "break")],
+    )
+
+    # REQ-20 AC3: a sold file whose price is not the result; the log itself is as written.
+    file_price = copy.deepcopy(technics)
+    file_price["price"] = 790_00
+    write(
+        "bad-file-price",
+        file_price,
+        {**expected(technics, TECHNICS_BIDS, ["rules"])},
+        "a sold file whose price differs from the result",
+        [(last(file_price), "result")],
+    )
+
+    # BUG-186: a bid in the last two minutes with no extension after it, fingerprinted again.
+    no_extension = copy.deepcopy(extended)
+    del no_extension["entries"][first_extension]
+    rehashed(no_extension)
+    write(
+        "bad-no-extension",
+        no_extension,
+        expected(no_extension, EXTENDED_BIDS, ["late"]),
+        "a bid in the last two minutes that did not extend the end",
+        [(seq_of(no_extension, 4), "late")],
+    )
+
+    # BUG-186: Bidder 2's $405 came when the lowest they could enter was $470.
+    below, below_bids = with_bid(
+        "below", TECHNICS_BIDS, (2, 405_00, END - 45 * HOUR), 3
+    )
+    write(
+        "bad-below-minimum",
+        below,
+        expected(below, below_bids, ["late"]),
+        "a bid below the lowest maximum allowed when it came",
+        [(seq_of(below, 4), "late")],
+    )
+
+    # BUG-193: bid 5's time is before bid 4's.
+    backwards = copy.deepcopy(technics)
+    backwards["entries"][seq_of(backwards, 5) - 1]["data"]["time"] = END - 45 * HOUR
+    rehashed(backwards)
+    write(
+        "bad-backwards",
+        backwards,
+        expected(backwards, TECHNICS_BIDS, ["late"]),
+        "a bid time earlier than the bid before it",
+        [(seq_of(backwards, 5), "late")],
+    )
+
+    # BUG-193: bid 1 came a second before the auction opened.
+    early = copy.deepcopy(technics)
+    opens = early["entries"][0]["data"]["starts"]
+    early["entries"][seq_of(early, 1) - 1]["data"]["time"] = opens - 1_000
+    rehashed(early)
+    write(
+        "bad-before-open",
+        early,
+        expected(early, TECHNICS_BIDS, ["late"]),
+        "a bid before the auction opened",
+        [(seq_of(early, 1), "late")],
+    )
+
+    sealed()
+
+
+def sealed() -> None:
+    """Logs whose maximums are still sealed: only the chain can be checked, and no result is
+    claimed."""
+    SEALED.mkdir(exist_ok=True)
+    nothing = {
+        "bids": 0,
+        "winner": None,
+        "price": None,
+        "winning_maximum": None,
+        "runner_up_maximum": None,
+        "increment": None,
+    }
+    live = auction("live", 400_00, TECHNICS_BIDS[:5], **TECHNICS, status="live")
+    found = {**nothing, "ran": ["chain"], "failed": [], "bids": 5}
+    write(
+        "live",
+        live,
+        found,
+        "the Technics sale while live, after five bids",
+        folder=SEALED,
+    )
+
+    cancelled = auction(
+        "cancelled", 400_00, TECHNICS_BIDS[:2], **TECHNICS, status="cancelled"
+    )
+    found = {**nothing, "ran": ["chain"], "failed": [], "bids": 2}
+    write(
+        "cancelled", cancelled, found, "a lot cancelled after two bids", folder=SEALED
+    )
+
+    changed = copy.deepcopy(live)
+    changed["entries"][2]["data"]["time"] += 1
+    found = {**nothing, "ran": ["chain"], "failed": ["chain"], "bids": 5}
+    write(
+        "live-changed",
+        changed,
+        found,
+        "a live log with an entry changed after it was written",
+        [(3, "break")],
+        folder=SEALED,
     )
 
 

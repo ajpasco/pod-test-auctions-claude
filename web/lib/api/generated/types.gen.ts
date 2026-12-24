@@ -1504,6 +1504,45 @@ export type ResetTokenIn = {
 };
 
 /**
+ * SavedLogEntryOut
+ *
+ * An entry of the saved file. It also names its lot, which its fingerprint covers, and a bid
+ * carries its receipt code (REQ-19 AC2, REQ-20 AC1).
+ */
+export type SavedLogEntryOut = {
+    /**
+     * Seq
+     */
+    seq: number;
+    /**
+     * Kind
+     */
+    kind: 'opened' | 'bid' | 'extended' | 'revealed' | 'closed' | 'cancelled';
+    /**
+     * Data
+     */
+    data: {
+        [key: string]: JsonValue;
+    };
+    /**
+     * Previous
+     */
+    previous: string;
+    /**
+     * Hash
+     */
+    hash: string;
+    /**
+     * Lot
+     */
+    lot: number;
+    /**
+     * Code
+     */
+    code: string | null;
+};
+
+/**
  * SavedLogOut
  *
  * A whole log, oldest entry first, with the recorded result: what **Save log** downloads and
@@ -1527,6 +1566,10 @@ export type SavedLogOut = {
      */
     saved_at: string;
     /**
+     * Start
+     */
+    start: number;
+    /**
      * Winner
      */
     winner: number | null;
@@ -1541,7 +1584,7 @@ export type SavedLogOut = {
     /**
      * Entries
      */
-    entries: Array<LogEntryOut>;
+    entries: Array<SavedLogEntryOut>;
 };
 
 /**
