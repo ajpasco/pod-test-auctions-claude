@@ -10,7 +10,7 @@ import { Tag } from '@/components/tag/tag'
 import { getSavedLog } from '@/lib/api/bid-logs'
 import type { LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
-import { CHECKS, type Verdict, verify } from '@/lib/verify/checks'
+import { CHECKS, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
 import { label } from '@/lib/verify/explain'
 import type { SavedLog } from '@/lib/verify/types'
 import { entryFaults, explain, type Fault } from './faults'
@@ -46,9 +46,8 @@ export function VerifyResult({ lot, primary = false }: Props) {
     if (mine !== run.current) return
     if (!answer.ok) return setStep({ name: 'unread', message: answer.message })
     const log = answer.data as unknown as SavedLog
-    // BUG-181 asks to compare the file with this lot, as `verify(log, shown)` can. It stays off
-    // until STR-33's Playwright spec stops serving other lots' logs on this page.
-    const verdict = await verify(log)
+    // The file must be this lot's, with the result this page shows, and every check runs (BUG-181).
+    const verdict = await verify(log, shown(lot))
     if (mine === run.current) setStep({ name: 'checked', verdict, log })
   }
 
@@ -106,6 +105,17 @@ export function VerifyResult({ lot, primary = false }: Props) {
   )
 }
 
+/** What this page shows of the lot, for the checks to compare with the file. */
+function shown(lot: LotOut): Shown {
+  const sold = lot.status === 'sold'
+  return {
+    lot: lot.lot_number,
+    status: lot.status,
+    winner: sold ? lot.winner_bidder_number : null,
+    price: sold ? lot.price_cents : null,
+  }
+}
+
 interface ResultProps {
   lot: LotOut
   about: string
@@ -120,10 +130,11 @@ interface ResultProps {
 
 /** What the checks found. A failed check names the entries it found fault with (REQ-10 AC11). */
 function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultProps) {
+  const verified = CHECKS.every((check) => passes(verdict, check))
   return (
-    <Dialog title={verdict.passed ? 'Result verified' : 'Check failed'} onClose={onClose}>
+    <Dialog title={verified ? 'Result verified' : 'Check failed'} onClose={onClose}>
       <p className={styles.about}>{about}</p>
-      {!verdict.passed ? (
+      {!verified ? (
         <div className={styles.disagree}>
           <Message kind="bad">
             {`The log and the recorded result disagree. ${explained}`.trim()}
@@ -150,7 +161,8 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
         {CHECKS.map((check) => (
           <li key={check}>
             {label(check, verdict.bids)}
-            {verdict.failed.includes(check) ? (
+            {/* A check that did not run is never shown as passing. */}
+            {!passes(verdict, check) ? (
               <Tag kind="bad" icon="x">
                 Fail
               </Tag>

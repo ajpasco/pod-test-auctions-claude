@@ -87,12 +87,19 @@ interface Ran {
   stopped: Entry | null
 }
 
+/** Whether a check ran and passed. One the file's status kept from running never passes. */
+export function passes(verdict: Verdict, check: Check) {
+  return verdict.ran.includes(check) && !verdict.failed.includes(check)
+}
+
 /** Runs every check on a saved log. Never throws: whatever it cannot read fails. */
 export async function verify(log: SavedLog, shown?: Shown): Promise<Verdict> {
   const file = (isData(log) ? log : {}) as Data
   const entries = (Array.isArray(file.entries) ? file.entries : []) as Entry[]
   const status = file.status
-  const sealed = typeof status === 'string' && SEALED.includes(status)
+  // The page shows a closed lot, so every check runs whatever the file's status says (BUG-181).
+  const decides = shown ? shown.status : status
+  const sealed = typeof decides === 'string' && SEALED.includes(decides)
   const ran: Check[] = sealed ? ['chain'] : [...CHECKS]
   const tests: Record<Check, (run: Run) => unknown> = {
     chain: (run) => chain(run, file, entries, status),
