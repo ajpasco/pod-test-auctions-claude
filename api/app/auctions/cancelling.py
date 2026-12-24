@@ -16,12 +16,13 @@ from app.log import entries
 
 async def cancel(
     db: AsyncSession, auction_id: int, *, reason: str | None = None
-) -> None:
+) -> bool:
     """Cancels a scheduled or live auction and ends its log with a cancelled entry, so that it never
     opens, takes no bid and has no result. With no reason it is the seller's, refused with
-    ListingHasBid after the first bid; with one it is an admin's removal, bids or not. Raises
-    AuctionEnded once it has closed or its end has passed. Once cancelled, it does nothing. The
-    caller commits."""
+    ListingHasBid after the first bid; with one it is an admin's removal, bids or not. The public
+    entry says only who, never the reason, which goes in the admin log (REQ-11 AC4, D-22). Raises
+    AuctionEnded once it has closed or its end has passed. Once cancelled, it does nothing and
+    gives False. The caller commits."""
     auction = await db.scalar(
         select(Auction)
         .where(Auction.id == auction_id)
@@ -31,7 +32,7 @@ async def cancel(
     if auction is None:
         raise AuctionNotFound
     if auction.status == "cancelled":
-        return
+        return False
     # Read after the wait for the lock, which a bid can hold.
     now = await db_now(db)
     if reason is None and auction.bid_count > 0:
@@ -41,13 +42,12 @@ async def cancel(
     auction.status = "cancelled"
     auction.closed_at = now
     await db.flush()
-    data: dict[str, object] = {"time": in_ms(now), "by": "seller"}
-    if reason is not None:
-        data = {**data, "by": "admin", "reason": reason}
-    await entries.add(db, auction.id, "cancelled", data)
+    by = "seller" if reason is None else "admin"
+    await entries.add(db, auction.id, "cancelled", {"time": in_ms(now), "by": by})
     # PostgreSQL sends it when the transaction commits, and never if it does not.
     notice = json.dumps({"auction_id": auction.id})
     await db.execute(select(func.pg_notify(CHANNEL, notice)))
+    return True
 
 
 async def cancel_own(db: AsyncSession, seller_id: int, listing_id: int) -> None:
