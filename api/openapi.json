@@ -3209,6 +3209,16 @@
           "seller_name": {
             "type": "string",
             "title": "Seller Name"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCopiesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3219,7 +3229,8 @@
           "status",
           "price_cents",
           "bid_count",
-          "seller_name"
+          "seller_name",
+          "photo"
         ],
         "title": "AdminListingOut"
       },

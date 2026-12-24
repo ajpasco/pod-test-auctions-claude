@@ -57,6 +57,16 @@ export function AdminListings({ found, search, csrfToken }: Props) {
         <ul>
           {found.listings.map((listing) => (
             <li key={listing.id} className={styles.row}>
+              {listing.photo ? (
+                <img
+                  className={styles.photo}
+                  src={listing.photo.small_url}
+                  alt={`Photo of ${listing.title}`}
+                />
+              ) : (
+                // Its place is kept, so the row lines up with the others.
+                <span className={styles.photo} />
+              )}
               <div className={styles.what}>
                 <h2>
                   {/* A whole page load: the lot's own address shows it over the catalog. */}

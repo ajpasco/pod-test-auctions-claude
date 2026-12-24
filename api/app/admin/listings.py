@@ -1,9 +1,10 @@
 """Finding a listing, and removing one with a reason (REQ-11 AC1, AC4, AC5; JRN-7)."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, case, func, or_, select, true
+from sqlalchemy import ColumnElement, RowMapping, Select, case, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin import actions
@@ -12,6 +13,7 @@ from app.auctions import cancelling
 from app.auctions.opening import SELLER
 from app.db.models import Auction, AuctionBidder, Listing, User
 from app.jobs import Job
+from app.listings import photos
 from app.notify import queue
 
 PAGE_SIZE = 24
@@ -30,6 +32,7 @@ class Row:
     price_cents: int
     bid_count: int
     seller_name: str
+    photo: photos.Copies | None
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,7 @@ async def find(db: AsyncSession, search: str, page: int) -> Found:
         .limit(PAGE_SIZE)
         .offset((page - 1) * PAGE_SIZE)
     )
-    return Found(page, pages, [Row(**row) for row in rows.mappings()])
+    return Found(page, pages, await _with_photos(db, list(rows.mappings())))
 
 
 async def remove(
@@ -95,7 +98,14 @@ async def remove(
             jobs.append(await queue.add(db, EMAIL, auction_id, user_id=user_id))
     await db.commit()
     row = (await db.execute(_rows().where(Listing.id == listing_id))).mappings().one()
-    return Row(**row), jobs
+    (shown,) = await _with_photos(db, [row])
+    return shown, jobs
+
+
+async def _with_photos(db: AsyncSession, rows: Sequence[RowMapping]) -> list[Row]:
+    """The rows, each with its listing's first ready photo, read in one query."""
+    first = await photos.first_of(db, [row["id"] for row in rows])
+    return [Row(**row, photo=first.get(row["id"])) for row in rows]
 
 
 def _rows() -> Select[*tuple[Any, ...]]:
