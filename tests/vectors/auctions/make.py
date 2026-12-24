@@ -281,19 +281,23 @@ def main() -> None:
         [(4, "break")],
     )
 
-    # The first extended entry, left out. The next bid still came before the first end, but the
-    # bid that moved it now has no extension, so the end check fails too (BUG-186).
-    missing = copy.deepcopy(extended)
-    first_extension = next(
-        i for i, each in enumerate(missing["entries"]) if each["kind"] == "extended"
-    )
-    del missing["entries"][first_extension]
+    # Bid 1's entry left out, and the reveal written again without it, so its maximums still
+    # match their seals and give the same result: only the chain shows the gap.
+    missing = copy.deepcopy(technics)
+    del missing["entries"][1]
+    reveal = next(each for each in missing["entries"] if each["kind"] == "revealed")
+    reveal["data"]["bids"] = reveal["data"]["bids"][1:]
     write(
         "bad-missing",
         missing,
-        expected(extended, EXTENDED_BIDS, ["chain", "late"]),
+        expected(missing, TECHNICS_BIDS[1:], ["chain"]),
         "an entry left out",
-        [(seq_of(missing, 4), "late"), (seq_of(missing, 5), "break")],
+        [(3, "break"), (reveal["seq"], "break")],
+    )
+
+    # The first extended entry, for BUG-186's case below.
+    first_extension = next(
+        i for i, each in enumerate(extended["entries"]) if each["kind"] == "extended"
     )
 
     swapped = copy.deepcopy(technics)

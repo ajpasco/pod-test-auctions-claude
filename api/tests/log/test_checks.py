@@ -110,8 +110,7 @@ def test_one_bidder_wins_at_the_starting_price_with_no_runner_up() -> None:
     ("name", "failed"),
     [
         ("bad-changed", ["chain"]),
-        # The bid that moved the end has no extension after it either (BUG-186).
-        ("bad-missing", ["chain", "late"]),
+        ("bad-missing", ["chain"]),
         ("bad-swapped", ["chain"]),
         ("bad-late", ["late"]),
         ("bad-salt", ["seals"]),

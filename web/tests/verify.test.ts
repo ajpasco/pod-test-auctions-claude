@@ -133,8 +133,7 @@ test('one bidder wins at the starting price with no runner-up', async () => {
 
 for (const [name, failed] of [
   ['bad-changed', ['chain']],
-  // The bid that moved the end has no extension after it either (BUG-186).
-  ['bad-missing', ['chain', 'late']],
+  ['bad-missing', ['chain']],
   ['bad-swapped', ['chain']],
   ['bad-late', ['late']],
   ['bad-salt', ['seals']],
