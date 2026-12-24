@@ -89,7 +89,7 @@ test('the banner shows the three live lots with the most bids, one at a time', a
   await expect(banner(page)).toContainText('Current bid')
   await expect(banner(page)).toContainText('$128,500')
   await expect(banner(page)).toContainText('Ends in')
-  await expect(banner(page).locator('time')).toHaveText(/^3h 1\dm$|^3h 20m$/)
+  await expect(banner(page).locator('time')).toHaveText(/^03h 1\dm \d\ds$|^03h 20m 00s$/)
   await expect(banner(page).getByRole('img', { name: porsche })).toBeVisible()
   await expect
     .poll(() => banner(page).getByRole('img').evaluate((image: HTMLImageElement) => image.naturalWidth))

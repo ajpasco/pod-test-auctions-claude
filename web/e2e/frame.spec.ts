@@ -171,17 +171,24 @@ for (const [name, widest] of [['small', 472], ['lot', 970]] as const) {
 
 test('a countdown ticks by itself and is red only below 15 minutes', async ({ page }) => {
   const ends = Date.parse('2030-01-01T00:00:00Z')
-  const at = (seconds: number) => page.clock.setFixedTime(ends - seconds * 1000)
+  // Time passes on the page's clock, the device's and the steady one together (BUG-87).
+  const installed = Date.now()
+  await page.clock.install({ time: ends - 905 * 1000 })
+  let left = 900
+  const at = async (seconds: number) => {
+    await page.clock.fastForward((left - seconds) * 1000)
+    left = seconds
+  }
   const [text, onBackground] = [page.getByTestId('countdown'), page.getByTestId('countdown-on-night')]
-  // The server's clock, which the countdown follows, agrees with this device's when the page opens.
-  const now = new Date(ends - 900 * 1000).toISOString()
-  await page.route('**/api/lots*', (route) =>
-    route.fulfill({ json: { now, lots: [], total: 0, page: 1, pages: 1 } }),
-  )
-  const ink = await at(900).then(async () => {
-    await openParts(page, 1280, '/?ends=2030-01-01T00:00:00Z')
-    return text.evaluate((element) => getComputedStyle(element).color)
+  // The server's clock, which the countdown follows, agrees with this device's.
+  await page.route('**/api/lots*', (route) => {
+    const now = new Date(ends - 905 * 1000 + Date.now() - installed).toISOString()
+    return route.fulfill({ json: { now, lots: [], total: 0, page: 1, pages: 1 } })
   })
+  await openParts(page, 1280, '/?ends=2030-01-01T00:00:00Z')
+  // Half a second short of 15 minutes left, so the server's reading may be a little off either way.
+  await page.clock.pauseAt(ends - 900_500)
+  const ink = await text.evaluate((element) => getComputedStyle(element).color)
   await expect(text).toHaveText('15m 00s')
   await expect(text.locator('time')).toHaveCSS('color', ink)
 

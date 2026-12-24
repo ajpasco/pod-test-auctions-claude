@@ -119,7 +119,7 @@ test("the lot's own address shows the same dialog, also after a reload", async (
   await page.getByRole('link', { name: '1989 Porsche 911 Turbo' }).click()
   await expect(dialog(page)).toContainText('47 bids')
   // The time left differs from one moment to the next.
-  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m/g, 'TIME')
+  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m \d+s/g, 'TIME')
   const opened = await words()
 
   await page.reload()
@@ -172,7 +172,7 @@ test('the dialog shows everything about a live lot', async ({ page }) => {
     await expect(lot).toContainText(text)
   }
   await expect(lot.getByRole('heading', { name: '1989 Porsche 911 Turbo' })).toBeVisible()
-  await expect(lot.locator('time').first()).toHaveText(/^3h (19|20)m$/)
+  await expect(lot.locator('time').first()).toHaveText(/^03h (19m \d\d|20m 00)s$/)
   await expect(lot.locator('time').last()).toHaveText(/^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M E[SD]T$/)
   const photo = lot.getByRole('img', { name: '1989 Porsche 911 Turbo' })
   await expect
