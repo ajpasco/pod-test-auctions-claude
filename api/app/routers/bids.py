@@ -10,6 +10,7 @@ from app.dependencies import (
     csrf_check,
     current_user,
     require_confirmed_email,
+    require_not_admin,
     require_not_suspended,
 )
 from app.schemas.bids import BidIn, BidOut
@@ -32,6 +33,7 @@ QUEUE_SECONDS = 1
     dependencies=[
         Depends(require_confirmed_email),
         Depends(require_not_suspended),
+        Depends(require_not_admin),
         Depends(csrf_check),
     ],
 )
