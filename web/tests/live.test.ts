@@ -8,6 +8,7 @@ import {
   liveAddress,
   MOST_LOTS,
   readMessage,
+  withBid,
   withLive,
 } from '../lib/live.ts'
 
@@ -153,4 +154,15 @@ test('no lots left closes the connection, and closing it sends nothing more', ()
   assert.equal(FakeSocket.made.length, 2)
   connection.close()
   assert.equal(socket().closed, true)
+})
+
+test('a receipt shows the lot as its bid left it, until the lot is newer (STR-61)', () => {
+  const loaded = { ...state, price_cents: 128_500_00, bid_count: 47, ends_at: '2026-12-21T21:00:00Z', title: 'P' }
+  const bid = { price_cents: 129_000_00, bid_count: 48, ends_at: '2026-12-21T21:02:00Z' }
+  assert.deepEqual(withBid(loaded, bid), { ...loaded, ...bid })
+  // Loaded again after the bid, the lot is as new as the answer, or newer.
+  const again = { ...loaded, price_cents: 129_000_00, bid_count: 48, status: 'sold' as const }
+  assert.equal(withBid(again, bid), again)
+  const later = { ...loaded, price_cents: 130_000_00, bid_count: 49 }
+  assert.equal(withBid(later, bid), later)
 })

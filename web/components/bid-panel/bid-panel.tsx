@@ -1,12 +1,15 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
 import { BidForm } from '@/components/bid-form/bid-form'
+import { BidReceipt } from '@/components/bid-receipt/bid-receipt'
 import { ButtonLink } from '@/components/button/button'
 import { SoldResult, UnsoldResult } from '@/components/closed-result/closed-result'
 import { ConfirmEmailNotice } from '@/components/confirm-email/confirm-email-notice'
 import { useOwnStanding } from '@/components/live-provider/live-provider'
 import { Message } from '@/components/message/message'
-import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
+import type { BidOut, LotOut, SessionOut } from '@/lib/api/generated/types.gen'
 
 interface Props {
   lot: LotOut
@@ -31,8 +34,38 @@ export function BidStanding({ lot }: { lot: LotOut }) {
   return null
 }
 
-/** Where a lot's bidding is: what this person can do about it now. */
+/**
+ * Where a lot's bidding is, and the receipt of a bid just placed. The receipt stays open when the
+ * lot closes, or loads again, under it (STR-61).
+ */
 export function BidPanel({ lot, session, reconnecting = false }: Props) {
+  const router = useRouter()
+  const [receipt, setReceipt] = useState<BidOut>()
+  return (
+    <>
+      <Bidding lot={lot} session={session} reconnecting={reconnecting} onReceipt={setReceipt} />
+      {receipt && (
+        <BidReceipt
+          lot={lot}
+          receipt={receipt}
+          onDone={() => {
+            // Back to the lot, which the API gives again with this bid in it.
+            setReceipt(undefined)
+            router.refresh()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/** What this person can do about the lot's bidding now. */
+function Bidding({
+  lot,
+  session,
+  reconnecting = false,
+  onReceipt,
+}: Props & { onReceipt: (receipt: BidOut) => void }) {
   if (lot.status === 'scheduled') {
     return <Message icon="clock">Bidding opens when the auction starts.</Message>
   }
@@ -85,6 +118,7 @@ export function BidPanel({ lot, session, reconnecting = false }: Props) {
       viewer={lot.viewer}
       csrfToken={session.csrf_token}
       reconnecting={reconnecting}
+      onReceipt={onReceipt}
     />
   )
 }
