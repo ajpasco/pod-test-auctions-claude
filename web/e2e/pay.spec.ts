@@ -94,6 +94,13 @@ async function expectHeaderAndPhoto(page: Page) {
 test.beforeEach(() => {
   truncate("users, rate_limits CASCADE");
   loadSampleData();
+  // The sample sale closed three days before loading, so its 48 hours are over and nobody can
+  // pay (REQ-8 AC9). Give the buyer a day left.
+  query(
+    "UPDATE orders SET pay_by_at = now() + interval '1 day' FROM auctions, listings" +
+      " WHERE auctions.id = orders.auction_id AND listings.id = auctions.listing_id" +
+      " AND lot_number = 1254 RETURNING orders.id",
+  );
 });
 
 test("a good test card shows Confirming, then Paid, with one email to each side", async ({
