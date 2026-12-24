@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.engine import make_engine, make_sessions
@@ -115,24 +115,32 @@ async def stripe_session(stripe_url: str, session: str) -> dict[str, Any]:
     return answer
 
 
+def order_key(order: Order) -> int:
+    """The order's ID, read with no query, as a rollback has expired the row."""
+    found: int = inspect(order).identity[0]
+    return found
+
+
 async def unpaid_emails(db: AsyncSession, order: Order) -> list[Notification]:
+    order_id = order_key(order)
     await db.rollback()
     return list(
         await db.scalars(
             select(Notification).where(
-                Notification.kind == "order_unpaid", Notification.subject_id == order.id
+                Notification.kind == "order_unpaid", Notification.subject_id == order_id
             )
         )
     )
 
 
 async def payment_emails(db: AsyncSession, order: Order) -> list[Notification]:
+    order_id = order_key(order)
     await db.rollback()
     return list(
         await db.scalars(
             select(Notification).where(
                 Notification.kind == "payment_received",
-                Notification.subject_id == order.id,
+                Notification.subject_id == order_id,
             )
         )
     )
@@ -479,15 +487,14 @@ async def test_the_sample_order_can_be_paid_as_loaded(db: AsyncSession) -> None:
     assert timedelta(hours=23) < left < timedelta(hours=25)
     assert all(job.task != "close_unpaid_order" for job in await due.due(db))
     # It still closed after the lamp, which closed 4 days before.
-    ends = dict(
-        (
-            await db.execute(
-                select(Listing.lot_number, Auction.ends_at)
-                .join(Auction, Auction.listing_id == Listing.id)
-                .where(Listing.lot_number.in_((1249, 1254)))
-            )
-        ).tuples()
-    )
+    ends = {
+        number: ends_at
+        for number, ends_at in await db.execute(
+            select(Listing.lot_number, Auction.ends_at)
+            .join(Auction, Auction.listing_id == Listing.id)
+            .where(Listing.lot_number.in_((1249, 1254)))
+        )
+    }
     assert ends[1249] < ends[1254]
     now = await db.scalar(select(func.now()))
     assert now is not None
