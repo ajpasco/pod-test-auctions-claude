@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { type BrowserContext, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
 import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -150,7 +151,8 @@ test('$129,000 on lot 1308 is accepted but outbid, with Raise bid', async ({
   await placeBid(page, '$129,000')
   const done = receipt(page)
   await expect(done).toContainText("You've been outbid")
-  await expect(done).toContainText("Bid 48. Another bidder's maximum is higher.")
+  await expect(done).toContainText('Bid 48. Another bidder is still ahead.')
+  await expect(done).not.toContainText("Another bidder's maximum is higher.")
   await expect(done.getByText('Current bid').locator('..')).toContainText('$129,000')
   await expect(done.getByText('Your maximum').locator('..')).toContainText('$129,000')
   await expect(done.getByRole('button', { name: 'View lot' })).toHaveCount(0)
@@ -477,4 +479,224 @@ test('amounts with cents fit the review and the receipt on a 390 pixel phone', a
   await review(page).getByRole('button', { name: 'Confirm bid' }).click()
   await fits(receipt(page), ['$129,000.50'])
   await checkScreen(page)
+})
+
+// STR-61: the receipt follows the lot live. Priya's $129,000 ties Theo's hidden maximum, so the
+// price is $129,000 with 48 bids and Theo still leads. Maximiliana's $140,000 then makes it
+// $129,500 with 49 bids.
+const root = new URL('../../', import.meta.url).pathname
+// Tries come at growing waits, so a return can take a few seconds.
+const back = { timeout: 15_000 }
+const stillAhead = 'Another bidder is still ahead.'
+const oldSentence = "Another bidder's maximum is higher."
+
+/** A bid through the API, as `email`'s own browser would send it. */
+async function bidAs(baseURL: string, email: string, lot: number, dollars: number) {
+  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
+  const api = await request.newContext({
+    baseURL,
+    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
+  })
+  const { csrf_token } = await (await api.get('/api/session')).json()
+  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
+  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
+    headers: { 'X-CSRF-Token': csrf_token },
+    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
+  })
+  expect(answer.status(), await answer.text()).toBe(201)
+  await api.dispose()
+}
+
+/** Puts the page's live connection through a switch: `cut` ends it and refuses new ones until `restore`. */
+async function cuttable(page: Page) {
+  let cut = false
+  const open: WebSocketRoute[] = []
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    if (cut) {
+      void socket.close()
+      return
+    }
+    socket.connectToServer()
+    open.push(socket)
+  })
+  return {
+    async cut() {
+      cut = true
+      for (const socket of open.splice(0)) await socket.close()
+    },
+    restore() {
+      cut = false
+    },
+  }
+}
+
+/** Moves lot 1308's end to this many seconds from now, without telling any page. */
+function endIn(seconds: number) {
+  sql(
+    `UPDATE auctions SET ends_at = now() + interval '${seconds} seconds'
+     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1308`,
+  )
+}
+
+/** What the worker's loop does each quarter second, until lot 1308 has closed. */
+function closeWhenDue() {
+  execFileSync('uv', [
+    'run',
+    '--quiet',
+    '--directory',
+    '../api',
+    'python',
+    '-c',
+    `
+import asyncio
+from sqlalchemy import select
+from app.auctions import closing
+from app.db.engine import make_engine, make_sessions
+from app.db.models import Auction, Listing
+from app.settings import get_settings
+
+async def main():
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    sessions = make_sessions(engine)
+    for _ in range(80):
+        await closing.close_due(sessions)
+        async with sessions() as db:
+            status = await db.scalar(
+                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
+                .where(Listing.lot_number == 1308)
+            )
+        if status != "live":
+            break
+        await asyncio.sleep(0.25)
+    await engine.dispose()
+
+asyncio.run(main())
+`,
+  ])
+}
+
+/** Priya's tied $129,000 on lot 1308, with its receipt open. */
+async function priyaTies(page: Page, context: BrowserContext, baseURL: string) {
+  await signIn(context, baseURL, 'priya@example.com')
+  await open(page, '/lots/1308')
+  await placeBid(page, '$129,000')
+  return receipt(page)
+}
+
+const priceOf = (dialog: Locator, label = 'Current bid') =>
+  dialog.getByText(label, { exact: true }).locator('..')
+
+test('a tied maximum: "Bid accepted. Another bidder is still ahead." at $129,000', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const done = await priyaTies(page, context, baseURL!)
+  await expect(done.getByRole('heading', { name: 'Bid accepted' })).toBeVisible()
+  await expect(done).toContainText(`1989 Porsche 911 Turbo · Bid 48. ${stillAhead}`)
+  await expect(done).not.toContainText(oldSentence)
+  await expect(priceOf(done)).toContainText('$129,000')
+  await expect(done).toContainText('48 bids')
+})
+
+test("a rival's higher maximum gives the same sentence, and never the old one", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // Maximiliana's $140,000 leads at $129,500. Priya's $131,000 makes it $131,500, still behind.
+  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
+  await signIn(context, baseURL!, 'priya@example.com')
+  await open(page, '/lots/1308')
+  await placeBid(page, '$131,000')
+  const done = receipt(page)
+  await expect(done).toContainText("You've been outbid")
+  await expect(done).toContainText(`Bid 49. ${stillAhead}`)
+  await expect(done).not.toContainText(oldSentence)
+  await expect(priceOf(done)).toContainText('$131,500')
+})
+
+test('another bid while the receipt is open: its price and bid count change within a second', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const done = await priyaTies(page, context, baseURL!)
+  await expect(priceOf(done)).toContainText('$129,000')
+  await expect(done).toContainText('48 bids')
+
+  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
+  await expect(priceOf(done)).toContainText('$129,500', { timeout: 1000 })
+  await expect(done).toContainText('49 bids', { timeout: 1000 })
+  // Her own maximum stays as it was.
+  await expect(done.getByText('Your maximum').locator('..')).toContainText('$129,000')
+  await expect(done).not.toContainText(oldSentence)
+  await checkScreens(page)
+  // Still the same page: nothing reloaded it.
+  expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(1)
+})
+
+test('a late bid extends the end while the receipt is open: the new end and time left show within a second', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const done = await priyaTies(page, context, baseURL!)
+  const end = done.locator('time').first()
+  await expect(end).toHaveText(/^03h \d\dm \d\ds$/)
+  const endBefore = await end.getAttribute('datetime')
+
+  // Under two minutes left, so Maximiliana's bid moves the end to two minutes after it.
+  endIn(60)
+  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
+  await expect(end).not.toHaveAttribute('datetime', endBefore!, { timeout: 1000 })
+  await expect(end).toHaveText(/^(2m 00s|1m 5\ds)$/, { timeout: 1000 })
+})
+
+test('the connection drops on the receipt: the price is marked last known, then catches up', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const live = await cuttable(page)
+  const done = await priyaTies(page, context, baseURL!)
+  await expect(priceOf(done)).toContainText('$129,000')
+
+  await live.cut()
+  await expect(priceOf(done, 'Last known bid')).toContainText('$129,000')
+  await expect(done.getByText('Current bid', { exact: true })).toHaveCount(0)
+  await expect(done.getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
+  await expect(done.getByText('Last known end')).toBeVisible()
+  await checkScreens(page)
+
+  // A bid during the cut is not shown as current until the connection is back.
+  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
+  await page.waitForTimeout(500)
+  await expect(priceOf(done, 'Last known bid')).toContainText('$129,000')
+  live.restore()
+
+  await expect(priceOf(done)).toContainText('$129,500', back)
+  await expect(done).toContainText('49 bids')
+  await expect(done.getByText('Last known bid')).toHaveCount(0)
+  await expect(done.getByText('Last known end')).toHaveCount(0)
+})
+
+test('the lot closes while the receipt is open: the receipt shows it closed', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const done = await priyaTies(page, context, baseURL!)
+  endIn(2)
+  closeWhenDue()
+
+  await expect(done.getByText('Sold', { exact: true })).toBeVisible({ timeout: 1000 })
+  await expect(priceOf(done, 'Winning price')).toContainText('$129,000')
+  await expect(done).not.toContainText('Ends in')
+  await expect(done.getByRole('button', { name: 'Raise bid' })).toHaveCount(0)
+  // It stays open, closed, once the lot behind it has loaded its result.
+  await expect(lotDialog(page)).toContainText(/Winner\s*Bidder/)
+  await expect(done.getByText('Sold', { exact: true })).toBeVisible()
+  await expect(done.getByText('Receipt code')).toBeVisible()
+  await checkScreens(page)
 })

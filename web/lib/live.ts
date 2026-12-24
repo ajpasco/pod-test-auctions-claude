@@ -97,6 +97,19 @@ export function withLive<Lot extends Omit<LotState, 'status'> & { status: string
   return { ...lot, price_cents, bid_count, status, ends_at }
 }
 
+/**
+ * The lot as an accepted bid's answer left it, while that answer is newer than the lot: a lot
+ * loaded before the bid has fewer bids. One loaded since then is as new, or newer.
+ */
+export function withBid<Lot extends Pick<LotState, 'price_cents' | 'bid_count' | 'ends_at'>>(
+  lot: Lot,
+  bid: Pick<LotState, 'price_cents' | 'bid_count' | 'ends_at'>,
+): Lot {
+  if (lot.bid_count >= bid.bid_count) return lot
+  const { price_cents, bid_count, ends_at } = bid
+  return { ...lot, price_cents, bid_count, ends_at }
+}
+
 /** Shown while the live connection is down (REQ-5 AC2). The front end owns these words. */
 export const reconnecting = 'Reconnecting'
 

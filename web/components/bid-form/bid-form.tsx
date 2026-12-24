@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, useId, useRef, useState } from 'react'
 import { Button } from '@/components/button/button'
 import { IconButton } from '@/components/button/icon-button'
-import { BidReceipt } from '@/components/bid-receipt/bid-receipt'
 import { BidEnded, BidMoved } from '@/components/bid-refused/bid-refused'
 import { BidReview } from '@/components/bid-review/bid-review'
 import { Icon, type IconName } from '@/components/icon/icon'
@@ -24,6 +23,8 @@ interface Props {
   csrfToken: string
   /** While the live connection is down, nothing is reviewed or sent, and the amount stays. */
   reconnecting?: boolean
+  /** Told when the API accepts the bid, to show its receipt. */
+  onReceipt: (receipt: BidOut) => void
 }
 
 /** What a refusal needs to be reported: the address the API gave and when it was shown (REQ-18). */
@@ -43,7 +44,6 @@ type Step =
     }
   | ({ kind: 'moved'; maximumCents: number; message: string } & Reportable)
   | ({ kind: 'ended'; maximumCents: number; message: string } & Reportable)
-  | { kind: 'receipt'; receipt: BidOut }
 
 /** Refusals that keep the review open, with the icon each is shown with. */
 const icons: Record<string, IconName> = { too_many_bids: 'clock' }
@@ -52,7 +52,13 @@ const icons: Record<string, IconName> = { too_many_bids: 'clock' }
  * The maximum a bidder enters, its review and its receipt (REQ-3 AC8 to AC12). Only Confirm bid
  * sends it, and the receipt shows only once the API has taken it.
  */
-export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecting = false }: Props) {
+export function BidForm({
+  lot: given,
+  viewer: givenViewer,
+  csrfToken,
+  reconnecting = false,
+  onReceipt,
+}: Props) {
   const router = useRouter()
   const id = useId()
   const [typed, setTyped] = useState(() => formatPrice(givenViewer.suggested_cents))
@@ -109,7 +115,8 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
     }
     if (answer.ok) {
       sending.current = false
-      setStep({ kind: 'receipt', receipt: answer.data })
+      setStep({ kind: 'form' })
+      onReceipt(answer.data)
       return
     }
     if (answer.code === 'not_signed_in') {
@@ -263,12 +270,12 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
       )}
       {step.kind === 'ended' && (
         <BidEnded
+          lot={lot}
           maximumCents={step.maximumCents}
           onClose={backToLot}
           report={report(step, step.message)}
         />
       )}
-      {step.kind === 'receipt' && <BidReceipt title={lot.title} receipt={step.receipt} onDone={backToLot} />}
     </>
   )
 }
