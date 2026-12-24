@@ -1,0 +1,4 @@
+# Deliberate breaks of api/openapi.json, checked by bin/api-compat (REQ-31, FastAPI rule 30).
+# One line each, four parts separated by tabs:
+#   the newest release-* tag   the method and path   the change, as bin/api-compat prints it   the reason
+# A line counts only while its tag is the newest release tag. Delete it once the check calls it stale.
