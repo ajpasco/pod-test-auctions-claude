@@ -83,11 +83,15 @@
   margin-top: 16px;
 }
 
+/* The look of a plain message (docs/mockup.html#b-confirming). */
 .confirming {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: var(--radius-small);
+  background: var(--soft);
 }
 
 .spinner {
