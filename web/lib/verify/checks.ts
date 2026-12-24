@@ -104,7 +104,11 @@ export async function verify(log: SavedLog, shown?: Shown): Promise<Verdict> {
   const results = new Map<Check, Ran>()
   for (const check of ran) results.set(check, await attempt(tests[check]))
   const differences = shown ? differ(file, shown) : []
-  for (const { check } of differences) results.get(check)!.failed = true
+  for (const { check } of differences) {
+    // A check the file's status kept from running still fails on the lot shown.
+    const ran = results.get(check) ?? { failed: true, found: [], changed: [], stopped: null }
+    results.set(check, { ...ran, failed: true })
+  }
   const failed = CHECKS.filter((check) => results.get(check)?.failed)
   const faults = [...differences, ...merge(results)]
   const verdict = { ran, failed, passed: failed.length === 0, faults, sealed }
@@ -155,7 +159,8 @@ function merge(results: Map<Check, Ran>): Fault[] {
   const chain = results.get('chain')
   add(seals, 'seal')
   // A changed maximum changes only the reveal's own fingerprint. Any other break there is named.
-  const explained = (entry: Entry) => seals.length > 0 && entry.kind === 'revealed' && !!chain?.changed.includes(entry)
+  const explained = (entry: Entry) =>
+    seals.length > 0 && isData(entry) && entry.kind === 'revealed' && !!chain?.changed.includes(entry)
   add(chain?.found, 'break', explained)
   add(results.get('late')?.found, 'late')
   add(results.get('seller')?.found, 'seller')
