@@ -1,6 +1,7 @@
 import { ButtonLink } from '@/components/button/button'
 import { isChosen, isFiltered, type View, viewHref, viewTitle } from '@/components/catalog-controls/view'
 import { EmptyState } from '@/components/empty-state/empty-state'
+import { Icon } from '@/components/icon/icon'
 import { LotCard } from '@/components/lot-card/lot-card'
 import { Pager } from '@/components/pager/pager'
 import type { LotsOut } from '@/lib/api/generated/types.gen'
@@ -18,28 +19,34 @@ const clearFilters = (
   </ButtonLink>
 )
 
-/** The view's name, or how many lots a filtered view holds, with Clear filters. */
+/** The view's name, or how many lots a filtered view holds. */
 export async function CatalogHeading({ view, found }: Props) {
   if (!isFiltered(view)) return <CatalogTitle view={view} />
   const { total } = await found
   return (
-    <div className={styles.heading}>
-      <h1 className={styles.title}>
-        {total} {total === 1 ? 'auction' : 'auctions'}
-      </h1>
-      {/* With none, the empty state has it. */}
-      {total > 0 && clearFilters}
-    </div>
+    <h1 className={styles.title}>
+      {total} {total === 1 ? 'auction' : 'auctions'}
+    </h1>
   )
 }
 
-/** The view's name, while its lots load. */
+/** The view's name, while its lots load. "Live auctions" has the red live icon after it, which
+ * says nothing more and is not read out (REQ-28 AC1). */
 export function CatalogTitle({ view }: { view: View }) {
   return (
-    <div className={styles.heading}>
-      <h1 className={styles.title}>{viewTitle(view)}</h1>
-    </div>
+    <h1 className={styles.title}>
+      <span>{viewTitle(view)}</span>
+      {view.show === 'live' && <Icon name="live" />}
+    </h1>
   )
+}
+
+/** Clear filters, on the heading's line of a filtered view that holds lots. With none, the empty
+ * state has it. */
+export async function CatalogClear({ view, found }: Props) {
+  if (!isFiltered(view)) return null
+  const { total } = await found
+  return total > 0 ? clearFilters : null
 }
 
 /** One page of the view's lots. Show `CatalogLoading` until it is there. */

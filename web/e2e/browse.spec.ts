@@ -296,3 +296,60 @@ test('a title of 80 characters keeps the shape of its card', async ({ page }) =>
     }
   }
 })
+
+// STR-67: a card's heart is a white circle about 36 pixels across, 13 in from the photo's corner,
+// with a 44-pixel target (REQ-28 AC8).
+test("a card's heart is a 36-pixel circle 13 pixels in, with a 44-pixel target, and does not open the lot", async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    const card = cards(page).first()
+    const heart = card.getByRole('button', { name: /^Watch / })
+    const [photo, target] = [(await card.getByRole('img').boundingBox())!, (await heart.boundingBox())!]
+    expect(target.width, `at ${width}`).toBeGreaterThanOrEqual(44)
+    expect(target.height, `at ${width}`).toBeGreaterThanOrEqual(44)
+    const circle = await heart.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      const drawn = getComputedStyle(button, '::before')
+      const inset = parseFloat(drawn.top)
+      return {
+        size: parseFloat(drawn.width),
+        right: box.right - inset,
+        top: box.top + inset,
+        colour: drawn.backgroundColor,
+        radius: drawn.borderRadius,
+        background: getComputedStyle(button).backgroundColor,
+      }
+    })
+    expect(circle.size, `at ${width}`).toBeGreaterThan(34)
+    expect(circle.size, `at ${width}`).toBeLessThan(38)
+    expect(photo.x + photo.width - circle.right, `at ${width}`).toBeCloseTo(13, -0.5)
+    expect(circle.top - photo.y, `at ${width}`).toBeCloseTo(13, -0.5)
+    expect(circle.colour, `at ${width}`).toBe('rgb(255, 255, 255)')
+    expect(circle.radius, `at ${width}`).toBe('50%')
+    expect(circle.background, `at ${width}`).toBe('rgba(0, 0, 0, 0)')
+    // A visitor is asked to sign in, and the lot does not open.
+    await heart.click()
+    await expect(page.getByRole('dialog', { name: 'Sign in to watch' })).toBeVisible()
+    await expect(page).toHaveURL(/\/$/)
+  }
+})
+
+// BUG-155: after the other tab signs out, the next heart selected asks the next person to sign in.
+test('after another tab signs out, a heart on a visitor page asks to sign in', async ({ page, context, baseURL }) => {
+  const hasselblad = 'Hasselblad 500C/M'
+  const heart = () => cards(page).filter({ hasText: hasselblad }).getByRole('button', { name: `Watch ${hasselblad}` })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  // Priya signs in in tab 2, and selects a heart in tab 1, which is out of date.
+  await signIn(context, baseURL!, 'priya@example.com')
+  const other = await context.newPage()
+  await other.goto('/')
+  await heart().click()
+  await expect(cards(page).filter({ hasText: hasselblad }).getByRole('alert')).toBeVisible()
+  // She signs out in tab 2. The next person selects the heart in tab 1, without a reload.
+  await context.clearCookies()
+  await other.close()
+  await heart().click()
+  await expect(page.getByRole('dialog', { name: 'Sign in to watch' })).toBeVisible()
+})
