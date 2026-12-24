@@ -313,6 +313,19 @@ Asked whether this order looked right: these files into `idea/phase-2/`; G-1 to 
 
 Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or changed, which WCAG 2.1.4 (Level A) asks for. The founder keeps it as approved. The off switch is BUG-198 (low).
 
+2026-12-24, STOP 2 for phase 2. Asked "Do you approve this story order, with batch 10 as above, and a build budget of up to 500 USD? Say build when you're ready." after two `stories` rounds (STR-58 to STR-72 new, nine unbuilt stories updated, a valid order of 28 steps at four at once) and a build estimate of 300 to 500 USD. The architect session's answer (Orca msg_eab01bf268f7):
+
+> Founder: STOP 2 approved. Build.
+>
+> - Stories and graph on planning/phase-2 at 52a98ec: approved. I checked that every phase 2 requirement (REQ-18 to 29, 31, 32) has a story, that REQ-30 is out per D-12, that STR-69 and STR-72 need STR-36, and that BUG-185 names REQ-11 AC2 and the bid route that never reads is_admin.
+> - STR-72 as its own story: keep it, as the PRD says.
+> - STR-35 at 818 words: build it as written. If it hits the round limit, bring me the options then; do not split it now.
+> - Batch 10 as you picked: BUG-176, BUG-185, BUG-182 first, then STR-66, 67, 68 and STR-61, 63, 64, 65; at most four at once; STR-69 after STR-36; BUG-181, 186, 193 stay with STR-35.
+> - Kit: main 1422a55 is pod-works 2349d44, still pod-works main (checked just now). Build batch 10 on it.
+> - Build cost: approved up to about 500 USD for the 31 stories, batch reviews and bug fixes left. At each batch stop, give the running total against that. If the forecast goes past 500, stop and ask before the next batch.
+> - Standing settings unchanged.
+> - Push planning/phase-2 and open its pull request into main. Tell me when its checks are green; I merge it as founder, then you start batch 10 from main. Batch PRs come to me the same way.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
