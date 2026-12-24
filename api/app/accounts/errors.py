@@ -43,6 +43,14 @@ class AccountSuspended(AccountsError):
     message = "Your account is suspended."
 
 
+class AdminCannotBid(AccountsError):
+    """No admin can create, change or delete a bid (REQ-11 AC2)."""
+
+    status = 403
+    code = "admin_cannot_bid"
+    message = "Admins can't bid."
+
+
 class NotAdmin(AccountsError):
     status = 403
     code = "not_admin"

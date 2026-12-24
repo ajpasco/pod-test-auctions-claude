@@ -63,6 +63,8 @@ export function BidPanel({ lot, session, reconnecting = false }: Props) {
       </Message>
     )
   }
+  // No admin can create, change or delete a bid (REQ-11 AC2). The API refuses them too.
+  if (session.is_admin) return <Message icon="lock">Admins can&apos;t bid.</Message>
   if (!session.email_confirmed) return <ConfirmEmailNotice csrfToken={session.csrf_token} />
   // The API refuses a late bid, and STR-32 closes the lot.
   if (Date.parse(lot.now) >= Date.parse(lot.ends_at)) {
