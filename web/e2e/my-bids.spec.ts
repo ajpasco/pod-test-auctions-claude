@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { type Browser, expect, type Locator, type Page, request, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
@@ -140,7 +141,7 @@ async function expectLabel(within: Locator, word: string) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 

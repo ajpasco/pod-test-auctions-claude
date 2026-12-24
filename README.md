@@ -131,8 +131,10 @@ GitHub runs these three on every pull request, beside a scan for secrets and the
 ```
 checks/test     # migrations up, down and up; pytest; Node's test runner; Playwright
 checks/lint     # Ruff, ESLint, known vulnerabilities, and the rules in rules/
-checks/types    # mypy, TypeScript, and whether the front end's client matches the API
+checks/types    # mypy, TypeScript, whether the front end's client matches the API, and bin/api-compat
 ```
+
+`checks/types` needs the network. Its last step, `bin/api-compat`, fetches the `release-*` tags from GitHub and fails when `api/openapi.json` drops anything the newest release published, or with "cannot reach GitHub to fetch release tags" when offline. A deliberate break is one tab-separated line in `api/compat-exceptions.txt`: the newest release tag, the method and path, the change as the check prints it, and the reason. See [Endpoints stay compatible](docs/deploy.md#endpoints-stay-compatible).
 
 `checks/test` empties its own database each time. To run part of it, load the same settings first:
 

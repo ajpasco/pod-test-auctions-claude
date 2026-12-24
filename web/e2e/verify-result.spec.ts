@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { expect, type Page, type Request, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData } from './support/session.ts'
 
@@ -22,13 +23,6 @@ test.use({ timezoneId: 'America/New_York' })
 /** Runs Python with the app's code on the tests' own database. */
 function python(code: string) {
   execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
-}
-
-function sql(statement: string) {
-  python(
-    'import os, psycopg\n' +
-      `psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(${JSON.stringify(statement)})`,
-  )
 }
 
 /** Cancels lot 1291 as an admin's removal would: the row locked, the status and the entry. */
@@ -106,7 +100,7 @@ async function checkScreens(page: Page) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 

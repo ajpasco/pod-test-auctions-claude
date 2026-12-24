@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createServer, request as send, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { FrontEnd, port } from './support/front-end.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -105,7 +106,7 @@ async function withGate(run: (gate: Gate, url: string) => Promise<void>) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 

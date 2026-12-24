@@ -1,0 +1,1734 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.ndpLvGXDFT/policy/AGENTS.md", Rules for all work)
+
+### 11f6452 Retry the tests' table reset when it deadlocks with the app (BUG-176)
+Each browser spec emptied the tables with its own TRUNCATE ... CASCADE. TRUNCATE
+locks the named tables first and then every table that refers to them. A request
+still running from the test before (or a worker pass) that has read one of those
+tables and then reads users waits for the TRUNCATE while the TRUNCATE waits for
+it, and PostgreSQL ended the TRUNCATE with "deadlock detected" before the test
+began. The reset now lives once in web/e2e/support/database.ts and runs the
+TRUNCATE again after a deadlock, once the other side has finished. Every spec
+that emptied tables uses it, and the four local sql() helpers left unused go.
+
+Why: each listed spec's beforeAll/beforeEach reset ran TRUNCATE once, which fails by chance when an app transaction deadlocks with it. No check is removed or loosened: the reset runs the same TRUNCATE on the same tables and the tests assert the same things. Only the setup line changes to truncate(...), its import is added, and the local sql() helpers of outbid, photos, verify-failed and verify-result, now unused, are deleted.
+To pass as written: the app would have to never read a table that TRUNCATE ... CASCADE reaches before it reads users in one transaction, in every request and worker step. That is wrong: reading the user after the session or the listing is how signed-in requests and closing work under the stories, and reordering the app's queries around a test's lock order would break no requirement less than it changes, while any new query could bring the deadlock back.
+
+Test-change: STR-6 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-9 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-28 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-26 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-25 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-15 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-23 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-32 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-8 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-22 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-27 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-20 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-18 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-7 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-29 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-16 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-39 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-21 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-43 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-30 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-5 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-17 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-46 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-14 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-31 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-19 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-11 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-10 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-34 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-33 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-38 the reset retries TRUNCATE after a deadlock (BUG-176)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/admin-invites.spec.ts b/web/e2e/admin-invites.spec.ts
+index beb1a0f..d9b0b5d 100644
+--- a/web/e2e/admin-invites.spec.ts
++++ b/web/e2e/admin-invites.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -55,14 +56,14 @@ async function send(page: Page, typed: string) {
+ 
+ test.beforeAll(() => {
+   // An account left by another test can have the sample admin's name.
+-  runSql('TRUNCATE users CASCADE')
++  truncate('users CASCADE')
+   loadSampleData()
+   execFileSync('bin/sample-admin', { cwd: root })
+ })
+ 
+ test.beforeEach(() => {
+   // Invites of an earlier run would still count.
+-  runSql('TRUNCATE notifications, invites, rate_limits')
++  truncate('notifications, invites, rate_limits')
+ })
+ 
+ test('an admin opens the admin pages from the profile menu and invites a person', async ({
+diff --git a/web/e2e/admin-log.spec.ts b/web/e2e/admin-log.spec.ts
+index 19614fd..7eb6c2f 100644
+--- a/web/e2e/admin-log.spec.ts
++++ b/web/e2e/admin-log.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -48,7 +49,7 @@ async function openLog(page: Page, query = '') {
+ test.use({ timezoneId: 'America/Chicago' })
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users CASCADE')
++  truncate('users CASCADE')
+   // The sample log needs the admin, so this leaves the log empty.
+   loadSampleData()
+   execFileSync('bin/sample-admin', { cwd: root })
+diff --git a/web/e2e/bid-log.spec.ts b/web/e2e/bid-log.spec.ts
+index bb9988d..01ddf65 100644
+--- a/web/e2e/bid-log.spec.ts
++++ b/web/e2e/bid-log.spec.ts
+@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
+ import { expect, type Page, test } from '@playwright/test'
+ import { fingerprint, receiptCode } from '../lib/verify/fingerprints.ts'
+ import type { LogEntry } from '../lib/verify/types.ts'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -121,7 +122,7 @@ async function showAll(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/bid-refused.spec.ts b/web/e2e/bid-refused.spec.ts
+index a9f0579..259429a 100644
+--- a/web/e2e/bid-refused.spec.ts
++++ b/web/e2e/bid-refused.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { type Browser, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -82,7 +83,7 @@ async function bidCountAfterReload(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/bid.spec.ts b/web/e2e/bid.spec.ts
+index a8d0053..dd98646 100644
+--- a/web/e2e/bid.spec.ts
++++ b/web/e2e/bid.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { type BrowserContext, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -67,7 +68,7 @@ async function asPerson(context: BrowserContext, baseURL: string, email: string)
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/browse.spec.ts b/web/e2e/browse.spec.ts
+index 78d2c6e..922c75b 100644
+--- a/web/e2e/browse.spec.ts
++++ b/web/e2e/browse.spec.ts
+@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
+ import { createServer, request as send, type Server } from 'node:http'
+ import type { AddressInfo } from 'node:net'
+ import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -105,7 +106,7 @@ async function withGate(run: (gate: Gate, url: string) => Promise<void>) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/cancel-listing.spec.ts b/web/e2e/cancel-listing.spec.ts
+index 54024e7..92074e8 100644
+--- a/web/e2e/cancel-listing.spec.ts
++++ b/web/e2e/cancel-listing.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from "node:child_process";
+ import { expect, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
+ import { checkScreen } from "./support/screen-check.ts";
+ import { loadSampleData, signIn } from "./support/session.ts";
+ 
+@@ -64,7 +65,7 @@ async function askToCancel(page: Page) {
+ }
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  runSql("TRUNCATE users, rate_limits CASCADE");
++  truncate("users, rate_limits CASCADE");
+   loadSampleData();
+   await signIn(context, baseURL!, "theo@example.com");
+ });
+diff --git a/web/e2e/close.spec.ts b/web/e2e/close.spec.ts
+index ff39f8a..7894cc3 100644
+--- a/web/e2e/close.spec.ts
++++ b/web/e2e/close.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { type Browser, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -86,7 +87,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/confirm-email.spec.ts b/web/e2e/confirm-email.spec.ts
+index a9a8eec..9e1f580 100644
+--- a/web/e2e/confirm-email.spec.ts
++++ b/web/e2e/confirm-email.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { createHash } from 'node:crypto'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { startParts } from './support/parts-app.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -86,7 +87,7 @@ async function expectExpired(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   runSql("UPDATE users SET email_confirmed_at = NULL WHERE email = 'priya@example.com'")
+ })
+diff --git a/web/e2e/edit-listing.spec.ts b/web/e2e/edit-listing.spec.ts
+index 1055231..fc2a69e 100644
+--- a/web/e2e/edit-listing.spec.ts
++++ b/web/e2e/edit-listing.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -60,7 +61,7 @@ async function editBike(page: Page) {
+ }
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   await signIn(context, baseURL!, 'theo@example.com')
+ })
+diff --git a/web/e2e/extension.spec.ts b/web/e2e/extension.spec.ts
+index ec03864..89386a6 100644
+--- a/web/e2e/extension.spec.ts
++++ b/web/e2e/extension.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
+ import { formatTime } from '../lib/format.ts'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -32,7 +33,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/featured.spec.ts b/web/e2e/featured.spec.ts
+index 7b12106..1479646 100644
+--- a/web/e2e/featured.spec.ts
++++ b/web/e2e/featured.spec.ts
+@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
+ import { createServer, request as send, type Server } from 'node:http'
+ import type { AddressInfo } from 'node:net'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+@@ -71,7 +72,7 @@ async function withoutFeatured(run: (url: string) => Promise<void>) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/filters.spec.ts b/web/e2e/filters.spec.ts
+index abd6d41..6cbec73 100644
+--- a/web/e2e/filters.spec.ts
++++ b/web/e2e/filters.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -71,7 +72,7 @@ async function expectPricesSideBySide(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/join.spec.ts b/web/e2e/join.spec.ts
+index c7df535..e8da10f 100644
+--- a/web/e2e/join.spec.ts
++++ b/web/e2e/join.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { createHash } from 'node:crypto'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -94,7 +95,7 @@ async function expectExpired(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users CASCADE')
++  truncate('users CASCADE')
+   loadSampleData()
+   execFileSync('bin/sample-admin', { cwd: root })
+ })
+diff --git a/web/e2e/live.spec.ts b/web/e2e/live.spec.ts
+index 6b258e1..23b1b19 100644
+--- a/web/e2e/live.spec.ts
++++ b/web/e2e/live.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { type Browser, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+ // Lot 1308 has 47 bids and a price of $128,500. Priya's $131,000 makes it $129,500 with 48 bids.
+@@ -43,7 +44,7 @@ async function priyaBids(browser: Browser, baseURL: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   // Under two minutes left, so the bid moves the end.
+   sql(
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index 77bb622..f8d4097 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -49,7 +50,7 @@ async function open(page: Page, address: string) {
+ const scrolled = (page: Page) => page.evaluate(() => scrollY)
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/my-bids.spec.ts b/web/e2e/my-bids.spec.ts
+index 6619a73..8700e5b 100644
+--- a/web/e2e/my-bids.spec.ts
++++ b/web/e2e/my-bids.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { randomUUID } from 'node:crypto'
+ import { type Browser, expect, type Locator, type Page, request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -140,7 +141,7 @@ async function expectLabel(within: Locator, word: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/my-listings.spec.ts b/web/e2e/my-listings.spec.ts
+index f9f6f01..32f18cd 100644
+--- a/web/e2e/my-listings.spec.ts
++++ b/web/e2e/my-listings.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { createServer } from 'node:http'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -51,7 +52,7 @@ async function openMyListings(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/order.spec.ts b/web/e2e/order.spec.ts
+index b89929f..0060dac 100644
+--- a/web/e2e/order.spec.ts
++++ b/web/e2e/order.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from "node:child_process";
+ import { type Browser, expect, type Page, test } from "@playwright/test";
+ import { formatTime } from "../lib/format.ts";
++import { truncate } from "./support/database.ts";
+ import { checkScreen } from "./support/screen-check.ts";
+ import { loadSampleData, signIn } from "./support/session.ts";
+ 
+@@ -116,7 +117,7 @@ async function expectStatus(page: Page, words: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql("TRUNCATE users, rate_limits CASCADE");
++  truncate("users, rate_limits CASCADE");
+   loadSampleData();
+ });
+ 
+diff --git a/web/e2e/outbid.spec.ts b/web/e2e/outbid.spec.ts
+index 98c1890..f5709eb 100644
+--- a/web/e2e/outbid.spec.ts
++++ b/web/e2e/outbid.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { randomUUID } from 'node:crypto'
+ import { type Browser, expect, type Page, request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+ // Lot 1308 is at $128,500 with a hidden leader at $129,000. Priya's $131,000 leads at $129,500.
+@@ -11,13 +12,6 @@ const root = new URL('../../', import.meta.url).pathname
+ 
+ test.use({ timezoneId: 'America/New_York' })
+ 
+-function sql(statement: string) {
+-  const code =
+-    'import os, psycopg, sys\n' +
+-    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
+-  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
+-}
+-
+ /** A bid through the API, as `email`'s own browser would send it. */
+ async function bid(baseURL: string, email: string, lot: number, dollars: number) {
+   const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
+@@ -69,7 +63,7 @@ const notice = (page: Page, title: string) =>
+   notices(page).getByRole('listitem').filter({ hasText: `You've been outbid on the ${title}.` })
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/password-reset.spec.ts b/web/e2e/password-reset.spec.ts
+index 5e6f4b8..75a0d0e 100644
+--- a/web/e2e/password-reset.spec.ts
++++ b/web/e2e/password-reset.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { createHash } from 'node:crypto'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -97,13 +98,13 @@ async function expectExpired(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+ // The tests after these sign in with the sample password.
+ test.afterAll(() => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/photos.spec.ts b/web/e2e/photos.spec.ts
+index 9361559..abc43ce 100644
+--- a/web/e2e/photos.spec.ts
++++ b/web/e2e/photos.spec.ts
+@@ -1,5 +1,5 @@
+-import { execFileSync } from 'node:child_process'
+ import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -12,14 +12,6 @@ const zoomed = (page: Page) => page.getByRole('dialog', { name: /zoomed$/ })
+ /** The part of the zoomed photo that moves. */
+ const view = (page: Page) => zoomed(page).getByRole('region', { name: 'Enlarged photo' })
+ 
+-/** Runs a statement on the tests' own database. */
+-function sql(statement: string) {
+-  const code =
+-    'import os, psycopg, sys\n' +
+-    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
+-  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
+-}
+-
+ async function open(page: Page, number: number) {
+   await page.goto(`/lots/${number}`)
+   await page.waitForLoadState('networkidle')
+@@ -51,7 +43,7 @@ async function pressToEdge(page: Page, key: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/profile.spec.ts b/web/e2e/profile.spec.ts
+index f8bbed3..f11bc46 100644
+--- a/web/e2e/profile.spec.ts
++++ b/web/e2e/profile.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -48,7 +49,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/publish.spec.ts b/web/e2e/publish.spec.ts
+index fd50414..22cde93 100644
+--- a/web/e2e/publish.spec.ts
++++ b/web/e2e/publish.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -62,7 +63,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   await signIn(context, baseURL!, 'theo@example.com')
+ })
+diff --git a/web/e2e/reconnect.spec.ts b/web/e2e/reconnect.spec.ts
+index 2241c3f..3ab4ec2 100644
+--- a/web/e2e/reconnect.spec.ts
++++ b/web/e2e/reconnect.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { randomUUID } from 'node:crypto'
+ import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+ // STR-31. Lot 1308 is at $128,500 with 47 bids and a hidden leader at $129,000. Priya, the rival,
+@@ -96,7 +97,7 @@ const reviewButton = (page: Page) => lotDialog(page).getByRole('button', { name:
+ const field = (page: Page) => lotDialog(page).getByRole('textbox', { name: /maximum/ })
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/search.spec.ts b/web/e2e/search.spec.ts
+index 813e862..fa581a2 100644
+--- a/web/e2e/search.spec.ts
++++ b/web/e2e/search.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -44,7 +45,7 @@ async function search(page: Page, text: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/sell-form.spec.ts b/web/e2e/sell-form.spec.ts
+index 6e06ac9..7a1a17c 100644
+--- a/web/e2e/sell-form.spec.ts
++++ b/web/e2e/sell-form.spec.ts
+@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -127,7 +128,7 @@ test.afterAll(async () => {
+ })
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   await signIn(context, baseURL!, 'theo@example.com')
+ })
+diff --git a/web/e2e/sell-photos.spec.ts b/web/e2e/sell-photos.spec.ts
+index aa80283..12ee02a 100644
+--- a/web/e2e/sell-photos.spec.ts
++++ b/web/e2e/sell-photos.spec.ts
+@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -101,7 +102,7 @@ test.afterAll(async () => {
+ })
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   await signIn(context, baseURL!, 'theo@example.com')
+ })
+diff --git a/web/e2e/support/database.ts b/web/e2e/support/database.ts
+new file mode 100644
+index 0000000..85bfbf2
+--- /dev/null
++++ b/web/e2e/support/database.ts
+@@ -0,0 +1,26 @@
++import { execFileSync } from 'node:child_process'
++
++const api = new URL('../../../api/', import.meta.url).pathname
++
++// The app may still be answering a request from the test before, or the worker may be on a pass.
++// TRUNCATE locks the named tables first and then each table that refers to them, so a transaction
++// that has read one of those and then needs a named table deadlocks with it. PostgreSQL ends one
++// side. When that is the TRUNCATE, it runs again once the other side has finished (BUG-176).
++const code = `
++import os, sys, time, psycopg
++from psycopg.errors import DeadlockDetected
++for attempt in range(10):
++    try:
++        with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
++            db.execute("TRUNCATE " + sys.argv[1])
++        break
++    except DeadlockDetected:
++        if attempt == 9:
++            raise
++        time.sleep(0.1)
++`
++
++/** Empties tables in the tests' own database: `truncate('users, rate_limits CASCADE')`. */
++export function truncate(tables: string) {
++  execFileSync('uv', ['run', '--quiet', 'python', '-c', code, tables], { cwd: api })
++}
+diff --git a/web/e2e/verify-failed.spec.ts b/web/e2e/verify-failed.spec.ts
+index 558d30b..ecfafae 100644
+--- a/web/e2e/verify-failed.spec.ts
++++ b/web/e2e/verify-failed.spec.ts
+@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
+ import { readFile } from "node:fs/promises";
+ import { expect, type Locator, type Page, test } from "@playwright/test";
+ import { failed } from "../lib/messages.ts";
++import { truncate } from "./support/database.ts";
+ import { checkScreen } from "./support/screen-check.ts";
+ import { loadSampleData } from "./support/session.ts";
+ 
+@@ -20,19 +21,6 @@ type Check = keyof typeof CHECKS;
+ 
+ test.use({ timezoneId: "America/New_York" });
+ 
+-function sql(statement: string) {
+-  execFileSync("uv", [
+-    "run",
+-    "--quiet",
+-    "--directory",
+-    "../api",
+-    "python",
+-    "-c",
+-    "import os, psycopg\n" +
+-      `psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(${JSON.stringify(statement)})`,
+-  ]);
+-}
+-
+ /** Spoils the Technics sale with the local-only command. */
+ function tamper(...change: string[]) {
+   execFileSync("bin/tamper", ["1254", ...change], { cwd: root });
+@@ -114,7 +102,7 @@ async function download(page: Page, from: Locator) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql("TRUNCATE users, rate_limits CASCADE");
++  truncate("users, rate_limits CASCADE");
+   loadSampleData();
+ });
+ 
+diff --git a/web/e2e/verify-result.spec.ts b/web/e2e/verify-result.spec.ts
+index dd1c33f..b251a90 100644
+--- a/web/e2e/verify-result.spec.ts
++++ b/web/e2e/verify-result.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { readFile } from 'node:fs/promises'
+ import { expect, type Page, type Request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -24,13 +25,6 @@ function python(code: string) {
+   execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
+ }
+ 
+-function sql(statement: string) {
+-  python(
+-    'import os, psycopg\n' +
+-      `psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(${JSON.stringify(statement)})`,
+-  )
+-}
+-
+ /** Cancels lot 1291 as an admin's removal would: the row locked, the status and the entry. */
+ function cancelLot() {
+   python(`
+@@ -106,7 +100,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/watchlist.spec.ts b/web/e2e/watchlist.spec.ts
+index f8a3625..7e1e3d1 100644
+--- a/web/e2e/watchlist.spec.ts
++++ b/web/e2e/watchlist.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -56,7 +57,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+
+### c8af41a Merge remote-tracking branch 'origin/batch/restyle' into story/BUG-176
+Test-change: BUG-185 keep BUG-176's shared table reset in bid-refused.spec.ts
+Why: the merge result is git's own merge of the two parents. Against the batch's copy, the only change is BUG-176's: beforeEach empties the tables through the shared truncate() in web/e2e/support/database.ts instead of the file's own sql('TRUNCATE users, rate_limits CASCADE'). The same TRUNCATE runs, so the setup does the same thing and retries if it deadlocks with the app. No check is removed or loosened, and every BUG-185 test stays as written.
+To pass as written: keep the batch's copy, which runs a plain TRUNCATE once. That brings back BUG-176's random setup deadlock in this file and undoes the fix that review and QA passed.
+
+
+## All commits and the whole change
+
+70ed78a Add regression tests for the deadlocked test reset (BUG-176)
+The tests' reset runs TRUNCATE users, rate_limits CASCADE while the app may
+still be in a transaction from the test before. These tests play an app
+transaction that has read a table the TRUNCATE reaches and then needs users,
+the order in the PostgreSQL log of BUG-133's failed run, and require the
+reset to empty the tables anyway. Both fail with "deadlock detected" when the
+reset runs TRUNCATE once.
+
+Tests: BUG-176
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+11f6452 Retry the tests' table reset when it deadlocks with the app (BUG-176)
+Each browser spec emptied the tables with its own TRUNCATE ... CASCADE. TRUNCATE
+locks the named tables first and then every table that refers to them. A request
+still running from the test before (or a worker pass) that has read one of those
+tables and then reads users waits for the TRUNCATE while the TRUNCATE waits for
+it, and PostgreSQL ended the TRUNCATE with "deadlock detected" before the test
+began. The reset now lives once in web/e2e/support/database.ts and runs the
+TRUNCATE again after a deadlock, once the other side has finished. Every spec
+that emptied tables uses it, and the four local sql() helpers left unused go.
+
+Why: each listed spec's beforeAll/beforeEach reset ran TRUNCATE once, which fails by chance when an app transaction deadlocks with it. No check is removed or loosened: the reset runs the same TRUNCATE on the same tables and the tests assert the same things. Only the setup line changes to truncate(...), its import is added, and the local sql() helpers of outbid, photos, verify-failed and verify-result, now unused, are deleted.
+To pass as written: the app would have to never read a table that TRUNCATE ... CASCADE reaches before it reads users in one transaction, in every request and worker step. That is wrong: reading the user after the session or the listing is how signed-in requests and closing work under the stories, and reordering the app's queries around a test's lock order would break no requirement less than it changes, while any new query could bring the deadlock back.
+
+Test-change: STR-6 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-9 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-28 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-26 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-25 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-15 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-23 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-32 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-8 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-22 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-27 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-20 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-18 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-7 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-29 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-16 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-39 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-21 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-43 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-30 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-5 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-17 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-46 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-14 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-31 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-19 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-11 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-10 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-34 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-33 the reset retries TRUNCATE after a deadlock (BUG-176)
+Test-change: STR-38 the reset retries TRUNCATE after a deadlock (BUG-176)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+180358f Add the BUG-176 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+606c31c Add the BUG-176 review report: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+36260f2 Add the BUG-176 QA report: pass; mark BUG-176 fixed
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+c8af41a Merge remote-tracking branch 'origin/batch/restyle' into story/BUG-176
+Test-change: BUG-185 keep BUG-176's shared table reset in bid-refused.spec.ts
+Why: the merge result is git's own merge of the two parents. Against the batch's copy, the only change is BUG-176's: beforeEach empties the tables through the shared truncate() in web/e2e/support/database.ts instead of the file's own sql('TRUNCATE users, rate_limits CASCADE'). The same TRUNCATE runs, so the setup does the same thing and retries if it deadlocks with the app. No check is removed or loosened, and every BUG-185 test stays as written.
+To pass as written: keep the batch's copy, which runs a plain TRUNCATE once. That brings back BUG-176's random setup deadlock in this file and undoes the fix that review and QA passed.
+
+9534b9f Add the BUG-176 fix round 2 report (merge Test-change line)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/stories/BUG-176.md b/stories/BUG-176.md
+index 0907bbd..18cd4d3 100644
+--- a/stories/BUG-176.md
++++ b/stories/BUG-176.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: test
++Status: fixed
+ Workaround: rerun the CI test job; the same tests passed in STR-34's local run and in earlier CI runs.
+ 
+ Found by: .pod/reports/STR-34-ci-20261223T113711Z.md
+diff --git a/web/e2e/admin-invites.spec.ts b/web/e2e/admin-invites.spec.ts
+index beb1a0f..d9b0b5d 100644
+--- a/web/e2e/admin-invites.spec.ts
++++ b/web/e2e/admin-invites.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -55,14 +56,14 @@ async function send(page: Page, typed: string) {
+ 
+ test.beforeAll(() => {
+   // An account left by another test can have the sample admin's name.
+-  runSql('TRUNCATE users CASCADE')
++  truncate('users CASCADE')
+   loadSampleData()
+   execFileSync('bin/sample-admin', { cwd: root })
+ })
+ 
+ test.beforeEach(() => {
+   // Invites of an earlier run would still count.
+-  runSql('TRUNCATE notifications, invites, rate_limits')
++  truncate('notifications, invites, rate_limits')
+ })
+ 
+ test('an admin opens the admin pages from the profile menu and invites a person', async ({
+diff --git a/web/e2e/admin-log.spec.ts b/web/e2e/admin-log.spec.ts
+index 19614fd..7eb6c2f 100644
+--- a/web/e2e/admin-log.spec.ts
++++ b/web/e2e/admin-log.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -48,7 +49,7 @@ async function openLog(page: Page, query = '') {
+ test.use({ timezoneId: 'America/Chicago' })
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users CASCADE')
++  truncate('users CASCADE')
+   // The sample log needs the admin, so this leaves the log empty.
+   loadSampleData()
+   execFileSync('bin/sample-admin', { cwd: root })
+diff --git a/web/e2e/bid-log.spec.ts b/web/e2e/bid-log.spec.ts
+index bb9988d..01ddf65 100644
+--- a/web/e2e/bid-log.spec.ts
++++ b/web/e2e/bid-log.spec.ts
+@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
+ import { expect, type Page, test } from '@playwright/test'
+ import { fingerprint, receiptCode } from '../lib/verify/fingerprints.ts'
+ import type { LogEntry } from '../lib/verify/types.ts'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -121,7 +122,7 @@ async function showAll(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/bid-refused.spec.ts b/web/e2e/bid-refused.spec.ts
+index 8fe471b..6eafaa7 100644
+--- a/web/e2e/bid-refused.spec.ts
++++ b/web/e2e/bid-refused.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { type Browser, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -82,7 +83,7 @@ async function bidCountAfterReload(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/bid.spec.ts b/web/e2e/bid.spec.ts
+index a8d0053..dd98646 100644
+--- a/web/e2e/bid.spec.ts
++++ b/web/e2e/bid.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { type BrowserContext, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -67,7 +68,7 @@ async function asPerson(context: BrowserContext, baseURL: string, email: string)
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/browse.spec.ts b/web/e2e/browse.spec.ts
+index 78d2c6e..922c75b 100644
+--- a/web/e2e/browse.spec.ts
++++ b/web/e2e/browse.spec.ts
+@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
+ import { createServer, request as send, type Server } from 'node:http'
+ import type { AddressInfo } from 'node:net'
+ import { type APIRequestContext, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -105,7 +106,7 @@ async function withGate(run: (gate: Gate, url: string) => Promise<void>) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/cancel-listing.spec.ts b/web/e2e/cancel-listing.spec.ts
+index 54024e7..92074e8 100644
+--- a/web/e2e/cancel-listing.spec.ts
++++ b/web/e2e/cancel-listing.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from "node:child_process";
+ import { expect, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
+ import { checkScreen } from "./support/screen-check.ts";
+ import { loadSampleData, signIn } from "./support/session.ts";
+ 
+@@ -64,7 +65,7 @@ async function askToCancel(page: Page) {
+ }
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  runSql("TRUNCATE users, rate_limits CASCADE");
++  truncate("users, rate_limits CASCADE");
+   loadSampleData();
+   await signIn(context, baseURL!, "theo@example.com");
+ });
+diff --git a/web/e2e/close.spec.ts b/web/e2e/close.spec.ts
+index ff39f8a..7894cc3 100644
+--- a/web/e2e/close.spec.ts
++++ b/web/e2e/close.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { type Browser, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -86,7 +87,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/confirm-email.spec.ts b/web/e2e/confirm-email.spec.ts
+index a9a8eec..9e1f580 100644
+--- a/web/e2e/confirm-email.spec.ts
++++ b/web/e2e/confirm-email.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { createHash } from 'node:crypto'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { startParts } from './support/parts-app.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -86,7 +87,7 @@ async function expectExpired(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   runSql("UPDATE users SET email_confirmed_at = NULL WHERE email = 'priya@example.com'")
+ })
+diff --git a/web/e2e/edit-listing.spec.ts b/web/e2e/edit-listing.spec.ts
+index 1055231..fc2a69e 100644
+--- a/web/e2e/edit-listing.spec.ts
++++ b/web/e2e/edit-listing.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -60,7 +61,7 @@ async function editBike(page: Page) {
+ }
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   await signIn(context, baseURL!, 'theo@example.com')
+ })
+diff --git a/web/e2e/extension.spec.ts b/web/e2e/extension.spec.ts
+index ec03864..89386a6 100644
+--- a/web/e2e/extension.spec.ts
++++ b/web/e2e/extension.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
+ import { formatTime } from '../lib/format.ts'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -32,7 +33,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/featured.spec.ts b/web/e2e/featured.spec.ts
+index 7b12106..1479646 100644
+--- a/web/e2e/featured.spec.ts
++++ b/web/e2e/featured.spec.ts
+@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
+ import { createServer, request as send, type Server } from 'node:http'
+ import type { AddressInfo } from 'node:net'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+@@ -71,7 +72,7 @@ async function withoutFeatured(run: (url: string) => Promise<void>) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/filters.spec.ts b/web/e2e/filters.spec.ts
+index abd6d41..6cbec73 100644
+--- a/web/e2e/filters.spec.ts
++++ b/web/e2e/filters.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -71,7 +72,7 @@ async function expectPricesSideBySide(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/join.spec.ts b/web/e2e/join.spec.ts
+index c7df535..e8da10f 100644
+--- a/web/e2e/join.spec.ts
++++ b/web/e2e/join.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { createHash } from 'node:crypto'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -94,7 +95,7 @@ async function expectExpired(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users CASCADE')
++  truncate('users CASCADE')
+   loadSampleData()
+   execFileSync('bin/sample-admin', { cwd: root })
+ })
+diff --git a/web/e2e/live.spec.ts b/web/e2e/live.spec.ts
+index 6b258e1..23b1b19 100644
+--- a/web/e2e/live.spec.ts
++++ b/web/e2e/live.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { type Browser, expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+ // Lot 1308 has 47 bids and a price of $128,500. Priya's $131,000 makes it $129,500 with 48 bids.
+@@ -43,7 +44,7 @@ async function priyaBids(browser: Browser, baseURL: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   // Under two minutes left, so the bid moves the end.
+   sql(
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index 77bb622..f8d4097 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -49,7 +50,7 @@ async function open(page: Page, address: string) {
+ const scrolled = (page: Page) => page.evaluate(() => scrollY)
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/my-bids.spec.ts b/web/e2e/my-bids.spec.ts
+index 6619a73..8700e5b 100644
+--- a/web/e2e/my-bids.spec.ts
++++ b/web/e2e/my-bids.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { randomUUID } from 'node:crypto'
+ import { type Browser, expect, type Locator, type Page, request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -140,7 +141,7 @@ async function expectLabel(within: Locator, word: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/my-listings.spec.ts b/web/e2e/my-listings.spec.ts
+index f9f6f01..32f18cd 100644
+--- a/web/e2e/my-listings.spec.ts
++++ b/web/e2e/my-listings.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { createServer } from 'node:http'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -51,7 +52,7 @@ async function openMyListings(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/order.spec.ts b/web/e2e/order.spec.ts
+index b89929f..0060dac 100644
+--- a/web/e2e/order.spec.ts
++++ b/web/e2e/order.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from "node:child_process";
+ import { type Browser, expect, type Page, test } from "@playwright/test";
+ import { formatTime } from "../lib/format.ts";
++import { truncate } from "./support/database.ts";
+ import { checkScreen } from "./support/screen-check.ts";
+ import { loadSampleData, signIn } from "./support/session.ts";
+ 
+@@ -116,7 +117,7 @@ async function expectStatus(page: Page, words: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql("TRUNCATE users, rate_limits CASCADE");
++  truncate("users, rate_limits CASCADE");
+   loadSampleData();
+ });
+ 
+diff --git a/web/e2e/outbid.spec.ts b/web/e2e/outbid.spec.ts
+index 98c1890..f5709eb 100644
+--- a/web/e2e/outbid.spec.ts
++++ b/web/e2e/outbid.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { randomUUID } from 'node:crypto'
+ import { type Browser, expect, type Page, request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+ // Lot 1308 is at $128,500 with a hidden leader at $129,000. Priya's $131,000 leads at $129,500.
+@@ -11,13 +12,6 @@ const root = new URL('../../', import.meta.url).pathname
+ 
+ test.use({ timezoneId: 'America/New_York' })
+ 
+-function sql(statement: string) {
+-  const code =
+-    'import os, psycopg, sys\n' +
+-    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
+-  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
+-}
+-
+ /** A bid through the API, as `email`'s own browser would send it. */
+ async function bid(baseURL: string, email: string, lot: number, dollars: number) {
+   const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
+@@ -69,7 +63,7 @@ const notice = (page: Page, title: string) =>
+   notices(page).getByRole('listitem').filter({ hasText: `You've been outbid on the ${title}.` })
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/password-reset.spec.ts b/web/e2e/password-reset.spec.ts
+index 5e6f4b8..75a0d0e 100644
+--- a/web/e2e/password-reset.spec.ts
++++ b/web/e2e/password-reset.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { createHash } from 'node:crypto'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -97,13 +98,13 @@ async function expectExpired(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+ // The tests after these sign in with the sample password.
+ test.afterAll(() => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/photos.spec.ts b/web/e2e/photos.spec.ts
+index 9361559..abc43ce 100644
+--- a/web/e2e/photos.spec.ts
++++ b/web/e2e/photos.spec.ts
+@@ -1,5 +1,5 @@
+-import { execFileSync } from 'node:child_process'
+ import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -12,14 +12,6 @@ const zoomed = (page: Page) => page.getByRole('dialog', { name: /zoomed$/ })
+ /** The part of the zoomed photo that moves. */
+ const view = (page: Page) => zoomed(page).getByRole('region', { name: 'Enlarged photo' })
+ 
+-/** Runs a statement on the tests' own database. */
+-function sql(statement: string) {
+-  const code =
+-    'import os, psycopg, sys\n' +
+-    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
+-  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
+-}
+-
+ async function open(page: Page, number: number) {
+   await page.goto(`/lots/${number}`)
+   await page.waitForLoadState('networkidle')
+@@ -51,7 +43,7 @@ async function pressToEdge(page: Page, key: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/profile.spec.ts b/web/e2e/profile.spec.ts
+index f8bbed3..f11bc46 100644
+--- a/web/e2e/profile.spec.ts
++++ b/web/e2e/profile.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -48,7 +49,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/publish.spec.ts b/web/e2e/publish.spec.ts
+index fd50414..22cde93 100644
+--- a/web/e2e/publish.spec.ts
++++ b/web/e2e/publish.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -62,7 +63,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   await signIn(context, baseURL!, 'theo@example.com')
+ })
+diff --git a/web/e2e/reconnect.spec.ts b/web/e2e/reconnect.spec.ts
+index 2241c3f..3ab4ec2 100644
+--- a/web/e2e/reconnect.spec.ts
++++ b/web/e2e/reconnect.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { randomUUID } from 'node:crypto'
+ import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+ // STR-31. Lot 1308 is at $128,500 with 47 bids and a hidden leader at $129,000. Priya, the rival,
+@@ -96,7 +97,7 @@ const reviewButton = (page: Page) => lotDialog(page).getByRole('button', { name:
+ const field = (page: Page) => lotDialog(page).getByRole('textbox', { name: /maximum/ })
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/search.spec.ts b/web/e2e/search.spec.ts
+index 813e862..fa581a2 100644
+--- a/web/e2e/search.spec.ts
++++ b/web/e2e/search.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -44,7 +45,7 @@ async function search(page: Page, text: string) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/sell-form.spec.ts b/web/e2e/sell-form.spec.ts
+index 6e06ac9..7a1a17c 100644
+--- a/web/e2e/sell-form.spec.ts
++++ b/web/e2e/sell-form.spec.ts
+@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -127,7 +128,7 @@ test.afterAll(async () => {
+ })
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   await signIn(context, baseURL!, 'theo@example.com')
+ })
+diff --git a/web/e2e/sell-photos.spec.ts b/web/e2e/sell-photos.spec.ts
+index aa80283..12ee02a 100644
+--- a/web/e2e/sell-photos.spec.ts
++++ b/web/e2e/sell-photos.spec.ts
+@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -101,7 +102,7 @@ test.afterAll(async () => {
+ })
+ 
+ test.beforeEach(async ({ context, baseURL }) => {
+-  runSql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+   await signIn(context, baseURL!, 'theo@example.com')
+ })
+diff --git a/web/e2e/support/database.ts b/web/e2e/support/database.ts
+new file mode 100644
+index 0000000..85bfbf2
+--- /dev/null
++++ b/web/e2e/support/database.ts
+@@ -0,0 +1,26 @@
++import { execFileSync } from 'node:child_process'
++
++const api = new URL('../../../api/', import.meta.url).pathname
++
++// The app may still be answering a request from the test before, or the worker may be on a pass.
++// TRUNCATE locks the named tables first and then each table that refers to them, so a transaction
++// that has read one of those and then needs a named table deadlocks with it. PostgreSQL ends one
++// side. When that is the TRUNCATE, it runs again once the other side has finished (BUG-176).
++const code = `
++import os, sys, time, psycopg
++from psycopg.errors import DeadlockDetected
++for attempt in range(10):
++    try:
++        with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
++            db.execute("TRUNCATE " + sys.argv[1])
++        break
++    except DeadlockDetected:
++        if attempt == 9:
++            raise
++        time.sleep(0.1)
++`
++
++/** Empties tables in the tests' own database: `truncate('users, rate_limits CASCADE')`. */
++export function truncate(tables: string) {
++  execFileSync('uv', ['run', '--quiet', 'python', '-c', code, tables], { cwd: api })
++}
+diff --git a/web/e2e/truncate.spec.ts b/web/e2e/truncate.spec.ts
+new file mode 100644
+index 0000000..07ff265
+--- /dev/null
++++ b/web/e2e/truncate.spec.ts
+@@ -0,0 +1,89 @@
++import { execFileSync, spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { expect, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++// BUG-176. A test's reset empties the tables while the app may still be answering a request from the
++// test before. TRUNCATE locks users first and then each table that refers to it. An app transaction
++// that has already read one of those tables and then reads users waits for the TRUNCATE, which waits
++// for it, and PostgreSQL ends one of them with "deadlock detected". The reset must still empty them.
++
++const api = { cwd: '../api' }
++
++/** Counts the rows of a table in the tests' own database. */
++function count(table: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'print(psycopg.connect(os.environ["DATABASE_URL"]).execute(' +
++    '"SELECT count(*) FROM " + sys.argv[1]).fetchone()[0])'
++  return Number(execFileSync('uv', ['run', '--quiet', 'python', '-c', code, table], api))
++}
++
++/**
++ * Plays the app's side: a transaction that reads `first`, waits until a TRUNCATE is waiting for it,
++ * then runs `second`, which needs a lock on users, and commits. It prints "ready" once it holds the
++ * first lock.
++ */
++function appTransaction(first: string, second: string) {
++  const code = `
++import os, sys, time, psycopg
++url = os.environ["DATABASE_URL"]
++waiting = """SELECT 1 FROM pg_locks
++WHERE NOT granted AND mode = 'AccessExclusiveLock'
++AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"""
++with psycopg.connect(url) as app, psycopg.connect(url, autocommit=True) as watch:
++    # PostgreSQL ends the side that looks for the deadlock first. Looking later here makes that the
++    # TRUNCATE every time, which is the case that failed the tests.
++    app.execute("SET deadlock_timeout = '10s'")
++    app.execute(sys.argv[1]).fetchall()
++    print("ready", flush=True)
++    deadline = time.monotonic() + 20
++    while not watch.execute(waiting).fetchone():
++        if time.monotonic() > deadline:
++            sys.exit("no TRUNCATE waited for this transaction")
++        time.sleep(0.01)
++    app.execute(sys.argv[2]).fetchall()
++    app.commit()
++`
++  const child = spawn('uv', ['run', '--quiet', 'python', '-c', code, first, second], {
++    ...api,
++    stdio: ['ignore', 'pipe', 'inherit'],
++  })
++  const ready = new Promise<void>((resolve, reject) => {
++    child.stdout.on('data', (data: Buffer) => {
++      if (data.toString().includes('ready')) resolve()
++    })
++    child.once('exit', (code) => reject(new Error(`the app's transaction ended early: ${code}`)))
++  })
++  return { child, ready }
++}
++
++const cases = [
++  // The deadlock in the server's log: a request read another table, then its user by ID.
++  { name: 'a request reads its user', first: 'SELECT * FROM sessions', second: 'SELECT * FROM users WHERE id = 1' },
++  // A write that checks a foreign key to users takes a row lock on it.
++  {
++    name: 'a write checks its user',
++    first: 'SELECT * FROM listings',
++    second: 'SELECT id FROM users WHERE id = 1 FOR KEY SHARE',
++  },
++]
++
++for (const { name, first, second } of cases) {
++  test(`the reset empties the tables when ${name} at the same time`, async () => {
++    test.setTimeout(60_000)
++    loadSampleData()
++    expect(count('users')).toBeGreaterThan(0)
++    const { child, ready } = appTransaction(first, second)
++    const exited = once(child, 'exit')
++    await ready
++
++    truncate('users, rate_limits CASCADE')
++
++    const [code] = await exited
++    expect(code).toBe(0)
++    expect(count('users')).toBe(0)
++    expect(count('sessions')).toBe(0)
++  })
++}
+diff --git a/web/e2e/verify-failed.spec.ts b/web/e2e/verify-failed.spec.ts
+index 558d30b..ecfafae 100644
+--- a/web/e2e/verify-failed.spec.ts
++++ b/web/e2e/verify-failed.spec.ts
+@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
+ import { readFile } from "node:fs/promises";
+ import { expect, type Locator, type Page, test } from "@playwright/test";
+ import { failed } from "../lib/messages.ts";
++import { truncate } from "./support/database.ts";
+ import { checkScreen } from "./support/screen-check.ts";
+ import { loadSampleData } from "./support/session.ts";
+ 
+@@ -20,19 +21,6 @@ type Check = keyof typeof CHECKS;
+ 
+ test.use({ timezoneId: "America/New_York" });
+ 
+-function sql(statement: string) {
+-  execFileSync("uv", [
+-    "run",
+-    "--quiet",
+-    "--directory",
+-    "../api",
+-    "python",
+-    "-c",
+-    "import os, psycopg\n" +
+-      `psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(${JSON.stringify(statement)})`,
+-  ]);
+-}
+-
+ /** Spoils the Technics sale with the local-only command. */
+ function tamper(...change: string[]) {
+   execFileSync("bin/tamper", ["1254", ...change], { cwd: root });
+@@ -114,7 +102,7 @@ async function download(page: Page, from: Locator) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql("TRUNCATE users, rate_limits CASCADE");
++  truncate("users, rate_limits CASCADE");
+   loadSampleData();
+ });
+ 
+diff --git a/web/e2e/verify-result.spec.ts b/web/e2e/verify-result.spec.ts
+index dd1c33f..b251a90 100644
+--- a/web/e2e/verify-result.spec.ts
++++ b/web/e2e/verify-result.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { readFile } from 'node:fs/promises'
+ import { expect, type Page, type Request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData } from './support/session.ts'
+ 
+@@ -24,13 +25,6 @@ function python(code: string) {
+   execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
+ }
+ 
+-function sql(statement: string) {
+-  python(
+-    'import os, psycopg\n' +
+-      `psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(${JSON.stringify(statement)})`,
+-  )
+-}
+-
+ /** Cancels lot 1291 as an admin's removal would: the row locked, the status and the entry. */
+ function cancelLot() {
+   python(`
+@@ -106,7 +100,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
+diff --git a/web/e2e/watchlist.spec.ts b/web/e2e/watchlist.spec.ts
+index f8a3625..7e1e3d1 100644
+--- a/web/e2e/watchlist.spec.ts
++++ b/web/e2e/watchlist.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+@@ -56,7 +57,7 @@ async function checkScreens(page: Page) {
+ }
+ 
+ test.beforeEach(() => {
+-  sql('TRUNCATE users, rate_limits CASCADE')
++  truncate('users, rate_limits CASCADE')
+   loadSampleData()
+ })
+ 
