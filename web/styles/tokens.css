@@ -44,6 +44,10 @@
   --size-body: 14px;
   /* Small capitals, such as the banner's "Featured auction". */
   --size-label: 12px;
+  /* The red live icon after the "Live auctions" heading (REQ-28 AC1). */
+  --size-heading-icon: 26px;
+  /* The Filters panel, wider than 740 pixels (REQ-28 AC3). */
+  --width-filters: 380px;
 
   --radius-large: 22px;
   --radius-medium: 16px;

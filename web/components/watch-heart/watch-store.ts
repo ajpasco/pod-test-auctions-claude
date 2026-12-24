@@ -104,7 +104,9 @@ export async function toggle(auctionId: number, fromServer: boolean, place: Plac
     lots.set(key, lot)
   }
   if (found === 'failed' || (owner !== undefined && found.account_id !== owner)) {
-    // Not this page's account, or a visitor's page with a session: out of date, and not sent.
+    // Not this page's account, or a visitor's page with a session: out of date, and not sent. The
+    // session is read again next time, as it may have ended by then (BUG-155).
+    session = null
     lots.set(key, { ...lot, failedAt: place })
     changed()
     return 'done'
