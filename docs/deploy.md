@@ -112,10 +112,26 @@ Aim to finish within 10 minutes.
 
 1. Start the previous build of the front end, the API and the worker, with its own `RELEASE_COMMIT`.
 2. Send traffic to it once `/healthz` answers 200, then stop the bad copies.
-3. Leave the database as it is. Each release's tables still serve the release before it.
+3. Leave the database as it is. Each release's tables still serve the release before it, and each release's API still serves the front end before it (see [Endpoints stay compatible](#endpoints-stay-compatible)).
 4. Run `bin/deployed-commit` and `bin/live-check`.
 
 Undo a migration only if it did harm itself: `(cd api && uv run --no-dev alembic downgrade app@-1)`. Back up first. This loses whatever the new tables or columns held.
+
+## Endpoints stay compatible
+
+`checks/types` runs `bin/api-compat` on every pull request (REQ-31). It needs the network: it fetches the `release-*` tags from GitHub (`origin`), takes the newest by version order (`release-2027-01-05-10` is newer than `release-2027-01-05-9`) and compares `api/openapi.json` with the same file at that tag. It fails on a removed path, method or success status, a response field removed or no longer always present, a changed field type, a value removed from a response's list or a request's accepted values, a newly required request field or query value, and a tightened request limit.
+
+- No `release-*` tag yet: it says so and passes.
+- The tags cannot be fetched: it fails with "cannot reach GitHub to fetch release tags". Run it again once online.
+- The newest tag has no `api/openapi.json`: it fails.
+
+A deliberate break needs one line in `api/compat-exceptions.txt`, in the same pull request, with a reviewer's approval. The line has four parts separated by tabs: the newest `release-*` tag (the next release has no name yet), the method and path and the change exactly as `bin/api-compat` printed them, and the reason:
+
+```
+release-2027-01-05-10	GET /api/watchlist	removed path	The front end stopped calling it in release-2027-01-05-10
+```
+
+A line counts only while its tag is the newest. After the next release the check prints it as stale; delete it in a later pull request.
 
 ## Back up
 
