@@ -22,18 +22,40 @@
   --on-night-muted: #c9c9cf;
   --red-on-night: #ff8a73;
   --veil: #55555b;
+  /* Over the featured banner's photo, which is dark under the copy in both settings (REQ-27). */
+  --shade-strong: rgb(0 0 0 / 0.74);
+  --shade-mid: rgb(0 0 0 / 0.5);
+  --shade-none: rgb(0 0 0 / 0);
+  --glass: rgb(0 0 0 / 0.25);
+  --glass-strong: rgb(0 0 0 / 0.35);
+  --glass-hover: rgb(0 0 0 / 0.55);
+  --outline-on-photo: rgb(255 255 255 / 0.75);
+  --rule-on-night: rgb(255 255 255 / 0.4);
+  --dot-on-night: rgb(255 255 255 / 0.55);
 
   --font: var(--font-geist), system-ui, -apple-system, 'Segoe UI', sans-serif;
   --size-hero: 58px;
   --size-title: 32px;
+  /* The lot's figures where its side is narrow, so a countdown with seconds fits (REQ-26). */
+  --size-figure: 24px;
   --size-lead: 17px;
+  /* The featured banner's current bid and time left. */
+  --size-banner-figure: 22px;
   --size-body: 14px;
+  /* Small capitals, such as the banner's "Featured auction". */
+  --size-label: 12px;
 
   --radius-large: 22px;
   --radius-medium: 16px;
   --radius-small: 8px;
   --radius-pill: 999px;
+  --radius-round: 50%;
+  --radius-dot: 3px;
   --lift: 0 16px 48px rgb(0 0 0 / 0.24);
+  /* The banner's arrows: a fine light outline. */
+  --outline-fine: inset 0 0 0 1px rgb(255 255 255 / 0.6);
+  /* The red dot before the banner's label. */
+  --glow-brand: 0 0 0 3px rgb(244 66 35 / 0.35);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -52,5 +74,17 @@
     --orange-bg: #3a2412;
     --night: #232327;
     --veil: #000000;
+    /* The banner stays dark in both settings, so these keep their light values. */
+    --shade-strong: rgb(0 0 0 / 0.74);
+    --shade-mid: rgb(0 0 0 / 0.5);
+    --shade-none: rgb(0 0 0 / 0);
+    --glass: rgb(0 0 0 / 0.25);
+    --glass-strong: rgb(0 0 0 / 0.35);
+    --glass-hover: rgb(0 0 0 / 0.55);
+    --outline-on-photo: rgb(255 255 255 / 0.75);
+    --rule-on-night: rgb(255 255 255 / 0.4);
+    --dot-on-night: rgb(255 255 255 / 0.55);
+    --outline-fine: inset 0 0 0 1px rgb(255 255 255 / 0.6);
+    --glow-brand: 0 0 0 3px rgb(244 66 35 / 0.35);
   }
 }

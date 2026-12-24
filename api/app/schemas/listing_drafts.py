@@ -5,7 +5,8 @@ from pydantic import AwareDatetime, BaseModel
 from app.schemas.fields import says
 from app.schemas.listing_photos import PhotoOut
 from app.schemas.listings import (
-    Category,
+    CategoryIn,
+    CategoryOut,
     Description,
     LengthDays,
     ListingStatus,
@@ -22,7 +23,7 @@ class DraftIn(BaseModel):
 
     title: Title | None
     description: Description | None
-    category: Annotated[Category, says("Choose a category.")] | None
+    category: Annotated[CategoryIn, says("Choose a category.")] | None
     location: Location | None
     starting_price_cents: StartingPrice | None
     length_days: Annotated[LengthDays, says("Choose a length.")] | None
@@ -33,7 +34,7 @@ class DraftOut(BaseModel):
     id: int
     title: str | None
     description: str | None
-    category: Category | None
+    category: CategoryOut | None
     location: str | None
     starting_price_cents: int | None
     length_days: LengthDays | None

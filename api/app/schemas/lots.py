@@ -5,7 +5,7 @@ from pydantic_core import PydanticCustomError
 
 from app.schemas.fields import says
 from app.schemas.listing_photos import PhotoCopiesOut
-from app.schemas.listings import Category, ListingStatus
+from app.schemas.listings import CategoryIn, CategoryOut, ListingStatus
 from app.schemas.pages import Page, PageOut
 
 _WRONG_PRICES = "Enter a lowest price below the highest."
@@ -20,7 +20,7 @@ class LotsQueryIn(BaseModel):
     sort: Literal[
         "ending_soon", "newest", "most_bids", "lowest_price", "highest_price"
     ] = "ending_soon"
-    category: Category | None = None
+    category: CategoryIn | None = None
     lowest_price_cents: PriceBound | None = None
     highest_price_cents: PriceBound | None = None
     search: Annotated[str, Field(max_length=200)] = ""
@@ -76,7 +76,7 @@ class LotViewerOut(BaseModel):
 
 class LotOut(LotCardOut):
     description: str
-    category: Category
+    category: CategoryOut
     location: str
     photos: list[PhotoCopiesOut]
     # Null once the seller has deleted their account. The name then reads "Deleted user".

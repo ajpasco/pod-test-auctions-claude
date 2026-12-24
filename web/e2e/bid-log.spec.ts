@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, type Page, test } from '@playwright/test'
 import { fingerprint, receiptCode } from '../lib/verify/fingerprints.ts'
 import type { LogEntry } from '../lib/verify/types.ts'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData } from './support/session.ts'
 
@@ -121,7 +122,7 @@ async function showAll(page: Page) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 

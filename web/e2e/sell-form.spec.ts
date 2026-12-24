@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
@@ -127,7 +128,7 @@ test.afterAll(async () => {
 })
 
 test.beforeEach(async ({ context, baseURL }) => {
-  runSql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
   await signIn(context, baseURL!, 'theo@example.com')
 })
@@ -400,4 +401,20 @@ test('another seller does not see the draft', async ({ page, context, baseURL })
   await signIn(context, baseURL!, 'priya@example.com')
   await open(page)
   await expect(field(page, 'Title')).toHaveValue('')
+})
+
+test('the Sell form offers the seven categories, in the category row\'s order (STR-68)', async ({ page }) => {
+  await open(page)
+  await expect(field(page, 'Category').locator('option')).toHaveText([
+    'Choose',
+    'Watches',
+    'Cameras',
+    'Design',
+    'Fashion',
+    'Cars',
+    'Music',
+    'Other',
+  ])
+  await field(page, 'Category').selectOption('Fashion')
+  await expect(field(page, 'Category')).toHaveValue('Fashion')
 })

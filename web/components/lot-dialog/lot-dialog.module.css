@@ -18,6 +18,7 @@
 .side {
   grid-area: side;
   min-width: 0;
+  container: lot-side / inline-size;
 }
 
 /* Clear of the close button. */
@@ -128,4 +129,20 @@
   margin-block: -13px;
   color: var(--text);
   text-decoration: underline;
+}
+
+/* Where the side is narrow, on a phone or a tablet, the figures shrink as the mockup draws them on a
+   phone, so a countdown with seconds stays on one line inside its half (REQ-26 AC3). */
+@container lot-side (max-width: 440px) {
+  .big {
+    font-size: var(--size-figure);
+    white-space: nowrap;
+  }
+}
+
+/* Narrower still, on a small phone, the price and the time left stack. */
+@container lot-side (max-width: 320px) {
+  .terms {
+    grid-template-columns: 1fr;
+  }
 }

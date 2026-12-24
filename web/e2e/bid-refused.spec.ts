@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { type Browser, expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
@@ -82,7 +83,7 @@ async function bidCountAfterReload(page: Page) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 
@@ -311,6 +312,23 @@ test('a suspended account opening a live lot sees why it cannot bid, with no for
   await open(page, '/lots/1308')
   const lot = lotDialog(page)
   await expect(lot.getByText(suspended)).toBeVisible()
+  await expect(lot).toContainText('$128,500')
+  await expect(maximumField(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Review bid' })).toHaveCount(0)
+  await checkScreens(page)
+})
+
+test('an admin opening a live lot sees that admins cannot bid, with no form', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // REQ-11 AC2 (BUG-185): the API refuses an admin's bid, so the form never shows.
+  sql("UPDATE users SET is_admin = true WHERE email = 'priya@example.com'")
+  await signIn(context, baseURL!, 'priya@example.com')
+  await open(page, '/lots/1308')
+  const lot = lotDialog(page)
+  await expect(lot.getByText("Admins can't bid.")).toBeVisible()
   await expect(lot).toContainText('$128,500')
   await expect(maximumField(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Review bid' })).toHaveCount(0)

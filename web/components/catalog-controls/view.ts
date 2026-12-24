@@ -1,10 +1,10 @@
 import type { ReadLotsData } from '@/lib/api/generated/types.gen'
+import { type Category, categories } from '@/lib/categories'
 
 /** What the API takes to choose the lots. */
 export type LotsQuery = NonNullable<ReadLotsData['query']>
 type Show = NonNullable<LotsQuery['show']>
 type Sort = NonNullable<LotsQuery['sort']>
-export type Category = NonNullable<LotsQuery['category']>
 
 /** What is being browsed, as the page's address keeps it. Prices are in cents. */
 export interface View {
@@ -32,20 +32,6 @@ export const sorts = {
   lowest_price: 'Lowest price',
   highest_price: 'Highest price',
 } satisfies Record<Sort, string>
-
-/** In the order of the category row, which never changes. */
-export const categories = [
-  'Cars',
-  'Watches',
-  'Cameras',
-  'Furniture',
-  'Audio',
-  'Instruments',
-  'Lighting',
-  'Bicycles',
-  'Art',
-  'Other',
-] as const satisfies readonly Category[]
 
 const titles = {
   live: 'Live auctions',

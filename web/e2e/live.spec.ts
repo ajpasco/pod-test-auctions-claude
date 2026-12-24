@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { type Browser, expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
 // Lot 1308 has 47 bids and a price of $128,500. Priya's $131,000 makes it $129,500 with 48 bids.
@@ -43,7 +44,7 @@ async function priyaBids(browser: Browser, baseURL: string) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
   // Under two minutes left, so the bid moves the end.
   sql(

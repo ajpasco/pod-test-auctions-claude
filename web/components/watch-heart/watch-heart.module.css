@@ -38,6 +38,21 @@
   fill: currentColor;
 }
 
+/* On the banner's photo: an outlined circle that fills with the lighter red (REQ-27 AC5). */
+.banner .heart {
+  border: 1.5px solid var(--outline-on-photo);
+  background: var(--glass);
+  color: var(--on-night);
+}
+
+.banner .heart:hover {
+  background: var(--glass-hover);
+}
+
+.banner .heart[aria-pressed='true'] {
+  color: var(--red-on-night);
+}
+
 /* In the page's flow, so it wraps and pushes what follows down rather than lying over it. */
 .failed {
   width: fit-content;

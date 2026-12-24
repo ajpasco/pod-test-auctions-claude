@@ -9,6 +9,7 @@ import { BidEnded, BidMoved } from '@/components/bid-refused/bid-refused'
 import { BidReview } from '@/components/bid-review/bid-review'
 import { Icon, type IconName } from '@/components/icon/icon'
 import { Message } from '@/components/message/message'
+import { ReportRefusal } from '@/components/report-refusal/report-refusal'
 import { HIGHEST_CENTS, placeBid, readLotNow } from '@/lib/api/bids'
 import type { BidOut, LotOut, LotViewerOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
@@ -25,16 +26,23 @@ interface Props {
   reconnecting?: boolean
 }
 
+/** What a refusal needs to be reported: the address the API gave and when it was shown (REQ-18). */
+interface Reportable {
+  supportEmail?: string
+  shownAt: string
+}
+
 type Step =
   | { kind: 'form' }
   | {
       kind: 'review'
       maximumCents: number
       busy: boolean
-      refusal?: { message: string; icon: IconName }
+      refusal?: { message: string; icon: IconName; failed: boolean } & Reportable
+      notice?: string
     }
-  | { kind: 'moved'; maximumCents: number; message: string }
-  | { kind: 'ended'; maximumCents: number }
+  | ({ kind: 'moved'; maximumCents: number; message: string } & Reportable)
+  | ({ kind: 'ended'; maximumCents: number; message: string } & Reportable)
   | { kind: 'receipt'; receipt: BidOut }
 
 /** Refusals that keep the review open, with the icon each is shown with. */
@@ -83,14 +91,36 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
     const answer = await placeBid(lot.auction_id, maximumCents, clientToken.current, csrfToken)
     // A failure has no code: the API may have taken the bid, so the token stays for the retry.
     if (answer.ok || answer.code) clientToken.current = null
+    if (answer.ok && answer.data.maximum_cents !== maximumCents) {
+      // The kept token gave back the bid taken before the answer was lost, not this amount
+      // (BUG-183). Say so, and offer this amount as a new bid.
+      sending.current = false
+      const earlier = answer.data
+      setStep({
+        kind: 'review',
+        maximumCents,
+        busy: false,
+        notice:
+          `Your earlier bid, ${formatPrice(earlier.maximum_cents)}, was already placed as bid ` +
+          `${earlier.bid_number}, so ${formatPrice(maximumCents)} was not placed. Confirm bid to ` +
+          'place it as a new bid.',
+      })
+      return
+    }
     if (answer.ok) {
       sending.current = false
       setStep({ kind: 'receipt', receipt: answer.data })
       return
     }
+    if (answer.code === 'not_signed_in') {
+      // An ended session is not a refusal: sign in again (REQ-18 AC3).
+      router.push('/sign-in')
+      return
+    }
+    const reportable = { supportEmail: answer.supportEmail, shownAt: new Date().toISOString() }
     if (answer.code === 'auction_ended') {
       sending.current = false
-      setStep({ kind: 'ended', maximumCents })
+      setStep({ kind: 'ended', maximumCents, message: answer.message, ...reportable })
       return
     }
     if (answer.code === 'maximum_out_of_range' && lot.lot_number !== null) {
@@ -98,7 +128,7 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
       sending.current = false
       if (now.ok && now.data.viewer) {
         setLatest(now.data)
-        setStep({ kind: 'moved', maximumCents, message: answer.message })
+        setStep({ kind: 'moved', maximumCents, message: answer.message, ...reportable })
         return
       }
     }
@@ -107,8 +137,27 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
       kind: 'review',
       maximumCents,
       busy: false,
-      refusal: { message: answer.message, icon: (answer.code && icons[answer.code]) || 'warn' },
+      refusal: {
+        message: answer.message,
+        icon: (answer.code && icons[answer.code]) || 'warn',
+        failed: !answer.code,
+        ...reportable,
+      },
     })
+  }
+
+  /** The report for a refusal whose answer named the address, and nothing otherwise (rule 19). */
+  function report(refused: Reportable | undefined, message: string) {
+    if (!refused?.supportEmail) return undefined
+    return (
+      <ReportRefusal
+        supportEmail={refused.supportEmail}
+        lotNumber={lot.lot_number}
+        title={lot.title}
+        shownAt={refused.shownAt}
+        message={message}
+      />
+    )
   }
 
   /** Back to the lot, which the API gives again with this bid in it. */
@@ -192,6 +241,8 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
           busy={step.busy}
           reconnecting={reconnecting}
           refusal={step.refusal}
+          report={report(step.refusal, step.refusal?.message ?? '')}
+          notice={step.notice}
           onConfirm={confirm}
           onEdit={() => setStep({ kind: 'form' })}
         />
@@ -201,11 +252,22 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
           lot={lot}
           maximumCents={step.maximumCents}
           message={step.message}
-          onReview={(cents) => setStep({ kind: 'review', maximumCents: cents, busy: false })}
+          onReview={(cents) => {
+            // Edit bid returns to the main form with this amount, not the refused one (BUG-116).
+            setTyped(formatPrice(cents))
+            setStep({ kind: 'review', maximumCents: cents, busy: false })
+          }}
           onClose={backToLot}
+          report={report(step, `The price has moved. ${step.message}`)}
         />
       )}
-      {step.kind === 'ended' && <BidEnded maximumCents={step.maximumCents} onClose={backToLot} />}
+      {step.kind === 'ended' && (
+        <BidEnded
+          maximumCents={step.maximumCents}
+          onClose={backToLot}
+          report={report(step, step.message)}
+        />
+      )}
       {step.kind === 'receipt' && <BidReceipt title={lot.title} receipt={step.receipt} onDone={backToLot} />}
     </>
   )

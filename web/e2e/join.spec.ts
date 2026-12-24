@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
@@ -94,7 +95,7 @@ async function expectExpired(page: Page) {
 }
 
 test.beforeEach(() => {
-  runSql('TRUNCATE users CASCADE')
+  truncate('users CASCADE')
   loadSampleData()
   execFileSync('bin/sample-admin', { cwd: root })
 })

@@ -16,7 +16,7 @@ from app.seed.listings import Lot
 TECHNICS = Lot(
     1254,
     "Technics SL-1200 MK2",
-    "Audio",
+    "Music",
     "Minneapolis, MN",
     400_00,
     5,
@@ -30,7 +30,7 @@ SAME_DRAWING = {1254: 1309, 1249: 1310}
 LAMP = Lot(
     1249,
     "Paper table lamp, 1970s",
-    "Lighting",
+    "Design",
     "Minneapolis, MN",
     45_00,
     3,

@@ -12,6 +12,7 @@ from app.auctions.clock import db_now, sample_time
 from app.db.models import Listing, ListingPhoto, User
 from app.listings import drafts
 from app.listings.photos import WIDTHS
+from app.schemas.listings import Category
 from app.settings import Settings, get_settings
 from app.storage import store_missing_copies
 
@@ -25,7 +26,7 @@ PHOTOS = Path(__file__).with_name("photos")
 class Lot:
     number: int
     title: str
-    category: str
+    category: Category
     location: str
     starting_price_cents: int
     length_days: int
@@ -53,7 +54,7 @@ LOTS = (
     Lot(
         1291,
         "Eames lounge chair and ottoman",
-        "Furniture",
+        "Design",
         "Chicago, IL",
         1_500_00,
         3,
@@ -89,7 +90,7 @@ LOTS = (
     Lot(
         1305,
         "1964 Gibson ES-335",
-        "Instruments",
+        "Music",
         "Nashville, TN",
         4_000_00,
         5,
@@ -111,7 +112,7 @@ LOTS = (
     Lot(
         1301,
         "1958 Hans Wegner Papa Bear chair and ottoman in the original wool",
-        "Furniture",
+        "Design",
         "Madison, WI",
         2_500_00,
         5,
@@ -133,7 +134,7 @@ LOTS = (
     Lot(
         1309,
         "Braun T3 pocket radio",
-        "Audio",
+        "Music",
         "Brooklyn, NY",
         80_00,
         3,
@@ -144,7 +145,7 @@ LOTS = (
     Lot(
         1307,
         "1974 Colnago Super road bike",
-        "Bicycles",
+        "Other",
         "Asheville, NC",
         900_00,
         7,
@@ -155,7 +156,7 @@ LOTS = (
     Lot(
         1310,
         "Noguchi Akari floor lamp",
-        "Lighting",
+        "Design",
         "Los Angeles, CA",
         150_00,
         5,
@@ -166,7 +167,7 @@ LOTS = (
     Lot(
         1302,
         "Signed abstract screen print, 1969",
-        "Art",
+        "Design",
         "Chicago, IL",
         250_00,
         7,
@@ -177,7 +178,7 @@ LOTS = (
     Lot(
         1312,
         "1982 Masi Gran Criterium",
-        "Bicycles",
+        "Other",
         "Boulder, CO",
         900_00,
         5,
