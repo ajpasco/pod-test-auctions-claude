@@ -326,6 +326,10 @@ Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or c
 > - Standing settings unchanged.
 > - Push planning/phase-2 and open its pull request into main. Tell me when its checks are green; I merge it as founder, then you start batch 10 from main. Batch PRs come to me the same way.
 
+2026-12-24, A7 for batch 11 (how a late payment is judged). Asked, through the architect session, whether the close of the payment page or Stripe's completion time decides an order (option B: the close decides, no refunds; option A: completion time, with refunds in test mode). The draft: REQ-8 AC9, spec.md's Stripe line and STR-45.
+
+> Allan: option B is fine for stripe
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -547,6 +551,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC6: An order shows Awaiting payment, Paid or Unpaid. After the buyer returns from the provider, it shows "Confirming your payment" until the provider reports the result.
 - AC7: A declined or abandoned payment leaves the order awaiting payment, with "The payment didn't go through. Try again."
 - AC8: Only the buyer and the seller can open an order. Only the seller sees the fee and the amount owed.
+- AC9: An order's payment is settled when the app closes its payment page: at the deadline, or at the first check after it if the app was down. Every payment the provider completed before that close counts as paid, however late the provider reports it. After the close nobody can pay, and an order with no payment becomes Unpaid.
 
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 

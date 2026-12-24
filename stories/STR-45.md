@@ -7,14 +7,15 @@ Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/c
 - When 48 hours pass without payment, the order becomes Unpaid, for good.
 - The [buyer's order](../docs/mockup.html#b-unpaid) says the time ended, that it can't be paid now and that admins can see it (BUG-112).
 - The [seller's order](../docs/mockup.html#s-order-unpaid) says they can list the item again, and they get one [email](../docs/mockup.html#m-unpaid).
-- Before marking it Unpaid, the app closes any open payment page and asks Stripe, so a payment made in time always counts.
+- Before marking it Unpaid, the app closes any open payment page and asks Stripe, so every payment completed before that close counts, even one whose event never arrived (REQ-8 AC9).
 ## Out of scope
-The count on the profile page (STR-46), paying late, and offering the item to the runner-up.
+The count on the profile page (STR-46), paying after the payment page is closed, and offering the item to the runner-up.
 ## Test matrix
 | Case | Kind (works / fails properly / edge) | Expected |
 | --- | --- | --- |
 | 48 hours pass with no payment | works | Unpaid within about a minute, with one seller email |
 | Paid in time, but the event never arrived | edge | Paid, not Unpaid |
+| Paid on a page made in the last half hour, a minute after the deadline and before the sweep closes it | edge | Paid, not Unpaid |
 | **Pay** after the deadline | fails properly | Refused, and no Stripe session is made |
 | A payment page still open at the deadline | edge | It is closed, and nobody can pay on it |
 | Stripe is down at the deadline | fails properly | It stays awaiting payment, and the next sweep settles it |
