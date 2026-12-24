@@ -103,6 +103,7 @@ test('a search combines with the filters and keeps to the view', async ({ page }
   await chip(page, 'Cameras').click()
   await expect(page).toHaveURL(/category=Cameras/)
   await expect(page).toHaveURL(/q=cameras/)
+  await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
   await highest(page).fill('$2,600')
   await highest(page).press('Enter')
   await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])

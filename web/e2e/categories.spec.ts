@@ -124,6 +124,7 @@ test('leaving an untouched price field keeps the page and the sort', async ({ pa
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/?sort=most_bids&page=2')
     await expect(titles(page).first()).toBeVisible()
+    await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
     await page.getByLabel('Lowest price').click()
     await page.getByRole('heading', { level: 1 }).click()
     // Give a navigation the time it would take.
