@@ -45,7 +45,7 @@ For everything under `web/`, and for `tools/verifier/`. Based on the Next.js pro
 24. The categories are one constant, checked against the generated type of the API's answers. The Sell form and the category chips read it, and no component keeps a list of its own (REQ-28 AC6).
 25. The front end's server writes its log lines only through `lib/log.ts`, which adds the signed-in user's ID, drops an address's query and replaces text shaped like an email address with "[email]" (REQ-16 AC9).
 
-Reviewers check rules 2, 4, 6, 10, 16, 18, 19, 20, 21 and 23 to 25, and the last sentence of rule 17.
+Reviewers check rules 2, 4, 6, 10, 16 and 18 to 25, and the last sentence of rule 17.
 
 ## Enforced by CI
 
