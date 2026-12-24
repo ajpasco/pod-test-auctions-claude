@@ -23,3 +23,4 @@ The bid review's live price (BUG-174), and the report link on refusals (STR-62).
 ## Notes
 Needs STR-25, STR-26, STR-27, STR-29 and STR-31.
 Both screens read the lot through `withLive` (rule 23 of `rules/nextjs.md`).
+Open bugs this story fixes: BUG-190. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.

@@ -37,3 +37,4 @@ REQ-19 and REQ-20 ship before the separate verifier and the public copy (STR-37)
 Before this ships, `bin/log-inventory` runs on every environment the founder names (REQ-19 AC6). If any but development holds a log entry or a published fingerprint, stop and ask the founder. Development is rebuilt by naming a new `POD_DATABASE` and loading the sample data again. Stored fingerprints are never rewritten (rule 16 of `rules/fastapi.md`): no migration.
 The lot check adds to BUG-181's fix; it does not replace it.
 Use the MIT license unless the founder names another.
+Open bugs this story fixes: BUG-181, BUG-175, BUG-186 and BUG-193. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.
