@@ -14,19 +14,22 @@ import styles from './featured-banner.module.css'
 export function FeaturedBanner({ featured }: { featured: FeaturedOut }) {
   const [shown, setShown] = useState(0)
   const { lots } = featured
-  const lot = useLive(lots[shown])
-  const move = (by: number) => setShown((at) => (at + by + lots.length) % lots.length)
+  // The list can get shorter while the index is kept, as after a change of sort (BUG-114).
+  const at = shown % lots.length
+  const lot = useLive(lots[at])
+  const move = (by: number) => setShown((was) => (was + by + lots.length) % lots.length)
   return (
     <section className={styles.banner} aria-label="Featured auctions">
-      {/* The widths of the right half of the page, and of the whole screen at 670 pixels and below. */}
+      {/* The banner's width: the page less its side margins, and the whole screen at 670 pixels and below. */}
       <img
         className={styles.photo}
         src={lot.photo.medium_url}
         srcSet={`${lot.photo.medium_url} 800w, ${lot.photo.large_url} 1600w`}
-        sizes="(max-width: 670px) 100vw, 640px"
+        sizes="(max-width: 670px) 100vw, 90vw"
         alt={lot.title}
       />
       <div className={styles.copy}>
+        <p className={styles.label}>Featured auction</p>
         <h2 className={styles.title}>{lot.title}</h2>
         <dl className={styles.numbers}>
           <div>
@@ -57,10 +60,20 @@ export function FeaturedBanner({ featured }: { featured: FeaturedOut }) {
         <WatchFailed auctionId={lot.auction_id} place="banner" />
       </div>
       {lots.length > 1 && (
-        <div className={styles.arrows}>
-          <IconButton icon="left" label="Previous featured auction" onClick={() => move(-1)} />
-          <IconButton icon="right" label="Next featured auction" onClick={() => move(1)} />
-        </div>
+        <>
+          <div className={styles.dots} aria-hidden="true" data-testid="featured-dots">
+            {lots.map((each, index) => (
+              <span key={each.auction_id} className={index === at ? styles.current : undefined} />
+            ))}
+          </div>
+          <p className={styles.hidden} aria-live="polite">
+            {`${at + 1} of ${lots.length}`}
+          </p>
+          <div className={styles.arrows}>
+            <IconButton icon="left" label="Previous featured auction" onClick={() => move(-1)} />
+            <IconButton icon="right" label="Next featured auction" onClick={() => move(1)} />
+          </div>
+        </>
       )}
     </section>
   )
