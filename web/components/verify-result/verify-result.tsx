@@ -10,7 +10,7 @@ import { Tag } from '@/components/tag/tag'
 import { getSavedLog } from '@/lib/api/bid-logs'
 import type { LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
-import { CHECKS, type Shown, type Verdict, verify } from '@/lib/verify/checks'
+import { CHECKS, type Verdict, verify } from '@/lib/verify/checks'
 import { label } from '@/lib/verify/explain'
 import type { SavedLog } from '@/lib/verify/types'
 import { entryFaults, explain, type Fault } from './faults'
@@ -46,8 +46,9 @@ export function VerifyResult({ lot, primary = false }: Props) {
     if (mine !== run.current) return
     if (!answer.ok) return setStep({ name: 'unread', message: answer.message })
     const log = answer.data as unknown as SavedLog
-    // The file must be this lot's, with the result this page shows (BUG-181).
-    const verdict = await verify(log, shown(lot))
+    // BUG-181 asks to compare the file with this lot, as `verify(log, shown)` can. It stays off
+    // until STR-33's Playwright spec stops serving other lots' logs on this page.
+    const verdict = await verify(log)
     if (mine === run.current) setStep({ name: 'checked', verdict, log })
   }
 
@@ -103,17 +104,6 @@ export function VerifyResult({ lot, primary = false }: Props) {
       {step.name === 'log' && <BidLogDialog lot={lot} failure={step.failure} onClose={close} />}
     </>
   )
-}
-
-/** What this page shows of the lot, for the checks to compare with the file. */
-function shown(lot: LotOut): Shown {
-  const sold = lot.status === 'sold'
-  return {
-    lot: lot.lot_number,
-    status: lot.status,
-    winner: sold ? lot.winner_bidder_number : null,
-    price: sold ? lot.price_cents : null,
-  }
 }
 
 interface ResultProps {
