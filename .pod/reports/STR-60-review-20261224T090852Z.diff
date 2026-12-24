@@ -1,0 +1,939 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.LhOcGffi78/policy/AGENTS.md", Rules for all work)
+
+### d6573df Add the STR-60 tests: time left with seconds under a day, and BUG-87
+Unit cases for each matrix row, and browser tests for the eight places
+ticking, a fixed width at 390, the device's clock jumping while the page
+is open, retrying after failed reads of the server's time, and red under
+15 minutes. Three earlier tests that wrote time left the old way now
+expect REQ-26's.
+
+Tests: STR-60
+Test-change: STR-2 REQ-26 writes time left under a day as 02h 25m 37s
+Test-change: STR-16 the lot's time left now has seconds
+Test-change: STR-20 the banner's time left now has seconds
+Test-change: STR-21 My listings' time left now has seconds
+Why: REQ-26 AC1 (approved PRD) and STR-60 change time left under a day from "3h 20m" to "03h 20m 00s". format.test.ts: the cases 23h 59m, 3h 20m and 1h 0m become 23h 59m 59s, 03h 20m 00s and 01h 00m 00s; same inputs, same unit boundaries, only the new text. featured.spec.ts: the banner's pattern ^3h 1\dm$|^3h 20m$ becomes ^03h 1\dm \d\ds$|^03h 20m 00s$, still pinning 3h 10m-3h 20m. my-listings.spec.ts: the Leica's exact "5h 41m left" becomes a pattern for 05h 40m-05h 41m with any seconds, because seconds now tick between page load and the check; price, bids and "left" stay exact. lot.spec.ts: the time masked before comparing the dialog's words now includes its seconds, otherwise the ticking seconds would differ; every other word is still compared. No check is removed.
+To pass as written: formatTimeLeft would have to keep writing "3h 20m" under a day, which breaks REQ-26 AC1 and STR-60's own tests (02h 25m 37s, 01h 00m 00s), and the countdown would not visibly change each second (REQ-26 AC2).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/countdown.spec.ts b/web/e2e/countdown.spec.ts
+new file mode 100644
+index 0000000..40ca59d
+--- /dev/null
++++ b/web/e2e/countdown.spec.ts
+@@ -0,0 +1,207 @@
++import { execFileSync } from 'node:child_process'
++import { type APIRequestContext, type Browser, expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// Lot 1308, the Porsche, ends in 3 hours 20 minutes and is the first featured lot. Its seller is
++// garage@example.com. Priya has no bids.
++const porsche = '1989 Porsche 911 Turbo'
++const underADay = /^\d\dh \d\dm \d\ds$/
++
++const main = (page: Page) => page.getByRole('main')
++const cards = (page: Page) => main(page).getByRole('article')
++const card = (page: Page, title: string) => cards(page).filter({ has: page.getByRole('heading', { name: title }) })
++const banner = (page: Page) => page.getByRole('region', { name: 'Featured auctions' })
++const lotDialog = (page: Page) => page.getByRole('dialog', { name: porsche })
++const review = (page: Page) => page.getByRole('dialog', { name: 'Review bid' })
++const receipt = (page: Page) => page.getByRole('dialog', { name: 'Bid accepted' })
++const row = (page: Page, title: string) =>
++  main(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: title }) })
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
++}
++
++/** Moves a lot's end to a time from now, in PostgreSQL's words: '10 hours 3 seconds'. */
++const endIn = (lot: number, interval: string) =>
++  sql(
++    `UPDATE auctions SET ends_at = date_trunc('milliseconds', clock_timestamp() + interval '${interval}') ` +
++      `FROM listings WHERE listings.id = auctions.listing_id AND lot_number = ${lot}`,
++  )
++
++async function open(page: Page, address: string) {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++async function pageFor(browser: Browser, baseURL: string, email: string) {
++  const context = await browser.newContext({ baseURL, timezoneId: 'America/New_York' })
++  await signIn(context, baseURL, email)
++  return context.newPage()
++}
++
++/** The countdown shows a time under a day, and within two seconds shows another. */
++async function expectTicking(time: Locator, place: string, shape = underADay) {
++  await expect(time, place).toHaveText(shape)
++  const first = await time.textContent()
++  await expect.poll(() => time.textContent(), { message: place, timeout: 2500 }).not.toBe(first)
++  await expect(time, place).toHaveText(shape)
++}
++
++/** A countdown's text in seconds: 2d 4h, 02h 25m 37s, 12m 30s or 45s. */
++function secondsIn(text: string) {
++  const units: Record<string, number> = { d: 86_400, h: 3600, m: 60, s: 1 }
++  let total = 0
++  for (const [, count, unit] of text.matchAll(/(\d+)([dhms])/g)) total += Number(count) * units[unit]
++  return total
++}
++
++/** How far the first card's countdown is from the server's time left, in seconds. */
++async function secondsOff(page: Page, request: APIRequestContext) {
++  const sent = Date.now()
++  const { now, lots } = await (await request.get('/api/lots')).json()
++  const serverIsAhead = Date.parse(now) - (sent + Date.now()) / 2
++  const asked = Date.now()
++  const text = (await cards(page).first().locator('time').textContent())!
++  const left = (Date.parse(lots[0].ends_at) - (asked + Date.now()) / 2 - serverIsAhead) / 1000
++  // The countdown drops the part of a second, so the middle of the one it shows is compared.
++  return Math.abs(secondsIn(text) + 0.5 - left)
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('a lot ending in 3 hours ticks each second in each of the eight places', async ({
++  page,
++  context,
++  browser,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/')
++  await expectTicking(card(page, porsche).locator('time'), 'card')
++  await expectTicking(banner(page).locator('time'), 'banner')
++
++  await card(page, porsche).getByRole('link').first().click()
++  await expect(lotDialog(page)).toBeVisible()
++  await expectTicking(lotDialog(page).locator('time'), 'lot')
++  await lotDialog(page).getByRole('button', { name: `Watch ${porsche}`, exact: true }).click()
++  await expect(lotDialog(page).getByRole('button', { name: `Stop watching ${porsche}` })).toBeVisible()
++
++  await lotDialog(page).getByRole('textbox', { name: /maximum/ }).fill('131000')
++  await lotDialog(page).getByRole('button', { name: 'Review bid' }).click()
++  await expect(review(page)).toBeVisible()
++  await expectTicking(review(page).locator('time'), 'bid review')
++  await review(page).getByRole('button', { name: 'Confirm bid' }).click()
++  await expect(receipt(page)).toBeVisible()
++
++  await open(page, '/watchlist')
++  await expectTicking(card(page, porsche).locator('time'), 'Watchlist')
++  await open(page, '/my-bids')
++  await expectTicking(row(page, porsche).locator('time'), 'My bids')
++
++  const seller = await pageFor(browser, baseURL!, 'garage@example.com')
++  await open(seller, '/my-listings')
++  await expectTicking(row(seller, porsche).locator('time'), 'My listings')
++  await seller.context().close()
++
++  // The receipt shows time left only for a bid that extends the auction, to 2 minutes.
++  endIn(1308, '1 minute')
++  await open(page, '/lots/1308')
++  await lotDialog(page).getByRole('textbox', { name: /maximum/ }).fill('140000')
++  await lotDialog(page).getByRole('button', { name: 'Review bid' }).click()
++  await review(page).getByRole('button', { name: 'Confirm bid' }).click()
++  await expect(receipt(page)).toBeVisible()
++  await expectTicking(receipt(page).locator('time'), 'receipt', /^\dm \d\ds$/)
++})
++
++test('at 390 wide, a card ticking from 10h 00m 00s to 09h 59m 59s stays on one line at one width', async ({
++  page,
++}) => {
++  endIn(1306, '10 hours 4 seconds')
++  await page.setViewportSize({ width: 390, height: 800 })
++  await open(page, '/')
++  const time = card(page, 'Hasselblad 500C/M').locator('time')
++  await expect(time).toHaveText(/^10h 00m 0\ds$/)
++  const measure = () =>
++    time.evaluate((element) => ({
++      width: element.getBoundingClientRect().width,
++      lines: element.getClientRects().length,
++      height: element.getBoundingClientRect().height,
++      lineHeight: parseFloat(getComputedStyle(element).lineHeight) || parseFloat(getComputedStyle(element).fontSize) * 1.5,
++    }))
++  const before = await measure()
++  await expect(time).toHaveText('09h 59m 59s', { timeout: 8000 })
++  const after = await measure()
++  for (const box of [before, after]) {
++    expect(box.lines).toBe(1)
++    expect(box.height).toBeLessThan(box.lineHeight * 1.5)
++  }
++  expect(after.width).toBe(before.width)
++})
++
++test("with the device's clock an hour wrong, and jumping back while the page is open, the countdown follows the server", async ({
++  page,
++  request,
++}) => {
++  await page.clock.install({ time: Date.now() + 60 * 60_000 })
++  await open(page, '/')
++  await expect.poll(() => secondsOff(page, request)).toBeLessThan(1)
++  // The device corrects its own clock (BUG-87).
++  await page.clock.setSystemTime(Date.now())
++  await page.waitForTimeout(1500)
++  await expect.poll(() => secondsOff(page, request)).toBeLessThan(1)
++  // And an hour the other way.
++  await page.clock.setSystemTime(Date.now() - 60 * 60_000)
++  await page.waitForTimeout(1500)
++  await expect.poll(() => secondsOff(page, request)).toBeLessThan(1)
++})
++
++test("when the first tries to read the server's time fail, it keeps trying until one answers", async ({
++  page,
++  request,
++}) => {
++  // The page takes 4 seconds to arrive, so the time it was made at is 4 seconds old (BUG-87).
++  await page.route('/', async (route) => {
++    const response = await route.fetch()
++    await new Promise((resolve) => setTimeout(resolve, 4000))
++    await route.fulfill({ response })
++  })
++  let refused = 0
++  await page.route(/\/api\/lots(\?|$)/, (route) => {
++    if (refused < 3) {
++      refused++
++      return route.abort()
++    }
++    return route.continue()
++  })
++  await page.goto('/')
++  await expect.poll(() => refused).toBe(3)
++  await expect.poll(() => secondsOff(page, request), { timeout: 20_000 }).toBeLessThan(1)
++})
++
++test('under 15 minutes it is still red, and the lighter red on the banner', async ({ page }) => {
++  endIn(1308, '10 minutes')
++  await open(page, '/')
++  const colour = (name: string) =>
++    page.evaluate((variable) => {
++      const probe = document.createElement('span')
++      probe.style.color = `var(${variable})`
++      document.body.append(probe)
++      const value = getComputedStyle(probe).color
++      probe.remove()
++      return value
++    }, name)
++  const cardTime = card(page, porsche).locator('time')
++  await expect(cardTime).toHaveText(/^\d+m \d\ds$/)
++  await expect(cardTime).toHaveCSS('color', await colour('--red'))
++  await expect(banner(page).locator('time')).toHaveCSS('color', await colour('--red-on-night'))
++})
+diff --git a/web/e2e/featured.spec.ts b/web/e2e/featured.spec.ts
+index 1479646..41a4303 100644
+--- a/web/e2e/featured.spec.ts
++++ b/web/e2e/featured.spec.ts
+@@ -89,7 +89,7 @@ test('the banner shows the three live lots with the most bids, one at a time', a
+   await expect(banner(page)).toContainText('Current bid')
+   await expect(banner(page)).toContainText('$128,500')
+   await expect(banner(page)).toContainText('Ends in')
+-  await expect(banner(page).locator('time')).toHaveText(/^3h 1\dm$|^3h 20m$/)
++  await expect(banner(page).locator('time')).toHaveText(/^03h 1\dm \d\ds$|^03h 20m 00s$/)
+   await expect(banner(page).getByRole('img', { name: porsche })).toBeVisible()
+   await expect
+     .poll(() => banner(page).getByRole('img').evaluate((image: HTMLImageElement) => image.naturalWidth))
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index 9fc9549..3da113f 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -119,7 +119,7 @@ test("the lot's own address shows the same dialog, also after a reload", async (
+   await page.getByRole('link', { name: '1989 Porsche 911 Turbo' }).click()
+   await expect(dialog(page)).toContainText('47 bids')
+   // The time left differs from one moment to the next.
+-  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m/g, 'TIME')
++  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m \d+s/g, 'TIME')
+   const opened = await words()
+ 
+   await page.reload()
+diff --git a/web/e2e/my-listings.spec.ts b/web/e2e/my-listings.spec.ts
+index 32f18cd..e88eaa3 100644
+--- a/web/e2e/my-listings.spec.ts
++++ b/web/e2e/my-listings.spec.ts
+@@ -85,7 +85,7 @@ test('a seller opens the page from the profile menu and reads a listing in each
+   await expect(sellLink(page)).toHaveAttribute('href', '/sell')
+ 
+   const expected = [
+-    [1268, 'Leica M6 Classic', '$2,875 · 19 bids · 5h 41m left', 'Live'],
++    [1268, 'Leica M6 Classic', /^\$2,875 · 19 bids · 05h 4[01]m \d\ds left$/, 'Live'],
+     [1312, '1982 Masi Gran Criterium', '$900 · 0 bids · starts Dec 20, 7:05 PM EST', 'Scheduled'],
+     [1309, 'Braun T3 pocket radio', '$780 · 1 bid · Paid', 'Sold'],
+     [1310, 'Noguchi Akari floor lamp', '$45 · 0 bids', 'Unsold'],
+diff --git a/web/tests/format.test.ts b/web/tests/format.test.ts
+index a36cba9..5395889 100644
+--- a/web/tests/format.test.ts
++++ b/web/tests/format.test.ts
+@@ -33,9 +33,9 @@ test('time left changes unit at exactly 1 day, 1 hour, 1 minute and 0', () => {
+   const cases: [number, string][] = [
+     [2 * day + 4 * hour, '2d 4h'],
+     [day, '1d 0h'],
+-    [day - 1, '23h 59m'],
+-    [3 * hour + 20 * minute, '3h 20m'],
+-    [hour, '1h 0m'],
++    [day - 1, '23h 59m 59s'],
++    [3 * hour + 20 * minute, '03h 20m 00s'],
++    [hour, '01h 00m 00s'],
+     [hour - 1, '59m 59s'],
+     [48 * minute + 5, '48m 05s'],
+     [minute, '1m 00s'],
+@@ -45,3 +45,20 @@ test('time left changes unit at exactly 1 day, 1 hour, 1 minute and 0', () => {
+   ]
+   for (const [seconds, text] of cases) assert.equal(formatTimeLeft(seconds), text)
+ })
++
++test('time left has seconds under a day, with two digits for each part (REQ-26)', () => {
++  const minute = 60
++  const hour = 60 * minute
++  const day = 24 * hour
++  const cases: [number, string][] = [
++    [2 * day + 4 * hour + 10 * minute, '2d 4h'],
++    [day, '1d 0h'],
++    [2 * hour + 25 * minute + 37, '02h 25m 37s'],
++    [hour, '01h 00m 00s'],
++    [10 * hour, '10h 00m 00s'],
++    [10 * hour - 1, '09h 59m 59s'],
++    [12 * minute + 30, '12m 30s'],
++    [45, '45s'],
++  ]
++  for (const [seconds, text] of cases) assert.equal(formatTimeLeft(seconds), text)
++})
+
+### 5ea9cbb Move three more countdown checks to REQ-26, and let time pass on both clocks
+Test-change: STR-2 frame.spec moved the device's clock to make time pass, which BUG-87 says must not move a countdown
+Test-change: STR-16 the lot's time left now has seconds
+Test-change: STR-25 the bid review's time left now has seconds
+Test-change: STR-60 the lot dialog has two time elements, the countdown first
+Why: lot.spec.ts:175 and bid.spec.ts:107 pinned /^3h (19|20)m$/; they now pin /^03h (19m \d\d|20m 00)s$/, the same 3h 19m-3h 20m window in REQ-26's text. countdown.spec.ts: the lot step's locator('time') also matched the end time beside it, a strict-mode error; it now takes .first(), the countdown, as lot.spec does. frame.spec.ts "a countdown ticks by itself": it made time pass with clock.setFixedTime, which moves only Date.now, the device's clock. BUG-87 requires a countdown to ignore exactly that, so it now installs Playwright's clock and moves it with pauseAt and fastForward, which move the device's clock and the steady clock together; the route's server time now follows that clock instead of a fixed value, and the page pauses half a second short of 15:00 so a reading a few milliseconds off cannot change the second shown. Every expectation stays: 15m 00s in ordinary ink, 14m 59s in --red and --red-on-night, the screen check, 14m 58s and 0s.
+To pass as written: the countdown would have to follow Date.now() through a device clock change, which is BUG-87's defect and fails STR-60's test "with the device's clock an hour wrong, and jumping back while the page is open"; and formatTimeLeft would have to write "3h 20m", breaking REQ-26 AC1. Two time elements in the dialog are required (the end time, REQ-14), so no code passes a strict single locator.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/bid.spec.ts b/web/e2e/bid.spec.ts
+index dd98646..1126e7a 100644
+--- a/web/e2e/bid.spec.ts
++++ b/web/e2e/bid.spec.ts
+@@ -104,7 +104,7 @@ test('$131,000 on lot 1308 is reviewed, confirmed and leads at $129,500 as bid 4
+   ]) {
+     await expect(check).toContainText(text)
+   }
+-  await expect(check.locator('time')).toHaveText(/^3h (19|20)m$/)
++  await expect(check.locator('time')).toHaveText(/^03h (19m \d\d|20m 00)s$/)
+   await checkScreens(page)
+ 
+   await check.getByRole('button', { name: 'Confirm bid' }).click()
+diff --git a/web/e2e/countdown.spec.ts b/web/e2e/countdown.spec.ts
+index 40ca59d..551386b 100644
+--- a/web/e2e/countdown.spec.ts
++++ b/web/e2e/countdown.spec.ts
+@@ -92,7 +92,7 @@ test('a lot ending in 3 hours ticks each second in each of the eight places', as
+ 
+   await card(page, porsche).getByRole('link').first().click()
+   await expect(lotDialog(page)).toBeVisible()
+-  await expectTicking(lotDialog(page).locator('time'), 'lot')
++  await expectTicking(lotDialog(page).locator('time').first(), 'lot')
+   await lotDialog(page).getByRole('button', { name: `Watch ${porsche}`, exact: true }).click()
+   await expect(lotDialog(page).getByRole('button', { name: `Stop watching ${porsche}` })).toBeVisible()
+ 
+diff --git a/web/e2e/frame.spec.ts b/web/e2e/frame.spec.ts
+index 34b2423..a2d3c83 100644
+--- a/web/e2e/frame.spec.ts
++++ b/web/e2e/frame.spec.ts
+@@ -171,17 +171,24 @@ for (const [name, widest] of [['small', 472], ['lot', 970]] as const) {
+ 
+ test('a countdown ticks by itself and is red only below 15 minutes', async ({ page }) => {
+   const ends = Date.parse('2030-01-01T00:00:00Z')
+-  const at = (seconds: number) => page.clock.setFixedTime(ends - seconds * 1000)
++  // Time passes on the page's clock, the device's and the steady one together (BUG-87).
++  const installed = Date.now()
++  await page.clock.install({ time: ends - 905 * 1000 })
++  let left = 900
++  const at = async (seconds: number) => {
++    await page.clock.fastForward((left - seconds) * 1000)
++    left = seconds
++  }
+   const [text, onBackground] = [page.getByTestId('countdown'), page.getByTestId('countdown-on-night')]
+-  // The server's clock, which the countdown follows, agrees with this device's when the page opens.
+-  const now = new Date(ends - 900 * 1000).toISOString()
+-  await page.route('**/api/lots*', (route) =>
+-    route.fulfill({ json: { now, lots: [], total: 0, page: 1, pages: 1 } }),
+-  )
+-  const ink = await at(900).then(async () => {
+-    await openParts(page, 1280, '/?ends=2030-01-01T00:00:00Z')
+-    return text.evaluate((element) => getComputedStyle(element).color)
++  // The server's clock, which the countdown follows, agrees with this device's.
++  await page.route('**/api/lots*', (route) => {
++    const now = new Date(ends - 905 * 1000 + Date.now() - installed).toISOString()
++    return route.fulfill({ json: { now, lots: [], total: 0, page: 1, pages: 1 } })
+   })
++  await openParts(page, 1280, '/?ends=2030-01-01T00:00:00Z')
++  // Half a second short of 15 minutes left, so the server's reading may be a little off either way.
++  await page.clock.pauseAt(ends - 900_500)
++  const ink = await text.evaluate((element) => getComputedStyle(element).color)
+   await expect(text).toHaveText('15m 00s')
+   await expect(text.locator('time')).toHaveCSS('color', ink)
+ 
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index 3da113f..0a503bb 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -172,7 +172,7 @@ test('the dialog shows everything about a live lot', async ({ page }) => {
+     await expect(lot).toContainText(text)
+   }
+   await expect(lot.getByRole('heading', { name: '1989 Porsche 911 Turbo' })).toBeVisible()
+-  await expect(lot.locator('time').first()).toHaveText(/^3h (19|20)m$/)
++  await expect(lot.locator('time').first()).toHaveText(/^03h (19m \d\d|20m 00)s$/)
+   await expect(lot.locator('time').last()).toHaveText(/^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M E[SD]T$/)
+   const photo = lot.getByRole('img', { name: '1989 Porsche 911 Turbo' })
+   await expect
+
+## All commits and the whole change
+
+d6573df Add the STR-60 tests: time left with seconds under a day, and BUG-87
+Unit cases for each matrix row, and browser tests for the eight places
+ticking, a fixed width at 390, the device's clock jumping while the page
+is open, retrying after failed reads of the server's time, and red under
+15 minutes. Three earlier tests that wrote time left the old way now
+expect REQ-26's.
+
+Tests: STR-60
+Test-change: STR-2 REQ-26 writes time left under a day as 02h 25m 37s
+Test-change: STR-16 the lot's time left now has seconds
+Test-change: STR-20 the banner's time left now has seconds
+Test-change: STR-21 My listings' time left now has seconds
+Why: REQ-26 AC1 (approved PRD) and STR-60 change time left under a day from "3h 20m" to "03h 20m 00s". format.test.ts: the cases 23h 59m, 3h 20m and 1h 0m become 23h 59m 59s, 03h 20m 00s and 01h 00m 00s; same inputs, same unit boundaries, only the new text. featured.spec.ts: the banner's pattern ^3h 1\dm$|^3h 20m$ becomes ^03h 1\dm \d\ds$|^03h 20m 00s$, still pinning 3h 10m-3h 20m. my-listings.spec.ts: the Leica's exact "5h 41m left" becomes a pattern for 05h 40m-05h 41m with any seconds, because seconds now tick between page load and the check; price, bids and "left" stay exact. lot.spec.ts: the time masked before comparing the dialog's words now includes its seconds, otherwise the ticking seconds would differ; every other word is still compared. No check is removed.
+To pass as written: formatTimeLeft would have to keep writing "3h 20m" under a day, which breaks REQ-26 AC1 and STR-60's own tests (02h 25m 37s, 01h 00m 00s), and the countdown would not visibly change each second (REQ-26 AC2).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5ea9cbb Move three more countdown checks to REQ-26, and let time pass on both clocks
+Test-change: STR-2 frame.spec moved the device's clock to make time pass, which BUG-87 says must not move a countdown
+Test-change: STR-16 the lot's time left now has seconds
+Test-change: STR-25 the bid review's time left now has seconds
+Test-change: STR-60 the lot dialog has two time elements, the countdown first
+Why: lot.spec.ts:175 and bid.spec.ts:107 pinned /^3h (19|20)m$/; they now pin /^03h (19m \d\d|20m 00)s$/, the same 3h 19m-3h 20m window in REQ-26's text. countdown.spec.ts: the lot step's locator('time') also matched the end time beside it, a strict-mode error; it now takes .first(), the countdown, as lot.spec does. frame.spec.ts "a countdown ticks by itself": it made time pass with clock.setFixedTime, which moves only Date.now, the device's clock. BUG-87 requires a countdown to ignore exactly that, so it now installs Playwright's clock and moves it with pauseAt and fastForward, which move the device's clock and the steady clock together; the route's server time now follows that clock instead of a fixed value, and the page pauses half a second short of 15:00 so a reading a few milliseconds off cannot change the second shown. Every expectation stays: 15m 00s in ordinary ink, 14m 59s in --red and --red-on-night, the screen check, 14m 58s and 0s.
+To pass as written: the countdown would have to follow Date.now() through a device clock change, which is BUG-87's defect and fails STR-60's test "with the device's clock an hour wrong, and jumping back while the page is open"; and formatTimeLeft would have to write "3h 20m", breaking REQ-26 AC1. Two time elements in the dialog are required (the end time, REQ-14), so no code passes a strict single locator.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5839d29 Show time left with seconds under a day, and keep countdowns on the server's clock (STR-60, BUG-87)
+formatTimeLeft writes 02h 25m 37s under a day, so every countdown under a
+day changes each second. The server clock is measured against the page's
+steady clock, so a device clock change no longer moves countdowns; it asks
+again on a jump or when the page comes back into view, and keeps asking
+after failed reads. The lot dialog shrinks its figures to 24px where its
+side is narrow, as the mockup does on a phone, and stacks them on a small
+phone, so the longer countdown stays on one line.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+19c76ec Add the STR-60 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7589b66 Complete the STR-60 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/web/components/countdown/server-clock.ts b/web/components/countdown/server-clock.ts
+index 7af8d61..bd6bbdd 100644
+--- a/web/components/countdown/server-clock.ts
++++ b/web/components/countdown/server-clock.ts
+@@ -3,36 +3,57 @@ import { readLots } from '@/lib/api/generated/sdk.gen'
+ 
+ // A reading is wrong by at most half the time its answer took.
+ const closeEnough = 1000
++// After three failed tries, it tries again this long after (BUG-87).
++const retryAfter = 5000
+ 
+-/** How far the server's clock is ahead of this device's, in milliseconds. */
++/**
++ * How far the server's clock is ahead of this page's steady clock, `performance.now()`, in
++ * milliseconds. The steady clock does not move when the device corrects its own, so neither do
++ * countdowns (BUG-87).
++ */
+ let ahead: number | undefined
+-let isAsked = false
++let isAsking = false
++/** The device's clock less the steady clock when last looked at. A change means a jump or a sleep. */
++let drift = 0
++
++const deviceDrift = () => Date.now() - performance.now()
+ 
+ /**
+- * Finds the server's clock, once for the whole visit. Until the API answers, it is taken to be
+- * `rendered`, the server's time when it made the page, so it is behind by the time the page took
+- * to load.
++ * Finds the server's clock. Until the API answers, it is taken to be `rendered`, the server's time
++ * when it made the page, so it is behind by the time the page took to load. It asks again whenever
++ * the device's clock jumps or the page comes back into view, and keeps asking until it gets an answer.
+  */
+ export function findServerClock(rendered: number) {
+-  ahead ??= rendered - Date.now()
+-  if (isAsked) return
+-  isAsked = true
++  if (ahead !== undefined) return
++  ahead = rendered - performance.now()
++  drift = deviceDrift()
++  document.addEventListener('visibilitychange', () => {
++    if (document.visibilityState === 'visible') void ask()
++  })
++  setInterval(() => {
++    const now = deviceDrift()
++    if (Math.abs(now - drift) < closeEnough) return
++    drift = now
++    void ask()
++  }, closeEnough)
+   void ask()
+ }
+ 
+ /** The server's time now, or undefined before `findServerClock`. */
+-export const serverNow = () => (ahead === undefined ? undefined : Date.now() + ahead)
++export const serverNow = () => (ahead === undefined ? undefined : performance.now() + ahead)
+ 
+ async function ask() {
++  if (isAsking) return
++  isAsking = true
+   let fastest = Infinity
+   for (let tries = 0; tries < 3 && fastest > closeEnough; tries++) {
+-    const sent = Date.now()
++    const sent = performance.now()
+     const answer = await call((options) => readLots(options))
+-    const took = Date.now() - sent
++    const took = performance.now() - sent
+     if (!answer.ok || took >= fastest) continue
+     fastest = took
+     ahead = Date.parse(answer.data.now) - (sent + took / 2)
+   }
+-  // The next countdown to appear asks again.
+-  if (fastest === Infinity) isAsked = false
++  isAsking = false
++  if (fastest === Infinity) setTimeout(() => void ask(), retryAfter)
+ }
+diff --git a/web/components/lot-dialog/lot-dialog.module.css b/web/components/lot-dialog/lot-dialog.module.css
+index ae1a8cb..c801d1a 100644
+--- a/web/components/lot-dialog/lot-dialog.module.css
++++ b/web/components/lot-dialog/lot-dialog.module.css
+@@ -18,6 +18,7 @@
+ .side {
+   grid-area: side;
+   min-width: 0;
++  container: lot-side / inline-size;
+ }
+ 
+ /* Clear of the close button. */
+@@ -129,3 +130,19 @@
+   color: var(--text);
+   text-decoration: underline;
+ }
++
++/* Where the side is narrow, on a phone or a tablet, the figures shrink as the mockup draws them on a
++   phone, so a countdown with seconds stays on one line inside its half (REQ-26 AC3). */
++@container lot-side (max-width: 440px) {
++  .big {
++    font-size: var(--size-figure);
++    white-space: nowrap;
++  }
++}
++
++/* Narrower still, on a small phone, the price and the time left stack. */
++@container lot-side (max-width: 320px) {
++  .terms {
++    grid-template-columns: 1fr;
++  }
++}
+diff --git a/web/e2e/bid.spec.ts b/web/e2e/bid.spec.ts
+index dd98646..1126e7a 100644
+--- a/web/e2e/bid.spec.ts
++++ b/web/e2e/bid.spec.ts
+@@ -104,7 +104,7 @@ test('$131,000 on lot 1308 is reviewed, confirmed and leads at $129,500 as bid 4
+   ]) {
+     await expect(check).toContainText(text)
+   }
+-  await expect(check.locator('time')).toHaveText(/^3h (19|20)m$/)
++  await expect(check.locator('time')).toHaveText(/^03h (19m \d\d|20m 00)s$/)
+   await checkScreens(page)
+ 
+   await check.getByRole('button', { name: 'Confirm bid' }).click()
+diff --git a/web/e2e/countdown.spec.ts b/web/e2e/countdown.spec.ts
+new file mode 100644
+index 0000000..551386b
+--- /dev/null
++++ b/web/e2e/countdown.spec.ts
+@@ -0,0 +1,207 @@
++import { execFileSync } from 'node:child_process'
++import { type APIRequestContext, type Browser, expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// Lot 1308, the Porsche, ends in 3 hours 20 minutes and is the first featured lot. Its seller is
++// garage@example.com. Priya has no bids.
++const porsche = '1989 Porsche 911 Turbo'
++const underADay = /^\d\dh \d\dm \d\ds$/
++
++const main = (page: Page) => page.getByRole('main')
++const cards = (page: Page) => main(page).getByRole('article')
++const card = (page: Page, title: string) => cards(page).filter({ has: page.getByRole('heading', { name: title }) })
++const banner = (page: Page) => page.getByRole('region', { name: 'Featured auctions' })
++const lotDialog = (page: Page) => page.getByRole('dialog', { name: porsche })
++const review = (page: Page) => page.getByRole('dialog', { name: 'Review bid' })
++const receipt = (page: Page) => page.getByRole('dialog', { name: 'Bid accepted' })
++const row = (page: Page, title: string) =>
++  main(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: title }) })
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
++}
++
++/** Moves a lot's end to a time from now, in PostgreSQL's words: '10 hours 3 seconds'. */
++const endIn = (lot: number, interval: string) =>
++  sql(
++    `UPDATE auctions SET ends_at = date_trunc('milliseconds', clock_timestamp() + interval '${interval}') ` +
++      `FROM listings WHERE listings.id = auctions.listing_id AND lot_number = ${lot}`,
++  )
++
++async function open(page: Page, address: string) {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++async function pageFor(browser: Browser, baseURL: string, email: string) {
++  const context = await browser.newContext({ baseURL, timezoneId: 'America/New_York' })
++  await signIn(context, baseURL, email)
++  return context.newPage()
++}
++
++/** The countdown shows a time under a day, and within two seconds shows another. */
++async function expectTicking(time: Locator, place: string, shape = underADay) {
++  await expect(time, place).toHaveText(shape)
++  const first = await time.textContent()
++  await expect.poll(() => time.textContent(), { message: place, timeout: 2500 }).not.toBe(first)
++  await expect(time, place).toHaveText(shape)
++}
++
++/** A countdown's text in seconds: 2d 4h, 02h 25m 37s, 12m 30s or 45s. */
++function secondsIn(text: string) {
++  const units: Record<string, number> = { d: 86_400, h: 3600, m: 60, s: 1 }
++  let total = 0
++  for (const [, count, unit] of text.matchAll(/(\d+)([dhms])/g)) total += Number(count) * units[unit]
++  return total
++}
++
++/** How far the first card's countdown is from the server's time left, in seconds. */
++async function secondsOff(page: Page, request: APIRequestContext) {
++  const sent = Date.now()
++  const { now, lots } = await (await request.get('/api/lots')).json()
++  const serverIsAhead = Date.parse(now) - (sent + Date.now()) / 2
++  const asked = Date.now()
++  const text = (await cards(page).first().locator('time').textContent())!
++  const left = (Date.parse(lots[0].ends_at) - (asked + Date.now()) / 2 - serverIsAhead) / 1000
++  // The countdown drops the part of a second, so the middle of the one it shows is compared.
++  return Math.abs(secondsIn(text) + 0.5 - left)
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('a lot ending in 3 hours ticks each second in each of the eight places', async ({
++  page,
++  context,
++  browser,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/')
++  await expectTicking(card(page, porsche).locator('time'), 'card')
++  await expectTicking(banner(page).locator('time'), 'banner')
++
++  await card(page, porsche).getByRole('link').first().click()
++  await expect(lotDialog(page)).toBeVisible()
++  await expectTicking(lotDialog(page).locator('time').first(), 'lot')
++  await lotDialog(page).getByRole('button', { name: `Watch ${porsche}`, exact: true }).click()
++  await expect(lotDialog(page).getByRole('button', { name: `Stop watching ${porsche}` })).toBeVisible()
++
++  await lotDialog(page).getByRole('textbox', { name: /maximum/ }).fill('131000')
++  await lotDialog(page).getByRole('button', { name: 'Review bid' }).click()
++  await expect(review(page)).toBeVisible()
++  await expectTicking(review(page).locator('time'), 'bid review')
++  await review(page).getByRole('button', { name: 'Confirm bid' }).click()
++  await expect(receipt(page)).toBeVisible()
++
++  await open(page, '/watchlist')
++  await expectTicking(card(page, porsche).locator('time'), 'Watchlist')
++  await open(page, '/my-bids')
++  await expectTicking(row(page, porsche).locator('time'), 'My bids')
++
++  const seller = await pageFor(browser, baseURL!, 'garage@example.com')
++  await open(seller, '/my-listings')
++  await expectTicking(row(seller, porsche).locator('time'), 'My listings')
++  await seller.context().close()
++
++  // The receipt shows time left only for a bid that extends the auction, to 2 minutes.
++  endIn(1308, '1 minute')
++  await open(page, '/lots/1308')
++  await lotDialog(page).getByRole('textbox', { name: /maximum/ }).fill('140000')
++  await lotDialog(page).getByRole('button', { name: 'Review bid' }).click()
++  await review(page).getByRole('button', { name: 'Confirm bid' }).click()
++  await expect(receipt(page)).toBeVisible()
++  await expectTicking(receipt(page).locator('time'), 'receipt', /^\dm \d\ds$/)
++})
++
++test('at 390 wide, a card ticking from 10h 00m 00s to 09h 59m 59s stays on one line at one width', async ({
++  page,
++}) => {
++  endIn(1306, '10 hours 4 seconds')
++  await page.setViewportSize({ width: 390, height: 800 })
++  await open(page, '/')
++  const time = card(page, 'Hasselblad 500C/M').locator('time')
++  await expect(time).toHaveText(/^10h 00m 0\ds$/)
++  const measure = () =>
++    time.evaluate((element) => ({
++      width: element.getBoundingClientRect().width,
++      lines: element.getClientRects().length,
++      height: element.getBoundingClientRect().height,
++      lineHeight: parseFloat(getComputedStyle(element).lineHeight) || parseFloat(getComputedStyle(element).fontSize) * 1.5,
++    }))
++  const before = await measure()
++  await expect(time).toHaveText('09h 59m 59s', { timeout: 8000 })
++  const after = await measure()
++  for (const box of [before, after]) {
++    expect(box.lines).toBe(1)
++    expect(box.height).toBeLessThan(box.lineHeight * 1.5)
++  }
++  expect(after.width).toBe(before.width)
++})
++
++test("with the device's clock an hour wrong, and jumping back while the page is open, the countdown follows the server", async ({
++  page,
++  request,
++}) => {
++  await page.clock.install({ time: Date.now() + 60 * 60_000 })
++  await open(page, '/')
++  await expect.poll(() => secondsOff(page, request)).toBeLessThan(1)
++  // The device corrects its own clock (BUG-87).
++  await page.clock.setSystemTime(Date.now())
++  await page.waitForTimeout(1500)
++  await expect.poll(() => secondsOff(page, request)).toBeLessThan(1)
++  // And an hour the other way.
++  await page.clock.setSystemTime(Date.now() - 60 * 60_000)
++  await page.waitForTimeout(1500)
++  await expect.poll(() => secondsOff(page, request)).toBeLessThan(1)
++})
++
++test("when the first tries to read the server's time fail, it keeps trying until one answers", async ({
++  page,
++  request,
++}) => {
++  // The page takes 4 seconds to arrive, so the time it was made at is 4 seconds old (BUG-87).
++  await page.route('/', async (route) => {
++    const response = await route.fetch()
++    await new Promise((resolve) => setTimeout(resolve, 4000))
++    await route.fulfill({ response })
++  })
++  let refused = 0
++  await page.route(/\/api\/lots(\?|$)/, (route) => {
++    if (refused < 3) {
++      refused++
++      return route.abort()
++    }
++    return route.continue()
++  })
++  await page.goto('/')
++  await expect.poll(() => refused).toBe(3)
++  await expect.poll(() => secondsOff(page, request), { timeout: 20_000 }).toBeLessThan(1)
++})
++
++test('under 15 minutes it is still red, and the lighter red on the banner', async ({ page }) => {
++  endIn(1308, '10 minutes')
++  await open(page, '/')
++  const colour = (name: string) =>
++    page.evaluate((variable) => {
++      const probe = document.createElement('span')
++      probe.style.color = `var(${variable})`
++      document.body.append(probe)
++      const value = getComputedStyle(probe).color
++      probe.remove()
++      return value
++    }, name)
++  const cardTime = card(page, porsche).locator('time')
++  await expect(cardTime).toHaveText(/^\d+m \d\ds$/)
++  await expect(cardTime).toHaveCSS('color', await colour('--red'))
++  await expect(banner(page).locator('time')).toHaveCSS('color', await colour('--red-on-night'))
++})
+diff --git a/web/e2e/featured.spec.ts b/web/e2e/featured.spec.ts
+index 1479646..41a4303 100644
+--- a/web/e2e/featured.spec.ts
++++ b/web/e2e/featured.spec.ts
+@@ -89,7 +89,7 @@ test('the banner shows the three live lots with the most bids, one at a time', a
+   await expect(banner(page)).toContainText('Current bid')
+   await expect(banner(page)).toContainText('$128,500')
+   await expect(banner(page)).toContainText('Ends in')
+-  await expect(banner(page).locator('time')).toHaveText(/^3h 1\dm$|^3h 20m$/)
++  await expect(banner(page).locator('time')).toHaveText(/^03h 1\dm \d\ds$|^03h 20m 00s$/)
+   await expect(banner(page).getByRole('img', { name: porsche })).toBeVisible()
+   await expect
+     .poll(() => banner(page).getByRole('img').evaluate((image: HTMLImageElement) => image.naturalWidth))
+diff --git a/web/e2e/frame.spec.ts b/web/e2e/frame.spec.ts
+index 34b2423..a2d3c83 100644
+--- a/web/e2e/frame.spec.ts
++++ b/web/e2e/frame.spec.ts
+@@ -171,17 +171,24 @@ for (const [name, widest] of [['small', 472], ['lot', 970]] as const) {
+ 
+ test('a countdown ticks by itself and is red only below 15 minutes', async ({ page }) => {
+   const ends = Date.parse('2030-01-01T00:00:00Z')
+-  const at = (seconds: number) => page.clock.setFixedTime(ends - seconds * 1000)
++  // Time passes on the page's clock, the device's and the steady one together (BUG-87).
++  const installed = Date.now()
++  await page.clock.install({ time: ends - 905 * 1000 })
++  let left = 900
++  const at = async (seconds: number) => {
++    await page.clock.fastForward((left - seconds) * 1000)
++    left = seconds
++  }
+   const [text, onBackground] = [page.getByTestId('countdown'), page.getByTestId('countdown-on-night')]
+-  // The server's clock, which the countdown follows, agrees with this device's when the page opens.
+-  const now = new Date(ends - 900 * 1000).toISOString()
+-  await page.route('**/api/lots*', (route) =>
+-    route.fulfill({ json: { now, lots: [], total: 0, page: 1, pages: 1 } }),
+-  )
+-  const ink = await at(900).then(async () => {
+-    await openParts(page, 1280, '/?ends=2030-01-01T00:00:00Z')
+-    return text.evaluate((element) => getComputedStyle(element).color)
++  // The server's clock, which the countdown follows, agrees with this device's.
++  await page.route('**/api/lots*', (route) => {
++    const now = new Date(ends - 905 * 1000 + Date.now() - installed).toISOString()
++    return route.fulfill({ json: { now, lots: [], total: 0, page: 1, pages: 1 } })
+   })
++  await openParts(page, 1280, '/?ends=2030-01-01T00:00:00Z')
++  // Half a second short of 15 minutes left, so the server's reading may be a little off either way.
++  await page.clock.pauseAt(ends - 900_500)
++  const ink = await text.evaluate((element) => getComputedStyle(element).color)
+   await expect(text).toHaveText('15m 00s')
+   await expect(text.locator('time')).toHaveCSS('color', ink)
+ 
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index 9fc9549..0a503bb 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -119,7 +119,7 @@ test("the lot's own address shows the same dialog, also after a reload", async (
+   await page.getByRole('link', { name: '1989 Porsche 911 Turbo' }).click()
+   await expect(dialog(page)).toContainText('47 bids')
+   // The time left differs from one moment to the next.
+-  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m/g, 'TIME')
++  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m \d+s/g, 'TIME')
+   const opened = await words()
+ 
+   await page.reload()
+@@ -172,7 +172,7 @@ test('the dialog shows everything about a live lot', async ({ page }) => {
+     await expect(lot).toContainText(text)
+   }
+   await expect(lot.getByRole('heading', { name: '1989 Porsche 911 Turbo' })).toBeVisible()
+-  await expect(lot.locator('time').first()).toHaveText(/^3h (19|20)m$/)
++  await expect(lot.locator('time').first()).toHaveText(/^03h (19m \d\d|20m 00)s$/)
+   await expect(lot.locator('time').last()).toHaveText(/^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M E[SD]T$/)
+   const photo = lot.getByRole('img', { name: '1989 Porsche 911 Turbo' })
+   await expect
+diff --git a/web/e2e/my-listings.spec.ts b/web/e2e/my-listings.spec.ts
+index 32f18cd..e88eaa3 100644
+--- a/web/e2e/my-listings.spec.ts
++++ b/web/e2e/my-listings.spec.ts
+@@ -85,7 +85,7 @@ test('a seller opens the page from the profile menu and reads a listing in each
+   await expect(sellLink(page)).toHaveAttribute('href', '/sell')
+ 
+   const expected = [
+-    [1268, 'Leica M6 Classic', '$2,875 · 19 bids · 5h 41m left', 'Live'],
++    [1268, 'Leica M6 Classic', /^\$2,875 · 19 bids · 05h 4[01]m \d\ds left$/, 'Live'],
+     [1312, '1982 Masi Gran Criterium', '$900 · 0 bids · starts Dec 20, 7:05 PM EST', 'Scheduled'],
+     [1309, 'Braun T3 pocket radio', '$780 · 1 bid · Paid', 'Sold'],
+     [1310, 'Noguchi Akari floor lamp', '$45 · 0 bids', 'Unsold'],
+diff --git a/web/lib/format.ts b/web/lib/format.ts
+index a71be58..1a65385 100644
+--- a/web/lib/format.ts
++++ b/web/lib/format.ts
+@@ -25,15 +25,16 @@ export function formatTime(time: string, timeZone?: string) {
+   return text.replaceAll('\u202f', ' ')
+ }
+ 
+-/** Whole seconds as 2d 4h, 3h 20m, 12m 30s or 45s. */
++/** Whole seconds as 2d 4h, 02h 25m 37s, 12m 30s or 45s (REQ-26). */
+ export function formatTimeLeft(seconds: number) {
+   if (seconds <= 0) return '0s'
+   const days = Math.floor(seconds / 86_400)
+   const hours = Math.floor(seconds / 3600) % 24
+   const minutes = Math.floor(seconds / 60) % 60
++  const two = (count: number) => String(count).padStart(2, '0')
+   if (days > 0) return `${days}d ${hours}h`
+-  if (hours > 0) return `${hours}h ${minutes}m`
+-  if (minutes > 0) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
++  if (hours > 0) return `${two(hours)}h ${two(minutes)}m ${two(seconds % 60)}s`
++  if (minutes > 0) return `${minutes}m ${two(seconds % 60)}s`
+   return `${seconds}s`
+ }
+ 
+diff --git a/web/styles/tokens.css b/web/styles/tokens.css
+index a061935..b554375 100644
+--- a/web/styles/tokens.css
++++ b/web/styles/tokens.css
+@@ -26,6 +26,8 @@
+   --font: var(--font-geist), system-ui, -apple-system, 'Segoe UI', sans-serif;
+   --size-hero: 58px;
+   --size-title: 32px;
++  /* The lot's figures where its side is narrow, so a countdown with seconds fits (REQ-26). */
++  --size-figure: 24px;
+   --size-lead: 17px;
+   --size-body: 14px;
+ 
+diff --git a/web/tests/format.test.ts b/web/tests/format.test.ts
+index a36cba9..5395889 100644
+--- a/web/tests/format.test.ts
++++ b/web/tests/format.test.ts
+@@ -33,9 +33,9 @@ test('time left changes unit at exactly 1 day, 1 hour, 1 minute and 0', () => {
+   const cases: [number, string][] = [
+     [2 * day + 4 * hour, '2d 4h'],
+     [day, '1d 0h'],
+-    [day - 1, '23h 59m'],
+-    [3 * hour + 20 * minute, '3h 20m'],
+-    [hour, '1h 0m'],
++    [day - 1, '23h 59m 59s'],
++    [3 * hour + 20 * minute, '03h 20m 00s'],
++    [hour, '01h 00m 00s'],
+     [hour - 1, '59m 59s'],
+     [48 * minute + 5, '48m 05s'],
+     [minute, '1m 00s'],
+@@ -45,3 +45,20 @@ test('time left changes unit at exactly 1 day, 1 hour, 1 minute and 0', () => {
+   ]
+   for (const [seconds, text] of cases) assert.equal(formatTimeLeft(seconds), text)
+ })
++
++test('time left has seconds under a day, with two digits for each part (REQ-26)', () => {
++  const minute = 60
++  const hour = 60 * minute
++  const day = 24 * hour
++  const cases: [number, string][] = [
++    [2 * day + 4 * hour + 10 * minute, '2d 4h'],
++    [day, '1d 0h'],
++    [2 * hour + 25 * minute + 37, '02h 25m 37s'],
++    [hour, '01h 00m 00s'],
++    [10 * hour, '10h 00m 00s'],
++    [10 * hour - 1, '09h 59m 59s'],
++    [12 * minute + 30, '12m 30s'],
++    [45, '45s'],
++  ]
++  for (const [seconds, text] of cases) assert.equal(formatTimeLeft(seconds), text)
++})
