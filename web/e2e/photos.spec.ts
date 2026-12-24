@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process'
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData } from './support/session.ts'
 
@@ -11,14 +11,6 @@ const lot = (page: Page, title: string) => page.getByRole('dialog', { name: titl
 const zoomed = (page: Page) => page.getByRole('dialog', { name: /zoomed$/ })
 /** The part of the zoomed photo that moves. */
 const view = (page: Page) => zoomed(page).getByRole('region', { name: 'Enlarged photo' })
-
-/** Runs a statement on the tests' own database. */
-function sql(statement: string) {
-  const code =
-    'import os, psycopg, sys\n' +
-    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
-  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
-}
 
 async function open(page: Page, number: number) {
   await page.goto(`/lots/${number}`)
@@ -51,7 +43,7 @@ async function pressToEdge(page: Page, key: string) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 

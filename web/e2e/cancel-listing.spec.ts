@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
+import { truncate } from "./support/database.ts";
 import { checkScreen } from "./support/screen-check.ts";
 import { loadSampleData, signIn } from "./support/session.ts";
 
@@ -64,7 +65,7 @@ async function askToCancel(page: Page) {
 }
 
 test.beforeEach(async ({ context, baseURL }) => {
-  runSql("TRUNCATE users, rate_limits CASCADE");
+  truncate("users, rate_limits CASCADE");
   loadSampleData();
   await signIn(context, baseURL!, "theo@example.com");
 });
