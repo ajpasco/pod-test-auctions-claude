@@ -300,6 +300,19 @@ Asked whether this order looked right: these files into `idea/phase-2/`; G-1 to 
 > - Assumptions: all accepted as written, including the leader's warning words, removal emails with no reason, a bid after the session ends going to sign-in, the bell marking notices beyond the 20 as seen, the Unsold checks and admins seeing the bell. Phones: keep my order (bid history before the bid form at every width).
 > - The 18 small mockup slips go on the bug list as BUG-197, as you proposed.
 
+2026-12-24, tier stop for phase 2. Asked "Does this look right, and are you ready for the next step?" after spec rounds 5 and 6 and a `spec-check` whose three medium and seven low problems round 6 fixed, with the engineering section and the phase 2 assumptions of `docs/spec.md` and six notes: every release now takes a backup, so `./release merge` needs the production database and R2 settings; `checks/types` needs the network; the "/" shortcut cannot be turned off; `release.migrations` is `**/*`; that a failed backup stops the merge is the kit's to test; a stale line of `api/compat-exceptions.txt` is printed, not refused. The architect session's answer (Orca msg_9bd3e6bd52a0):
+
+> Founder: yes, it looks right, and I am ready for the next step (stories, then STOP 2 with the graph and the build cost).
+>
+> 1. Backup on every release needing the production settings: accepted, it follows from D-14.
+> 2. checks/types needing the network: accepted. When the tag fetch fails, it must say so plainly ("cannot reach GitHub to fetch release tags"), not as a type error.
+> 3. "/" cannot be turned off: build as approved, recorded as a known WCAG 2.1.4 departure in docs/prd.md under Founder's words; an off switch goes on the bug list as low.
+> 4. release.migrations as **/*: accepted.
+>
+> Planning spend 29.61 of 50 USD: stay inside the cap through STOP 2.
+
+Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or changed, which WCAG 2.1.4 (Level A) asks for. The founder keeps it as approved. The off switch is BUG-198 (low).
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
