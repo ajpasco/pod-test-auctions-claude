@@ -25,15 +25,16 @@ export function formatTime(time: string, timeZone?: string) {
   return text.replaceAll('\u202f', ' ')
 }
 
-/** Whole seconds as 2d 4h, 3h 20m, 12m 30s or 45s. */
+/** Whole seconds as 2d 4h, 02h 25m 37s, 12m 30s or 45s (REQ-26). */
 export function formatTimeLeft(seconds: number) {
   if (seconds <= 0) return '0s'
   const days = Math.floor(seconds / 86_400)
   const hours = Math.floor(seconds / 3600) % 24
   const minutes = Math.floor(seconds / 60) % 60
+  const two = (count: number) => String(count).padStart(2, '0')
   if (days > 0) return `${days}d ${hours}h`
-  if (hours > 0) return `${hours}h ${minutes}m`
-  if (minutes > 0) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
+  if (hours > 0) return `${two(hours)}h ${two(minutes)}m ${two(seconds % 60)}s`
+  if (minutes > 0) return `${minutes}m ${two(seconds % 60)}s`
   return `${seconds}s`
 }
 

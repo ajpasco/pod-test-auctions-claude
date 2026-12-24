@@ -222,6 +222,32 @@ export type AdminRatingsOut = {
 };
 
 /**
+ * BidFieldsRefusedOut
+ *
+ * A refused bid about what was typed, with the address to report it to (REQ-18).
+ */
+export type BidFieldsRefusedOut = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Fields
+     */
+    fields: {
+        [key: string]: string;
+    };
+    /**
+     * Support Email
+     */
+    support_email: string;
+};
+
+/**
  * BidIn
  *
  * A private maximum. A retry sends the same token and gets the first receipt back.
@@ -311,6 +337,26 @@ export type BidOut = {
      * Extended
      */
     extended: boolean;
+};
+
+/**
+ * BidRefusedOut
+ *
+ * A refused bid, with the address to report it to (REQ-18).
+ */
+export type BidRefusedOut = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Support Email
+     */
+    support_email: string;
 };
 
 /**
@@ -432,7 +478,7 @@ export type DraftIn = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles' | null;
     /**
      * Location
      */
@@ -470,7 +516,7 @@ export type DraftOut = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | null;
     /**
      * Location
      */
@@ -688,7 +734,7 @@ export type ListingIn = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles';
     /**
      * Location
      */
@@ -736,7 +782,7 @@ export type ListingOut = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other';
     /**
      * Location
      */
@@ -906,7 +952,7 @@ export type LotOut = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other';
     /**
      * Location
      */
@@ -2127,11 +2173,15 @@ export type PlaceBidData = {
 
 export type PlaceBidErrors = {
     /**
+     * Signed out
+     */
+    401: ErrorOut;
+    /**
      * Response 4Xx Place Bid
      *
      * Refused
      */
-    '4XX': ErrorOut | FieldErrorsOut;
+    '4XX': BidRefusedOut | BidFieldsRefusedOut;
 };
 
 export type PlaceBidError = PlaceBidErrors[keyof PlaceBidErrors];
@@ -2852,7 +2902,7 @@ export type ReadLotsData = {
         /**
          * Category
          */
-        category?: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+        category?: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles' | null;
         /**
          * Lowest Price Cents
          */

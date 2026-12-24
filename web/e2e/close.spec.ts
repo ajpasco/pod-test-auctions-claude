@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { type Browser, expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
@@ -86,7 +87,7 @@ async function checkScreens(page: Page) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 
@@ -140,7 +141,7 @@ test('the Technics sale shows its winning price, its winner and when it closed',
   await open(page, '/lots/1254')
   const lot = lotDialog(page, technics)
   await expect(lot.getByText('Sold', { exact: true })).toBeVisible()
-  await expect(lot).toContainText('Lot 1254 · Audio')
+  await expect(lot).toContainText('Lot 1254 · Music')
   await expect(lot).toContainText(/Winning price\s*\$780/)
   await expect(lot).toContainText('9 bids')
   await expect(lot).toContainText(/Winner\s*Bidder 4/)

@@ -26,6 +26,8 @@
   --font: var(--font-geist), system-ui, -apple-system, 'Segoe UI', sans-serif;
   --size-hero: 58px;
   --size-title: 32px;
+  /* The lot's figures where its side is narrow, so a countdown with seconds fits (REQ-26). */
+  --size-figure: 24px;
   --size-lead: 17px;
   --size-body: 14px;
 

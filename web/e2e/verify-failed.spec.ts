@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { failed } from "../lib/messages.ts";
+import { truncate } from "./support/database.ts";
 import { checkScreen } from "./support/screen-check.ts";
 import { loadSampleData } from "./support/session.ts";
 
@@ -19,19 +20,6 @@ const CHECKS = {
 type Check = keyof typeof CHECKS;
 
 test.use({ timezoneId: "America/New_York" });
-
-function sql(statement: string) {
-  execFileSync("uv", [
-    "run",
-    "--quiet",
-    "--directory",
-    "../api",
-    "python",
-    "-c",
-    "import os, psycopg\n" +
-      `psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(${JSON.stringify(statement)})`,
-  ]);
-}
 
 /** Spoils the Technics sale with the local-only command. */
 function tamper(...change: string[]) {
@@ -114,7 +102,7 @@ async function download(page: Page, from: Locator) {
 }
 
 test.beforeEach(() => {
-  sql("TRUNCATE users, rate_limits CASCADE");
+  truncate("users, rate_limits CASCADE");
   loadSampleData();
 });
 

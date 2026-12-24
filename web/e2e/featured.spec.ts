@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createServer, request as send, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { FrontEnd, port } from './support/front-end.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData } from './support/session.ts'
@@ -71,7 +72,7 @@ async function withoutFeatured(run: (url: string) => Promise<void>) {
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 
@@ -88,7 +89,7 @@ test('the banner shows the three live lots with the most bids, one at a time', a
   await expect(banner(page)).toContainText('Current bid')
   await expect(banner(page)).toContainText('$128,500')
   await expect(banner(page)).toContainText('Ends in')
-  await expect(banner(page).locator('time')).toHaveText(/^3h 1\dm$|^3h 20m$/)
+  await expect(banner(page).locator('time')).toHaveText(/^03h 1\dm \d\ds$|^03h 20m 00s$/)
   await expect(banner(page).getByRole('img', { name: porsche })).toBeVisible()
   await expect
     .poll(() => banner(page).getByRole('img').evaluate((image: HTMLImageElement) => image.naturalWidth))

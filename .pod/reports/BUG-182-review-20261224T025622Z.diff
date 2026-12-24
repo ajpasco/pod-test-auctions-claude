@@ -1,0 +1,133 @@
+fb65de1 Test that every cd in the README and deploy guide runs in a subshell
+Tests: BUG-182
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2d230be Run each cd in the deploy guide and README in a subshell
+The first deploy stopped at step 2: after 'cd api && ...' the next line's
+'cd web' ran inside api/. Every cd line and inline command now uses (cd ... && ...).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+40cacd0 Add the BUG-182 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 7560ee1..75d4899 100644
+--- a/README.md
++++ b/README.md
+@@ -138,7 +138,7 @@ checks/types    # mypy, TypeScript, and whether the front end's client matches t
+ 
+ ```
+ source checks/env.sh
+-cd api && uv run pytest tests/accounts
++(cd api && uv run pytest tests/accounts)
+ npm --prefix web run test:e2e
+ ```
+ 
+diff --git a/api/tests/test_docs_commands.py b/api/tests/test_docs_commands.py
+new file mode 100644
+index 0000000..1970210
+--- /dev/null
++++ b/api/tests/test_docs_commands.py
+@@ -0,0 +1,43 @@
++"""Commands in the README and the deploy guide leave the shell where it started (BUG-7, BUG-182).
++
++A bare `cd api && ...` moves the reader's shell into `api/`, so the next command,
++written for the repository root, fails. Each `cd` must run in a subshell: `(cd api && ...)`.
++"""
++
++import re
++
++import pytest
++
++from tests.support.servers import ROOT
++
++DOCS = ["README.md", "docs/deploy.md"]
++FENCE = re.compile(r"^\s*```")
++INLINE = re.compile(r"`([^`]+)`")
++
++
++def commands(text: str) -> list[tuple[int, str]]:
++    """Each line of a fenced block, and each inline code span outside one, with its line number."""
++    found: list[tuple[int, str]] = []
++    fenced = False
++    for number, line in enumerate(text.splitlines(), start=1):
++        if FENCE.match(line):
++            fenced = not fenced
++        elif fenced:
++            found.append((number, line.strip()))
++        else:
++            found.extend((number, span.strip()) for span in INLINE.findall(line))
++    return found
++
++
++def bare_cds(text: str) -> list[str]:
++    return [f"line {n}: {c}" for n, c in commands(text) if re.match(r"cd\s", c)]
++
++
++@pytest.mark.parametrize("doc", DOCS)
++def test_every_cd_runs_in_a_subshell(doc: str) -> None:
++    assert bare_cds((ROOT / doc).read_text()) == []
++
++
++def test_the_check_finds_a_bare_cd_in_a_block_and_inline() -> None:
++    text = "```\ncd api && uv sync\n(cd web && npm ci)\n```\nRun `cd api && x` now.\n"
++    assert bare_cds(text) == ["line 2: cd api && uv sync", "line 5: cd api && x"]
+diff --git a/docs/deploy.md b/docs/deploy.md
+index 343f981..7cd0e7d 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -71,20 +71,20 @@ Your own proxy or host should not log the query of an address. Links in emails c
+ 2. Build both apps from the commit, with `RELEASE_COMMIT` set to it:
+ 
+    ```
+-   cd api && uv sync --locked --no-dev
+-   cd web && npm ci && npm run build
++   (cd api && uv sync --locked --no-dev)
++   (cd web && npm ci && npm run build)
+    ```
+ 
+ 3. Make the tables. This is the only time the target is `heads`:
+ 
+    ```
+-   cd api && uv run --no-dev alembic upgrade heads
++   (cd api && uv run --no-dev alembic upgrade heads)
+    ```
+ 
+ 4. Make the first admin. The name cannot be changed later. Running it again changes nothing:
+ 
+    ```
+-   cd api && uv run --no-dev python -m app.seed --name "<display name>"
++   (cd api && uv run --no-dev python -m app.seed --name "<display name>")
+    ```
+ 
+    The account has no password. Once step 5 is done, the admin chooses **Forgot password?** on the sign-in page and sets one from the emailed link.
+@@ -99,7 +99,7 @@ Your own proxy or host should not log the query of an address. Links in emails c
+ 2. Run the app's migrations. They only add to what the running release uses, so it keeps working:
+ 
+    ```
+-   cd api && uv run --no-dev alembic upgrade app@head
++   (cd api && uv run --no-dev alembic upgrade app@head)
+    ```
+ 
+ 3. Start new copies of the API and the front end beside the old ones. Send each traffic once its `/healthz` answers 200.
+@@ -115,7 +115,7 @@ Aim to finish within 10 minutes.
+ 3. Leave the database as it is. Each release's tables still serve the release before it.
+ 4. Run `bin/deployed-commit` and `bin/live-check`.
+ 
+-Undo a migration only if it did harm itself: `cd api && uv run --no-dev alembic downgrade app@-1`. Back up first. This loses whatever the new tables or columns held.
++Undo a migration only if it did harm itself: `(cd api && uv run --no-dev alembic downgrade app@-1)`. Back up first. This loses whatever the new tables or columns held.
+ 
+ ## Back up
+ 
+@@ -142,7 +142,7 @@ Nightly backups are not built yet. Until they are, run this every day.
+    pg_restore --exit-on-error --no-owner --dbname="<address of lotline_restored>" <file>
+    ```
+ 
+-4. Set `DATABASE_URL` to the new database. Run `cd api && uv run --no-dev alembic current` and check that both branches show a revision.
++4. Set `DATABASE_URL` to the new database. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
+ 5. Start the API, the worker and the front end, then run `bin/live-check`.
+ 
+ Bids made after the backup are lost. Your database service may offer recovery to a point in time, which loses less.

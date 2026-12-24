@@ -1,0 +1,1415 @@
+## Check script changes
+
+Report each as a founder finding.
+M	checks/types
+
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.2e0gydpHTI/policy/AGENTS.md", Rules for all work)
+
+### 28ff028 Add the STR-58 tests: bin/api-compat against the newest release tag
+Tests: STR-58
+Test-change: STR-0 add STR-58's bin/api-compat tests to the release scripts' test file
+Why: Only adds tests and imports, as the story's Notes and docs/spec.md place them in api/tests/test_scripts.py; no existing line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/test_scripts.py b/api/tests/test_scripts.py
+index 544fa58..88f1945 100644
+--- a/api/tests/test_scripts.py
++++ b/api/tests/test_scripts.py
+@@ -1,7 +1,12 @@
+ """The release scripts, the skip rule for slow tests, and the kit's secret checks."""
+ 
++import copy
++import json
+ import os
++import subprocess
++from collections.abc import Callable
+ from pathlib import Path
++from typing import Any
+ 
+ import pytest
+ 
+@@ -167,3 +172,407 @@ def test_a_made_up_secret_is_refused(repository: dict[str, str]) -> None:
+ def test_setup_installed_the_hooks() -> None:
+     done = run("git", "config", "core.hooksPath", env=dict(os.environ))
+     assert done.stdout == "hooks\n"
++
++
++# STR-58: bin/api-compat, in a scratch repository with made-up schemas (REQ-31).
++
++NEWEST = "release-2027-01-05-10"
++OLDER = "release-2027-01-05-9"
++
++
++def body(ref: str) -> dict[str, Any]:
++    return {"content": {"application/json": {"schema": {"$ref": ref}}}}
++
++
++def made_up_schema() -> dict[str, Any]:
++    """A small published interface: lots, a bid and a watchlist."""
++    lot = "#/components/schemas/LotOut"
++    return {
++        "openapi": "3.1.0",
++        "info": {"title": "Made up", "version": "1"},
++        "paths": {
++            "/api/lots": {
++                "get": {
++                    "parameters": [
++                        {
++                            "name": "show",
++                            "in": "query",
++                            "required": False,
++                            "schema": {"enum": ["live", "closed"], "type": "string"},
++                        },
++                        {
++                            "name": "q",
++                            "in": "query",
++                            "required": False,
++                            "schema": {"anyOf": [{"type": "string"}, {"type": "null"}]},
++                        },
++                    ],
++                    "responses": {
++                        "200": {
++                            "content": {
++                                "application/json": {
++                                    "schema": {"type": "array", "items": {"$ref": lot}}
++                                }
++                            }
++                        }
++                    },
++                }
++            },
++            "/api/lots/{lot}/bids": {
++                "post": {
++                    "requestBody": {
++                        "required": True,
++                        **body("#/components/schemas/BidIn"),
++                    },
++                    "responses": {"201": body("#/components/schemas/BidOut")},
++                },
++                "delete": {"responses": {"204": {"description": "Withdrawn"}}},
++            },
++            "/api/watchlist": {"get": {"responses": {"200": body(lot)}}},
++        },
++        "components": {
++            "schemas": {
++                "LotOut": {
++                    "type": "object",
++                    "required": ["id", "title", "price_cents", "seller", "status"],
++                    "properties": {
++                        "id": {"type": "integer"},
++                        "title": {"type": "string"},
++                        "price_cents": {"type": "integer"},
++                        "seller": {"$ref": "#/components/schemas/UserOut"},
++                        "status": {
++                            "enum": ["live", "sold", "unsold"],
++                            "type": "string",
++                        },
++                    },
++                },
++                "UserOut": {
++                    "type": "object",
++                    "required": ["name"],
++                    "properties": {"name": {"type": "string"}},
++                },
++                "BidIn": {
++                    "type": "object",
++                    "required": ["max_cents"],
++                    "properties": {
++                        "max_cents": {"type": "integer", "maximum": 100000000},
++                        "note": {"type": "string", "maxLength": 200},
++                        "kind": {"enum": ["proxy", "exact"], "type": "string"},
++                    },
++                },
++                "BidOut": {
++                    "type": "object",
++                    "required": ["accepted"],
++                    "properties": {"accepted": {"type": "boolean"}},
++                },
++            }
++        },
++    }
++
++
++class Scratch:
++    """A repository with its own `origin`, where release tags are made."""
++
++    def __init__(self, root: Path) -> None:
++        self.work = root / "work"
++        self.origin = root / "origin.git"
++        self.env = {
++            **{name: os.environ[name] for name in ("PATH", "HOME")},
++            "GIT_AUTHOR_NAME": "Test",
++            "GIT_AUTHOR_EMAIL": "test@example.com",
++            "GIT_COMMITTER_NAME": "Test",
++            "GIT_COMMITTER_EMAIL": "test@example.com",
++            "GIT_CONFIG_GLOBAL": "/dev/null",
++            "GIT_CONFIG_NOSYSTEM": "1",
++        }
++        self.work.mkdir()
++        self.git("init", "--quiet", "--bare", str(self.origin), cwd=root)
++        self.git("init", "--quiet", "--initial-branch=main")
++        self.git("remote", "add", "origin", str(self.origin))
++        (self.work / "api").mkdir()
++
++    def git(self, *args: str, cwd: Path | None = None) -> str:
++        done = subprocess.run(
++            ("git", *args),
++            cwd=cwd or self.work,
++            env=self.env,
++            capture_output=True,
++            text=True,
++            check=True,
++        )
++        return done.stdout
++
++    def commit(self, schema: dict[str, Any] | None, exceptions: str = "") -> None:
++        path = self.work / "api/openapi.json"
++        if schema is None:
++            path.unlink(missing_ok=True)
++        else:
++            path.write_text(json.dumps(schema, indent=2))
++        (self.work / "api/compat-exceptions.txt").write_text(exceptions)
++        self.git("add", "--all")
++        self.git("commit", "--quiet", "--allow-empty", "--message=Change")
++
++    def release(self, tag: str, schema: dict[str, Any] | None) -> None:
++        """Tags a commit holding `schema` on `origin` only, as `./release` would."""
++        self.commit(schema)
++        self.git("push", "--quiet", "origin", f"HEAD:refs/tags/{tag}")
++
++    def check(self) -> subprocess.CompletedProcess[str]:
++        return subprocess.run(
++            (str(ROOT / "bin/api-compat"),),
++            cwd=self.work,
++            env=self.env,
++            capture_output=True,
++            text=True,
++            timeout=300,
++        )
++
++
++@pytest.fixture
++def scratch(tmp_path: Path) -> Scratch:
++    return Scratch(tmp_path)
++
++
++def changed(change: Callable[[dict[str, Any]], object]) -> dict[str, Any]:
++    schema = copy.deepcopy(made_up_schema())
++    change(schema)
++    return schema
++
++
++def models(schema: dict[str, Any]) -> dict[str, Any]:
++    found: dict[str, Any] = schema["components"]["schemas"]
++    return found
++
++
++def test_checks_types_runs_api_compat_after_the_contract_check() -> None:
++    lines = [line.strip() for line in (ROOT / "checks/types").read_text().splitlines()]
++    assert "bin/api-compat" in lines
++    assert lines.index("bin/generate-client --check") < lines.index("bin/api-compat")
++
++
++def test_an_added_endpoint_and_an_optional_field_pass(scratch: Scratch) -> None:
++    scratch.release(NEWEST, made_up_schema())
++
++    def add(schema: dict[str, Any]) -> None:
++        schema["paths"]["/api/orders"] = {"get": {"responses": {"200": {}}}}
++        models(schema)["LotOut"]["properties"]["ends_at"] = {"type": "string"}
++        models(schema)["BidIn"]["properties"]["token"] = {"type": "string"}
++        models(schema)["BidIn"]["properties"]["kind"]["enum"].append("sealed")
++
++    scratch.commit(changed(add))
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert NEWEST in done.stdout
++
++
++def remove_path(schema: dict[str, Any]) -> None:
++    del schema["paths"]["/api/watchlist"]
++
++
++def remove_method(schema: dict[str, Any]) -> None:
++    del schema["paths"]["/api/lots/{lot}/bids"]["delete"]
++
++
++def remove_status(schema: dict[str, Any]) -> None:
++    responses = schema["paths"]["/api/lots/{lot}/bids"]["post"]["responses"]
++    responses["200"] = responses.pop("201")
++
++
++def remove_field(schema: dict[str, Any]) -> None:
++    del models(schema)["LotOut"]["properties"]["title"]
++    models(schema)["LotOut"]["required"].remove("title")
++
++
++def optional_field(schema: dict[str, Any]) -> None:
++    models(schema)["LotOut"]["required"].remove("price_cents")
++
++
++def change_type(schema: dict[str, Any]) -> None:
++    models(schema)["LotOut"]["properties"]["price_cents"]["type"] = "string"
++
++
++def remove_query_value(schema: dict[str, Any]) -> None:
++    schema["paths"]["/api/lots"]["get"]["parameters"][0]["schema"]["enum"].remove(
++        "closed"
++    )
++
++
++def remove_request_value(schema: dict[str, Any]) -> None:
++    models(schema)["BidIn"]["properties"]["kind"]["enum"].remove("exact")
++
++
++def remove_response_value(schema: dict[str, Any]) -> None:
++    models(schema)["LotOut"]["properties"]["status"]["enum"].remove("unsold")
++
++
++def require_field(schema: dict[str, Any]) -> None:
++    models(schema)["BidIn"]["required"].append("note")
++
++
++def require_query(schema: dict[str, Any]) -> None:
++    schema["paths"]["/api/lots"]["get"]["parameters"][1]["required"] = True
++
++
++def tighten_limit(schema: dict[str, Any]) -> None:
++    models(schema)["BidIn"]["properties"]["note"]["maxLength"] = 100
++
++
++BREAKS = [
++    (remove_path, "GET /api/watchlist", "removed path"),
++    (remove_method, "DELETE /api/lots/{lot}/bids", "removed method"),
++    (remove_status, "POST /api/lots/{lot}/bids", "removed success status 201"),
++    (remove_field, "GET /api/lots", "removed response field [].title (200)"),
++    (
++        optional_field,
++        "GET /api/lots",
++        "response field [].price_cents (200) no longer always present",
++    ),
++    (
++        change_type,
++        "GET /api/lots",
++        "changed type of response field [].price_cents (200): integer -> string",
++    ),
++    (
++        remove_query_value,
++        "GET /api/lots",
++        'removed value "closed" from query value show',
++    ),
++    (
++        remove_request_value,
++        "POST /api/lots/{lot}/bids",
++        'removed value "exact" from request field kind',
++    ),
++    (
++        remove_response_value,
++        "GET /api/lots",
++        'removed value "unsold" from response field [].status (200)',
++    ),
++    (require_field, "POST /api/lots/{lot}/bids", "newly required request field note"),
++    (require_query, "GET /api/lots", "newly required query value q"),
++    (
++        tighten_limit,
++        "POST /api/lots/{lot}/bids",
++        "tightened maxLength of request field note: 200 -> 100",
++    ),
++]
++
++
++@pytest.mark.parametrize(("change", "endpoint", "named"), BREAKS)
++def test_each_break_fails_and_is_named(
++    change: Callable[[dict[str, Any]], None],
++    endpoint: str,
++    named: str,
++    scratch: Scratch,
++) -> None:
++    scratch.release(NEWEST, made_up_schema())
++    scratch.commit(changed(change))
++    done = scratch.check()
++    assert done.returncode != 0
++    assert f"{endpoint}\t{named}" in done.stderr
++
++
++def test_several_breaks_are_all_named(scratch: Scratch) -> None:
++    scratch.release(NEWEST, made_up_schema())
++
++    def break_all(schema: dict[str, Any]) -> None:
++        for change in (remove_path, remove_field, change_type, remove_query_value):
++            change(schema)
++        require_field(schema)
++        tighten_limit(schema)
++
++    scratch.commit(changed(break_all))
++    done = scratch.check()
++    assert done.returncode != 0
++    for change, endpoint, named in BREAKS:
++        if change in (remove_path, remove_field, change_type, remove_query_value):
++            assert f"{endpoint}\t{named}" in done.stderr
++    assert "newly required request field note" in done.stderr
++    assert "tightened maxLength of request field note" in done.stderr
++
++
++def test_an_exception_naming_the_newest_tag_is_honoured(scratch: Scratch) -> None:
++    scratch.release(OLDER, made_up_schema())
++    scratch.release(NEWEST, made_up_schema())
++    line = f"{NEWEST}\tGET /api/watchlist\tremoved path\tThe front end stopped using it"
++    scratch.commit(changed(remove_path), exceptions=f"{line}\n")
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert line in done.stdout
++
++
++def test_an_exception_naming_an_older_tag_is_stale(scratch: Scratch) -> None:
++    scratch.release(OLDER, made_up_schema())
++    scratch.release(NEWEST, made_up_schema())
++    line = f"{OLDER}\tGET /api/watchlist\tremoved path\tThe front end stopped using it"
++    scratch.commit(changed(remove_path), exceptions=f"{line}\n")
++    done = scratch.check()
++    assert done.returncode != 0
++    assert "GET /api/watchlist\tremoved path" in done.stderr
++    output = done.stdout + done.stderr
++    assert "stale" in output
++    assert line in output
++
++
++def test_a_stale_line_alone_is_printed_and_passes(scratch: Scratch) -> None:
++    scratch.release(OLDER, made_up_schema())
++    scratch.release(NEWEST, made_up_schema())
++    line = f"{OLDER}\tGET /api/watchlist\tremoved path\tGone last release"
++    scratch.commit(made_up_schema(), exceptions=f"{line}\n")
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert "stale" in done.stdout
++    assert line in done.stdout
++
++
++def test_no_release_tag_says_so_and_passes(scratch: Scratch) -> None:
++    scratch.commit(changed(remove_path))
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert "no release-* tag" in done.stdout
++
++
++def test_a_failed_fetch_fails_plainly(scratch: Scratch, tmp_path: Path) -> None:
++    scratch.release(NEWEST, made_up_schema())
++    scratch.git("remote", "set-url", "origin", str(tmp_path / "missing.git"))
++    scratch.commit(made_up_schema())
++    done = scratch.check()
++    assert done.returncode != 0
++    assert "cannot reach GitHub to fetch release tags" in done.stderr
++    assert "type error" not in done.stderr.lower()
++    assert "TypeError" not in done.stderr
++
++
++def test_a_baseline_without_a_schema_fails(scratch: Scratch) -> None:
++    scratch.release(NEWEST, None)
++    scratch.commit(made_up_schema())
++    done = scratch.check()
++    assert done.returncode != 0
++    assert NEWEST in done.stderr
++    assert "has no api/openapi.json" in done.stderr
++
++
++def test_the_newest_tag_is_picked_by_version_order(scratch: Scratch) -> None:
++    """By name, -9 sorts after -10. By version, -10 is newer and is the baseline."""
++    scratch.release(NEWEST, changed(remove_path))
++    scratch.release(OLDER, made_up_schema())
++    scratch.commit(changed(remove_path))
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert NEWEST in done.stdout
++
++
++def test_references_are_resolved_before_comparing(scratch: Scratch) -> None:
++    scratch.release(NEWEST, made_up_schema())
++
++    def rename(schema: dict[str, Any]) -> None:
++        models(schema)["UserOut"] = {
++            "type": "object",
++            "required": ["display_name"],
++            "properties": {"display_name": {"type": "string"}},
++        }
++
++    scratch.commit(changed(rename))
++    done = scratch.check()
++    assert done.returncode != 0
++    assert "GET /api/lots\tremoved response field [].seller.name (200)" in done.stderr
++    assert "GET /api/watchlist\tremoved response field seller.name (200)" in done.stderr
+
+### b7d719a Test bin/api-compat in a shallow checkout, as GitHub's CI makes
+Two tests run bin/api-compat in a one-commit clone with no tags. With no
+release tag yet it must pass, not report a failed fetch. With a tag it
+must fetch it and compare.
+
+Test-change: STR-58 add shallow-checkout tests for the CI types failure
+Why: Only adds a helper and two tests to api/tests/test_scripts.py; no line is removed or changed. The CI report shows bin/api-compat failing in GitHub's shallow checkout, which no existing test covered.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/test_scripts.py b/api/tests/test_scripts.py
+index 88f1945..63c0655 100644
+--- a/api/tests/test_scripts.py
++++ b/api/tests/test_scripts.py
+@@ -576,3 +576,52 @@ def test_references_are_resolved_before_comparing(scratch: Scratch) -> None:
+     assert done.returncode != 0
+     assert "GET /api/lots\tremoved response field [].seller.name (200)" in done.stderr
+     assert "GET /api/watchlist\tremoved response field seller.name (200)" in done.stderr
++
++
++def shallow_check(scratch: Scratch, tmp_path: Path) -> subprocess.CompletedProcess[str]:
++    """Runs bin/api-compat in a one-commit clone with no tags, as GitHub's checkout makes."""
++    scratch.git("commit", "--quiet", "--allow-empty", "--message=Top")
++    scratch.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
++    clone = tmp_path / "shallow"
++    scratch.git(
++        "clone",
++        "--quiet",
++        "--depth=1",
++        "--no-tags",
++        "--branch=main",
++        f"file://{scratch.origin}",
++        str(clone),
++    )
++    assert (
++        scratch.git("rev-parse", "--is-shallow-repository", cwd=clone).strip() == "true"
++    )
++    return subprocess.run(
++        (str(ROOT / "bin/api-compat"),),
++        cwd=clone,
++        env=scratch.env,
++        capture_output=True,
++        text=True,
++        timeout=300,
++    )
++
++
++def test_a_shallow_checkout_with_no_release_tag_passes(
++    scratch: Scratch, tmp_path: Path
++) -> None:
++    scratch.commit(changed(remove_path))
++    done = shallow_check(scratch, tmp_path)
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert "no release-* tag" in done.stdout
++    assert "cannot reach GitHub" not in done.stderr
++
++
++def test_a_shallow_checkout_fetches_the_newest_tag(
++    scratch: Scratch, tmp_path: Path
++) -> None:
++    scratch.release(NEWEST, made_up_schema())
++    scratch.commit(changed(remove_path))
++    done = shallow_check(scratch, tmp_path)
++    assert done.returncode != 0
++    assert "cannot reach GitHub" not in done.stderr
++    assert NEWEST in done.stdout + done.stderr
++    assert "removed path" in done.stderr
+
+## All commits and the whole change
+
+28ff028 Add the STR-58 tests: bin/api-compat against the newest release tag
+Tests: STR-58
+Test-change: STR-0 add STR-58's bin/api-compat tests to the release scripts' test file
+Why: Only adds tests and imports, as the story's Notes and docs/spec.md place them in api/tests/test_scripts.py; no existing line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+55587d6 Add bin/api-compat: the API keeps what the newest release published
+checks/types now runs bin/api-compat after the contract check. It fetches
+the release-* tags from origin, takes the newest by version order and
+compares api/openapi.json with that tag's copy after resolving references.
+Deliberate breaks go in api/compat-exceptions.txt. The README and
+docs/deploy.md say the check needs the network and how to write an
+exception line.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+671de85 Add the STR-58 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0be289b Add the STR-58 review report: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a5468ef Add the STR-58 QA report: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+27368e5 Add the STR-58 CI report: types fails, api-compat cannot fetch release tags in CI
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b7d719a Test bin/api-compat in a shallow checkout, as GitHub's CI makes
+Two tests run bin/api-compat in a one-commit clone with no tags. With no
+release tag yet it must pass, not report a failed fetch. With a tag it
+must fetch it and compare.
+
+Test-change: STR-58 add shallow-checkout tests for the CI types failure
+Why: Only adds a helper and two tests to api/tests/test_scripts.py; no line is removed or changed. The CI report shows bin/api-compat failing in GitHub's shallow checkout, which no existing test covered.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5d5dedf bin/api-compat: list origin's release tags before fetching them
+In GitHub's shallow checkout, `git fetch --depth=1` with a refspec that
+matches no tag exits 1 silently, so with no release yet the check reported
+"cannot reach GitHub" and failed the types job. It now asks origin for its
+release tags with ls-remote, which still fails plainly when GitHub cannot
+be reached, and fetches only when there are some.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+8b9f7ae Add the STR-58 build report: CI types fix
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4f9a22e Complete the STR-58 build round 2 report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 75d4899..a3ceba4 100644
+--- a/README.md
++++ b/README.md
+@@ -131,9 +131,11 @@ GitHub runs these three on every pull request, beside a scan for secrets and the
+ ```
+ checks/test     # migrations up, down and up; pytest; Node's test runner; Playwright
+ checks/lint     # Ruff, ESLint, known vulnerabilities, and the rules in rules/
+-checks/types    # mypy, TypeScript, and whether the front end's client matches the API
++checks/types    # mypy, TypeScript, whether the front end's client matches the API, and bin/api-compat
+ ```
+ 
++`checks/types` needs the network. Its last step, `bin/api-compat`, fetches the `release-*` tags from GitHub and fails when `api/openapi.json` drops anything the newest release published, or with "cannot reach GitHub to fetch release tags" when offline. A deliberate break is one tab-separated line in `api/compat-exceptions.txt`: the newest release tag, the method and path, the change as the check prints it, and the reason. See [Endpoints stay compatible](docs/deploy.md#endpoints-stay-compatible).
++
+ `checks/test` empties its own database each time. To run part of it, load the same settings first:
+ 
+ ```
+diff --git a/api/compat-exceptions.txt b/api/compat-exceptions.txt
+new file mode 100644
+index 0000000..4228750
+--- /dev/null
++++ b/api/compat-exceptions.txt
+@@ -0,0 +1,4 @@
++# Deliberate breaks of api/openapi.json, checked by bin/api-compat (REQ-31, FastAPI rule 30).
++# One line each, four parts separated by tabs:
++#   the newest release-* tag   the method and path   the change, as bin/api-compat prints it   the reason
++# A line counts only while its tag is the newest release tag. Delete it once the check calls it stale.
+diff --git a/api/tests/test_scripts.py b/api/tests/test_scripts.py
+index 544fa58..63c0655 100644
+--- a/api/tests/test_scripts.py
++++ b/api/tests/test_scripts.py
+@@ -1,7 +1,12 @@
+ """The release scripts, the skip rule for slow tests, and the kit's secret checks."""
+ 
++import copy
++import json
+ import os
++import subprocess
++from collections.abc import Callable
+ from pathlib import Path
++from typing import Any
+ 
+ import pytest
+ 
+@@ -167,3 +172,456 @@ def test_a_made_up_secret_is_refused(repository: dict[str, str]) -> None:
+ def test_setup_installed_the_hooks() -> None:
+     done = run("git", "config", "core.hooksPath", env=dict(os.environ))
+     assert done.stdout == "hooks\n"
++
++
++# STR-58: bin/api-compat, in a scratch repository with made-up schemas (REQ-31).
++
++NEWEST = "release-2027-01-05-10"
++OLDER = "release-2027-01-05-9"
++
++
++def body(ref: str) -> dict[str, Any]:
++    return {"content": {"application/json": {"schema": {"$ref": ref}}}}
++
++
++def made_up_schema() -> dict[str, Any]:
++    """A small published interface: lots, a bid and a watchlist."""
++    lot = "#/components/schemas/LotOut"
++    return {
++        "openapi": "3.1.0",
++        "info": {"title": "Made up", "version": "1"},
++        "paths": {
++            "/api/lots": {
++                "get": {
++                    "parameters": [
++                        {
++                            "name": "show",
++                            "in": "query",
++                            "required": False,
++                            "schema": {"enum": ["live", "closed"], "type": "string"},
++                        },
++                        {
++                            "name": "q",
++                            "in": "query",
++                            "required": False,
++                            "schema": {"anyOf": [{"type": "string"}, {"type": "null"}]},
++                        },
++                    ],
++                    "responses": {
++                        "200": {
++                            "content": {
++                                "application/json": {
++                                    "schema": {"type": "array", "items": {"$ref": lot}}
++                                }
++                            }
++                        }
++                    },
++                }
++            },
++            "/api/lots/{lot}/bids": {
++                "post": {
++                    "requestBody": {
++                        "required": True,
++                        **body("#/components/schemas/BidIn"),
++                    },
++                    "responses": {"201": body("#/components/schemas/BidOut")},
++                },
++                "delete": {"responses": {"204": {"description": "Withdrawn"}}},
++            },
++            "/api/watchlist": {"get": {"responses": {"200": body(lot)}}},
++        },
++        "components": {
++            "schemas": {
++                "LotOut": {
++                    "type": "object",
++                    "required": ["id", "title", "price_cents", "seller", "status"],
++                    "properties": {
++                        "id": {"type": "integer"},
++                        "title": {"type": "string"},
++                        "price_cents": {"type": "integer"},
++                        "seller": {"$ref": "#/components/schemas/UserOut"},
++                        "status": {
++                            "enum": ["live", "sold", "unsold"],
++                            "type": "string",
++                        },
++                    },
++                },
++                "UserOut": {
++                    "type": "object",
++                    "required": ["name"],
++                    "properties": {"name": {"type": "string"}},
++                },
++                "BidIn": {
++                    "type": "object",
++                    "required": ["max_cents"],
++                    "properties": {
++                        "max_cents": {"type": "integer", "maximum": 100000000},
++                        "note": {"type": "string", "maxLength": 200},
++                        "kind": {"enum": ["proxy", "exact"], "type": "string"},
++                    },
++                },
++                "BidOut": {
++                    "type": "object",
++                    "required": ["accepted"],
++                    "properties": {"accepted": {"type": "boolean"}},
++                },
++            }
++        },
++    }
++
++
++class Scratch:
++    """A repository with its own `origin`, where release tags are made."""
++
++    def __init__(self, root: Path) -> None:
++        self.work = root / "work"
++        self.origin = root / "origin.git"
++        self.env = {
++            **{name: os.environ[name] for name in ("PATH", "HOME")},
++            "GIT_AUTHOR_NAME": "Test",
++            "GIT_AUTHOR_EMAIL": "test@example.com",
++            "GIT_COMMITTER_NAME": "Test",
++            "GIT_COMMITTER_EMAIL": "test@example.com",
++            "GIT_CONFIG_GLOBAL": "/dev/null",
++            "GIT_CONFIG_NOSYSTEM": "1",
++        }
++        self.work.mkdir()
++        self.git("init", "--quiet", "--bare", str(self.origin), cwd=root)
++        self.git("init", "--quiet", "--initial-branch=main")
++        self.git("remote", "add", "origin", str(self.origin))
++        (self.work / "api").mkdir()
++
++    def git(self, *args: str, cwd: Path | None = None) -> str:
++        done = subprocess.run(
++            ("git", *args),
++            cwd=cwd or self.work,
++            env=self.env,
++            capture_output=True,
++            text=True,
++            check=True,
++        )
++        return done.stdout
++
++    def commit(self, schema: dict[str, Any] | None, exceptions: str = "") -> None:
++        path = self.work / "api/openapi.json"
++        if schema is None:
++            path.unlink(missing_ok=True)
++        else:
++            path.write_text(json.dumps(schema, indent=2))
++        (self.work / "api/compat-exceptions.txt").write_text(exceptions)
++        self.git("add", "--all")
++        self.git("commit", "--quiet", "--allow-empty", "--message=Change")
++
++    def release(self, tag: str, schema: dict[str, Any] | None) -> None:
++        """Tags a commit holding `schema` on `origin` only, as `./release` would."""
++        self.commit(schema)
++        self.git("push", "--quiet", "origin", f"HEAD:refs/tags/{tag}")
++
++    def check(self) -> subprocess.CompletedProcess[str]:
++        return subprocess.run(
++            (str(ROOT / "bin/api-compat"),),
++            cwd=self.work,
++            env=self.env,
++            capture_output=True,
++            text=True,
++            timeout=300,
++        )
++
++
++@pytest.fixture
++def scratch(tmp_path: Path) -> Scratch:
++    return Scratch(tmp_path)
++
++
++def changed(change: Callable[[dict[str, Any]], object]) -> dict[str, Any]:
++    schema = copy.deepcopy(made_up_schema())
++    change(schema)
++    return schema
++
++
++def models(schema: dict[str, Any]) -> dict[str, Any]:
++    found: dict[str, Any] = schema["components"]["schemas"]
++    return found
++
++
++def test_checks_types_runs_api_compat_after_the_contract_check() -> None:
++    lines = [line.strip() for line in (ROOT / "checks/types").read_text().splitlines()]
++    assert "bin/api-compat" in lines
++    assert lines.index("bin/generate-client --check") < lines.index("bin/api-compat")
++
++
++def test_an_added_endpoint_and_an_optional_field_pass(scratch: Scratch) -> None:
++    scratch.release(NEWEST, made_up_schema())
++
++    def add(schema: dict[str, Any]) -> None:
++        schema["paths"]["/api/orders"] = {"get": {"responses": {"200": {}}}}
++        models(schema)["LotOut"]["properties"]["ends_at"] = {"type": "string"}
++        models(schema)["BidIn"]["properties"]["token"] = {"type": "string"}
++        models(schema)["BidIn"]["properties"]["kind"]["enum"].append("sealed")
++
++    scratch.commit(changed(add))
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert NEWEST in done.stdout
++
++
++def remove_path(schema: dict[str, Any]) -> None:
++    del schema["paths"]["/api/watchlist"]
++
++
++def remove_method(schema: dict[str, Any]) -> None:
++    del schema["paths"]["/api/lots/{lot}/bids"]["delete"]
++
++
++def remove_status(schema: dict[str, Any]) -> None:
++    responses = schema["paths"]["/api/lots/{lot}/bids"]["post"]["responses"]
++    responses["200"] = responses.pop("201")
++
++
++def remove_field(schema: dict[str, Any]) -> None:
++    del models(schema)["LotOut"]["properties"]["title"]
++    models(schema)["LotOut"]["required"].remove("title")
++
++
++def optional_field(schema: dict[str, Any]) -> None:
++    models(schema)["LotOut"]["required"].remove("price_cents")
++
++
++def change_type(schema: dict[str, Any]) -> None:
++    models(schema)["LotOut"]["properties"]["price_cents"]["type"] = "string"
++
++
++def remove_query_value(schema: dict[str, Any]) -> None:
++    schema["paths"]["/api/lots"]["get"]["parameters"][0]["schema"]["enum"].remove(
++        "closed"
++    )
++
++
++def remove_request_value(schema: dict[str, Any]) -> None:
++    models(schema)["BidIn"]["properties"]["kind"]["enum"].remove("exact")
++
++
++def remove_response_value(schema: dict[str, Any]) -> None:
++    models(schema)["LotOut"]["properties"]["status"]["enum"].remove("unsold")
++
++
++def require_field(schema: dict[str, Any]) -> None:
++    models(schema)["BidIn"]["required"].append("note")
++
++
++def require_query(schema: dict[str, Any]) -> None:
++    schema["paths"]["/api/lots"]["get"]["parameters"][1]["required"] = True
++
++
++def tighten_limit(schema: dict[str, Any]) -> None:
++    models(schema)["BidIn"]["properties"]["note"]["maxLength"] = 100
++
++
++BREAKS = [
++    (remove_path, "GET /api/watchlist", "removed path"),
++    (remove_method, "DELETE /api/lots/{lot}/bids", "removed method"),
++    (remove_status, "POST /api/lots/{lot}/bids", "removed success status 201"),
++    (remove_field, "GET /api/lots", "removed response field [].title (200)"),
++    (
++        optional_field,
++        "GET /api/lots",
++        "response field [].price_cents (200) no longer always present",
++    ),
++    (
++        change_type,
++        "GET /api/lots",
++        "changed type of response field [].price_cents (200): integer -> string",
++    ),
++    (
++        remove_query_value,
++        "GET /api/lots",
++        'removed value "closed" from query value show',
++    ),
++    (
++        remove_request_value,
++        "POST /api/lots/{lot}/bids",
++        'removed value "exact" from request field kind',
++    ),
++    (
++        remove_response_value,
++        "GET /api/lots",
++        'removed value "unsold" from response field [].status (200)',
++    ),
++    (require_field, "POST /api/lots/{lot}/bids", "newly required request field note"),
++    (require_query, "GET /api/lots", "newly required query value q"),
++    (
++        tighten_limit,
++        "POST /api/lots/{lot}/bids",
++        "tightened maxLength of request field note: 200 -> 100",
++    ),
++]
++
++
++@pytest.mark.parametrize(("change", "endpoint", "named"), BREAKS)
++def test_each_break_fails_and_is_named(
++    change: Callable[[dict[str, Any]], None],
++    endpoint: str,
++    named: str,
++    scratch: Scratch,
++) -> None:
++    scratch.release(NEWEST, made_up_schema())
++    scratch.commit(changed(change))
++    done = scratch.check()
++    assert done.returncode != 0
++    assert f"{endpoint}\t{named}" in done.stderr
++
++
++def test_several_breaks_are_all_named(scratch: Scratch) -> None:
++    scratch.release(NEWEST, made_up_schema())
++
++    def break_all(schema: dict[str, Any]) -> None:
++        for change in (remove_path, remove_field, change_type, remove_query_value):
++            change(schema)
++        require_field(schema)
++        tighten_limit(schema)
++
++    scratch.commit(changed(break_all))
++    done = scratch.check()
++    assert done.returncode != 0
++    for change, endpoint, named in BREAKS:
++        if change in (remove_path, remove_field, change_type, remove_query_value):
++            assert f"{endpoint}\t{named}" in done.stderr
++    assert "newly required request field note" in done.stderr
++    assert "tightened maxLength of request field note" in done.stderr
++
++
++def test_an_exception_naming_the_newest_tag_is_honoured(scratch: Scratch) -> None:
++    scratch.release(OLDER, made_up_schema())
++    scratch.release(NEWEST, made_up_schema())
++    line = f"{NEWEST}\tGET /api/watchlist\tremoved path\tThe front end stopped using it"
++    scratch.commit(changed(remove_path), exceptions=f"{line}\n")
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert line in done.stdout
++
++
++def test_an_exception_naming_an_older_tag_is_stale(scratch: Scratch) -> None:
++    scratch.release(OLDER, made_up_schema())
++    scratch.release(NEWEST, made_up_schema())
++    line = f"{OLDER}\tGET /api/watchlist\tremoved path\tThe front end stopped using it"
++    scratch.commit(changed(remove_path), exceptions=f"{line}\n")
++    done = scratch.check()
++    assert done.returncode != 0
++    assert "GET /api/watchlist\tremoved path" in done.stderr
++    output = done.stdout + done.stderr
++    assert "stale" in output
++    assert line in output
++
++
++def test_a_stale_line_alone_is_printed_and_passes(scratch: Scratch) -> None:
++    scratch.release(OLDER, made_up_schema())
++    scratch.release(NEWEST, made_up_schema())
++    line = f"{OLDER}\tGET /api/watchlist\tremoved path\tGone last release"
++    scratch.commit(made_up_schema(), exceptions=f"{line}\n")
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert "stale" in done.stdout
++    assert line in done.stdout
++
++
++def test_no_release_tag_says_so_and_passes(scratch: Scratch) -> None:
++    scratch.commit(changed(remove_path))
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert "no release-* tag" in done.stdout
++
++
++def test_a_failed_fetch_fails_plainly(scratch: Scratch, tmp_path: Path) -> None:
++    scratch.release(NEWEST, made_up_schema())
++    scratch.git("remote", "set-url", "origin", str(tmp_path / "missing.git"))
++    scratch.commit(made_up_schema())
++    done = scratch.check()
++    assert done.returncode != 0
++    assert "cannot reach GitHub to fetch release tags" in done.stderr
++    assert "type error" not in done.stderr.lower()
++    assert "TypeError" not in done.stderr
++
++
++def test_a_baseline_without_a_schema_fails(scratch: Scratch) -> None:
++    scratch.release(NEWEST, None)
++    scratch.commit(made_up_schema())
++    done = scratch.check()
++    assert done.returncode != 0
++    assert NEWEST in done.stderr
++    assert "has no api/openapi.json" in done.stderr
++
++
++def test_the_newest_tag_is_picked_by_version_order(scratch: Scratch) -> None:
++    """By name, -9 sorts after -10. By version, -10 is newer and is the baseline."""
++    scratch.release(NEWEST, changed(remove_path))
++    scratch.release(OLDER, made_up_schema())
++    scratch.commit(changed(remove_path))
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert NEWEST in done.stdout
++
++
++def test_references_are_resolved_before_comparing(scratch: Scratch) -> None:
++    scratch.release(NEWEST, made_up_schema())
++
++    def rename(schema: dict[str, Any]) -> None:
++        models(schema)["UserOut"] = {
++            "type": "object",
++            "required": ["display_name"],
++            "properties": {"display_name": {"type": "string"}},
++        }
++
++    scratch.commit(changed(rename))
++    done = scratch.check()
++    assert done.returncode != 0
++    assert "GET /api/lots\tremoved response field [].seller.name (200)" in done.stderr
++    assert "GET /api/watchlist\tremoved response field seller.name (200)" in done.stderr
++
++
++def shallow_check(scratch: Scratch, tmp_path: Path) -> subprocess.CompletedProcess[str]:
++    """Runs bin/api-compat in a one-commit clone with no tags, as GitHub's checkout makes."""
++    scratch.git("commit", "--quiet", "--allow-empty", "--message=Top")
++    scratch.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
++    clone = tmp_path / "shallow"
++    scratch.git(
++        "clone",
++        "--quiet",
++        "--depth=1",
++        "--no-tags",
++        "--branch=main",
++        f"file://{scratch.origin}",
++        str(clone),
++    )
++    assert (
++        scratch.git("rev-parse", "--is-shallow-repository", cwd=clone).strip() == "true"
++    )
++    return subprocess.run(
++        (str(ROOT / "bin/api-compat"),),
++        cwd=clone,
++        env=scratch.env,
++        capture_output=True,
++        text=True,
++        timeout=300,
++    )
++
++
++def test_a_shallow_checkout_with_no_release_tag_passes(
++    scratch: Scratch, tmp_path: Path
++) -> None:
++    scratch.commit(changed(remove_path))
++    done = shallow_check(scratch, tmp_path)
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert "no release-* tag" in done.stdout
++    assert "cannot reach GitHub" not in done.stderr
++
++
++def test_a_shallow_checkout_fetches_the_newest_tag(
++    scratch: Scratch, tmp_path: Path
++) -> None:
++    scratch.release(NEWEST, made_up_schema())
++    scratch.commit(changed(remove_path))
++    done = shallow_check(scratch, tmp_path)
++    assert done.returncode != 0
++    assert "cannot reach GitHub" not in done.stderr
++    assert NEWEST in done.stdout + done.stderr
++    assert "removed path" in done.stderr
+diff --git a/bin/api-compat b/bin/api-compat
+new file mode 100755
+index 0000000..8ebbd35
+--- /dev/null
++++ b/bin/api-compat
+@@ -0,0 +1,291 @@
++#!/usr/bin/env bash
++# Fails when api/openapi.json drops what the newest release-* tag published (REQ-31, FastAPI rule 30).
++# It fetches the release tags from origin itself, because GitHub's checkout brings none. A deliberate
++# break is a tab-separated line in api/compat-exceptions.txt: tag, method and path, change, reason.
++# It compares the repository it is run in, so its tests can run it in a scratch repository.
++set -euo pipefail
++repository=$(git rev-parse --show-toplevel)
++kit=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
++cd "$kit"
++# shellcheck source=bin/tools.sh
++. bin/tools.sh
++cd "$repository"
++
++say() { printf "api-compat: %s\n" "$*"; }
++
++cannot_fetch() {
++    say "cannot reach GitHub to fetch release tags, so there is no baseline to compare with." >&2
++    printf "%s\n" "$1" >&2
++    exit 1
++}
++# Asks origin for its tags first: in a shallow checkout, a --depth fetch that matches no tag fails.
++listed=$(git ls-remote --tags --refs origin 'refs/tags/release-*' 2>&1) || cannot_fetch "$listed"
++if [[ -n $listed ]]; then
++    depth=()
++    if [[ $(git rev-parse --is-shallow-repository) == true ]]; then depth=(--depth=1); fi
++    fetched=$(git fetch --quiet ${depth[@]+"${depth[@]}"} origin \
++        'refs/tags/release-*:refs/tags/release-*' 2>&1) || cannot_fetch "$fetched"
++fi
++
++tag=$(git tag --list 'release-*' --sort=-v:refname | sed -n 1p)
++if [[ -z $tag ]]; then
++    say "no release-* tag yet, so there is no baseline to compare with. Passing."
++    exit 0
++fi
++
++baseline=$(mktemp)
++trap 'rm -f "$baseline"' EXIT
++if ! git show "$tag:api/openapi.json" >"$baseline" 2>/dev/null; then
++    say "the baseline $tag has no api/openapi.json, so there is no schema to compare with." >&2
++    exit 1
++fi
++
++uv run --no-sync --project "$kit/api" python - "$tag" "$baseline" api/openapi.json \
++    api/compat-exceptions.txt <<'PY'
++"""Compares two OpenAPI schemas after resolving references. Each break prints as
++`METHOD path<TAB>change`, the middle of an exception line."""
++
++import json
++import sys
++from collections.abc import Callable
++from dataclasses import dataclass, replace
++from pathlib import Path
++from typing import Any
++
++METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
++UPPER = ("maxLength", "maximum", "exclusiveMaximum", "maxItems", "maxProperties")
++LOWER = ("minLength", "minimum", "exclusiveMinimum", "minItems", "minProperties")
++Schema = dict[str, Any]
++
++
++def resolver(document: Schema) -> Callable[[Any], Any]:
++    def resolve(schema: Any, active: frozenset[str] = frozenset()) -> Any:
++        """The schema with every local $ref replaced by its target. A cycle stops as {}."""
++        if isinstance(schema, list):
++            return [resolve(item, active) for item in schema]
++        if not isinstance(schema, dict):
++            return schema
++        if isinstance(schema.get("$ref"), str):
++            ref = schema["$ref"]
++            if ref in active:
++                return {}
++            target: Any = document
++            for part in ref.removeprefix("#/").split("/"):
++                target = target.get(part.replace("~1", "/").replace("~0", "~"), {})
++            rest = {key: value for key, value in schema.items() if key != "$ref"}
++            return resolve({**target, **rest}, active | {ref})
++        resolved = {key: resolve(value, active) for key, value in schema.items()}
++        for part in resolved.pop("allOf", []):
++            for key, value in part.items():
++                if key == "properties":
++                    resolved["properties"] = {**value, **resolved.get("properties", {})}
++                elif key == "required":
++                    resolved["required"] = sorted({*value, *resolved.get("required", [])})
++                else:
++                    resolved.setdefault(key, value)
++        return resolved
++
++    return resolve
++
++
++@dataclass(frozen=True)
++class Place:
++    """Names a value in a break: `request body`, `response field [].title (200)`."""
++
++    root: str
++    field: str
++    suffix: str = ""
++    path: tuple[str, ...] = ()
++
++    def child(self, key: str) -> Place:
++        return replace(self, path=(*self.path, key))
++
++    def __str__(self) -> str:
++        if not self.path:
++            return self.root + self.suffix
++        dotted = "".join(k if k == "[]" or i == 0 else f".{k}" for i, k in enumerate(self.path))
++        return self.field + dotted + self.suffix
++
++
++def branches(schema: Schema) -> list[Schema]:
++    return schema.get("anyOf") or schema.get("oneOf") or [schema]
++
++
++def types(schema: Schema) -> set[str] | None:
++    found: set[str] = set()
++    for branch in branches(schema):
++        kind = branch.get("type")
++        if kind is None:
++            return None
++        found |= set(kind) if isinstance(kind, list) else {kind}
++    return found
++
++
++def values(schema: Schema) -> list[Any] | None:
++    found: list[Any] = []
++    for branch in branches(schema):
++        if branch.get("type") == "null":
++            continue
++        if "enum" in branch:
++            found += branch["enum"]
++        elif "const" in branch:
++            found.append(branch["const"])
++        else:
++            return None
++    return found
++
++
++def single(schema: Schema) -> Schema:
++    """The one branch that is not null, for nested fields, items and limits."""
++    rest = [branch for branch in branches(schema) if branch.get("type") != "null"]
++    return rest[0] if len(rest) == 1 else {}
++
++
++def covers(wide: set[str], narrow: set[str]) -> bool:
++    return all(kind in wide or (kind == "integer" and "number" in wide) for kind in narrow)
++
++
++def compare(old: Schema, new: Schema, place: Place, request: bool, out: list[str]) -> None:
++    """A request must still accept what it did; a response must still give what it did."""
++    was, now = types(old), types(new)
++    if (
++        was is not None
++        and now is not None
++        and not (covers(now, was) if request else covers(was, now))
++    ):
++        out.append(f"changed type of {place}: {', '.join(sorted(was))} -> {', '.join(sorted(now))}")
++        return
++    old_values, new_values = values(old), values(new)
++    if old_values is not None and new_values is not None:
++        for value in old_values:
++            if value not in new_values:
++                out.append(f"removed value {json.dumps(value)} from {place}")
++    old, new = single(old), single(new)
++    if request:
++        for key in UPPER + LOWER:
++            before, after = old.get(key), new.get(key)
++            if after is not None and (
++                before is None or (after < before if key in UPPER else after > before)
++            ):
++                out.append(f"tightened {key} of {place}: {before} -> {after}")
++        if new.get("pattern") not in (None, old.get("pattern")):
++            out.append(f"tightened pattern of {place}")
++        if new.get("additionalProperties") is False and old.get("additionalProperties") is not False:
++            out.append(f"tightened additionalProperties of {place}")
++    old_props, new_props = old.get("properties", {}), new.get("properties", {})
++    old_required, new_required = set(old.get("required", [])), set(new.get("required", []))
++    if request:
++        out += [f"newly required {place.child(key)}" for key in sorted(new_required - old_required)]
++    for key, schema in old_props.items():
++        if key in new_props:
++            compare(schema, new_props[key], place.child(key), request, out)
++        elif not request:
++            out.append(f"removed {place.child(key)}")
++            continue
++        if not request and key in old_required and key not in new_required:
++            out.append(f"{place.child(key)} no longer always present")
++    if "items" in old and "items" in new:
++        compare(old["items"], new["items"], place.child("[]"), request, out)
++
++
++def content(old: Schema, new: Schema, place: Place, request: bool, out: list[str]) -> None:
++    for media, body in old.get("content", {}).items():
++        if media not in new.get("content", {}):
++            out.append(f"removed {media} from {place}")
++        elif "schema" in body:
++            new_schema = new["content"][media].get("schema", {})
++            compare(body["schema"], new_schema, place, request, out)
++
++
++def parameters(path_item: Schema, operation: Schema) -> dict[tuple[str, str], Schema]:
++    both = [*path_item.get("parameters", []), *operation.get("parameters", [])]
++    return {(p["in"], p["name"]): p for p in both}
++
++
++def operation_breaks(old_item: Schema, new_item: Schema, method: str) -> list[str]:
++    old, new, out = old_item[method], new_item[method], []
++    for status, response in old.get("responses", {}).items():
++        if not status.startswith("2"):
++            continue
++        if status not in new.get("responses", {}):
++            out.append(f"removed success status {status}")
++            continue
++        place = Place("response body", "response field ", f" ({status})")
++        content(response, new["responses"][status], place, False, out)
++    old_params, new_params = parameters(old_item, old), parameters(new_item, new)
++    for key, param in new_params.items():
++        before = old_params.get(key, {})
++        if param.get("required") and not before.get("required"):
++            out.append(f"newly required {key[0]} value {key[1]}")
++    for key, param in old_params.items():
++        if key in new_params:
++            place = Place(f"{key[0]} value {key[1]}", f"{key[0]} value {key[1]} ")
++            compare(param.get("schema", {}), new_params[key].get("schema", {}), place, True, out)
++    old_body, new_body = old.get("requestBody", {}), new.get("requestBody")
++    if new_body is not None:
++        if new_body.get("required") and not old_body.get("required"):
++            out.append("newly required request body")
++        content(old_body, new_body, Place("request body", "request field "), True, out)
++    return out
++
++
++def breaks(old: Schema, new: Schema) -> list[tuple[str, str]]:
++    found = []
++    for path, old_item in old.get("paths", {}).items():
++        new_item = new.get("paths", {}).get(path)
++        for method in METHODS:
++            if method not in old_item:
++                continue
++            endpoint = f"{method.upper()} {path}"
++            if new_item is None:
++                found.append((endpoint, "removed path"))
++            elif method not in new_item:
++                found.append((endpoint, "removed method"))
++            else:
++                found += [(endpoint, change) for change in operation_breaks(old_item, new_item, method)]
++    return found
++
++
++def main() -> int:
++    tag, baseline, current, listed = sys.argv[1:]
++    say = "api-compat:"
++    old_doc, new_doc = (json.loads(Path(name).read_text()) for name in (baseline, current))
++    old, new = resolver(old_doc)(old_doc), resolver(new_doc)(new_doc)
++    found = list(dict.fromkeys(breaks(old, new)))
++
++    lines = Path(listed).read_text().splitlines() if Path(listed).exists() else []
++    excused: dict[tuple[str, str], str] = {}
++    failed = False
++    for number, line in enumerate(lines, 1):
++        if not line.strip() or line.startswith("#"):
++            continue
++        parts = line.split("\t")
++        if len(parts) != 4 or not all(part.strip() for part in parts):
++            print(f"{say} {listed} line {number} needs four tab-separated parts: {line}", file=sys.stderr)
++            failed = True
++        elif parts[0] != tag:
++            print(f"{say} stale exception, for a later pull request to delete (names {parts[0]}, newest is {tag}): {line}")
++        elif (parts[1], parts[2]) in found:
++            excused[(parts[1], parts[2])] = line
++            print(f"{say} honoured exception: {line}")
++        else:
++            print(f"{say} exception matches no break against {tag}: {line}")
++    left = [item for item in found if item not in excused]
++    if left:
++        print(f"{say} api/openapi.json breaks what {tag} published:", file=sys.stderr)
++        for endpoint, change in left:
++            print(f"  {endpoint}\t{change}", file=sys.stderr)
++        print(
++            f"{say} keep each for one release, or add a line to {listed} for a deliberate break:\n"
++            f"  {tag}<TAB>METHOD path<TAB>change<TAB>reason",
++            file=sys.stderr,
++        )
++        return 1
++    if failed:
++        return 1
++    print(f"{say} api/openapi.json keeps everything {tag} published.")
++    return 0
++
++
++sys.exit(main())
++PY
+diff --git a/checks/types b/checks/types
+index d4314aa..c7246df 100755
+--- a/checks/types
++++ b/checks/types
+@@ -1,5 +1,6 @@
+ #!/usr/bin/env bash
+-# mypy, TypeScript and the contract between the API and the front end. Needs no database.
++# mypy, TypeScript, the contract between the API and the front end, and that the API still
++# serves the last release (bin/api-compat, which fetches release tags from GitHub). Needs no database.
+ set -euo pipefail
+ cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+ # shellcheck source=checks/env.sh
+@@ -11,3 +12,4 @@ bin/setup --tools
+ (cd api && uv run mypy --strict app local)
+ npm --prefix web run typecheck
+ bin/generate-client --check
++bin/api-compat
+diff --git a/docs/deploy.md b/docs/deploy.md
+index 7cd0e7d..23f41e4 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -112,11 +112,27 @@ Aim to finish within 10 minutes.
+ 
+ 1. Start the previous build of the front end, the API and the worker, with its own `RELEASE_COMMIT`.
+ 2. Send traffic to it once `/healthz` answers 200, then stop the bad copies.
+-3. Leave the database as it is. Each release's tables still serve the release before it.
++3. Leave the database as it is. Each release's tables still serve the release before it, and each release's API still serves the front end before it (see [Endpoints stay compatible](#endpoints-stay-compatible)).
+ 4. Run `bin/deployed-commit` and `bin/live-check`.
+ 
+ Undo a migration only if it did harm itself: `(cd api && uv run --no-dev alembic downgrade app@-1)`. Back up first. This loses whatever the new tables or columns held.
+ 
++## Endpoints stay compatible
++
++`checks/types` runs `bin/api-compat` on every pull request (REQ-31). It needs the network: it fetches the `release-*` tags from GitHub (`origin`), takes the newest by version order (`release-2027-01-05-10` is newer than `release-2027-01-05-9`) and compares `api/openapi.json` with the same file at that tag. It fails on a removed path, method or success status, a response field removed or no longer always present, a changed field type, a value removed from a response's list or a request's accepted values, a newly required request field or query value, and a tightened request limit.
++
++- No `release-*` tag yet: it says so and passes.
++- The tags cannot be fetched: it fails with "cannot reach GitHub to fetch release tags". Run it again once online.
++- The newest tag has no `api/openapi.json`: it fails.
++
++A deliberate break needs one line in `api/compat-exceptions.txt`, in the same pull request, with a reviewer's approval. The line has four parts separated by tabs: the newest `release-*` tag (the next release has no name yet), the method and path and the change exactly as `bin/api-compat` printed them, and the reason:
++
++```
++release-2027-01-05-10	GET /api/watchlist	removed path	The front end stopped calling it in release-2027-01-05-10
++```
++
++A line counts only while its tag is the newest. After the next release the check prints it as stale; delete it in a later pull request.
++
+ ## Back up
+ 
+ ```

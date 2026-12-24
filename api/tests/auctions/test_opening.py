@@ -400,21 +400,21 @@ def minutes(days: int = 0, hours: int = 0, minutes: float = 0) -> float:
 # The mockup's catalog, in its order: the title, the category and the time left.
 LIVE = [
     ("1971 Rolex Submariner 1680", "Watches", minutes(0, 0, 12.5)),
-    ("Eames lounge chair and ottoman", "Furniture", minutes(0, 0, 48 + 5 / 60)),
+    ("Eames lounge chair and ottoman", "Design", minutes(0, 0, 48 + 5 / 60)),
     ("1989 Porsche 911 Turbo", "Cars", minutes(0, 3, 20)),
     ("Leica M6 Classic", "Cameras", minutes(0, 5, 41)),
-    ("1964 Gibson ES-335", "Instruments", minutes(0, 9, 12)),
+    ("1964 Gibson ES-335", "Music", minutes(0, 9, 12)),
     ("Hasselblad 500C/M", "Cameras", minutes(0, 14, 55)),
     (
         "1958 Hans Wegner Papa Bear chair and ottoman in the original wool",
-        "Furniture",
+        "Design",
         minutes(1, 2),
     ),
     ("Omega Speedmaster Professional", "Watches", minutes(1, 9)),
-    ("Braun T3 pocket radio", "Audio", minutes(2, 4)),
-    ("1974 Colnago Super road bike", "Bicycles", minutes(3, 1)),
-    ("Noguchi Akari floor lamp", "Lighting", minutes(4, 6)),
-    ("Signed abstract screen print, 1969", "Art", minutes(5, 20)),
+    ("Braun T3 pocket radio", "Music", minutes(2, 4)),
+    ("1974 Colnago Super road bike", "Other", minutes(3, 1)),
+    ("Noguchi Akari floor lamp", "Design", minutes(4, 6)),
+    ("Signed abstract screen print, 1969", "Design", minutes(5, 20)),
 ]
 
 

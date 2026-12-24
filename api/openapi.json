@@ -819,13 +819,23 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/ErrorOut"
+                      "$ref": "#/components/schemas/BidRefusedOut"
                     },
                     {
-                      "$ref": "#/components/schemas/FieldErrorsOut"
+                      "$ref": "#/components/schemas/BidFieldsRefusedOut"
                     }
                   ],
                   "title": "Response 4Xx Place Bid"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
                 }
               }
             }
@@ -1992,16 +2002,19 @@
               "anyOf": [
                 {
                   "enum": [
-                    "Cars",
                     "Watches",
                     "Cameras",
+                    "Design",
+                    "Fashion",
+                    "Cars",
+                    "Music",
+                    "Other",
                     "Furniture",
+                    "Lighting",
+                    "Art",
                     "Audio",
                     "Instruments",
-                    "Lighting",
-                    "Bicycles",
-                    "Art",
-                    "Other"
+                    "Bicycles"
                   ],
                   "type": "string"
                 },
@@ -3432,6 +3445,38 @@
         ],
         "title": "AdminRatingsOut"
       },
+      "BidFieldsRefusedOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Fields"
+          },
+          "support_email": {
+            "type": "string",
+            "title": "Support Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "fields",
+          "support_email"
+        ],
+        "title": "BidFieldsRefusedOut",
+        "description": "A refused bid about what was typed, with the address to report it to (REQ-18)."
+      },
       "BidIn": {
         "properties": {
           "maximum_cents": {
@@ -3562,6 +3607,30 @@
         ],
         "title": "BidOut",
         "description": "The receipt of an accepted bid."
+      },
+      "BidRefusedOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "support_email": {
+            "type": "string",
+            "title": "Support Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "support_email"
+        ],
+        "title": "BidRefusedOut",
+        "description": "A refused bid, with the address to report it to (REQ-18)."
       },
       "BuyerOrderOut": {
         "properties": {
@@ -3750,16 +3819,19 @@
               {
                 "type": "string",
                 "enum": [
-                  "Cars",
                   "Watches",
                   "Cameras",
+                  "Design",
+                  "Fashion",
+                  "Cars",
+                  "Music",
+                  "Other",
                   "Furniture",
+                  "Lighting",
+                  "Art",
                   "Audio",
                   "Instruments",
-                  "Lighting",
-                  "Bicycles",
-                  "Art",
-                  "Other"
+                  "Bicycles"
                 ]
               },
               {
@@ -3870,15 +3942,12 @@
               {
                 "type": "string",
                 "enum": [
-                  "Cars",
                   "Watches",
                   "Cameras",
-                  "Furniture",
-                  "Audio",
-                  "Instruments",
-                  "Lighting",
-                  "Bicycles",
-                  "Art",
+                  "Design",
+                  "Fashion",
+                  "Cars",
+                  "Music",
                   "Other"
                 ]
               },
@@ -4207,16 +4276,19 @@
           "category": {
             "type": "string",
             "enum": [
-              "Cars",
               "Watches",
               "Cameras",
+              "Design",
+              "Fashion",
+              "Cars",
+              "Music",
+              "Other",
               "Furniture",
+              "Lighting",
+              "Art",
               "Audio",
               "Instruments",
-              "Lighting",
-              "Bicycles",
-              "Art",
-              "Other"
+              "Bicycles"
             ],
             "title": "Category"
           },
@@ -4299,15 +4371,12 @@
           "category": {
             "type": "string",
             "enum": [
-              "Cars",
               "Watches",
               "Cameras",
-              "Furniture",
-              "Audio",
-              "Instruments",
-              "Lighting",
-              "Bicycles",
-              "Art",
+              "Design",
+              "Fashion",
+              "Cars",
+              "Music",
               "Other"
             ],
             "title": "Category"
@@ -4559,15 +4628,12 @@
           "category": {
             "type": "string",
             "enum": [
-              "Cars",
               "Watches",
               "Cameras",
-              "Furniture",
-              "Audio",
-              "Instruments",
-              "Lighting",
-              "Bicycles",
-              "Art",
+              "Design",
+              "Fashion",
+              "Cars",
+              "Music",
               "Other"
             ],
             "title": "Category"

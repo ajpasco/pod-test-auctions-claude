@@ -1,0 +1,2350 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.vTgVscT6tK/policy/AGENTS.md", Rules for all work)
+
+### 9619758 Add the tests for the seven categories and their icons
+The category row, the Sell form's list, the revision's upgrade and
+downgrade, the old names the API still takes for one release, search,
+the sample data and the type check on a component's own list. Also the
+BUG-98 browser test: leaving an untouched price field keeps the page.
+
+Tests: STR-68
+Test-change: STR-0 add the category revision's round trips to test_migrations.py
+Test-change: STR-11 add the Sell form's category list test to sell-form.spec.ts
+Why: Only adds tests to these two locked files; no line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/listings/test_categories.py b/api/tests/listings/test_categories.py
+new file mode 100644
+index 0000000..d7e8ad6
+--- /dev/null
++++ b/api/tests/listings/test_categories.py
+@@ -0,0 +1,178 @@
++"""The seven categories, and the ten old names the API still takes for one release (REQ-28 AC6,
++REQ-31 AC1)."""
++
++from typing import Any, get_args
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Listing, User
++from app.schemas.listings import Category
++from app.seed import sample
++from tests.listings.test_drafts import Seller, add_photo, seller_for
++from tests.listings.test_editing import listed
++from tests.listings.test_filters import lot
++from tests.support.accounts import add_user
++
++pytestmark = pytest.mark.anyio
++
++SEVEN = ["Watches", "Cameras", "Design", "Fashion", "Cars", "Music", "Other"]
++# Each old name and the new one it maps to, as the PRD's "Categories" assumption says.
++OLD = {
++    "Furniture": "Design",
++    "Lighting": "Design",
++    "Art": "Design",
++    "Audio": "Music",
++    "Instruments": "Music",
++    "Bicycles": "Other",
++    "Other": "Other",
++    "Watches": "Watches",
++    "Cameras": "Cameras",
++    "Cars": "Cars",
++}
++CHOOSE = "Choose a category."
++
++
++@pytest.fixture
++async def seller(db: AsyncSession) -> User:
++    return await add_user(db, "Theo Lind")
++
++
++async def browse(client: AsyncClient, **params: object) -> dict[str, Any]:
++    response = await client.get("/api/lots", params=params)
++    assert response.status_code == 200, response.text
++    found: dict[str, Any] = response.json()
++    return found
++
++
++async def drafting(client: AsyncClient, db: AsyncSession) -> Seller:
++    seller = await seller_for(client, db, await add_user(db, "Ada Moss"))
++    await seller.start()
++    await add_photo(db, seller.draft)
++    return seller
++
++
++def test_the_one_list_is_the_seven_in_order() -> None:
++    assert list(get_args(Category)) == SEVEN
++
++
++async def test_select_music_brings_the_former_audio_and_instruments_lots(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    await lot(db, seller, 2001, category="Music")
++    await lot(db, seller, 2002, category="Music")
++    await lot(db, seller, 2003, category="Design")
++    found = await browse(client, category="Music")
++    assert sorted(card["lot_number"] for card in found["lots"]) == [2001, 2002]
++
++
++async def test_fashion_starts_empty(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    for number, category in enumerate(SEVEN, start=2001):
++        if category != "Fashion":
++            await lot(db, seller, number, category=category)
++    found = await browse(client, category="Fashion")
++    assert (found["total"], found["lots"]) == (0, [])
++
++
++@pytest.mark.parametrize(("old", "new"), OLD.items())
++async def test_an_old_name_on_a_draft_is_saved_as_its_new_name(
++    client: AsyncClient, db: AsyncSession, old: str, new: str
++) -> None:
++    seller = await drafting(client, db)
++    saved = await seller.save(category=old)
++    assert saved.status_code == 200, saved.text
++    assert saved.json()["category"] == new
++    assert (await seller.read())["category"] == new
++    stored = await db.scalar(select(Listing.category).where(Listing.id == seller.draft))
++    assert stored == new
++
++
++async def test_audio_is_saved_as_music_and_lighting_filters_design(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    """The matrix's worked case: writes and the filter take old names, answers give new ones."""
++    editor = await listed(client, db)
++    saved = await editor.saved(category="Audio")
++    assert saved["category"] == "Music"
++    lot_view = await client.get(f"/api/lots/{editor.lot_number}")
++    assert lot_view.json()["category"] == "Music"
++
++    await lot(db, seller, 2001, category="Design")
++    await lot(db, seller, 2002, category="Cameras")
++    found = await browse(client, category="Lighting")
++    assert [card["lot_number"] for card in found["lots"]] == [2001]
++    assert "Lighting" not in str(found) and "Audio" not in str(found)
++
++
++@pytest.mark.parametrize("name", ["Boats", "cameras", "design", "", "Fashions"])
++async def test_a_name_that_was_never_a_category_is_refused(
++    client: AsyncClient, db: AsyncSession, name: str
++) -> None:
++    seller = await drafting(client, db)
++    response = await seller.save(category=name)
++    assert response.status_code == 422, response.text
++    assert response.json()["fields"] == {"category": CHOOSE}
++
++
++async def test_a_live_listing_refuses_a_name_that_was_never_a_category(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    editor = await listed(client, db)
++    response = await editor.save(category="Boats")
++    assert response.status_code == 422, response.text
++    assert response.json()["fields"] == {"category": CHOOSE}
++
++
++async def test_the_browse_filter_refuses_a_name_that_was_never_a_category(
++    client: AsyncClient,
++) -> None:
++    response = await client.get("/api/lots", params={"category": "Boats"})
++    assert response.status_code == 422, response.text
++
++
++async def test_searching_design_finds_the_former_furniture_lighting_and_art_lots(
++    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    monkeypatch.setattr("app.seed.listings._store_photos", lambda settings: None)
++    await sample.main()
++    found = await browse(client, search="Design")
++    assert sorted(card["title"] for card in found["lots"]) == [
++        "1958 Hans Wegner Papa Bear chair and ottoman in the original wool",
++        "Eames lounge chair and ottoman",
++        "Noguchi Akari floor lamp",
++        "Signed abstract screen print, 1969",
++    ]
++    closed = await browse(client, search="Design", show="closed")
++    assert [card["title"] for card in closed["lots"]] == ["Paper table lamp, 1970s"]
++
++
++async def test_every_sample_lot_has_one_of_the_seven(
++    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    monkeypatch.setattr("app.seed.listings._store_photos", lambda settings: None)
++    await sample.main()
++    found = dict(
++        (await db.execute(select(Listing.title, Listing.category))).tuples().all()
++    )
++    assert found
++    assert set(found.values()) <= set(SEVEN)
++    assert "Fashion" not in found.values()
++    assert found["Eames lounge chair and ottoman"] == "Design"
++    assert found["1964 Gibson ES-335"] == "Music"
++    assert found["Braun T3 pocket radio"] == "Music"
++    assert found["Technics SL-1200 MK2"] == "Music"
++    assert found["1974 Colnago Super road bike"] == "Other"
++    assert found["1982 Masi Gran Criterium"] == "Other"
++    assert found["Noguchi Akari floor lamp"] == "Design"
++    assert found["Signed abstract screen print, 1969"] == "Design"
++    assert found["1989 Porsche 911 Turbo"] == "Cars"
++
++
++def test_the_load_test_kinds_use_the_seven() -> None:
++    from app.seed.load_test import KINDS
++
++    assert {category for category, _, _ in KINDS} <= set(SEVEN)
+diff --git a/api/tests/test_migrations.py b/api/tests/test_migrations.py
+index 82a24b4..2fc3d92 100644
+--- a/api/tests/test_migrations.py
++++ b/api/tests/test_migrations.py
+@@ -1,6 +1,10 @@
+ """The models and the migrations describe the same tables. `checks/test` runs the round trip."""
+ 
+ import os
++from collections.abc import Iterator
++
++import psycopg
++import pytest
+ 
+ from tests.support.servers import run
+ 
+@@ -18,3 +22,123 @@ def test_every_branch_is_at_its_newest_revision() -> None:
+         env=dict(os.environ),
+     )
+     assert done.returncode == 0, done.stdout + done.stderr
++
++
++# The category revision (REQ-28 AC6): each of the ten old names and the new one it maps to.
++OLD_TO_NEW = {
++    "Furniture": "Design",
++    "Lighting": "Design",
++    "Art": "Design",
++    "Audio": "Music",
++    "Instruments": "Music",
++    "Bicycles": "Other",
++    "Other": "Other",
++    "Watches": "Watches",
++    "Cameras": "Cameras",
++    "Cars": "Cars",
++}
++BEFORE_CATEGORIES = "0003"
++
++
++def alembic(*arguments: str) -> None:
++    done = run(
++        "uv", "run", "--directory", "api", "alembic", *arguments, env=dict(os.environ)
++    )
++    assert done.returncode == 0, done.stdout + done.stderr
++
++
++def sql(statement: str, *values: object) -> list[tuple[object, ...]]:
++    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
++        cursor = connection.execute(statement.encode(), values)
++        return cursor.fetchall() if cursor.description else []
++
++
++def categories() -> dict[str, str]:
++    return dict(sql("SELECT title, category FROM listings"))  # type: ignore[arg-type]
++
++
++@pytest.fixture
++def before_categories() -> Iterator[int]:
++    """A database one revision before the categories, holding a seller. It ends at the newest."""
++    alembic("downgrade", BEFORE_CATEGORIES)
++    try:
++        [(seller,)] = sql(
++            "INSERT INTO users (email, display_name) VALUES ('theo@example.com', 'Theo')"
++            " RETURNING id"
++        )
++        yield int(seller)  # type: ignore[call-overload]
++    finally:
++        alembic("upgrade", "heads")
++
++
++def add_listing(seller: int, title: str, category: str) -> None:
++    sql(
++        "INSERT INTO listings (seller_id, title, category) VALUES (%s, %s, %s)",
++        seller,
++        title,
++        category,
++    )
++
++
++def test_upgrading_maps_all_ten_old_names_and_keeps_a_copy(
++    before_categories: int,
++) -> None:
++    for old in OLD_TO_NEW:
++        add_listing(before_categories, f"A {old} lot", old)
++    sql(
++        "INSERT INTO listings (seller_id, title) VALUES (%s, 'A draft')",
++        before_categories,
++    )
++    alembic("upgrade", "app@head")
++    assert categories() == {
++        **{f"A {old} lot": new for old, new in OLD_TO_NEW.items()},
++        "A draft": None,
++    }
++    kept = sql(
++        "SELECT title, before.category FROM listing_category_before before"
++        " JOIN listings ON listings.id = before.listing_id"
++    )
++    assert dict(kept) == {f"A {old} lot": old for old in OLD_TO_NEW}  # type: ignore[arg-type]
++    # The search follows the new name.
++    [(found,)] = sql(
++        "SELECT count(*) FROM listings WHERE search_vector @@ plainto_tsquery('english', 'music')"
++    )
++    assert found == 2
++
++
++def test_downgrading_puts_each_old_name_back(before_categories: int) -> None:
++    for old in OLD_TO_NEW:
++        add_listing(before_categories, f"A {old} lot", old)
++    alembic("upgrade", "app@head")
++    alembic("downgrade", BEFORE_CATEGORIES)
++    assert categories() == {f"A {old} lot": old for old in OLD_TO_NEW}
++    [(left,)] = sql(
++        "SELECT count(*) FROM information_schema.tables"
++        " WHERE table_name = 'listing_category_before'"
++    )
++    assert left == 0
++
++
++def test_a_later_choice_is_mapped_back_by_the_reverse_table(
++    before_categories: int,
++) -> None:
++    add_listing(before_categories, "Chair", "Furniture")
++    add_listing(before_categories, "Lamp", "Lighting")
++    add_listing(before_categories, "Bike", "Bicycles")
++    alembic("upgrade", "app@head")
++    add_listing(before_categories, "New design", "Design")
++    add_listing(before_categories, "New fashion", "Fashion")
++    add_listing(before_categories, "New music", "Music")
++    add_listing(before_categories, "New other", "Other")
++    # The seller moves the lamp to Music after the upgrade, and that choice stays.
++    sql("UPDATE listings SET category = 'Music' WHERE title = 'Lamp'")
++    alembic("downgrade", BEFORE_CATEGORIES)
++    assert categories() == {
++        "Chair": "Furniture",
++        "Lamp": "Audio",
++        "Bike": "Bicycles",
++        "New design": "Furniture",
++        "New fashion": "Other",
++        "New music": "Audio",
++        "New other": "Other",
++    }
+diff --git a/web/e2e/categories.spec.ts b/web/e2e/categories.spec.ts
+new file mode 100644
+index 0000000..7ae9be6
+--- /dev/null
++++ b/web/e2e/categories.spec.ts
+@@ -0,0 +1,138 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData } from './support/session.ts'
++
++const seven = ['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other']
++const noMatch = 'No auctions match. Try fewer words or another category.'
++
++const main = (page: Page) => page.getByRole('main')
++const titles = (page: Page) => main(page).getByRole('article').getByRole('heading')
++const chips = (page: Page) => page.getByRole('group', { name: 'Category' }).getByRole('button')
++const chip = (page: Page, name: string) => chips(page).filter({ hasText: new RegExp(`^${name}$`) })
++const clearFilters = (page: Page) =>
++  main(page).getByRole('button', { name: 'Clear filters' }).or(main(page).getByRole('link', { name: 'Clear filters' }))
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', 'python', '-c', code, statement], { cwd: '../api' })
++}
++
++/** The page's own grey and its text colour, as the browser resolves them. */
++async function colours(page: Page) {
++  return page.evaluate(() => {
++    const probe = document.createElement('div')
++    document.body.append(probe)
++    probe.style.color = 'var(--soft)'
++    const soft = getComputedStyle(probe).color
++    probe.style.color = 'var(--text)'
++    const text = getComputedStyle(probe).color
++    probe.remove()
++    return { soft, text }
++  })
++}
++
++/** Unselected chips are light grey with no border; the selected one is dark. */
++async function expectChosen(page: Page, chosen: string) {
++  const { soft, text } = await colours(page)
++  for (const name of ['All items', ...seven]) {
++    const button: Locator = chip(page, name)
++    const pressed = name === chosen
++    await expect(button).toHaveAttribute('aria-pressed', String(pressed))
++    await expect(button).toHaveCSS('background-color', pressed ? text : soft)
++    await expect(button).toHaveCSS('border-top-color', pressed ? text : soft)
++  }
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('the category row starts with All items, then the seven, each with its icon', async ({ page }) => {
++  await page.goto('/')
++  await expect(chips(page)).toHaveText(['All items', ...seven])
++  for (const each of await chips(page).all()) {
++    await expect(each.locator('svg')).toHaveCount(1)
++    await expect(each.locator('svg')).toHaveAttribute('aria-hidden', 'true')
++    await expect(each.locator('svg')).toBeVisible()
++  }
++  // Each icon is its own drawing.
++  const drawings = await chips(page).locator('svg').evaluateAll((icons) => icons.map((icon) => icon.innerHTML))
++  expect(new Set(drawings).size).toBe(8)
++  await expectChosen(page, 'All items')
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    await expectChosen(page, 'All items')
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 800 })
++      await checkScreen(page)
++    }
++  }
++})
++
++test('Music brings the former Audio and Instruments lots', async ({ page }) => {
++  await page.goto('/')
++  await chip(page, 'Music').click()
++  await expect(page).toHaveURL(/category=Music/)
++  await expect(titles(page)).toHaveText(['1964 Gibson ES-335', 'Braun T3 pocket radio'])
++  await expectChosen(page, 'Music')
++  await chip(page, 'Design').click()
++  await expect(titles(page)).toHaveText([
++    'Eames lounge chair and ottoman',
++    '1958 Hans Wegner Papa Bear chair and ottoman in the original wool',
++    'Noguchi Akari floor lamp',
++    'Signed abstract screen print, 1969',
++  ])
++  await expectChosen(page, 'Design')
++})
++
++test('Fashion starts empty, with Clear filters', async ({ page }) => {
++  await page.goto('/')
++  await chip(page, 'Fashion').click()
++  await expect(page).toHaveURL(/category=Fashion/)
++  await expect(main(page)).toContainText(noMatch)
++  await expect(clearFilters(page)).toBeVisible()
++  await expectChosen(page, 'Fashion')
++  await clearFilters(page).click()
++  await expect(page).toHaveURL(/\/$/)
++  await expectChosen(page, 'All items')
++})
++
++// BUG-98: leaving a price field with nothing typed keeps the page you were on.
++test('leaving an untouched price field keeps the page and the sort', async ({ page }) => {
++  // 30 more live cameras, so there is a page 2.
++  sql(
++    'WITH lots AS (INSERT INTO listings (seller_id, lot_number, title, description, category, ' +
++      'location, starting_price_cents, length_days, status, published_at) ' +
++      "SELECT seller_id, 3000 + n, 'Extra camera ' || n, description, category, location, " +
++      "starting_price_cents, length_days, 'published', now() FROM listings, " +
++      'generate_series(1, 30) n WHERE lot_number = 1268 RETURNING id, lot_number), ' +
++      'photos AS (INSERT INTO listing_photos (listing_id, position, upload_key, small_key, ' +
++      "medium_key, large_key, checked_at) SELECT lots.id, 1, 'uploads/extra-' || lots.id, " +
++      'small_key, medium_key, large_key, now() FROM lots, listing_photos JOIN listings leica ' +
++      'ON leica.id = listing_id WHERE leica.lot_number = 1268) ' +
++      'INSERT INTO auctions (listing_id, status, starts_at, ends_at, current_price_cents) ' +
++      "SELECT id, 'live', now(), now() + interval '6 days' + lot_number * interval '1 second', " +
++      '10000 FROM lots',
++  )
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await page.goto('/?sort=most_bids&page=2')
++    await expect(titles(page).first()).toBeVisible()
++    await page.getByLabel('Lowest price').click()
++    await page.getByRole('heading', { level: 1 }).click()
++    // Give a navigation the time it would take.
++    await page.waitForTimeout(1000)
++    await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
++    // Leaving the other one does nothing either.
++    await page.getByLabel('Highest price').click()
++    await page.getByRole('heading', { level: 1 }).click()
++    await page.waitForTimeout(1000)
++    await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
++  }
++})
+diff --git a/web/e2e/sell-form.spec.ts b/web/e2e/sell-form.spec.ts
+index 7a1a17c..0ecee1c 100644
+--- a/web/e2e/sell-form.spec.ts
++++ b/web/e2e/sell-form.spec.ts
+@@ -402,3 +402,19 @@ test('another seller does not see the draft', async ({ page, context, baseURL })
+   await open(page)
+   await expect(field(page, 'Title')).toHaveValue('')
+ })
++
++test('the Sell form offers the seven categories, in the category row\'s order (STR-68)', async ({ page }) => {
++  await open(page)
++  await expect(field(page, 'Category').locator('option')).toHaveText([
++    'Choose',
++    'Watches',
++    'Cameras',
++    'Design',
++    'Fashion',
++    'Cars',
++    'Music',
++    'Other',
++  ])
++  await field(page, 'Category').selectOption('Fashion')
++  await expect(field(page, 'Category')).toHaveValue('Fashion')
++})
+diff --git a/web/tests/categories.test.ts b/web/tests/categories.test.ts
+new file mode 100644
+index 0000000..453f567
+--- /dev/null
++++ b/web/tests/categories.test.ts
+@@ -0,0 +1,73 @@
++import assert from 'node:assert/strict'
++import { execFileSync } from 'node:child_process'
++import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
++import { join, relative } from 'node:path'
++import { test } from 'node:test'
++import { fileURLToPath } from 'node:url'
++import { categories, categoryIcons } from '../lib/categories.ts'
++
++const web = fileURLToPath(new URL('..', import.meta.url))
++const seven = ['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other']
++
++test('the one list is the seven categories in order', () => {
++  assert.deepEqual([...categories], seven)
++})
++
++test('each category has its own icon, as the mockup draws it', () => {
++  assert.deepEqual(categoryIcons, {
++    Watches: 'watch',
++    Cameras: 'camera',
++    Design: 'chair',
++    Fashion: 'shirt',
++    Cars: 'car',
++    Music: 'note',
++    Other: 'more',
++  })
++})
++
++/** Type checks these files, each a module, against the front end's settings. Returns tsc's output. */
++function typeCheck(files: Record<string, string>) {
++  const folder = mkdtempSync(join(web, '.categories-check-'))
++  try {
++    for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text)
++    writeFileSync(
++      join(folder, 'tsconfig.json'),
++      JSON.stringify({
++        extends: relative(folder, join(web, 'tsconfig.json')),
++        compilerOptions: { incremental: false, plugins: [] },
++        include: Object.keys(files),
++      }),
++    )
++    try {
++      execFileSync(join(web, 'node_modules/.bin/tsc'), ['--noEmit', '-p', folder], { encoding: 'utf8' })
++      return ''
++    } catch (error) {
++      return String((error as { stdout?: string }).stdout)
++    }
++  } finally {
++    rmSync(folder, { recursive: true, force: true })
++  }
++}
++
++test('a component with its own category list fails the type check', () => {
++  const output = typeCheck({
++    'old-names.tsx':
++      "import { type Category } from '@/lib/categories'\n" +
++      "export const mine = ['Watches', 'Furniture'] as const satisfies readonly Category[]\n",
++    'missing-one.tsx':
++      "import { everyCategory } from '@/lib/categories'\n" +
++      "export const mine = everyCategory(['Watches', 'Cameras', 'Design', 'Cars', 'Music', 'Other'])\n",
++    'extra-one.tsx':
++      "import { everyCategory } from '@/lib/categories'\n" +
++      "export const mine = everyCategory(['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other', 'Boats'])\n",
++    'all-seven.tsx':
++      "import { everyCategory } from '@/lib/categories'\n" +
++      "export const mine = everyCategory(['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other'])\n",
++  })
++  assert.match(output, /old-names\.tsx/)
++  assert.match(output, /missing-one\.tsx/)
++  assert.match(output, /extra-one\.tsx/)
++  // The check itself compiles: only the wrong lists fail.
++  assert.doesNotMatch(output, /all-seven\.tsx/)
++  assert.doesNotMatch(output, /lib\/categories\.ts/)
++})
+
+### 6b250f2 Give the Audio-to-Music test's seller a name of its own
+Test-change: STR-68 the seller fixture and listed() both made Theo Lind
+Why: test_audio_is_saved_as_music_and_lighting_filters_design used the seller fixture (Theo Lind) and listed(), which also adds Theo Lind by default, so it failed on the users' unique email before checking anything. listed() now names Ada Moss. No check is removed or loosened.
+To pass as written: no code can, since the duplicate account is made by the test's own two fixtures; the only way would be to drop the unique email on users, which breaks sign-in (REQ-1) and the existing account tests.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/listings/test_categories.py b/api/tests/listings/test_categories.py
+index d7e8ad6..7e07bed 100644
+--- a/api/tests/listings/test_categories.py
++++ b/api/tests/listings/test_categories.py
+@@ -95,7 +95,7 @@ async def test_audio_is_saved_as_music_and_lighting_filters_design(
+     client: AsyncClient, db: AsyncSession, seller: User
+ ) -> None:
+     """The matrix's worked case: writes and the filter take old names, answers give new ones."""
+-    editor = await listed(client, db)
++    editor = await listed(client, db, name="Ada Moss")
+     saved = await editor.saved(category="Audio")
+     assert saved["category"] == "Music"
+     lot_view = await client.get(f"/api/lots/{editor.lot_number}")
+
+### 2c4b25f Move the earlier tests to the seven categories and "All items"
+STR-68 renames the category row's first chip to "All items" and moves
+the sample lots to the seven categories, as its ## What says.
+
+Test-change: STR-18 the category row is now All items and the seven
+Test-change: STR-32 the Technics sample lot is now Music
+Test-change: STR-16 the Masi sample lot is now Other
+Test-change: STR-14 the sample live lots carry their new categories
+Why: Each changed line names a category or chip label that STR-68 (REQ-28 AC6) replaces: filters.spec.ts expected the ten old chips after "All" and the chip "All"; close.spec.ts expected "Lot 1254 · Audio"; lot.spec.ts expected "Lot 1312 · Bicycles"; test_opening.py expected the old names for 7 of the 12 live lots. Each now expects the new name the PRD's "Categories" assumption gives (Audio and Instruments to Music, Furniture, Lighting and Art to Design, Bicycles to Other) and "All items". No check is removed or loosened: every assertion still compares the same full list or text.
+To pass as written: the old chips, the "All" label and the old sample categories would have to stay, which contradicts STR-68's ## What and REQ-28 AC6 ("The categories are Watches, Cameras, Design, Fashion, Cars, Music and Other") and fails STR-68's own tests in categories.spec.ts and test_categories.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/auctions/test_opening.py b/api/tests/auctions/test_opening.py
+index 54f6ef5..5d525e1 100644
+--- a/api/tests/auctions/test_opening.py
++++ b/api/tests/auctions/test_opening.py
+@@ -400,21 +400,21 @@ def minutes(days: int = 0, hours: int = 0, minutes: float = 0) -> float:
+ # The mockup's catalog, in its order: the title, the category and the time left.
+ LIVE = [
+     ("1971 Rolex Submariner 1680", "Watches", minutes(0, 0, 12.5)),
+-    ("Eames lounge chair and ottoman", "Furniture", minutes(0, 0, 48 + 5 / 60)),
++    ("Eames lounge chair and ottoman", "Design", minutes(0, 0, 48 + 5 / 60)),
+     ("1989 Porsche 911 Turbo", "Cars", minutes(0, 3, 20)),
+     ("Leica M6 Classic", "Cameras", minutes(0, 5, 41)),
+-    ("1964 Gibson ES-335", "Instruments", minutes(0, 9, 12)),
++    ("1964 Gibson ES-335", "Music", minutes(0, 9, 12)),
+     ("Hasselblad 500C/M", "Cameras", minutes(0, 14, 55)),
+     (
+         "1958 Hans Wegner Papa Bear chair and ottoman in the original wool",
+-        "Furniture",
++        "Design",
+         minutes(1, 2),
+     ),
+     ("Omega Speedmaster Professional", "Watches", minutes(1, 9)),
+-    ("Braun T3 pocket radio", "Audio", minutes(2, 4)),
+-    ("1974 Colnago Super road bike", "Bicycles", minutes(3, 1)),
+-    ("Noguchi Akari floor lamp", "Lighting", minutes(4, 6)),
+-    ("Signed abstract screen print, 1969", "Art", minutes(5, 20)),
++    ("Braun T3 pocket radio", "Music", minutes(2, 4)),
++    ("1974 Colnago Super road bike", "Other", minutes(3, 1)),
++    ("Noguchi Akari floor lamp", "Design", minutes(4, 6)),
++    ("Signed abstract screen print, 1969", "Design", minutes(5, 20)),
+ ]
+ 
+ 
+diff --git a/web/e2e/close.spec.ts b/web/e2e/close.spec.ts
+index 7894cc3..2a0282e 100644
+--- a/web/e2e/close.spec.ts
++++ b/web/e2e/close.spec.ts
+@@ -141,7 +141,7 @@ test('the Technics sale shows its winning price, its winner and when it closed',
+   await open(page, '/lots/1254')
+   const lot = lotDialog(page, technics)
+   await expect(lot.getByText('Sold', { exact: true })).toBeVisible()
+-  await expect(lot).toContainText('Lot 1254 · Audio')
++  await expect(lot).toContainText('Lot 1254 · Music')
+   await expect(lot).toContainText(/Winning price\s*\$780/)
+   await expect(lot).toContainText('9 bids')
+   await expect(lot).toContainText(/Winner\s*Bidder 4/)
+diff --git a/web/e2e/filters.spec.ts b/web/e2e/filters.spec.ts
+index 6cbec73..dcbf2e5 100644
+--- a/web/e2e/filters.spec.ts
++++ b/web/e2e/filters.spec.ts
+@@ -6,7 +6,7 @@ import { loadSampleData } from './support/session.ts'
+ 
+ const wrongPrices = 'Enter a lowest price below the highest.'
+ const noMatch = 'No auctions match. Try fewer words or another category.'
+-const categories = ['All', 'Cars', 'Watches', 'Cameras', 'Furniture', 'Audio', 'Instruments', 'Lighting', 'Bicycles', 'Art', 'Other']
++const categories = ['All items', 'Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other']
+ 
+ const main = (page: Page) => page.getByRole('main')
+ const cards = (page: Page) => main(page).getByRole('article')
+@@ -79,7 +79,7 @@ test.beforeEach(() => {
+ test('everyone gets the same controls above the catalog', async ({ page }) => {
+   await page.goto('/')
+   await expect(chips(page)).toHaveText(categories)
+-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
++  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
+   await expect(show(page).locator('option')).toHaveText(['Live', 'Ending soon', 'Scheduled', 'Closed'])
+   await expect(sortBy(page).locator('option')).toHaveText(['Ending soon', 'Newest', 'Most bids', 'Lowest price', 'Highest price'])
+   await expect(show(page)).toHaveValue('live')
+@@ -106,7 +106,7 @@ test('Cameras with a highest price of $2,600 leave only the Hasselblad', async (
+   // The chosen category keeps its place in the row (BUG-5).
+   await expect(chips(page)).toHaveText(categories)
+   await expect(chip(page, 'Cameras')).toHaveAttribute('aria-pressed', 'true')
+-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'false')
++  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'false')
+   await checkScreens(page)
+ })
+ 
+@@ -216,7 +216,7 @@ test('with no match the page says so, and Clear filters shows every live lot', a
+   await expect(page).toHaveURL(/\/$/)
+   await expect(cards(page)).toHaveCount(12)
+   await expect(heading(page)).toHaveText('Live auctions')
+-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
++  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
+   await expect(lowest(page)).toHaveValue('')
+ })
+ 
+@@ -254,7 +254,7 @@ test('filters are kept on reload, Back and the next page', async ({ page }) => {
+   await expect(heading(page)).toHaveText('32 auctions')
+ 
+   await page.goBack()
+-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
++  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
+   await expect(heading(page)).toHaveText('Live auctions')
+ 
+   await page.goForward()
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index f8d4097..9fc9549 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -233,7 +233,7 @@ test('a scheduled lot shows its start and starting price, and no countdown', asy
+   )
+   await open(page, '/lots/1312')
+   const lot = dialog(page)
+-  for (const text of ['Scheduled', 'Lot 1312 · Bicycles', 'Starting price', '$900', 'Starts', notOpenYet]) {
++  for (const text of ['Scheduled', 'Lot 1312 · Other', 'Starting price', '$900', 'Starts', notOpenYet]) {
+     await expect(lot).toContainText(text)
+   }
+   await expect(lot.locator('time')).toHaveText('Dec 207:05 PM EST')
+
+### d015ba1 Count the category copy table among the data model's tables
+Test-change: STR-1 the data model gains listing_category_before
+Why: test_up_down_and_up_again compares the tables made by app@head with TABLES, "the tables of the data model in docs/spec.md". The spec's data model now has listing_category_before, which STR-68's revision makes so its downgrade can put each old category back. The test's set gains that one name; the round trip, the empty downgrade and the identical second upgrade are all still checked.
+To pass as written: the category revision would have to make no copy table, which breaks STR-68's matrix ("the copy table holds the old"), its downgrade tests in test_migrations.py and the spec's data model.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/db/test_round_trip.py b/api/tests/db/test_round_trip.py
+index e7bbd6c..1f95d07 100644
+--- a/api/tests/db/test_round_trip.py
++++ b/api/tests/db/test_round_trip.py
+@@ -14,7 +14,8 @@ from tests.support.servers import run
+ TABLES = set(
+     """users sessions account_tokens invites listings listing_photos auctions auction_bidders bids
+     bid_seals log_entries watches notifications orders payment_events ratings admin_actions
+-    published_fingerprints rate_limits live_tickets worker_heartbeats ops_runs""".split()
++    published_fingerprints rate_limits live_tickets worker_heartbeats ops_runs
++    listing_category_before""".split()
+ )
+ 
+ 
+
+## All commits and the whole change
+
+9619758 Add the tests for the seven categories and their icons
+The category row, the Sell form's list, the revision's upgrade and
+downgrade, the old names the API still takes for one release, search,
+the sample data and the type check on a component's own list. Also the
+BUG-98 browser test: leaving an untouched price field keeps the page.
+
+Tests: STR-68
+Test-change: STR-0 add the category revision's round trips to test_migrations.py
+Test-change: STR-11 add the Sell form's category list test to sell-form.spec.ts
+Why: Only adds tests to these two locked files; no line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6b250f2 Give the Audio-to-Music test's seller a name of its own
+Test-change: STR-68 the seller fixture and listed() both made Theo Lind
+Why: test_audio_is_saved_as_music_and_lighting_filters_design used the seller fixture (Theo Lind) and listed(), which also adds Theo Lind by default, so it failed on the users' unique email before checking anything. listed() now names Ada Moss. No check is removed or loosened.
+To pass as written: no code can, since the duplicate account is made by the test's own two fixtures; the only way would be to drop the unique email on users, which breaks sign-in (REQ-1) and the existing account tests.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2c4b25f Move the earlier tests to the seven categories and "All items"
+STR-68 renames the category row's first chip to "All items" and moves
+the sample lots to the seven categories, as its ## What says.
+
+Test-change: STR-18 the category row is now All items and the seven
+Test-change: STR-32 the Technics sample lot is now Music
+Test-change: STR-16 the Masi sample lot is now Other
+Test-change: STR-14 the sample live lots carry their new categories
+Why: Each changed line names a category or chip label that STR-68 (REQ-28 AC6) replaces: filters.spec.ts expected the ten old chips after "All" and the chip "All"; close.spec.ts expected "Lot 1254 · Audio"; lot.spec.ts expected "Lot 1312 · Bicycles"; test_opening.py expected the old names for 7 of the 12 live lots. Each now expects the new name the PRD's "Categories" assumption gives (Audio and Instruments to Music, Furniture, Lighting and Art to Design, Bicycles to Other) and "All items". No check is removed or loosened: every assertion still compares the same full list or text.
+To pass as written: the old chips, the "All" label and the old sample categories would have to stay, which contradicts STR-68's ## What and REQ-28 AC6 ("The categories are Watches, Cameras, Design, Fashion, Cars, Music and Other") and fails STR-68's own tests in categories.spec.ts and test_categories.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+d015ba1 Count the category copy table among the data model's tables
+Test-change: STR-1 the data model gains listing_category_before
+Why: test_up_down_and_up_again compares the tables made by app@head with TABLES, "the tables of the data model in docs/spec.md". The spec's data model now has listing_category_before, which STR-68's revision makes so its downgrade can put each old category back. The test's set gains that one name; the round trip, the empty downgrade and the identical second upgrade are all still checked.
+To pass as written: the category revision would have to make no copy table, which breaks STR-68's matrix ("the copy table holds the old"), its downgrade tests in test_migrations.py and the spec's data model.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7da1ee8 Seven categories, each with its icon (STR-68, BUG-98)
+The one list is Category in api/app/schemas/listings.py: Watches,
+Cameras, Design, Fashion, Cars, Music and Other. Revision 0004 copies
+each listing's category into listing_category_before and maps the ten
+old names; its downgrade puts copied names back and maps later choices
+by the reverse table. For one release writes and the browse filter
+still take the old names and answers give only new ones, even for a
+row the last release wrote mid-deploy. The sample data uses the seven.
+
+The front end keeps one constant in web/lib/categories.ts, checked
+against the generated answer type; the chips (now "All items" and the
+seven, grey with no border, each with its icon) and both listing forms
+read it. Leaving an untouched price field no longer goes back to page 1
+(BUG-98).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+fcf7364 Add the STR-68 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9867a16 Complete the STR-68 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index a3ceba4..19300af 100644
+--- a/README.md
++++ b/README.md
+@@ -54,6 +54,8 @@ To cancel a listing, choose **Cancel** beside **Edit** on My listings, which in
+ 
+ The sample data publishes 15 lots: 12 live ones, lot 1312, which starts a day later, and two that have closed (see "To see a close" below). The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. Above them, the banner shows the three live lots with the most bids, one at a time: the Porsche (47 bids), the Rolex (31) and the Eames chair (26). Its arrows go round them. It is hidden while searching, filtering or choosing another view under **Show**, and it is left out, with the lots still listed, when its call to the API fails. It shows 24 to a page, so publish 13 more to see a second page. Above the lots, choose **Cameras** and enter $2,600 as the highest price to leave only the Hasselblad, or choose **Scheduled** under **Show** to see lot 1312 with its start. The page's address keeps the filters.
+ 
++The category row above the catalog starts with **All items**, then Watches, Cameras, Design, Fashion, Cars, Music and Other, each with its icon, and the Sell form offers the same seven. In the sample data **Music** holds the Gibson and the Braun radio, **Design** the Eames and Wegner chairs, the Noguchi lamp and the screen print, and **Fashion** is empty, so it shows **Clear filters**. The category revision moved existing listings: Furniture, Lighting and Art to Design, Audio and Instruments to Music, and Bicycles to Other. For one release the API still takes the ten old names on a listing's writes and in the browse filter, such as `GET /api/lots?category=Lighting`, and answers with the new ones. Its downgrade puts each old name back.
++
+ To search, type in the header's box and press Enter: try `hasselblad`, `chrome` (from the Leica's description), `cameras`, `Portland` or the lot number `1308`. Below 741 pixels the box is behind the search icon. A search looks in title, description, category, lot number and location, keeps to the view under **Show** and combines with the filters, and the address keeps it as `q`. `chrome espresso machine` matches nothing and shows **Clear filters**, which clears the search too. Choose **Closed** under **Show** to see the Technics and the lamp. To see all 12 live lots again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids on the live lots yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
+ 
+ To open a lot, choose its card on the start page, or go to its own address, such as <http://localhost:3000/lots/1308>. Below the price it says what you can do: a visitor is asked to sign in, Theo cannot bid on their own lots, Priya sees the bid form, and an account that has not confirmed its email can ask for a new link. <http://localhost:3000/lots/1312> is the scheduled lot.
+diff --git a/api/alembic/versions/0004_seven_categories.py b/api/alembic/versions/0004_seven_categories.py
+new file mode 100644
+index 0000000..63a316b
+--- /dev/null
++++ b/api/alembic/versions/0004_seven_categories.py
+@@ -0,0 +1,62 @@
++"""The seven categories (REQ-28 AC6). Each listing's old category is copied into
++listing_category_before, then the ten old names map to the seven new ones as the PRD's
++"Categories" assumption says. The search column is generated, so it follows."""
++
++import sqlalchemy as sa
++from alembic import op
++
++revision = "0004"
++down_revision = "0003"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.create_table(
++        "listing_category_before",
++        sa.Column("listing_id", sa.BigInteger(), nullable=False),
++        sa.Column("category", sa.Text(), nullable=False),
++        sa.ForeignKeyConstraint(
++            ["listing_id"],
++            ["listings.id"],
++            name=op.f("listing_category_before_listing_id_fkey"),
++            ondelete="CASCADE",
++        ),
++        sa.PrimaryKeyConstraint(
++            "listing_id", name=op.f("listing_category_before_pkey")
++        ),
++    )
++    op.execute(
++        "INSERT INTO listing_category_before (listing_id, category)"
++        " SELECT id, category FROM listings WHERE category IS NOT NULL"
++    )
++    # Watches, Cameras, Cars and Other stay as they are.
++    op.execute(
++        "UPDATE listings SET category = CASE category"
++        " WHEN 'Furniture' THEN 'Design' WHEN 'Lighting' THEN 'Design'"
++        " WHEN 'Art' THEN 'Design' WHEN 'Audio' THEN 'Music'"
++        " WHEN 'Instruments' THEN 'Music' WHEN 'Bicycles' THEN 'Other' END"
++        " WHERE category IN"
++        " ('Furniture', 'Lighting', 'Art', 'Audio', 'Instruments', 'Bicycles')"
++    )
++
++
++def downgrade() -> None:
++    # The copied name comes back wherever the category is still the one the upgrade gave.
++    op.execute(
++        "UPDATE listings SET category = before.category"
++        " FROM listing_category_before before"
++        " WHERE before.listing_id = listings.id AND listings.category = CASE before.category"
++        " WHEN 'Furniture' THEN 'Design' WHEN 'Lighting' THEN 'Design'"
++        " WHEN 'Art' THEN 'Design' WHEN 'Audio' THEN 'Music'"
++        " WHEN 'Instruments' THEN 'Music' WHEN 'Bicycles' THEN 'Other'"
++        " ELSE before.category END"
++    )
++    # Any other new name is a seller's choice since the upgrade, kept as its nearest old name.
++    # Fashion had none. No old name is one of these, so a listing put back above stays as it is.
++    op.execute(
++        "UPDATE listings SET category = CASE category"
++        " WHEN 'Design' THEN 'Furniture' WHEN 'Music' THEN 'Audio' ELSE 'Other' END"
++        " WHERE category IN ('Design', 'Music', 'Fashion')"
++    )
++    op.drop_table("listing_category_before")
+diff --git a/api/app/db/models.py b/api/app/db/models.py
+index 3d0e3be..d8a3e00 100644
+--- a/api/app/db/models.py
++++ b/api/app/db/models.py
+@@ -157,6 +157,18 @@ class Listing(Base):
+     published_at: Mapped[datetime | None]
+ 
+ 
++class ListingCategoryBefore(Base):
++    """The category a listing had before the seven of REQ-28 AC6. Written once by the category
++    revision, so that its downgrade can put each listing back. Dropped two releases later."""
++
++    __tablename__ = "listing_category_before"
++
++    listing_id: Mapped[int] = mapped_column(
++        ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True
++    )
++    category: Mapped[str]
++
++
+ # Lots below 2001 are left for the sample data.
+ LOT_NUMBERS = Sequence("lot_numbers", start=2001, metadata=Base.metadata)
+ 
+diff --git a/api/app/schemas/listing_drafts.py b/api/app/schemas/listing_drafts.py
+index a051aa1..8f1a2b8 100644
+--- a/api/app/schemas/listing_drafts.py
++++ b/api/app/schemas/listing_drafts.py
+@@ -5,7 +5,8 @@ from pydantic import AwareDatetime, BaseModel
+ from app.schemas.fields import says
+ from app.schemas.listing_photos import PhotoOut
+ from app.schemas.listings import (
+-    Category,
++    CategoryIn,
++    CategoryOut,
+     Description,
+     LengthDays,
+     ListingStatus,
+@@ -22,7 +23,7 @@ class DraftIn(BaseModel):
+ 
+     title: Title | None
+     description: Description | None
+-    category: Annotated[Category, says("Choose a category.")] | None
++    category: Annotated[CategoryIn, says("Choose a category.")] | None
+     location: Location | None
+     starting_price_cents: StartingPrice | None
+     length_days: Annotated[LengthDays, says("Choose a length.")] | None
+@@ -33,7 +34,7 @@ class DraftOut(BaseModel):
+     id: int
+     title: str | None
+     description: str | None
+-    category: Category | None
++    category: CategoryOut | None
+     location: str | None
+     starting_price_cents: int | None
+     length_days: LengthDays | None
+diff --git a/api/app/schemas/listings.py b/api/app/schemas/listings.py
+index 9b40f5f..4d5e1c1 100644
+--- a/api/app/schemas/listings.py
++++ b/api/app/schemas/listings.py
+@@ -1,22 +1,35 @@
+ from typing import Annotated, Literal
+ 
+-from pydantic import AwareDatetime, BaseModel, Field
++from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, Field
+ 
+ from app.schemas.fields import says
+ from app.schemas.listing_photos import PhotoOut
+ 
+-Category = Literal[
+-    "Cars",
+-    "Watches",
+-    "Cameras",
+-    "Furniture",
+-    "Audio",
+-    "Instruments",
+-    "Lighting",
+-    "Bicycles",
+-    "Art",
+-    "Other",
++# The one list, in the order of the category row and the Sell form (REQ-28 AC6).
++Category = Literal["Watches", "Cameras", "Design", "Fashion", "Cars", "Music", "Other"]
++# The old names that are not new ones. For one release the API still takes them (REQ-31 AC1).
++OldCategory = Literal[
++    "Furniture", "Lighting", "Art", "Audio", "Instruments", "Bicycles"
+ ]
++NEW_NAMES: dict[str, Category] = {
++    "Furniture": "Design",
++    "Lighting": "Design",
++    "Art": "Design",
++    "Audio": "Music",
++    "Instruments": "Music",
++    "Bicycles": "Other",
++}
++
++
++def _renamed(category: object) -> object:
++    return NEW_NAMES.get(category, category) if isinstance(category, str) else category
++
++
++# A category as a request gives it: a new name, or an old one taken as its new name.
++CategoryIn = Annotated[Literal[Category, OldCategory], AfterValidator(_renamed)]
++# A stored category as an answer gives it. While a release goes out, the last one can still
++# write an old name after the revision has run, and the answer still names the new one.
++CategoryOut = Annotated[Category, BeforeValidator(_renamed)]
+ LengthDays = Literal[1, 3, 5, 7]
+ ListingStatus = Literal["scheduled", "live", "sold", "unsold", "cancelled"]
+ 
+@@ -45,7 +58,7 @@ class ListingIn(BaseModel):
+ 
+     title: Title
+     description: Description
+-    category: Annotated[Category, says("Choose a category.")]
++    category: Annotated[CategoryIn, says("Choose a category.")]
+     location: Location
+     starting_price_cents: StartingPrice
+     length_days: Annotated[LengthDays, says("Choose a length.")]
+@@ -60,7 +73,7 @@ class ListingOut(BaseModel):
+     status: ListingStatus
+     title: str
+     description: str
+-    category: Category
++    category: CategoryOut
+     location: str
+     starting_price_cents: int
+     length_days: LengthDays
+diff --git a/api/app/schemas/lots.py b/api/app/schemas/lots.py
+index bb93a69..c1c0fef 100644
+--- a/api/app/schemas/lots.py
++++ b/api/app/schemas/lots.py
+@@ -5,7 +5,7 @@ from pydantic_core import PydanticCustomError
+ 
+ from app.schemas.fields import says
+ from app.schemas.listing_photos import PhotoCopiesOut
+-from app.schemas.listings import Category, ListingStatus
++from app.schemas.listings import CategoryIn, CategoryOut, ListingStatus
+ from app.schemas.pages import Page, PageOut
+ 
+ _WRONG_PRICES = "Enter a lowest price below the highest."
+@@ -20,7 +20,7 @@ class LotsQueryIn(BaseModel):
+     sort: Literal[
+         "ending_soon", "newest", "most_bids", "lowest_price", "highest_price"
+     ] = "ending_soon"
+-    category: Category | None = None
++    category: CategoryIn | None = None
+     lowest_price_cents: PriceBound | None = None
+     highest_price_cents: PriceBound | None = None
+     search: Annotated[str, Field(max_length=200)] = ""
+@@ -76,7 +76,7 @@ class LotViewerOut(BaseModel):
+ 
+ class LotOut(LotCardOut):
+     description: str
+-    category: Category
++    category: CategoryOut
+     location: str
+     photos: list[PhotoCopiesOut]
+     # Null once the seller has deleted their account. The name then reads "Deleted user".
+diff --git a/api/app/seed/closed.py b/api/app/seed/closed.py
+index 9ffac4d..d22a8b4 100644
+--- a/api/app/seed/closed.py
++++ b/api/app/seed/closed.py
+@@ -16,7 +16,7 @@ from app.seed.listings import Lot
+ TECHNICS = Lot(
+     1254,
+     "Technics SL-1200 MK2",
+-    "Audio",
++    "Music",
+     "Minneapolis, MN",
+     400_00,
+     5,
+@@ -30,7 +30,7 @@ SAME_DRAWING = {1254: 1309, 1249: 1310}
+ LAMP = Lot(
+     1249,
+     "Paper table lamp, 1970s",
+-    "Lighting",
++    "Design",
+     "Minneapolis, MN",
+     45_00,
+     3,
+diff --git a/api/app/seed/listings.py b/api/app/seed/listings.py
+index e658562..6b7ec11 100644
+--- a/api/app/seed/listings.py
++++ b/api/app/seed/listings.py
+@@ -12,6 +12,7 @@ from app.auctions.clock import db_now, sample_time
+ from app.db.models import Listing, ListingPhoto, User
+ from app.listings import drafts
+ from app.listings.photos import WIDTHS
++from app.schemas.listings import Category
+ from app.settings import Settings, get_settings
+ from app.storage import store_missing_copies
+ 
+@@ -25,7 +26,7 @@ PHOTOS = Path(__file__).with_name("photos")
+ class Lot:
+     number: int
+     title: str
+-    category: str
++    category: Category
+     location: str
+     starting_price_cents: int
+     length_days: int
+@@ -53,7 +54,7 @@ LOTS = (
+     Lot(
+         1291,
+         "Eames lounge chair and ottoman",
+-        "Furniture",
++        "Design",
+         "Chicago, IL",
+         1_500_00,
+         3,
+@@ -89,7 +90,7 @@ LOTS = (
+     Lot(
+         1305,
+         "1964 Gibson ES-335",
+-        "Instruments",
++        "Music",
+         "Nashville, TN",
+         4_000_00,
+         5,
+@@ -111,7 +112,7 @@ LOTS = (
+     Lot(
+         1301,
+         "1958 Hans Wegner Papa Bear chair and ottoman in the original wool",
+-        "Furniture",
++        "Design",
+         "Madison, WI",
+         2_500_00,
+         5,
+@@ -133,7 +134,7 @@ LOTS = (
+     Lot(
+         1309,
+         "Braun T3 pocket radio",
+-        "Audio",
++        "Music",
+         "Brooklyn, NY",
+         80_00,
+         3,
+@@ -144,7 +145,7 @@ LOTS = (
+     Lot(
+         1307,
+         "1974 Colnago Super road bike",
+-        "Bicycles",
++        "Other",
+         "Asheville, NC",
+         900_00,
+         7,
+@@ -155,7 +156,7 @@ LOTS = (
+     Lot(
+         1310,
+         "Noguchi Akari floor lamp",
+-        "Lighting",
++        "Design",
+         "Los Angeles, CA",
+         150_00,
+         5,
+@@ -166,7 +167,7 @@ LOTS = (
+     Lot(
+         1302,
+         "Signed abstract screen print, 1969",
+-        "Art",
++        "Design",
+         "Chicago, IL",
+         250_00,
+         7,
+@@ -177,7 +178,7 @@ LOTS = (
+     Lot(
+         1312,
+         "1982 Masi Gran Criterium",
+-        "Bicycles",
++        "Other",
+         "Boulder, CO",
+         900_00,
+         5,
+diff --git a/api/app/seed/load_test.py b/api/app/seed/load_test.py
+index e476ddc..bab5f04 100644
+--- a/api/app/seed/load_test.py
++++ b/api/app/seed/load_test.py
+@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from app.db.engine import make_engine, make_sessions
+ from app.db.models import Listing, User
+ from app.listings.photos import WIDTHS
++from app.schemas.listings import Category
+ from app.seed.listings import LOTS, _keys
+ from app.settings import get_settings
+ 
+@@ -23,28 +24,28 @@ FIRST_NUMBER = 1_000_000
+ SELLER_EMAIL = "load-test@example.com"
+ 
+ # Category, title and description. Each listing takes one of these, a place and its own number.
+-KINDS = (
++KINDS: tuple[tuple[Category, str, str], ...] = (
+     ("Cameras", "Leica rangefinder camera", "Black paint body, shutter serviced."),
+     ("Cameras", "Hasselblad medium format camera", "Waist level finder and one back."),
+     ("Cameras", "Nikon film camera", "Meter works. Light wear on the top plate."),
+     ("Watches", "Omega chronograph watch", "Steel case on its original bracelet."),
+     ("Watches", "Seiko dive watch", "Bezel turns cleanly. New gaskets."),
+-    ("Furniture", "Teak lounge chair", "Restored frame with new cushions."),
++    ("Design", "Teak lounge chair", "Restored frame with new cushions."),
+     (
+-        "Furniture",
++        "Design",
+         "Walnut dining table and chairs",
+         "Seats six. Small marks on one leaf.",
+     ),
+-    ("Audio", "Braun radio", "Plays on all bands. Battery cover present."),
+-    ("Audio", "Tube amplifier", "Recapped in 2022. Quiet at idle."),
+-    ("Instruments", "Gibson electric guitar", "Original pickups and hard case."),
+-    ("Instruments", "Upright piano", "Tuned last spring. Buyer collects."),
+-    ("Lighting", "Paper floor lamp", "Shade without tears. Rewired."),
+-    ("Lighting", "Brass desk lamp", "Polished, with a new switch."),
+-    ("Bicycles", "Steel road bicycle", "Campagnolo parts. Frame size 56."),
+-    ("Bicycles", "Touring bicycle with racks", "Front and rear racks, new tires."),
+-    ("Art", "Signed screen print", "Framed behind glass. Edition of 50."),
+-    ("Art", "Oil painting of a harbor", "Canvas on stretcher, light craquelure."),
++    ("Music", "Braun radio", "Plays on all bands. Battery cover present."),
++    ("Music", "Tube amplifier", "Recapped in 2022. Quiet at idle."),
++    ("Music", "Gibson electric guitar", "Original pickups and hard case."),
++    ("Music", "Upright piano", "Tuned last spring. Buyer collects."),
++    ("Design", "Paper floor lamp", "Shade without tears. Rewired."),
++    ("Design", "Brass desk lamp", "Polished, with a new switch."),
++    ("Other", "Steel road bicycle", "Campagnolo parts. Frame size 56."),
++    ("Other", "Touring bicycle with racks", "Front and rear racks, new tires."),
++    ("Design", "Signed screen print", "Framed behind glass. Edition of 50."),
++    ("Design", "Oil painting of a harbor", "Canvas on stretcher, light craquelure."),
+     ("Cars", "1970s sports car", "Runs and drives. Paperwork from new."),
+     ("Other", "Vintage typewriter", "New ribbon. All keys strike."),
+ )
+diff --git a/api/openapi.json b/api/openapi.json
+index de18111..281537a 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -1992,16 +1992,19 @@
+               "anyOf": [
+                 {
+                   "enum": [
+-                    "Cars",
+                     "Watches",
+                     "Cameras",
++                    "Design",
++                    "Fashion",
++                    "Cars",
++                    "Music",
++                    "Other",
+                     "Furniture",
+-                    "Audio",
+-                    "Instruments",
+                     "Lighting",
+-                    "Bicycles",
+                     "Art",
+-                    "Other"
++                    "Audio",
++                    "Instruments",
++                    "Bicycles"
+                   ],
+                   "type": "string"
+                 },
+@@ -3750,16 +3753,19 @@
+               {
+                 "type": "string",
+                 "enum": [
+-                  "Cars",
+                   "Watches",
+                   "Cameras",
++                  "Design",
++                  "Fashion",
++                  "Cars",
++                  "Music",
++                  "Other",
+                   "Furniture",
+-                  "Audio",
+-                  "Instruments",
+                   "Lighting",
+-                  "Bicycles",
+                   "Art",
+-                  "Other"
++                  "Audio",
++                  "Instruments",
++                  "Bicycles"
+                 ]
+               },
+               {
+@@ -3870,15 +3876,12 @@
+               {
+                 "type": "string",
+                 "enum": [
+-                  "Cars",
+                   "Watches",
+                   "Cameras",
+-                  "Furniture",
+-                  "Audio",
+-                  "Instruments",
+-                  "Lighting",
+-                  "Bicycles",
+-                  "Art",
++                  "Design",
++                  "Fashion",
++                  "Cars",
++                  "Music",
+                   "Other"
+                 ]
+               },
+@@ -4207,16 +4210,19 @@
+           "category": {
+             "type": "string",
+             "enum": [
+-              "Cars",
+               "Watches",
+               "Cameras",
++              "Design",
++              "Fashion",
++              "Cars",
++              "Music",
++              "Other",
+               "Furniture",
+-              "Audio",
+-              "Instruments",
+               "Lighting",
+-              "Bicycles",
+               "Art",
+-              "Other"
++              "Audio",
++              "Instruments",
++              "Bicycles"
+             ],
+             "title": "Category"
+           },
+@@ -4299,15 +4305,12 @@
+           "category": {
+             "type": "string",
+             "enum": [
+-              "Cars",
+               "Watches",
+               "Cameras",
+-              "Furniture",
+-              "Audio",
+-              "Instruments",
+-              "Lighting",
+-              "Bicycles",
+-              "Art",
++              "Design",
++              "Fashion",
++              "Cars",
++              "Music",
+               "Other"
+             ],
+             "title": "Category"
+@@ -4559,15 +4562,12 @@
+           "category": {
+             "type": "string",
+             "enum": [
+-              "Cars",
+               "Watches",
+               "Cameras",
+-              "Furniture",
+-              "Audio",
+-              "Instruments",
+-              "Lighting",
+-              "Bicycles",
+-              "Art",
++              "Design",
++              "Fashion",
++              "Cars",
++              "Music",
+               "Other"
+             ],
+             "title": "Category"
+diff --git a/api/tests/auctions/test_opening.py b/api/tests/auctions/test_opening.py
+index 54f6ef5..5d525e1 100644
+--- a/api/tests/auctions/test_opening.py
++++ b/api/tests/auctions/test_opening.py
+@@ -400,21 +400,21 @@ def minutes(days: int = 0, hours: int = 0, minutes: float = 0) -> float:
+ # The mockup's catalog, in its order: the title, the category and the time left.
+ LIVE = [
+     ("1971 Rolex Submariner 1680", "Watches", minutes(0, 0, 12.5)),
+-    ("Eames lounge chair and ottoman", "Furniture", minutes(0, 0, 48 + 5 / 60)),
++    ("Eames lounge chair and ottoman", "Design", minutes(0, 0, 48 + 5 / 60)),
+     ("1989 Porsche 911 Turbo", "Cars", minutes(0, 3, 20)),
+     ("Leica M6 Classic", "Cameras", minutes(0, 5, 41)),
+-    ("1964 Gibson ES-335", "Instruments", minutes(0, 9, 12)),
++    ("1964 Gibson ES-335", "Music", minutes(0, 9, 12)),
+     ("Hasselblad 500C/M", "Cameras", minutes(0, 14, 55)),
+     (
+         "1958 Hans Wegner Papa Bear chair and ottoman in the original wool",
+-        "Furniture",
++        "Design",
+         minutes(1, 2),
+     ),
+     ("Omega Speedmaster Professional", "Watches", minutes(1, 9)),
+-    ("Braun T3 pocket radio", "Audio", minutes(2, 4)),
+-    ("1974 Colnago Super road bike", "Bicycles", minutes(3, 1)),
+-    ("Noguchi Akari floor lamp", "Lighting", minutes(4, 6)),
+-    ("Signed abstract screen print, 1969", "Art", minutes(5, 20)),
++    ("Braun T3 pocket radio", "Music", minutes(2, 4)),
++    ("1974 Colnago Super road bike", "Other", minutes(3, 1)),
++    ("Noguchi Akari floor lamp", "Design", minutes(4, 6)),
++    ("Signed abstract screen print, 1969", "Design", minutes(5, 20)),
+ ]
+ 
+ 
+diff --git a/api/tests/db/test_round_trip.py b/api/tests/db/test_round_trip.py
+index e7bbd6c..1f95d07 100644
+--- a/api/tests/db/test_round_trip.py
++++ b/api/tests/db/test_round_trip.py
+@@ -14,7 +14,8 @@ from tests.support.servers import run
+ TABLES = set(
+     """users sessions account_tokens invites listings listing_photos auctions auction_bidders bids
+     bid_seals log_entries watches notifications orders payment_events ratings admin_actions
+-    published_fingerprints rate_limits live_tickets worker_heartbeats ops_runs""".split()
++    published_fingerprints rate_limits live_tickets worker_heartbeats ops_runs
++    listing_category_before""".split()
+ )
+ 
+ 
+diff --git a/api/tests/listings/test_categories.py b/api/tests/listings/test_categories.py
+new file mode 100644
+index 0000000..7e07bed
+--- /dev/null
++++ b/api/tests/listings/test_categories.py
+@@ -0,0 +1,178 @@
++"""The seven categories, and the ten old names the API still takes for one release (REQ-28 AC6,
++REQ-31 AC1)."""
++
++from typing import Any, get_args
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Listing, User
++from app.schemas.listings import Category
++from app.seed import sample
++from tests.listings.test_drafts import Seller, add_photo, seller_for
++from tests.listings.test_editing import listed
++from tests.listings.test_filters import lot
++from tests.support.accounts import add_user
++
++pytestmark = pytest.mark.anyio
++
++SEVEN = ["Watches", "Cameras", "Design", "Fashion", "Cars", "Music", "Other"]
++# Each old name and the new one it maps to, as the PRD's "Categories" assumption says.
++OLD = {
++    "Furniture": "Design",
++    "Lighting": "Design",
++    "Art": "Design",
++    "Audio": "Music",
++    "Instruments": "Music",
++    "Bicycles": "Other",
++    "Other": "Other",
++    "Watches": "Watches",
++    "Cameras": "Cameras",
++    "Cars": "Cars",
++}
++CHOOSE = "Choose a category."
++
++
++@pytest.fixture
++async def seller(db: AsyncSession) -> User:
++    return await add_user(db, "Theo Lind")
++
++
++async def browse(client: AsyncClient, **params: object) -> dict[str, Any]:
++    response = await client.get("/api/lots", params=params)
++    assert response.status_code == 200, response.text
++    found: dict[str, Any] = response.json()
++    return found
++
++
++async def drafting(client: AsyncClient, db: AsyncSession) -> Seller:
++    seller = await seller_for(client, db, await add_user(db, "Ada Moss"))
++    await seller.start()
++    await add_photo(db, seller.draft)
++    return seller
++
++
++def test_the_one_list_is_the_seven_in_order() -> None:
++    assert list(get_args(Category)) == SEVEN
++
++
++async def test_select_music_brings_the_former_audio_and_instruments_lots(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    await lot(db, seller, 2001, category="Music")
++    await lot(db, seller, 2002, category="Music")
++    await lot(db, seller, 2003, category="Design")
++    found = await browse(client, category="Music")
++    assert sorted(card["lot_number"] for card in found["lots"]) == [2001, 2002]
++
++
++async def test_fashion_starts_empty(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    for number, category in enumerate(SEVEN, start=2001):
++        if category != "Fashion":
++            await lot(db, seller, number, category=category)
++    found = await browse(client, category="Fashion")
++    assert (found["total"], found["lots"]) == (0, [])
++
++
++@pytest.mark.parametrize(("old", "new"), OLD.items())
++async def test_an_old_name_on_a_draft_is_saved_as_its_new_name(
++    client: AsyncClient, db: AsyncSession, old: str, new: str
++) -> None:
++    seller = await drafting(client, db)
++    saved = await seller.save(category=old)
++    assert saved.status_code == 200, saved.text
++    assert saved.json()["category"] == new
++    assert (await seller.read())["category"] == new
++    stored = await db.scalar(select(Listing.category).where(Listing.id == seller.draft))
++    assert stored == new
++
++
++async def test_audio_is_saved_as_music_and_lighting_filters_design(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    """The matrix's worked case: writes and the filter take old names, answers give new ones."""
++    editor = await listed(client, db, name="Ada Moss")
++    saved = await editor.saved(category="Audio")
++    assert saved["category"] == "Music"
++    lot_view = await client.get(f"/api/lots/{editor.lot_number}")
++    assert lot_view.json()["category"] == "Music"
++
++    await lot(db, seller, 2001, category="Design")
++    await lot(db, seller, 2002, category="Cameras")
++    found = await browse(client, category="Lighting")
++    assert [card["lot_number"] for card in found["lots"]] == [2001]
++    assert "Lighting" not in str(found) and "Audio" not in str(found)
++
++
++@pytest.mark.parametrize("name", ["Boats", "cameras", "design", "", "Fashions"])
++async def test_a_name_that_was_never_a_category_is_refused(
++    client: AsyncClient, db: AsyncSession, name: str
++) -> None:
++    seller = await drafting(client, db)
++    response = await seller.save(category=name)
++    assert response.status_code == 422, response.text
++    assert response.json()["fields"] == {"category": CHOOSE}
++
++
++async def test_a_live_listing_refuses_a_name_that_was_never_a_category(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    editor = await listed(client, db)
++    response = await editor.save(category="Boats")
++    assert response.status_code == 422, response.text
++    assert response.json()["fields"] == {"category": CHOOSE}
++
++
++async def test_the_browse_filter_refuses_a_name_that_was_never_a_category(
++    client: AsyncClient,
++) -> None:
++    response = await client.get("/api/lots", params={"category": "Boats"})
++    assert response.status_code == 422, response.text
++
++
++async def test_searching_design_finds_the_former_furniture_lighting_and_art_lots(
++    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    monkeypatch.setattr("app.seed.listings._store_photos", lambda settings: None)
++    await sample.main()
++    found = await browse(client, search="Design")
++    assert sorted(card["title"] for card in found["lots"]) == [
++        "1958 Hans Wegner Papa Bear chair and ottoman in the original wool",
++        "Eames lounge chair and ottoman",
++        "Noguchi Akari floor lamp",
++        "Signed abstract screen print, 1969",
++    ]
++    closed = await browse(client, search="Design", show="closed")
++    assert [card["title"] for card in closed["lots"]] == ["Paper table lamp, 1970s"]
++
++
++async def test_every_sample_lot_has_one_of_the_seven(
++    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    monkeypatch.setattr("app.seed.listings._store_photos", lambda settings: None)
++    await sample.main()
++    found = dict(
++        (await db.execute(select(Listing.title, Listing.category))).tuples().all()
++    )
++    assert found
++    assert set(found.values()) <= set(SEVEN)
++    assert "Fashion" not in found.values()
++    assert found["Eames lounge chair and ottoman"] == "Design"
++    assert found["1964 Gibson ES-335"] == "Music"
++    assert found["Braun T3 pocket radio"] == "Music"
++    assert found["Technics SL-1200 MK2"] == "Music"
++    assert found["1974 Colnago Super road bike"] == "Other"
++    assert found["1982 Masi Gran Criterium"] == "Other"
++    assert found["Noguchi Akari floor lamp"] == "Design"
++    assert found["Signed abstract screen print, 1969"] == "Design"
++    assert found["1989 Porsche 911 Turbo"] == "Cars"
++
++
++def test_the_load_test_kinds_use_the_seven() -> None:
++    from app.seed.load_test import KINDS
++
++    assert {category for category, _, _ in KINDS} <= set(SEVEN)
+diff --git a/api/tests/test_migrations.py b/api/tests/test_migrations.py
+index 82a24b4..2fc3d92 100644
+--- a/api/tests/test_migrations.py
++++ b/api/tests/test_migrations.py
+@@ -1,6 +1,10 @@
+ """The models and the migrations describe the same tables. `checks/test` runs the round trip."""
+ 
+ import os
++from collections.abc import Iterator
++
++import psycopg
++import pytest
+ 
+ from tests.support.servers import run
+ 
+@@ -18,3 +22,123 @@ def test_every_branch_is_at_its_newest_revision() -> None:
+         env=dict(os.environ),
+     )
+     assert done.returncode == 0, done.stdout + done.stderr
++
++
++# The category revision (REQ-28 AC6): each of the ten old names and the new one it maps to.
++OLD_TO_NEW = {
++    "Furniture": "Design",
++    "Lighting": "Design",
++    "Art": "Design",
++    "Audio": "Music",
++    "Instruments": "Music",
++    "Bicycles": "Other",
++    "Other": "Other",
++    "Watches": "Watches",
++    "Cameras": "Cameras",
++    "Cars": "Cars",
++}
++BEFORE_CATEGORIES = "0003"
++
++
++def alembic(*arguments: str) -> None:
++    done = run(
++        "uv", "run", "--directory", "api", "alembic", *arguments, env=dict(os.environ)
++    )
++    assert done.returncode == 0, done.stdout + done.stderr
++
++
++def sql(statement: str, *values: object) -> list[tuple[object, ...]]:
++    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
++        cursor = connection.execute(statement.encode(), values)
++        return cursor.fetchall() if cursor.description else []
++
++
++def categories() -> dict[str, str]:
++    return dict(sql("SELECT title, category FROM listings"))  # type: ignore[arg-type]
++
++
++@pytest.fixture
++def before_categories() -> Iterator[int]:
++    """A database one revision before the categories, holding a seller. It ends at the newest."""
++    alembic("downgrade", BEFORE_CATEGORIES)
++    try:
++        [(seller,)] = sql(
++            "INSERT INTO users (email, display_name) VALUES ('theo@example.com', 'Theo')"
++            " RETURNING id"
++        )
++        yield int(seller)  # type: ignore[call-overload]
++    finally:
++        alembic("upgrade", "heads")
++
++
++def add_listing(seller: int, title: str, category: str) -> None:
++    sql(
++        "INSERT INTO listings (seller_id, title, category) VALUES (%s, %s, %s)",
++        seller,
++        title,
++        category,
++    )
++
++
++def test_upgrading_maps_all_ten_old_names_and_keeps_a_copy(
++    before_categories: int,
++) -> None:
++    for old in OLD_TO_NEW:
++        add_listing(before_categories, f"A {old} lot", old)
++    sql(
++        "INSERT INTO listings (seller_id, title) VALUES (%s, 'A draft')",
++        before_categories,
++    )
++    alembic("upgrade", "app@head")
++    assert categories() == {
++        **{f"A {old} lot": new for old, new in OLD_TO_NEW.items()},
++        "A draft": None,
++    }
++    kept = sql(
++        "SELECT title, before.category FROM listing_category_before before"
++        " JOIN listings ON listings.id = before.listing_id"
++    )
++    assert dict(kept) == {f"A {old} lot": old for old in OLD_TO_NEW}  # type: ignore[arg-type]
++    # The search follows the new name.
++    [(found,)] = sql(
++        "SELECT count(*) FROM listings WHERE search_vector @@ plainto_tsquery('english', 'music')"
++    )
++    assert found == 2
++
++
++def test_downgrading_puts_each_old_name_back(before_categories: int) -> None:
++    for old in OLD_TO_NEW:
++        add_listing(before_categories, f"A {old} lot", old)
++    alembic("upgrade", "app@head")
++    alembic("downgrade", BEFORE_CATEGORIES)
++    assert categories() == {f"A {old} lot": old for old in OLD_TO_NEW}
++    [(left,)] = sql(
++        "SELECT count(*) FROM information_schema.tables"
++        " WHERE table_name = 'listing_category_before'"
++    )
++    assert left == 0
++
++
++def test_a_later_choice_is_mapped_back_by_the_reverse_table(
++    before_categories: int,
++) -> None:
++    add_listing(before_categories, "Chair", "Furniture")
++    add_listing(before_categories, "Lamp", "Lighting")
++    add_listing(before_categories, "Bike", "Bicycles")
++    alembic("upgrade", "app@head")
++    add_listing(before_categories, "New design", "Design")
++    add_listing(before_categories, "New fashion", "Fashion")
++    add_listing(before_categories, "New music", "Music")
++    add_listing(before_categories, "New other", "Other")
++    # The seller moves the lamp to Music after the upgrade, and that choice stays.
++    sql("UPDATE listings SET category = 'Music' WHERE title = 'Lamp'")
++    alembic("downgrade", BEFORE_CATEGORIES)
++    assert categories() == {
++        "Chair": "Furniture",
++        "Lamp": "Audio",
++        "Bike": "Bicycles",
++        "New design": "Furniture",
++        "New fashion": "Other",
++        "New music": "Audio",
++        "New other": "Other",
++    }
+diff --git a/web/components/catalog-controls/catalog-controls.module.css b/web/components/catalog-controls/catalog-controls.module.css
+index 2dbe872..5c30ad3 100644
+--- a/web/components/catalog-controls/catalog-controls.module.css
++++ b/web/components/catalog-controls/catalog-controls.module.css
+@@ -8,22 +8,29 @@
+   overflow-x: auto;
+ }
+ 
++/* Unselected chips are light grey with no border of their own (REQ-28). */
+ .chip {
+   display: inline-flex;
+   flex: none;
+   align-items: center;
++  gap: 8px;
+   min-height: 44px;
+   padding: 0 16px;
+-  border: 1px solid var(--line);
++  border: 1px solid var(--soft);
+   border-radius: var(--radius-pill);
+-  background: var(--bg);
++  background: var(--soft);
+   color: var(--text);
+   white-space: nowrap;
+   cursor: pointer;
+ }
+ 
++.chip svg {
++  width: 18px;
++  height: 18px;
++}
++
+ .chip:hover {
+-  border-color: var(--text);
++  border-color: var(--edge);
+ }
+ 
+ .chip[aria-pressed='true'] {
+diff --git a/web/components/catalog-controls/catalog-controls.tsx b/web/components/catalog-controls/catalog-controls.tsx
+index eb15e05..1c816bd 100644
+--- a/web/components/catalog-controls/catalog-controls.tsx
++++ b/web/components/catalog-controls/catalog-controls.tsx
+@@ -3,10 +3,12 @@
+ import { useRouter } from 'next/navigation'
+ import { type FocusEvent, type KeyboardEvent, useRef, useState } from 'react'
+ import { SelectField, TextField } from '@/components/field/field'
++import { Icon } from '@/components/icon/icon'
+ import { tryLots } from '@/lib/api/lots'
++import { type Category, categories, categoryIcons } from '@/lib/categories'
+ import { formatPrice } from '@/lib/format'
+ import styles from './catalog-controls.module.css'
+-import { type Category, categories, cents, lotsQuery, shows, sorts, type View, viewHref } from './view'
++import { cents, lotsQuery, shows, sorts, type View, viewHref } from './view'
+ 
+ const typedFrom = (price: number | null) => (price === null ? '' : formatPrice(price))
+ 
+@@ -22,10 +24,12 @@ export function CatalogControls({ view }: { view: View }) {
+   const [highest, setHighest] = useState(typedFrom(view.highest))
+   const [error, setError] = useState<string>()
+ 
++  const typedChanged = lowest !== typedFrom(view.lowest) || highest !== typedFrom(view.highest)
++
+   /** Goes to the view with these changes, and with the prices as typed if the API takes them. */
+   async function go(changes: Partial<View>) {
+     let next: View = { ...view, ...changes, page: 1 }
+-    if (lowest !== typedFrom(view.lowest) || highest !== typedFrom(view.highest)) {
++    if (typedChanged) {
+       const [low, high] = [cents(lowest), cents(highest)]
+       const answer = await tryLots({
+         ...lotsQuery(next),
+@@ -47,8 +51,9 @@ export function CatalogControls({ view }: { view: View }) {
+   }
+ 
+   // A phone's number pad may have no Enter key. Another control here takes the prices with it.
++  // Prices that are still the view's own leave nothing to take, so the page stays (BUG-98).
+   function leave(event: FocusEvent<HTMLDivElement>) {
+-    if (root.current?.contains(event.relatedTarget)) return
++    if (!typedChanged || root.current?.contains(event.relatedTarget)) return
+     void go({})
+   }
+ 
+@@ -58,13 +63,14 @@ export function CatalogControls({ view }: { view: View }) {
+       <div className={styles.chips} role="group" aria-label="Category">
+         {[null, ...categories].map((category) => (
+           <button
+-            key={category ?? 'All'}
++            key={category ?? 'All items'}
+             type="button"
+             className={styles.chip}
+             aria-pressed={view.category === category}
+             onClick={choose(category)}
+           >
+-            {category ?? 'All'}
++            <Icon name={category ? categoryIcons[category] : 'grid'} />
++            {category ?? 'All items'}
+           </button>
+         ))}
+       </div>
+diff --git a/web/components/catalog-controls/view.ts b/web/components/catalog-controls/view.ts
+index c6d3f26..388f071 100644
+--- a/web/components/catalog-controls/view.ts
++++ b/web/components/catalog-controls/view.ts
+@@ -1,10 +1,10 @@
+ import type { ReadLotsData } from '@/lib/api/generated/types.gen'
++import { type Category, categories } from '@/lib/categories'
+ 
+ /** What the API takes to choose the lots. */
+ export type LotsQuery = NonNullable<ReadLotsData['query']>
+ type Show = NonNullable<LotsQuery['show']>
+ type Sort = NonNullable<LotsQuery['sort']>
+-export type Category = NonNullable<LotsQuery['category']>
+ 
+ /** What is being browsed, as the page's address keeps it. Prices are in cents. */
+ export interface View {
+@@ -33,20 +33,6 @@ export const sorts = {
+   highest_price: 'Highest price',
+ } satisfies Record<Sort, string>
+ 
+-/** In the order of the category row, which never changes. */
+-export const categories = [
+-  'Cars',
+-  'Watches',
+-  'Cameras',
+-  'Furniture',
+-  'Audio',
+-  'Instruments',
+-  'Lighting',
+-  'Bicycles',
+-  'Art',
+-  'Other',
+-] as const satisfies readonly Category[]
+-
+ const titles = {
+   live: 'Live auctions',
+   ending_soon: 'Ending soon',
+diff --git a/web/components/icon/icon.tsx b/web/components/icon/icon.tsx
+index 79348e5..21eb194 100644
+--- a/web/components/icon/icon.tsx
++++ b/web/components/icon/icon.tsx
+@@ -21,6 +21,15 @@ const shapes = {
+   lock: <><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></>,
+   star: <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.9-5.2 2.9 1-5.9L3.5 9.7l5.9-.8z" />,
+   mail: <><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4 7 8 6 8-6" /></>,
++  // The category chips: All items, then each category's own (REQ-28 AC6).
++  grid: <><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></>,
++  watch: <><circle cx="12" cy="12" r="5" /><path d="M9 7.5 9.5 3h5l.5 4.5M9 16.5l.5 4.5h5l.5-4.5M12 10v2l1.5 1" /></>,
++  camera: <><rect x="3.5" y="7" width="17" height="12" rx="2" /><path d="M8.5 7 10 4.5h4L15.5 7" /><circle cx="12" cy="13" r="3.5" /></>,
++  chair: <path d="M6 11V8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3M4 11h16v5H4zM6 16v3m12-3v3" />,
++  shirt: <path d="M8.5 4 4 6.5l2 4 2-1V20h8V9.5l2 1 2-4L15.5 4a3.5 3.5 0 0 1-7 0z" />,
++  car: <path d="M4 15.5v-3l2-4.5h12l2 4.5v3zM4 15.5V18h3v-2.5m10 0V18h3v-2.5M6.5 12.5h11" />,
++  note: <><path d="M9.5 17.5v-12l9-2v12" /><circle cx="7" cy="17.5" r="2.5" /><circle cx="16" cy="15.5" r="2.5" /></>,
++  more: <><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></>,
+ } satisfies Record<string, ReactNode>
+ 
+ export type IconName = keyof typeof shapes
+diff --git a/web/components/listing-form/edit-listing.tsx b/web/components/listing-form/edit-listing.tsx
+index 3e9f306..53cd538 100644
+--- a/web/components/listing-form/edit-listing.tsx
++++ b/web/components/listing-form/edit-listing.tsx
+@@ -11,9 +11,10 @@ import { Message } from '@/components/message/message'
+ import { PhotoPicker } from '@/components/photo-picker/photo-picker'
+ import type { ListingIn, ListingOut } from '@/lib/api/generated/types.gen'
+ import { readListing, saveListing } from '@/lib/api/listings'
++import { categories } from '@/lib/categories'
+ import { formatPrice } from '@/lib/format'
+ import styles from './edit-listing.module.css'
+-import { categories, lengths } from './listing-form'
++import { lengths } from './listing-form'
+ import { draftFrom, localTime, type Typed, typedFrom } from './typed-draft'
+ 
+ type Errors = Partial<Record<keyof ListingIn | 'photos', string>>
+diff --git a/web/components/listing-form/listing-form.tsx b/web/components/listing-form/listing-form.tsx
+index e61a9a5..881d5b3 100644
+--- a/web/components/listing-form/listing-form.tsx
++++ b/web/components/listing-form/listing-form.tsx
+@@ -12,21 +12,10 @@ import { call } from '@/lib/api/client'
+ import { previewDraft } from '@/lib/api/generated/sdk.gen'
+ import type { DraftIn, DraftOut } from '@/lib/api/generated/types.gen'
+ import { saveDraft } from '@/lib/api/listing-drafts'
++import { categories } from '@/lib/categories'
+ import styles from './listing-form.module.css'
+ import { draftFrom, localTime, type Typed, typedFrom } from './typed-draft'
+ 
+-export const categories: NonNullable<DraftIn['category']>[] = [
+-  'Cars',
+-  'Watches',
+-  'Cameras',
+-  'Furniture',
+-  'Audio',
+-  'Instruments',
+-  'Lighting',
+-  'Bicycles',
+-  'Art',
+-  'Other',
+-]
+ export const lengths: NonNullable<DraftIn['length_days']>[] = [1, 3, 5, 7]
+ 
+ const starts: [value: Typed['start'], label: string][] = [
+diff --git a/web/e2e/categories.spec.ts b/web/e2e/categories.spec.ts
+new file mode 100644
+index 0000000..7ae9be6
+--- /dev/null
++++ b/web/e2e/categories.spec.ts
+@@ -0,0 +1,138 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData } from './support/session.ts'
++
++const seven = ['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other']
++const noMatch = 'No auctions match. Try fewer words or another category.'
++
++const main = (page: Page) => page.getByRole('main')
++const titles = (page: Page) => main(page).getByRole('article').getByRole('heading')
++const chips = (page: Page) => page.getByRole('group', { name: 'Category' }).getByRole('button')
++const chip = (page: Page, name: string) => chips(page).filter({ hasText: new RegExp(`^${name}$`) })
++const clearFilters = (page: Page) =>
++  main(page).getByRole('button', { name: 'Clear filters' }).or(main(page).getByRole('link', { name: 'Clear filters' }))
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', 'python', '-c', code, statement], { cwd: '../api' })
++}
++
++/** The page's own grey and its text colour, as the browser resolves them. */
++async function colours(page: Page) {
++  return page.evaluate(() => {
++    const probe = document.createElement('div')
++    document.body.append(probe)
++    probe.style.color = 'var(--soft)'
++    const soft = getComputedStyle(probe).color
++    probe.style.color = 'var(--text)'
++    const text = getComputedStyle(probe).color
++    probe.remove()
++    return { soft, text }
++  })
++}
++
++/** Unselected chips are light grey with no border; the selected one is dark. */
++async function expectChosen(page: Page, chosen: string) {
++  const { soft, text } = await colours(page)
++  for (const name of ['All items', ...seven]) {
++    const button: Locator = chip(page, name)
++    const pressed = name === chosen
++    await expect(button).toHaveAttribute('aria-pressed', String(pressed))
++    await expect(button).toHaveCSS('background-color', pressed ? text : soft)
++    await expect(button).toHaveCSS('border-top-color', pressed ? text : soft)
++  }
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('the category row starts with All items, then the seven, each with its icon', async ({ page }) => {
++  await page.goto('/')
++  await expect(chips(page)).toHaveText(['All items', ...seven])
++  for (const each of await chips(page).all()) {
++    await expect(each.locator('svg')).toHaveCount(1)
++    await expect(each.locator('svg')).toHaveAttribute('aria-hidden', 'true')
++    await expect(each.locator('svg')).toBeVisible()
++  }
++  // Each icon is its own drawing.
++  const drawings = await chips(page).locator('svg').evaluateAll((icons) => icons.map((icon) => icon.innerHTML))
++  expect(new Set(drawings).size).toBe(8)
++  await expectChosen(page, 'All items')
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    await expectChosen(page, 'All items')
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 800 })
++      await checkScreen(page)
++    }
++  }
++})
++
++test('Music brings the former Audio and Instruments lots', async ({ page }) => {
++  await page.goto('/')
++  await chip(page, 'Music').click()
++  await expect(page).toHaveURL(/category=Music/)
++  await expect(titles(page)).toHaveText(['1964 Gibson ES-335', 'Braun T3 pocket radio'])
++  await expectChosen(page, 'Music')
++  await chip(page, 'Design').click()
++  await expect(titles(page)).toHaveText([
++    'Eames lounge chair and ottoman',
++    '1958 Hans Wegner Papa Bear chair and ottoman in the original wool',
++    'Noguchi Akari floor lamp',
++    'Signed abstract screen print, 1969',
++  ])
++  await expectChosen(page, 'Design')
++})
++
++test('Fashion starts empty, with Clear filters', async ({ page }) => {
++  await page.goto('/')
++  await chip(page, 'Fashion').click()
++  await expect(page).toHaveURL(/category=Fashion/)
++  await expect(main(page)).toContainText(noMatch)
++  await expect(clearFilters(page)).toBeVisible()
++  await expectChosen(page, 'Fashion')
++  await clearFilters(page).click()
++  await expect(page).toHaveURL(/\/$/)
++  await expectChosen(page, 'All items')
++})
++
++// BUG-98: leaving a price field with nothing typed keeps the page you were on.
++test('leaving an untouched price field keeps the page and the sort', async ({ page }) => {
++  // 30 more live cameras, so there is a page 2.
++  sql(
++    'WITH lots AS (INSERT INTO listings (seller_id, lot_number, title, description, category, ' +
++      'location, starting_price_cents, length_days, status, published_at) ' +
++      "SELECT seller_id, 3000 + n, 'Extra camera ' || n, description, category, location, " +
++      "starting_price_cents, length_days, 'published', now() FROM listings, " +
++      'generate_series(1, 30) n WHERE lot_number = 1268 RETURNING id, lot_number), ' +
++      'photos AS (INSERT INTO listing_photos (listing_id, position, upload_key, small_key, ' +
++      "medium_key, large_key, checked_at) SELECT lots.id, 1, 'uploads/extra-' || lots.id, " +
++      'small_key, medium_key, large_key, now() FROM lots, listing_photos JOIN listings leica ' +
++      'ON leica.id = listing_id WHERE leica.lot_number = 1268) ' +
++      'INSERT INTO auctions (listing_id, status, starts_at, ends_at, current_price_cents) ' +
++      "SELECT id, 'live', now(), now() + interval '6 days' + lot_number * interval '1 second', " +
++      '10000 FROM lots',
++  )
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await page.goto('/?sort=most_bids&page=2')
++    await expect(titles(page).first()).toBeVisible()
++    await page.getByLabel('Lowest price').click()
++    await page.getByRole('heading', { level: 1 }).click()
++    // Give a navigation the time it would take.
++    await page.waitForTimeout(1000)
++    await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
++    // Leaving the other one does nothing either.
++    await page.getByLabel('Highest price').click()
++    await page.getByRole('heading', { level: 1 }).click()
++    await page.waitForTimeout(1000)
++    await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
++  }
++})
+diff --git a/web/e2e/close.spec.ts b/web/e2e/close.spec.ts
+index 7894cc3..2a0282e 100644
+--- a/web/e2e/close.spec.ts
++++ b/web/e2e/close.spec.ts
+@@ -141,7 +141,7 @@ test('the Technics sale shows its winning price, its winner and when it closed',
+   await open(page, '/lots/1254')
+   const lot = lotDialog(page, technics)
+   await expect(lot.getByText('Sold', { exact: true })).toBeVisible()
+-  await expect(lot).toContainText('Lot 1254 · Audio')
++  await expect(lot).toContainText('Lot 1254 · Music')
+   await expect(lot).toContainText(/Winning price\s*\$780/)
+   await expect(lot).toContainText('9 bids')
+   await expect(lot).toContainText(/Winner\s*Bidder 4/)
+diff --git a/web/e2e/filters.spec.ts b/web/e2e/filters.spec.ts
+index 6cbec73..dcbf2e5 100644
+--- a/web/e2e/filters.spec.ts
++++ b/web/e2e/filters.spec.ts
+@@ -6,7 +6,7 @@ import { loadSampleData } from './support/session.ts'
+ 
+ const wrongPrices = 'Enter a lowest price below the highest.'
+ const noMatch = 'No auctions match. Try fewer words or another category.'
+-const categories = ['All', 'Cars', 'Watches', 'Cameras', 'Furniture', 'Audio', 'Instruments', 'Lighting', 'Bicycles', 'Art', 'Other']
++const categories = ['All items', 'Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other']
+ 
+ const main = (page: Page) => page.getByRole('main')
+ const cards = (page: Page) => main(page).getByRole('article')
+@@ -79,7 +79,7 @@ test.beforeEach(() => {
+ test('everyone gets the same controls above the catalog', async ({ page }) => {
+   await page.goto('/')
+   await expect(chips(page)).toHaveText(categories)
+-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
++  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
+   await expect(show(page).locator('option')).toHaveText(['Live', 'Ending soon', 'Scheduled', 'Closed'])
+   await expect(sortBy(page).locator('option')).toHaveText(['Ending soon', 'Newest', 'Most bids', 'Lowest price', 'Highest price'])
+   await expect(show(page)).toHaveValue('live')
+@@ -106,7 +106,7 @@ test('Cameras with a highest price of $2,600 leave only the Hasselblad', async (
+   // The chosen category keeps its place in the row (BUG-5).
+   await expect(chips(page)).toHaveText(categories)
+   await expect(chip(page, 'Cameras')).toHaveAttribute('aria-pressed', 'true')
+-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'false')
++  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'false')
+   await checkScreens(page)
+ })
+ 
+@@ -216,7 +216,7 @@ test('with no match the page says so, and Clear filters shows every live lot', a
+   await expect(page).toHaveURL(/\/$/)
+   await expect(cards(page)).toHaveCount(12)
+   await expect(heading(page)).toHaveText('Live auctions')
+-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
++  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
+   await expect(lowest(page)).toHaveValue('')
+ })
+ 
+@@ -254,7 +254,7 @@ test('filters are kept on reload, Back and the next page', async ({ page }) => {
+   await expect(heading(page)).toHaveText('32 auctions')
+ 
+   await page.goBack()
+-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
++  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
+   await expect(heading(page)).toHaveText('Live auctions')
+ 
+   await page.goForward()
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index f8d4097..9fc9549 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -233,7 +233,7 @@ test('a scheduled lot shows its start and starting price, and no countdown', asy
+   )
+   await open(page, '/lots/1312')
+   const lot = dialog(page)
+-  for (const text of ['Scheduled', 'Lot 1312 · Bicycles', 'Starting price', '$900', 'Starts', notOpenYet]) {
++  for (const text of ['Scheduled', 'Lot 1312 · Other', 'Starting price', '$900', 'Starts', notOpenYet]) {
+     await expect(lot).toContainText(text)
+   }
+   await expect(lot.locator('time')).toHaveText('Dec 207:05 PM EST')
+diff --git a/web/e2e/sell-form.spec.ts b/web/e2e/sell-form.spec.ts
+index 7a1a17c..0ecee1c 100644
+--- a/web/e2e/sell-form.spec.ts
++++ b/web/e2e/sell-form.spec.ts
+@@ -402,3 +402,19 @@ test('another seller does not see the draft', async ({ page, context, baseURL })
+   await open(page)
+   await expect(field(page, 'Title')).toHaveValue('')
+ })
++
++test('the Sell form offers the seven categories, in the category row\'s order (STR-68)', async ({ page }) => {
++  await open(page)
++  await expect(field(page, 'Category').locator('option')).toHaveText([
++    'Choose',
++    'Watches',
++    'Cameras',
++    'Design',
++    'Fashion',
++    'Cars',
++    'Music',
++    'Other',
++  ])
++  await field(page, 'Category').selectOption('Fashion')
++  await expect(field(page, 'Category')).toHaveValue('Fashion')
++})
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index e4695a6..7c3f2dc 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -432,7 +432,7 @@ export type DraftIn = {
+     /**
+      * Category
+      */
+-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
++    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles' | null;
+     /**
+      * Location
+      */
+@@ -470,7 +470,7 @@ export type DraftOut = {
+     /**
+      * Category
+      */
+-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
++    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | null;
+     /**
+      * Location
+      */
+@@ -688,7 +688,7 @@ export type ListingIn = {
+     /**
+      * Category
+      */
+-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
++    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles';
+     /**
+      * Location
+      */
+@@ -736,7 +736,7 @@ export type ListingOut = {
+     /**
+      * Category
+      */
+-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
++    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other';
+     /**
+      * Location
+      */
+@@ -906,7 +906,7 @@ export type LotOut = {
+     /**
+      * Category
+      */
+-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
++    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other';
+     /**
+      * Location
+      */
+@@ -2852,7 +2852,7 @@ export type ReadLotsData = {
+         /**
+          * Category
+          */
+-        category?: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
++        category?: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles' | null;
+         /**
+          * Lowest Price Cents
+          */
+diff --git a/web/lib/categories.ts b/web/lib/categories.ts
+new file mode 100644
+index 0000000..e122722
+--- /dev/null
++++ b/web/lib/categories.ts
+@@ -0,0 +1,34 @@
++import type { IconName } from '@/components/icon/icon'
++import type { LotOut } from '@/lib/api/generated/types.gen'
++
++/** A category as the API's answers name it (REQ-28 AC6). */
++export type Category = LotOut['category']
++
++type Missing<List extends readonly Category[]> = Exclude<Category, List[number]>
++
++/**
++ * The list as it is, when it holds every category the API answers with, and nothing
++ * else. Any other list fails the type check.
++ */
++export function everyCategory<const List extends readonly Category[]>(
++  list: List & ([Missing<List>] extends [never] ? unknown : { missing: Missing<List> }),
++): List {
++  return list
++}
++
++/**
++ * The one list, in the order of the category row and the Sell form, which both read it. No
++ * component keeps a list of its own (rule 24 of rules/nextjs.md).
++ */
++export const categories = everyCategory(['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other'])
++
++/** Each category's icon on its chip, drawn in docs/mockup.html. */
++export const categoryIcons = {
++  Watches: 'watch',
++  Cameras: 'camera',
++  Design: 'chair',
++  Fashion: 'shirt',
++  Cars: 'car',
++  Music: 'note',
++  Other: 'more',
++} as const satisfies Record<Category, IconName>
+diff --git a/web/tests/categories.test.ts b/web/tests/categories.test.ts
+new file mode 100644
+index 0000000..453f567
+--- /dev/null
++++ b/web/tests/categories.test.ts
+@@ -0,0 +1,73 @@
++import assert from 'node:assert/strict'
++import { execFileSync } from 'node:child_process'
++import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
++import { join, relative } from 'node:path'
++import { test } from 'node:test'
++import { fileURLToPath } from 'node:url'
++import { categories, categoryIcons } from '../lib/categories.ts'
++
++const web = fileURLToPath(new URL('..', import.meta.url))
++const seven = ['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other']
++
++test('the one list is the seven categories in order', () => {
++  assert.deepEqual([...categories], seven)
++})
++
++test('each category has its own icon, as the mockup draws it', () => {
++  assert.deepEqual(categoryIcons, {
++    Watches: 'watch',
++    Cameras: 'camera',
++    Design: 'chair',
++    Fashion: 'shirt',
++    Cars: 'car',
++    Music: 'note',
++    Other: 'more',
++  })
++})
++
++/** Type checks these files, each a module, against the front end's settings. Returns tsc's output. */
++function typeCheck(files: Record<string, string>) {
++  const folder = mkdtempSync(join(web, '.categories-check-'))
++  try {
++    for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text)
++    writeFileSync(
++      join(folder, 'tsconfig.json'),
++      JSON.stringify({
++        extends: relative(folder, join(web, 'tsconfig.json')),
++        compilerOptions: { incremental: false, plugins: [] },
++        include: Object.keys(files),
++      }),
++    )
++    try {
++      execFileSync(join(web, 'node_modules/.bin/tsc'), ['--noEmit', '-p', folder], { encoding: 'utf8' })
++      return ''
++    } catch (error) {
++      return String((error as { stdout?: string }).stdout)
++    }
++  } finally {
++    rmSync(folder, { recursive: true, force: true })
++  }
++}
++
++test('a component with its own category list fails the type check', () => {
++  const output = typeCheck({
++    'old-names.tsx':
++      "import { type Category } from '@/lib/categories'\n" +
++      "export const mine = ['Watches', 'Furniture'] as const satisfies readonly Category[]\n",
++    'missing-one.tsx':
++      "import { everyCategory } from '@/lib/categories'\n" +
++      "export const mine = everyCategory(['Watches', 'Cameras', 'Design', 'Cars', 'Music', 'Other'])\n",
++    'extra-one.tsx':
++      "import { everyCategory } from '@/lib/categories'\n" +
++      "export const mine = everyCategory(['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other', 'Boats'])\n",
++    'all-seven.tsx':
++      "import { everyCategory } from '@/lib/categories'\n" +
++      "export const mine = everyCategory(['Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other'])\n",
++  })
++  assert.match(output, /old-names\.tsx/)
++  assert.match(output, /missing-one\.tsx/)
++  assert.match(output, /extra-one\.tsx/)
++  // The check itself compiles: only the wrong lists fail.
++  assert.doesNotMatch(output, /all-seven\.tsx/)
++  assert.doesNotMatch(output, /lib\/categories\.ts/)
++})

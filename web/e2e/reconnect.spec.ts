@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
 // STR-31. Lot 1308 is at $128,500 with 47 bids and a hidden leader at $129,000. Priya, the rival,
@@ -96,7 +97,7 @@ const reviewButton = (page: Page) => lotDialog(page).getByRole('button', { name:
 const field = (page: Page) => lotDialog(page).getByRole('textbox', { name: /maximum/ })
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 

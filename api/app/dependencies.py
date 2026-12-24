@@ -11,6 +11,7 @@ from app import observability
 from app.accounts import csrf, rate_limits, sessions
 from app.accounts.errors import (
     AccountSuspended,
+    AdminCannotBid,
     EmailNotConfirmed,
     NotAdmin,
     NotSignedIn,
@@ -66,6 +67,13 @@ async def require_not_suspended(user: CurrentUser) -> User:
     """For anything that bids, sells, rates or invites (REQ-11 AC6)."""
     if user.suspended_at is not None:
         raise AccountSuspended
+    return user
+
+
+async def require_not_admin(user: CurrentUser) -> User:
+    """For anything that bids: no admin can create, change or delete a bid (REQ-11 AC2)."""
+    if user.is_admin:
+        raise AdminCannotBid
     return user
 
 

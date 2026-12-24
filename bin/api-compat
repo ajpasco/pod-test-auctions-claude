@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# Fails when api/openapi.json drops what the newest release-* tag published (REQ-31, FastAPI rule 30).
+# It fetches the release tags from origin itself, because GitHub's checkout brings none. A deliberate
+# break is a tab-separated line in api/compat-exceptions.txt: tag, method and path, change, reason.
+# It compares the repository it is run in, so its tests can run it in a scratch repository.
+set -euo pipefail
+repository=$(git rev-parse --show-toplevel)
+kit=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$kit"
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+cd "$repository"
+
+say() { printf "api-compat: %s\n" "$*"; }
+
+cannot_fetch() {
+    say "cannot reach GitHub to fetch release tags, so there is no baseline to compare with." >&2
+    printf "%s\n" "$1" >&2
+    exit 1
+}
+# Asks origin for its tags first: in a shallow checkout, a --depth fetch that matches no tag fails.
+listed=$(git ls-remote --tags --refs origin 'refs/tags/release-*' 2>&1) || cannot_fetch "$listed"
+if [[ -n $listed ]]; then
+    depth=()
+    if [[ $(git rev-parse --is-shallow-repository) == true ]]; then depth=(--depth=1); fi
+    fetched=$(git fetch --quiet ${depth[@]+"${depth[@]}"} origin \
+        'refs/tags/release-*:refs/tags/release-*' 2>&1) || cannot_fetch "$fetched"
+fi
+
+tag=$(git tag --list 'release-*' --sort=-v:refname | sed -n 1p)
+if [[ -z $tag ]]; then
+    say "no release-* tag yet, so there is no baseline to compare with. Passing."
+    exit 0
+fi
+
+baseline=$(mktemp)
+trap 'rm -f "$baseline"' EXIT
+if ! git show "$tag:api/openapi.json" >"$baseline" 2>/dev/null; then
+    say "the baseline $tag has no api/openapi.json, so there is no schema to compare with." >&2
+    exit 1
+fi
+
+uv run --no-sync --project "$kit/api" python - "$tag" "$baseline" api/openapi.json \
+    api/compat-exceptions.txt <<'PY'
+"""Compares two OpenAPI schemas after resolving references. Each break prints as
+`METHOD path<TAB>change`, the middle of an exception line."""
+
+import json
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
+UPPER = ("maxLength", "maximum", "exclusiveMaximum", "maxItems", "maxProperties")
+LOWER = ("minLength", "minimum", "exclusiveMinimum", "minItems", "minProperties")
+Schema = dict[str, Any]
+
+
+def resolver(document: Schema) -> Callable[[Any], Any]:
+    def resolve(schema: Any, active: frozenset[str] = frozenset()) -> Any:
+        """The schema with every local $ref replaced by its target. A cycle stops as {}."""
+        if isinstance(schema, list):
+            return [resolve(item, active) for item in schema]
+        if not isinstance(schema, dict):
+            return schema
+        if isinstance(schema.get("$ref"), str):
+            ref = schema["$ref"]
+            if ref in active:
+                return {}
+            target: Any = document
+            for part in ref.removeprefix("#/").split("/"):
+                target = target.get(part.replace("~1", "/").replace("~0", "~"), {})
+            rest = {key: value for key, value in schema.items() if key != "$ref"}
+            return resolve({**target, **rest}, active | {ref})
+        resolved = {key: resolve(value, active) for key, value in schema.items()}
+        for part in resolved.pop("allOf", []):
+            for key, value in part.items():
+                if key == "properties":
+                    resolved["properties"] = {**value, **resolved.get("properties", {})}
+                elif key == "required":
+                    resolved["required"] = sorted({*value, *resolved.get("required", [])})
+                else:
+                    resolved.setdefault(key, value)
+        return resolved
+
+    return resolve
+
+
+@dataclass(frozen=True)
+class Place:
+    """Names a value in a break: `request body`, `response field [].title (200)`."""
+
+    root: str
+    field: str
+    suffix: str = ""
+    path: tuple[str, ...] = ()
+
+    def child(self, key: str) -> Place:
+        return replace(self, path=(*self.path, key))
+
+    def __str__(self) -> str:
+        if not self.path:
+            return self.root + self.suffix
+        dotted = "".join(k if k == "[]" or i == 0 else f".{k}" for i, k in enumerate(self.path))
+        return self.field + dotted + self.suffix
+
+
+def branches(schema: Schema) -> list[Schema]:
+    return schema.get("anyOf") or schema.get("oneOf") or [schema]
+
+
+def types(schema: Schema) -> set[str] | None:
+    found: set[str] = set()
+    for branch in branches(schema):
+        kind = branch.get("type")
+        if kind is None:
+            return None
+        found |= set(kind) if isinstance(kind, list) else {kind}
+    return found
+
+
+def values(schema: Schema) -> list[Any] | None:
+    found: list[Any] = []
+    for branch in branches(schema):
+        if branch.get("type") == "null":
+            continue
+        if "enum" in branch:
+            found += branch["enum"]
+        elif "const" in branch:
+            found.append(branch["const"])
+        else:
+            return None
+    return found
+
+
+def single(schema: Schema) -> Schema:
+    """The one branch that is not null, for nested fields, items and limits."""
+    rest = [branch for branch in branches(schema) if branch.get("type") != "null"]
+    return rest[0] if len(rest) == 1 else {}
+
+
+def covers(wide: set[str], narrow: set[str]) -> bool:
+    return all(kind in wide or (kind == "integer" and "number" in wide) for kind in narrow)
+
+
+def compare(old: Schema, new: Schema, place: Place, request: bool, out: list[str]) -> None:
+    """A request must still accept what it did; a response must still give what it did."""
+    was, now = types(old), types(new)
+    if (
+        was is not None
+        and now is not None
+        and not (covers(now, was) if request else covers(was, now))
+    ):
+        out.append(f"changed type of {place}: {', '.join(sorted(was))} -> {', '.join(sorted(now))}")
+        return
+    old_values, new_values = values(old), values(new)
+    if old_values is not None and new_values is not None:
+        for value in old_values:
+            if value not in new_values:
+                out.append(f"removed value {json.dumps(value)} from {place}")
+    old, new = single(old), single(new)
+    if request:
+        for key in UPPER + LOWER:
+            before, after = old.get(key), new.get(key)
+            if after is not None and (
+                before is None or (after < before if key in UPPER else after > before)
+            ):
+                out.append(f"tightened {key} of {place}: {before} -> {after}")
+        if new.get("pattern") not in (None, old.get("pattern")):
+            out.append(f"tightened pattern of {place}")
+        if new.get("additionalProperties") is False and old.get("additionalProperties") is not False:
+            out.append(f"tightened additionalProperties of {place}")
+    old_props, new_props = old.get("properties", {}), new.get("properties", {})
+    old_required, new_required = set(old.get("required", [])), set(new.get("required", []))
+    if request:
+        out += [f"newly required {place.child(key)}" for key in sorted(new_required - old_required)]
+    for key, schema in old_props.items():
+        if key in new_props:
+            compare(schema, new_props[key], place.child(key), request, out)
+        elif not request:
+            out.append(f"removed {place.child(key)}")
+            continue
+        if not request and key in old_required and key not in new_required:
+            out.append(f"{place.child(key)} no longer always present")
+    if "items" in old and "items" in new:
+        compare(old["items"], new["items"], place.child("[]"), request, out)
+
+
+def content(old: Schema, new: Schema, place: Place, request: bool, out: list[str]) -> None:
+    for media, body in old.get("content", {}).items():
+        if media not in new.get("content", {}):
+            out.append(f"removed {media} from {place}")
+        elif "schema" in body:
+            new_schema = new["content"][media].get("schema", {})
+            compare(body["schema"], new_schema, place, request, out)
+
+
+def parameters(path_item: Schema, operation: Schema) -> dict[tuple[str, str], Schema]:
+    both = [*path_item.get("parameters", []), *operation.get("parameters", [])]
+    return {(p["in"], p["name"]): p for p in both}
+
+
+def operation_breaks(old_item: Schema, new_item: Schema, method: str) -> list[str]:
+    old, new, out = old_item[method], new_item[method], []
+    for status, response in old.get("responses", {}).items():
+        if not status.startswith("2"):
+            continue
+        if status not in new.get("responses", {}):
+            out.append(f"removed success status {status}")
+            continue
+        place = Place("response body", "response field ", f" ({status})")
+        content(response, new["responses"][status], place, False, out)
+    old_params, new_params = parameters(old_item, old), parameters(new_item, new)
+    for key, param in new_params.items():
+        before = old_params.get(key, {})
+        if param.get("required") and not before.get("required"):
+            out.append(f"newly required {key[0]} value {key[1]}")
+    for key, param in old_params.items():
+        if key in new_params:
+            place = Place(f"{key[0]} value {key[1]}", f"{key[0]} value {key[1]} ")
+            compare(param.get("schema", {}), new_params[key].get("schema", {}), place, True, out)
+    old_body, new_body = old.get("requestBody", {}), new.get("requestBody")
+    if new_body is not None:
+        if new_body.get("required") and not old_body.get("required"):
+            out.append("newly required request body")
+        content(old_body, new_body, Place("request body", "request field "), True, out)
+    return out
+
+
+def breaks(old: Schema, new: Schema) -> list[tuple[str, str]]:
+    found = []
+    for path, old_item in old.get("paths", {}).items():
+        new_item = new.get("paths", {}).get(path)
+        for method in METHODS:
+            if method not in old_item:
+                continue
+            endpoint = f"{method.upper()} {path}"
+            if new_item is None:
+                found.append((endpoint, "removed path"))
+            elif method not in new_item:
+                found.append((endpoint, "removed method"))
+            else:
+                found += [(endpoint, change) for change in operation_breaks(old_item, new_item, method)]
+    return found
+
+
+def main() -> int:
+    tag, baseline, current, listed = sys.argv[1:]
+    say = "api-compat:"
+    old_doc, new_doc = (json.loads(Path(name).read_text()) for name in (baseline, current))
+    old, new = resolver(old_doc)(old_doc), resolver(new_doc)(new_doc)
+    found = list(dict.fromkeys(breaks(old, new)))
+
+    lines = Path(listed).read_text().splitlines() if Path(listed).exists() else []
+    excused: dict[tuple[str, str], str] = {}
+    failed = False
+    for number, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 4 or not all(part.strip() for part in parts):
+            print(f"{say} {listed} line {number} needs four tab-separated parts: {line}", file=sys.stderr)
+            failed = True
+        elif parts[0] != tag:
+            print(f"{say} stale exception, for a later pull request to delete (names {parts[0]}, newest is {tag}): {line}")
+        elif (parts[1], parts[2]) in found:
+            excused[(parts[1], parts[2])] = line
+            print(f"{say} honoured exception: {line}")
+        else:
+            print(f"{say} exception matches no break against {tag}: {line}")
+    left = [item for item in found if item not in excused]
+    if left:
+        print(f"{say} api/openapi.json breaks what {tag} published:", file=sys.stderr)
+        for endpoint, change in left:
+            print(f"  {endpoint}\t{change}", file=sys.stderr)
+        print(
+            f"{say} keep each for one release, or add a line to {listed} for a deliberate break:\n"
+            f"  {tag}<TAB>METHOD path<TAB>change<TAB>reason",
+            file=sys.stderr,
+        )
+        return 1
+    if failed:
+        return 1
+    print(f"{say} api/openapi.json keeps everything {tag} published.")
+    return 0
+
+
+sys.exit(main())
+PY

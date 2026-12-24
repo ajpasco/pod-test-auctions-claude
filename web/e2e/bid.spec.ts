@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
@@ -67,7 +68,7 @@ async function asPerson(context: BrowserContext, baseURL: string, email: string)
 }
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 
@@ -103,7 +104,7 @@ test('$131,000 on lot 1308 is reviewed, confirmed and leads at $129,500 as bid 4
   ]) {
     await expect(check).toContainText(text)
   }
-  await expect(check.locator('time')).toHaveText(/^3h (19|20)m$/)
+  await expect(check.locator('time')).toHaveText(/^03h (19m \d\d|20m 00)s$/)
   await checkScreens(page)
 
   await check.getByRole('button', { name: 'Confirm bid' }).click()

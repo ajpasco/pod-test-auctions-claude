@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
@@ -48,7 +49,7 @@ async function openLog(page: Page, query = '') {
 test.use({ timezoneId: 'America/Chicago' })
 
 test.beforeEach(() => {
-  runSql('TRUNCATE users CASCADE')
+  truncate('users CASCADE')
   // The sample log needs the admin, so this leaves the log empty.
   loadSampleData()
   execFileSync('bin/sample-admin', { cwd: root })

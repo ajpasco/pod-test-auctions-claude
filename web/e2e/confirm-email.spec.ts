@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { startParts } from './support/parts-app.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -86,7 +87,7 @@ async function expectExpired(page: Page) {
 }
 
 test.beforeEach(() => {
-  runSql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
   runSql("UPDATE users SET email_confirmed_at = NULL WHERE email = 'priya@example.com'")
 })

@@ -12,3 +12,5 @@ Found by: .pod/reports/STR-15-review-20261220T161124Z.md, finding 1
 - The server still decides when an auction ends, so no late bid is accepted.
 
 Fix: work the correction out again when the device's clock jumps or the page comes back into view, and keep trying after a failed read. STR-29's live connection may be the natural place.
+
+Points 1 and 2 fixed by STR-60 (`web/components/countdown/server-clock.ts` measures against `performance.now()`, asks again on a clock jump or when the page is shown again, and retries after failed reads). Point 3 (`web/lib/api/my-listings.ts:22`) is still open.

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# mypy, TypeScript and the contract between the API and the front end. Needs no database.
+# mypy, TypeScript, the contract between the API and the front end, and that the API still
+# serves the last release (bin/api-compat, which fetches release tags from GitHub). Needs no database.
 set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 # shellcheck source=checks/env.sh
@@ -11,3 +12,4 @@ bin/setup --tools
 (cd api && uv run mypy --strict app local)
 npm --prefix web run typecheck
 bin/generate-client --check
+bin/api-compat
