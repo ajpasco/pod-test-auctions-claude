@@ -4,10 +4,10 @@ For everything under `api/`: the API, the worker and their PostgreSQL database. 
 
 ## Layers and folders
 
-1. `app/main.py` creates the app, includes the routers and starts and stops shared resources in its lifespan. Nothing else [16].
+1. `app/main.py` creates the app, includes the routers, registers the error handlers of rule 25 and starts and stops shared resources in its lifespan. Nothing else [16][59].
 2. Endpoints live in `app/routers/`, one module for each resource, under the `/api` path. Four paths sit outside `/api`, because a health checker, `bin/deployed-commit` and the browser's live connection call them on `API_HOST` directly: `/healthz`, `/healthz/worker`, `/version` and `/ws` (REQ-16 AC9, REQ-5). An endpoint takes a model from `app/schemas/`, calls functions in an area package and returns a `schemas` model [16].
 3. `app/routers/` and `app/schemas/` never import `sqlalchemy` or `app.db`. A router gets its database session from `app/dependencies.py` and passes it on (tech spec, rule 1) [16].
-4. Auction rules live only in `app/auctions/`. Building, sealing and revealing log entries live only in `app/log/` (REQ-3, REQ-10).
+4. Auction rules live only in `app/auctions/`. Building, sealing and revealing log entries live only in `app/log/` (REQ-3, REQ-10). A fingerprint is worked out only by `log.fingerprints.fingerprint`, from the previous fingerprint and the body `{lot, seq, kind, data}` (REQ-19).
 5. Every write to `bids`, `auctions` or `log_entries` happens in one of five functions in `app/auctions/`: `scheduling.schedule`, `opening.open`, `bidding.place`, `closing.close` and `cancelling.cancel`. Each runs in one transaction that holds the auction's row lock (REQ-3, REQ-4, REQ-10 AC1; tech spec, rule 3). Nothing in `app/admin/` or `app/routers/admin*.py` writes a bid (REQ-11 AC2).
 6. `app/db/` holds models, the engine and the session only (tech spec, rule 4).
 7. Every Procrastinate task is declared in `app/tasks.py`, takes row IDs, calls one function in an area package and gives the same result when run twice (REQ-7 AC3; tech spec, rule 5).
@@ -32,9 +32,9 @@ For everything under `api/`: the API, the worker and their PostgreSQL database. 
 ## Access and settings
 
 19. Each router module makes `router = APIRouter(dependencies=[Depends(current_user)])` for private data, and its endpoints filter by that user. Admin modules depend on `require_admin` instead (REQ-16 AC1) [16]. An endpoint with no signed-in user goes on a second router named `public`, and returns only what the PRD's privacy table gives everyone. The public endpoints are: browse and search, a lot, a bid log, a receipt lookup, a profile, sign-up with an invite and checking its link, sign-in, asking for and completing a password reset and checking its link, confirming an email, the Stripe webhook and the four paths in rule 2.
-20. Every endpoint that changes data depends on `csrf_check`. The Stripe webhook is the one exception, and it verifies Stripe's signature on the raw body [13][37].
+20. Every endpoint that changes data depends on `csrf_check`, which checks the `Origin` of every call and the session's token of a signed-in one. The Stripe webhook is the one exception, and it verifies Stripe's signature on the raw body [13][37].
 21. Read environment variables only in `app/settings.py` [17].
-22. Send email only by inserting a notification row (REQ-7 AC3). A link token is made in the send task. It is never stored unhashed, logged or passed as a task argument (REQ-1 AC1, AC3, AC4).
+22. Send email only by inserting a notification row (REQ-7 AC3). Rows are inserted only in `app/notify/`, by `queue.add` and the sweep in `due`. Each issues `NOTIFY user_notices` with the user's ID in the same transaction, so the bell hears of it (REQ-23 AC9). A link token is made in the send task. It is never stored unhashed, logged or passed as a task argument (REQ-1 AC1, AC3, AC4).
 23. Logs and Sentry events hold user IDs only: no email, display name, token, password or maximum (REQ-16 AC9). `sentry_sdk.init` is called only in `app/observability.py`, with the `data_collection` settings in `docs/spec.md` [49]. No token, email or other personal value is part of an endpoint's path or query, because Sentry always records the address [49]. So the admin's search for an account sends its term in the request's body.
 
 ## Async
@@ -43,7 +43,7 @@ For everything under `api/`: the API, the worker and their PostgreSQL database. 
 
 ## Errors
 
-25. Each area package defines its exceptions in its `errors.py`, and `main.py` registers one handler for each with `@app.exception_handler` [59]. The handler returns one error response with a stable `code` and the PRD's message.
+25. Each area package defines its exceptions in its `errors.py`, and `main.py` registers one handler for each with `@app.exception_handler` [59]. The handler returns one error response with a stable `code` and the PRD's message. Every refusal the bid endpoint gives a sent bid also carries `support_email`, and no other answer does (REQ-18).
 26. Catch named exceptions only. Each handler re-raises, returns a defined error response, or reports to Sentry (tech spec, rule 14). `app/worker.py` alone may catch `Exception`, to report it to Sentry and keep the closer loop running.
 27. A bid, payment or email is never reported as done before its transaction commits (REQ-12 AC2).
 
@@ -52,7 +52,11 @@ For everything under `api/`: the API, the worker and their PostgreSQL database. 
 28. Tests live in `api/tests/`, in folders named like the `app/` packages. They use `pytest.mark.anyio` and HTTPX's `AsyncClient` against a real PostgreSQL [20]. Task tests use Procrastinate's in-memory connector and run each task twice [29].
 29. Stop only the servers you started, by process id. Never stop programs by name: other worktrees run the same ones.
 
-Reviewers check rules 1, 2, 4, 5, 7 to 11, 13, 14, 17, 20 and 22 to 28. They also check that no merged revision is edited (rule 15) and that each new `public` endpoint is on rule 19's list.
+## Releases
+
+30. A change to an endpoint only adds. No path, method, success status, response field or accepted value is removed, and no request field becomes required, until the release after the front end stops using it (REQ-31). A deliberate break is a line in `api/compat-exceptions.txt` with its reason and its release, in the same pull request. Change what an endpoint does only behind a new field or a new endpoint, and keep the old one for one release.
+
+Reviewers check rules 1, 2, 4, 5, 7 to 11, 13, 14, 17, 20 and 22 to 28. They also check that no merged revision is edited (rule 15), that each new `public` endpoint is on rule 19's list, and each new line of `api/compat-exceptions.txt` and the last sentence of rule 30.
 
 ## Enforced by CI
 
@@ -61,6 +65,7 @@ Reviewers check rules 1, 2, 4, 5, 7 to 11, 13, 14, 17, 20 and 22 to 28. They als
 - pip-audit, `uv run pip-audit`, failing on any package with a known vulnerability (REQ-16 AC3).
 - The Alembic round trip in `checks/test`, on a fresh database: `alembic upgrade app@head`, `alembic downgrade base`, `alembic upgrade heads`, then `alembic current --check-heads` [24][44] (rule 15). It leaves out Procrastinate's branch, whose downgrades raise an error [45].
 - The contract check in `checks/types`: `api/openapi.json` must match the app's current schema.
+- `bin/api-compat` in `checks/types`: `api/openapi.json` must keep what the same file held at the newest `release-*` tag, apart from the lines of `api/compat-exceptions.txt` for the next release (rule 30).
 - `bin/rules`, which lists files with `git ls-files --cached --others --exclude-standard` and fails when:
   - `sqlalchemy` or `app.db` is imported in `app/routers/` or `app/schemas/` (rule 3);
   - `app.auctions.bidding` is imported in `app/admin/` or `app/routers/admin*.py`, or `Bid(` or `LogEntry(` is constructed in `api/app/` outside `app/auctions/` and `app/log/` (rule 5);
@@ -74,6 +79,7 @@ Reviewers check rules 1, 2, 4, 5, 7 to 11, 13, 14, 17, 20 and 22 to 28. They als
   - `alembic/procrastinate-head.txt` differs from the newest revision on the `procrastinate` branch of the installed package (rule 17);
   - `alembic upgrade head` or `alembic downgrade head`, with the bare `head`, appears in a script, workflow or `docs/deploy.md` (rule 18);
   - `os.environ` or `os.getenv` appears in `api/app/` outside `app/settings.py` (rule 21);
+  - `insert(Notification)` appears, or a `Notification(` row is made, in `api/app/` outside `app/notify/`. The model's own declaration in `app/db/` is set aside (rule 22);
   - `sentry_sdk.init(` appears outside `app/observability.py` (rule 23);
   - `noqa: BLE001` appears outside `app/worker.py` (rule 26).
 - A database trigger refuses UPDATE and DELETE on `log_entries` and `admin_actions`, and a test checks it (rule 16).
