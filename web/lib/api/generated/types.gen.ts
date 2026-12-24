@@ -92,6 +92,7 @@ export type AdminListingOut = {
      * Seller Name
      */
     seller_name: string;
+    photo: PhotoCopiesOut | null;
 };
 
 /**

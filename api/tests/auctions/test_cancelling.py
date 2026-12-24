@@ -264,10 +264,11 @@ async def test_a_closed_listing_cannot_be_cancelled(
     assert await every_row(db) == before
 
 
-async def test_an_admin_removal_cancels_with_its_reason_after_bids(
+async def test_an_admin_removal_cancels_after_bids_and_keeps_its_reason_out_of_the_log(
     client: AsyncClient, db: AsyncSession, sessions: Sessions
 ) -> None:
-    """STR-48 calls `cancelling.cancel` with a reason. The first bid does not stop it."""
+    """STR-48 calls `cancelling.cancel` with a reason. The first bid does not stop it, and the
+    public log entry holds no reason (REQ-11 AC4, D-22)."""
     editor = await listed(client, db)
     assert (await bid_on(client, db, editor)).status_code == 201
     auction_id = (await auction_of(db, editor)).id
@@ -279,4 +280,4 @@ async def test_an_admin_removal_cancels_with_its_reason_after_bids(
     last = (await log_of(db, auction_id))[-1]
     assert last.kind == "cancelled"
     assert last.data["by"] == "admin"
-    assert last.data["reason"] == "The maker isn't confirmed."
+    assert "reason" not in last.data
