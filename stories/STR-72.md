@@ -19,5 +19,6 @@ Searching this list. A new web address for it.
 | 30 closed auctions | works | 24, then 6 on the next page |
 | Two auctions closed at the same moment | edge | Ordered by auction, the same on every load |
 | `GET /api/lots` with `sort=recently_closed` or `status` but not `show=closed` | fails properly | Refused |
-| `status=sold&status=unsold` | works | One list of both, newest closed first, each with `closed_at` |## Notes
+| `status=sold&status=unsold` | works | One list of both, newest closed first, each with `closed_at` |
+## Notes
 Needs STR-33 and STR-36.
