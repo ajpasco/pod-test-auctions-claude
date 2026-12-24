@@ -22,3 +22,5 @@ Ratings, which stay as they are.
 | Read the profile's answer | edge | No draft listing, and nothing the privacy table keeps from everyone |
 ## Notes
 Needs STR-29, STR-31 and STR-46.
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

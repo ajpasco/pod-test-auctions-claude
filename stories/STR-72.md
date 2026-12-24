@@ -22,3 +22,5 @@ Searching this list. A new web address for it.
 | `status=sold&status=unsold` | works | One list of both, newest closed first, each with `closed_at` |
 ## Notes
 Needs STR-33 and STR-36.
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

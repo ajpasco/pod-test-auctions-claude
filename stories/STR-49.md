@@ -27,3 +27,5 @@ Making someone an admin. Admins cannot suspend themselves.
 Needs STR-26, STR-44, STR-47 and STR-48.
 Show emails in the normal typeface, not the one for receipt codes (BUG-5).
 Check the suspension again in `place`, under the account's lock, so that a bid already waiting when the admin suspends is refused (BUG-85).
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
