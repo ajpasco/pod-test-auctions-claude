@@ -330,6 +330,10 @@ Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or c
 
 > Allan: option B is fine for stripe
 
+2026-12-24, REQ-19 AC6 for batch 11 (which environments hold log entries before the fingerprint formula changes). Asked, through the architect session and Opus 5.6, whether the review site's database, lotline_review (278 log entries, 8 closed auctions, 0 published fingerprints), counts as a development copy: its data and accounts stay untouched, the running site stays on its current code, and the next demo uses a fresh database.
+
+> Allan: this is ok with me
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
