@@ -12,9 +12,9 @@ from typing import Any
 
 from app.auctions.errors import BelowStartingPrice, NoMaximums
 from app.auctions.increments import increment
-from app.auctions.price import Maximum, standing
+from app.auctions.price import Maximum, lowest_next, standing
 from app.log.errors import NotCanonical
-from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.log.fingerprints import FIRST_PREVIOUS, body, fingerprint, receipt_code
 from app.log.seals import seal
 
 # In the order the page shows them.
@@ -66,10 +66,11 @@ def check(log: Mapping[str, Any]) -> Verdict:
     """Runs every check on a saved log. Never raises: whatever it cannot read fails."""
     given = log.get("entries") if isinstance(log, Mapping) else None
     entries = given if isinstance(given, list) else []
+    file = log if isinstance(log, Mapping) else {}
     results = {
-        "chain": _passes(_chain, entries),
+        "chain": _passes(_chain, file, entries),
         "seals": _passes(_seals, entries),
-        "rules": _passes(_rules, log if isinstance(log, Mapping) else {}, entries),
+        "rules": _passes(_rules, file, entries),
         "late": _passes(_late, entries),
         "seller": _passes(_seller, entries),
     }
@@ -123,21 +124,31 @@ def _closed(entries: Sequence[_Entry]) -> Mapping[str, Any]:
     return _data(entries[-1])
 
 
-def _chain(entries: Sequence[_Entry]) -> None:
+def _chain(log: Mapping[str, Any], entries: Sequence[_Entry]) -> None:
     """Entries are unbroken and in order: each is numbered after the one before, carries its
-    fingerprint and has its own. It opens, each bid is numbered after the last, the reveal comes
-    just before the close, and the close is last."""
+    fingerprint and has its own, names the file's lot, and a bid carries its receipt code. It opens
+    at the file's starting price, each bid is numbered after the last, the reveal comes just before
+    the close, and the close is last."""
     previous = FIRST_PREVIOUS
     for seq, entry in enumerate(entries, start=1):
         if entry["seq"] != seq or entry["previous"] != previous:
             raise _Spoiled
+        if entry["lot"] != log["lot"]:
+            raise _Spoiled
         found = fingerprint(
-            seq=seq, kind=entry["kind"], data=_data(entry), previous=previous
+            previous,
+            body(lot=entry["lot"], seq=seq, kind=entry["kind"], data=_data(entry)),
         )
         if entry["hash"] != found:
             raise _Spoiled
+        is_bid = entry["kind"] == "bid"
+        if is_bid and entry["code"] != receipt_code(
+            _number(_data(entry)["bid"]), found
+        ):
+            raise _Spoiled
         previous = found
-    _opened(entries)
+    if _opened(entries)["start"] != _number(log["start"]):
+        raise _Spoiled
     _closed(entries)
     kinds = [entry["kind"] for entry in entries]
     if kinds.count("opened") != 1 or kinds.count("closed") != 1:
@@ -208,24 +219,56 @@ def _rules(log: Mapping[str, Any], entries: Sequence[_Entry]) -> None:
 
 
 def _late(entries: Sequence[_Entry]) -> None:
-    """No bids after the end. The end moves only by an extension that its bid gives."""
-    end = _number(_opened(entries)["ends"])
+    """No bids after the end, or before the opening, and bid times never go back. A bid in the last
+    two minutes is followed by the extension it gives, and the end moves only by such an extension
+    (REQ-4 AC1). Each bid is at least the lowest maximum allowed when it came (BUG-186, BUG-193)."""
+    opened = _opened(entries)
+    end, starts = _number(opened["ends"]), _number(opened["starts"])
     last_bid: Mapping[str, Any] | None = None
+    owed = False
     for entry in entries:
         data = _data(entry)
-        if entry["kind"] == "bid":
-            if _number(data["time"]) >= end:
-                raise _Spoiled
-            last_bid = data
-        elif entry["kind"] == "extended":
+        if entry["kind"] == "extended":
             moved = _number(data["ends"])
             if last_bid is None or data["bid"] != last_bid["bid"]:
                 raise _Spoiled
             if moved != last_bid["time"] + _EXTENSION_MS or moved <= end:
                 raise _Spoiled
-            end = moved
-        if entry["kind"] != "bid":
-            last_bid = None
+            end, owed = moved, False
+        elif owed:
+            raise _Spoiled
+        last_bid = None
+        if entry["kind"] == "bid":
+            time = _number(data["time"])
+            if time >= end or time < starts:
+                raise _Spoiled
+            last_bid, owed = data, end < time + _EXTENSION_MS
+    if owed:
+        raise _Spoiled
+    bids = sorted(
+        (_data(entry) for entry in _of(entries, "bid")),
+        key=lambda data: _number(data["bid"]),
+    )
+    times = [_number(data["time"]) for data in bids]
+    if times != sorted(times):
+        raise _Spoiled
+    _minimums(entries, _number(opened["start"]))
+
+
+def _minimums(entries: Sequence[_Entry], start: int) -> None:
+    """Each revealed maximum is at least the lowest one its bidder could enter at that moment. A
+    reveal that cannot be read, or that does not match its seals, is the seals check's to fail."""
+    try:
+        bids = sorted(_revealed(entries).items())
+        _seals(entries)
+    except _UNREADABLE:
+        return
+    before: list[Maximum] = []
+    for _, bid in bids:
+        bidder = _number(bid["bidder"])
+        if bid["maximum"] < lowest_next(before, start, bidder):
+            raise _Spoiled
+        before.append(Maximum(bidder, bid["maximum"]))
 
 
 def _seller(entries: Sequence[_Entry]) -> None:

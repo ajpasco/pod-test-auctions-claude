@@ -1,16 +1,21 @@
-"""Fingerprints of log entries, and the receipt codes made from them.
+"""Fingerprints of log entries, and the receipt codes made from them, by the founder's formula
+(REQ-19): the SHA-256 of the previous fingerprint, as 64 lowercase hex characters, followed directly
+by the canonical JSON of the entry's body.
 
 `web/lib/verify/fingerprints.ts` computes the same values. `tests/vectors/` keeps the two equal.
 """
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 
 from app.log.errors import NotCanonical
 
 # What the first entry has in place of the fingerprint before it.
 FIRST_PREVIOUS = "0" * 64
+
+_HEX = re.compile(r"[0-9a-f]{64}")
 
 # JavaScript's Number.MAX_SAFE_INTEGER. It rounds whole numbers beyond this.
 _LARGEST = 2**53 - 1
@@ -52,12 +57,21 @@ def _check_text(value: str) -> None:
         raise NotCanonical("text has a zero character or half of a surrogate pair")
 
 
-def fingerprint(
-    *, seq: int, kind: str, data: Mapping[str, object], previous: str
-) -> str:
-    """The SHA-256 of the entry's canonical JSON, under the field names of the public log."""
-    entry = {"seq": seq, "kind": kind, "data": data, "previous": previous}
-    return hashlib.sha256(canonical(entry)).hexdigest()
+def body(
+    *, lot: int | None, seq: int, kind: str, data: Mapping[str, object]
+) -> dict[str, object]:
+    """What a log entry's fingerprint covers, besides the one before it (REQ-19 AC2)."""
+    return {"lot": lot, "seq": seq, "kind": kind, "data": data}
+
+
+def fingerprint(previous: str, body: Mapping[str, object]) -> str:
+    """The SHA-256 of `previous` followed directly by the canonical JSON of `body`. The app's log
+    entries pass `body(...)`; the sample's reader in the tests passes the sample's own records."""
+    if not isinstance(previous, str) or not _HEX.fullmatch(previous):
+        raise NotCanonical(
+            "the previous fingerprint is not 64 lowercase hex characters"
+        )
+    return hashlib.sha256(previous.encode() + canonical(body)).hexdigest()
 
 
 def receipt_code(bid_number: int, fingerprint: str) -> str:

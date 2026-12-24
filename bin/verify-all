@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Runs the separate verifier over the saved log of every closed auction of the deployment that
+# API_HOST names, sold, unsold and cancelled, and fails if any fails (REQ-16 AC11). It reads only the
+# public addresses, so it needs no database access.
+#   bin/verify-all            every closed auction
+#   bin/verify-all --newest   only the newest sold or unsold one, for bin/live-check
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/addresses.sh
+. bin/addresses.sh
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+
+newest=""
+case ${1:-} in
+    "") ;;
+    --newest) newest=yes ;;
+    *) printf "usage: bin/verify-all [--newest]\n" >&2; exit 2 ;;
+esac
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+fetch() {
+    curl -fsS --max-time 30 --proto =http,https --output "$2" "$api_url$1" ||
+        { printf "Could not read %s from the API.\n" "$1" >&2; exit 1; }
+}
+
+# Each closed lot as "auction-id lot status ends-at", one a line, page by page.
+lots=$work/lots
+: >"$lots"
+page=1 pages=1
+while ((page <= pages)); do
+    fetch "/api/lots?show=closed&sort=ending_soon&page=$page" "$work/page.json"
+    pages=$(node -e '
+        const page = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+        if (!Array.isArray(page.lots) || !Number.isSafeInteger(page.pages)) process.exit(1)
+        for (const lot of page.lots) {
+            console.error([lot.auction_id, lot.lot_number, lot.status, lot.ends_at].join(" "))
+        }
+        console.log(page.pages)
+    ' "$work/page.json" 2>>"$lots") || { printf "The API did not give a list of closed lots.\n" >&2; exit 1; }
+    page=$((page + 1))
+done
+
+if [[ -n $newest ]]; then
+    # The one that ended last among those with a result; the ends sort as text, being ISO times.
+    grep -E ' (sold|unsold) ' "$lots" | sort -k4,4 | tail -n 1 >"$work/newest" || true
+    mv "$work/newest" "$lots"
+fi
+if [[ ! -s $lots ]]; then
+    printf "No auction has closed, so there is no bid log to verify.\n"
+    exit 0
+fi
+
+failed=0
+while read -r auction lot status _; do
+    file=$work/lot-$lot.json
+    fetch "/api/auctions/$auction/log/file" "$file"
+    if node tools/verifier/verify.mjs "$file" >"$work/out" 2>&1; then
+        printf "Pass: lot %s (%s)\n" "$lot" "$status"
+    else
+        printf "Fail: lot %s (%s)\n" "$lot" "$status" >&2
+        sed 's/^/    /' "$work/out" >&2
+        failed=1
+    fi
+done <"$lots"
+exit "$failed"

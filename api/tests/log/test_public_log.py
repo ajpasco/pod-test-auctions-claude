@@ -16,7 +16,7 @@ from app.auctions.clock import in_ms
 from app.db.models import Auction, Listing, User
 from app.listings import drafts
 from app.log import entries
-from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.log.fingerprints import FIRST_PREVIOUS, body, fingerprint, receipt_code
 from tests.support.accounts import add_user
 
 pytestmark = pytest.mark.anyio
@@ -30,12 +30,15 @@ FILE_FIELDS = {
     "title",
     "status",
     "saved_at",
+    "start",
     "winner",
     "price",
     "public_copy_url",
     "entries",
 }
 ENTRY_FIELDS = {"seq", "kind", "data", "previous", "hash"}
+# The file's entries also name their lot, and a bid carries its receipt code (REQ-19, REQ-20).
+SAVED_ENTRY_FIELDS = ENTRY_FIELDS | {"lot", "code"}
 OPENED_FIELDS = {"start", "starts", "ends", "seller"}
 BID_FIELDS = {"bid", "bidder", "time", "seal"}
 
@@ -142,13 +145,14 @@ def keys(value: object) -> set[str]:
 
 
 def assert_chain(oldest_first: list[dict[str, Any]]) -> None:
-    """Each entry's fingerprint recomputes and names the one before it."""
+    """Each entry's fingerprint recomputes, with lot 3001 in its body, and names the one before
+    it."""
     previous = FIRST_PREVIOUS
     for seq, entry in enumerate(oldest_first, start=1):
         assert entry["seq"] == seq
         assert entry["previous"] == previous
         assert entry["hash"] == fingerprint(
-            seq=seq, kind=entry["kind"], data=entry["data"], previous=previous
+            previous, body(lot=LOT, seq=seq, kind=entry["kind"], data=entry["data"])
         )
         previous = entry["hash"]
 
@@ -213,18 +217,24 @@ async def test_the_saved_log_of_a_live_lot_is_pinned_json_with_no_maximum_or_sal
     assert saved["lot"] == LOT
     assert saved["title"] == "Leica M6 Classic"
     assert saved["status"] == "live"
+    assert saved["start"] == 80_00
     assert saved["winner"] is None
-    assert saved["price"] is None
+    # The price the lot shows while live (REQ-20 AC2).
+    await db.refresh(auction)
+    assert saved["price"] == auction.current_price_cents
     assert saved["public_copy_url"] is None
     assert saved["saved_at"]
     # Oldest first, so the verifier reads it in order.
     assert [entry["kind"] for entry in saved["entries"]] == ["opened"] + ["bid"] * 5
     for entry in saved["entries"]:
-        assert set(entry) == ENTRY_FIELDS
+        assert set(entry) == SAVED_ENTRY_FIELDS
+        assert entry["lot"] == LOT
     assert set(saved["entries"][0]["data"]) == OPENED_FIELDS
+    assert saved["entries"][0]["code"] is None
     for number, entry in enumerate(saved["entries"][1:], start=1):
         assert set(entry["data"]) == BID_FIELDS
         assert entry["data"]["bid"] == number
+        assert entry["code"] == receipt_code(number, entry["hash"])
     assert_chain(saved["entries"])
     assert {"maximum", "maximum_cents", "salt"}.isdisjoint(keys(saved))
     # No maximum in any form: $100 to $500.

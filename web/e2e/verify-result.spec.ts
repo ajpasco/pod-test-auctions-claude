@@ -63,6 +63,40 @@ async function serve(page: Page, name: string) {
   await page.route('**/api/auctions/*/log/file', (route) => route.fulfill({ json: log }))
 }
 
+/**
+ * Serves one of the shared logs on the Technics sale, with the lot shown made to agree with it:
+ * its lot number, price and winner, as the page compares them with the file (BUG-181). Gives the
+ * lot number to open.
+ */
+async function showAs(page: Page, name: string) {
+  const log = await sharedLog(name)
+  python(`
+import asyncio
+from sqlalchemy import select
+from app.db.engine import make_engine, make_sessions
+from app.db.models import Auction, Bid, Listing
+from app.settings import get_settings
+
+async def main():
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    async with make_sessions(engine).begin() as db:
+        listing = await db.scalar(select(Listing).where(Listing.lot_number == 1254))
+        auction = await db.scalar(select(Auction).where(Auction.listing_id == listing.id))
+        assert auction.status == ${JSON.stringify(log.status)}
+        listing.lot_number = ${Number(log.lot)}
+        auction.current_price_cents = ${Number(log.price)}
+        auction.leading_bid_id = await db.scalar(
+            select(Bid.id).where(Bid.auction_id == auction.id, Bid.bidder_number == ${Number(log.winner)})
+            .order_by(Bid.sequence.desc()).limit(1)
+        )
+    await engine.dispose()
+
+asyncio.run(main())
+`)
+  await page.route('**/api/auctions/*/log/file', (route) => route.fulfill({ json: log }))
+  return log.lot as number
+}
+
 async function open(page: Page, lot: number) {
   await page.goto(`/lots/${lot}`)
   await page.waitForLoadState('networkidle')
@@ -172,8 +206,7 @@ test('a lot with no bids passes its checks and says there is no winner', async (
 })
 
 test('one bidder only wins at the starting price, with no runner-up row', async ({ page }) => {
-  await serve(page, 'one-bidder')
-  await open(page, 1254)
+  await open(page, await showAs(page, 'one-bidder'))
   const dialog = await verifyResult(page)
   await expect(dialog).toHaveAccessibleName('Result verified')
   await expect(dialog).toContainText(/Winner\s*Bidder 1/)
@@ -184,8 +217,7 @@ test('one bidder only wins at the starting price, with no runner-up row', async 
 })
 
 test('an auction with extensions, ties and a leader’s raise passes every check', async ({ page }) => {
-  await serve(page, 'extensions-ties-raise')
-  await open(page, 1254)
+  await open(page, await showAs(page, 'extensions-ties-raise'))
   const dialog = await verifyResult(page)
   await expect(dialog).toHaveAccessibleName('Result verified')
   await expect(dialog).toContainText(/Winner\s*Bidder 2/)
@@ -211,6 +243,45 @@ test('each spoiled log fails the right check in the browser', async ({ page }) =
     await expect(check(dialog, CHECKS[failed]), name).toContainText('Fail')
     for (const [place, other] of CHECKS.entries()) {
       if (place !== failed) await expect(check(dialog, other), `${name}: ${other}`).toContainText('Pass')
+    }
+  }
+})
+
+test('a clean log of another lot is refused', async ({ page }) => {
+  await serve(page, 'one-bidder')
+  await open(page, 1254)
+  const dialog = await verifyResult(page)
+  await expect(dialog).toHaveAccessibleName('Check failed')
+  await expect(dialog.getByRole('listitem')).toHaveCount(5)
+  await expect(check(dialog, CHECKS[0])).toContainText('Fail')
+  await expect(check(dialog, CHECKS[2])).toContainText('Fail')
+  await expect(dialog).not.toContainText('Bidder 1')
+})
+
+test('a sold lot served an empty scheduled file or a cut-off live file is refused', async ({ page }) => {
+  for (const [name, failed] of [
+    ['scheduled', [0, 2, 3, 4]],
+    ['live', [0, 1, 2]],
+  ] as const) {
+    await page.unrouteAll()
+    await page.route('**/api/auctions/*/log/file', async (route) => {
+      const log = await (await route.fetch()).json()
+      const cut = log.entries.findIndex((each: { kind: string }) => each.kind === 'revealed')
+      const served =
+        name === 'scheduled'
+          ? { ...log, status: 'scheduled', winner: null, price: null, entries: [] }
+          : { ...log, status: 'live', winner: null, entries: log.entries.slice(0, cut) }
+      await route.fulfill({ json: served })
+    })
+    await open(page, 1254)
+    const dialog = await verifyResult(page)
+    await expect(dialog, name).toHaveAccessibleName('Check failed')
+    await expect(dialog, name).not.toContainText('No bids, so there is no winner.')
+    // Every check ran: each one shows Pass or Fail by what it found.
+    await expect(dialog.getByRole('listitem')).toHaveCount(5)
+    for (const [place, other] of CHECKS.entries()) {
+      const shown = (failed as readonly number[]).includes(place) ? 'Fail' : 'Pass'
+      await expect(check(dialog, other), `${name}: ${other}`).toContainText(shown)
     }
   }
 })

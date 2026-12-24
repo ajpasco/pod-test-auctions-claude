@@ -90,6 +90,16 @@ bin/tamper 1254 remove 5        # bid 5's entry leaves the log: "The log breaks 
 
 "Check failed" says that the log and the recorded result disagree, names the entry, and shows Pass or Fail beside each check. **View bid log** says "Check failed at bid 6." and marks that entry in red, and **Save log** still downloads the log as it now is. `bin/tamper` turns the log's append-only trigger off for its one change and on again, so it lives in `api/local/`, outside the app, and refuses to run with production settings. Loading the sample data again does not undo it: name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`.
 
+Every entry's fingerprint is the founder's formula: the SHA-256 of the previous fingerprint (64 lowercase hex characters, 64 zeros for the first) followed directly by the canonical JSON of `{lot, seq, kind, data}`. **Save log** gives `start` and `price` at the top (the current price while live, the final price once sold, empty otherwise), `lot` on every entry and `code` on every bid. `tests/vectors/sample-1268.json`, the founder's sample, gives all 19 of its `hash` and `code` values in pytest and in Node. Logs saved before this formula no longer verify, so rebuild development once: name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`.
+
+To check a saved log without the app, use the separate verifier, which needs only Node.js (see [tools/verifier/README.md](tools/verifier/README.md)):
+
+```
+node tools/verifier/verify.mjs lotline-1254.json   # each check with Pass or Fail, then the winner and price
+```
+
+It exits 0 when every check passes, 1 when one fails (naming the entry, as the page does) and 2 when the file is not a bid log. For a live, scheduled or cancelled lot it checks only the entries, because the maximums are still sealed. `bin/verify-all` runs it over the saved log of every closed auction of the deployment `API_HOST` names, and fails if any fails. `bin/log-inventory` prints how many log entries, closed auctions and published fingerprints the database in `DATABASE_URL` holds.
+
 To read a lot's bid log, choose its number of bids, such as **47 bids** on lot 1308. The log lists the newest entry first, with each bid's number, bidder number, "Sealed" in place of its maximum, receipt code and time. **Show earlier bids** goes back to the opened entry, and **Save log** downloads the whole log as `lotline-1308.json`, with no maximum or salt while the lot is live. Cancel lot 1312 as Theo, as above, to see a cancelled lot's log. Admin removal comes with a later story.
 
 To reset a password, choose **Forgot password?** on the sign-in page and enter a sample account's email. `bin/sent-mail` prints the email with its link, which works once, for 1 hour. The account then keeps the password you chose, whatever the table says. Each account gets at most 5 links an hour. Past that the page gives the same answer and sends nothing.
@@ -161,4 +171,4 @@ No host is chosen yet, so nothing deploys by itself. [docs/deploy.md](docs/deplo
 - [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore)
 - [Upgrade Procrastinate](docs/deploy.md#upgrade-procrastinate)
 
-A release is a pull request from `main` to `release`, opened and merged with `./release`. It runs `bin/backup` first when the release changes the database. Afterwards `bin/deployed-commit` prints the commit both apps run, and `bin/live-check` checks that both apps and the worker are healthy.
+A release is a pull request from `main` to `release`, opened and merged with `./release`. It runs `bin/backup` first when the release changes the database. Afterwards `bin/deployed-commit` prints the commit both apps run, and `bin/live-check` checks that both apps and the worker are healthy and that the newest closed auction's log verifies. Before launch, `bin/verify-all` and the rest of the [launch checklist](docs/deploy.md#launch-checklist) must pass.

@@ -15,6 +15,15 @@ class LogEntryOut(BaseModel):
     hash: str
 
 
+class SavedLogEntryOut(LogEntryOut):
+    """An entry of the saved file. It also names its lot, which its fingerprint covers, and a bid
+    carries its receipt code (REQ-19 AC2, REQ-20 AC1)."""
+
+    lot: int
+    # Null for every kind but a bid.
+    code: str | None
+
+
 class BidLogOut(BaseModel):
     """Part of a log, newest entry first."""
 
@@ -36,9 +45,13 @@ class SavedLogOut(BaseModel):
     title: str
     status: ListingStatus
     saved_at: AwareDatetime
-    # The recorded result, to compare with what the log gives. Null until the close.
+    # The lot's starting price in cents, in every status.
+    start: int
+    # The recorded winner, to compare with what the log gives. Null unless sold.
     winner: int | None
+    # The price the lot shows, in cents: the current price while live, the final price once sold.
+    # Null while scheduled, unsold or cancelled (REQ-20 AC2).
     price: int | None
     # The address of the copy outside the app. Null until it is published.
     public_copy_url: str | None
-    entries: list[LogEntryOut]
+    entries: list[SavedLogEntryOut]
