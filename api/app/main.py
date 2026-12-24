@@ -55,7 +55,12 @@ from app.routers import (
     stripe_webhook,
     watches,
 )
-from app.schemas.errors import ErrorOut, FieldErrorsOut
+from app.schemas.errors import (
+    BidFieldsRefusedOut,
+    BidRefusedOut,
+    ErrorOut,
+    FieldErrorsOut,
+)
 from app.settings import get_settings
 
 settings = get_settings()
@@ -130,13 +135,32 @@ for router in (
 
 
 def refusal(
-    status: int, code: str, message: str, fields: dict[str, str] | None = None
+    request: Request,
+    status: int,
+    code: str,
+    message: str,
+    fields: dict[str, str] | None = None,
 ) -> JSONResponse:
-    answer = (
-        FieldErrorsOut(code=code, message=message, fields=fields)
-        if fields
-        else ErrorOut(code=code, message=message)
-    )
+    answer: ErrorOut
+    # A refused bid gives the address to report it to. An ended session is not a refusal (REQ-18).
+    route = request.scope.get("route")
+    if (
+        getattr(route, "name", None) == bids.place_bid.__name__
+        and 400 <= status < 500
+        and status != 401
+    ):
+        support_email = settings.support_email
+        answer = (
+            BidFieldsRefusedOut(
+                code=code, message=message, fields=fields, support_email=support_email
+            )
+            if fields
+            else BidRefusedOut(code=code, message=message, support_email=support_email)
+        )
+    elif fields:
+        answer = FieldErrorsOut(code=code, message=message, fields=fields)
+    else:
+        answer = ErrorOut(code=code, message=message)
     return JSONResponse(answer.model_dump(), status)
 
 
@@ -149,26 +173,26 @@ def refusal(
 @app.exception_handler(NotifyError)
 @app.exception_handler(OpsError)
 @app.exception_handler(PaymentsError)
-async def refused(_request: Request, error: Refusal) -> JSONResponse:
+async def refused(request: Request, error: Refusal) -> JSONResponse:
     """The answer to each area's own errors, from its `errors.py`."""
-    return refusal(error.status, error.code, error.message, error.fields)
+    return refusal(request, error.status, error.code, error.message, error.fields)
 
 
 @app.exception_handler(RequestValidationError)
-async def invalid(_request: Request, error: RequestValidationError) -> JSONResponse:
+async def invalid(request: Request, error: RequestValidationError) -> JSONResponse:
     """The answer to a request its model refuses. It repeats nothing that was sent."""
     fields: dict[str, str] = {}
     for problem in error.errors():
         # The first part says where the field was: the body, the query or the path.
         name = ".".join(str(part) for part in problem["loc"][1:]) or "request"
         fields.setdefault(name, problem["msg"])
-    return refusal(422, "invalid_fields", next(iter(fields.values())), fields)
+    return refusal(request, 422, "invalid_fields", next(iter(fields.values())), fields)
 
 
 @app.exception_handler(Exception)
-async def unexpected(_request: Request, _error: Exception) -> JSONResponse:
+async def unexpected(request: Request, _error: Exception) -> JSONResponse:
     """The answer to an error nothing else handles. It is still logged and sent to Sentry."""
-    response = refusal(500, "unexpected", "That didn't go through. Try again.")
+    response = refusal(request, 500, "unexpected", "That didn't go through. Try again.")
     # This answer is made outside RequestLog, which names every other one.
     response.headers["X-Request-ID"] = observability.request_id()
     return response
