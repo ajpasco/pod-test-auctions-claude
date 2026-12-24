@@ -313,3 +313,22 @@ test('a live log that has closed entries in it fails the chain', async () => {
   const kinds = marks(verdict).map(({ seq }) => log.entries[seq! - 1]!.kind)
   assert.deepEqual(kinds, ['revealed', 'closed'])
 })
+
+test('a live file shown as a sold lot fails without throwing', async () => {
+  const { log } = shared('live', sealedFolder)
+  const verdict = await verify(log, technicsShown)
+  assert.deepEqual(verdict.failed, ['chain', 'rules'])
+  assert.deepEqual(
+    verdict.faults.map(({ name }) => name),
+    ['the status', 'the winner', 'the price'],
+  )
+})
+
+test('entries that are not objects fail the chain without throwing', async () => {
+  const { log } = shared('technics')
+  const reveal = log.entries.find((entry) => entry.kind === 'revealed')!
+  ;(reveal.data.bids as { maximum: number }[])[5]!.maximum = 460_00
+  const verdict = await verify({ ...log, entries: [...log.entries, null as unknown as LogEntry] })
+  assert.ok(verdict.failed.includes('chain'))
+  assert.ok(verdict.failed.includes('seals'))
+})
