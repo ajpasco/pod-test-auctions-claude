@@ -157,5 +157,5 @@ test('it carries an open-source license and its own README', () => {
 test('it imports nothing but Node and the checks the page runs', () => {
   const source = readFileSync(verifier, 'utf8')
   const imports = [...source.matchAll(/(?:from|import\()\s*'([^']+)'/g)].map(([, name]) => name).sort()
-  assert.deepEqual(imports, ['../../web/lib/verify/checks.ts', '../../web/lib/verify/explain.ts', 'node:fs/promises', 'node:path'])
+  assert.deepEqual(imports, ['../../web/lib/format.ts', '../../web/lib/verify/checks.ts', '../../web/lib/verify/explain.ts', 'node:fs/promises', 'node:path'])
 })
