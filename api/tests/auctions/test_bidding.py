@@ -437,6 +437,20 @@ async def test_an_unconfirmed_or_suspended_account_is_refused(
     assert await every_row(db) == before
 
 
+async def test_an_admins_bid_is_refused(
+    people: People, db: AsyncSession, lot: int
+) -> None:
+    """REQ-11 AC2: no admin can create, change or delete a bid (BUG-185)."""
+    dana = await people("Dana Whitfield")
+    await db.execute(update(User).where(User.id == dana.user_id).values(is_admin=True))
+    await db.commit()
+    before = await every_row(db)
+    assert_refused(
+        await dana.bid(lot, 12_000_00), 403, "admin_cannot_bid", "Admins can't bid."
+    )
+    assert await every_row(db) == before
+
+
 async def test_a_request_from_another_page_is_refused(
     people: People, db: AsyncSession, lot: int
 ) -> None:
