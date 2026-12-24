@@ -144,7 +144,10 @@ async def settle_payment(context: JobContext, order_id: int) -> None:
 @app.task(name="close_unpaid_order", pass_context=True)
 async def close_unpaid_order(context: JobContext, order_id: int) -> None:
     async with _sessions(context)() as db:
-        await deadline.close(db, order_id)
+        jobs = await deadline.close(db, order_id)
+    # The seller's email, once the close is committed (rule 8).
+    for job in jobs:
+        await start(job)
 
 
 @app.task(name="back_up", pass_context=True)

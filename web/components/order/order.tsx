@@ -1,6 +1,7 @@
 'use client'
 
 import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
+import { ButtonLink } from '@/components/button/button'
 import { Message } from '@/components/message/message'
 import { Tag } from '@/components/tag/tag'
 import type { Order } from '@/lib/api/orders'
@@ -125,6 +126,21 @@ function Buyer({
 }
 
 function Seller({ order }: { order: Extract<Order, { role: 'seller' }> }) {
+  if (order.status === 'unpaid') {
+    // Nothing was paid, so nothing is owed: no price rows (docs/mockup.html#s-order-unpaid, BUG-170).
+    return (
+      <>
+        <div className={styles.notice}>
+          <Message>
+            {order.buyer_name} didn’t pay within 48 hours. The order is closed, and you can list the item again.
+          </Message>
+        </div>
+        <div className={styles.actions}>
+          <ButtonLink href="/sell">Sell an item</ButtonLink>
+        </div>
+      </>
+    )
+  }
   return (
     <>
       <p className={styles.sub}>
@@ -134,11 +150,6 @@ function Seller({ order }: { order: Extract<Order, { role: 'seller' }> }) {
           </>
         )}
         {order.status === 'paid' && <>Bought by {order.buyer_name}</>}
-        {order.status === 'unpaid' && (
-          <>
-            {order.buyer_name} didn’t pay by <LocalTime time={order.pay_by_at} />.
-          </>
-        )}
       </p>
       <dl className={styles.terms}>
         <div>
