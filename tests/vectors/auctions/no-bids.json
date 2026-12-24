@@ -5,6 +5,7 @@
     "title": "Paper table lamp, 1970s",
     "status": "unsold",
     "saved_at": "2026-12-20T12:00:00Z",
+    "start": 4500,
     "winner": null,
     "price": null,
     "public_copy_url": null,
@@ -19,7 +20,9 @@
           "seller": 0
         },
         "previous": "0000000000000000000000000000000000000000000000000000000000000000",
-        "hash": "9d0188c2e11ba6b827e85c8491fe52394ae10e341ebbc5198ff2f04ad8d4e7fd"
+        "hash": "ddbed532e7861ceab2929f1fa0f77a9000825f967bcf517f5d96d357700cdc94",
+        "lot": 1249,
+        "code": null
       },
       {
         "seq": 2,
@@ -29,8 +32,10 @@
           "winner": null,
           "price": null
         },
-        "previous": "9d0188c2e11ba6b827e85c8491fe52394ae10e341ebbc5198ff2f04ad8d4e7fd",
-        "hash": "af676a92dfe36d1c9fc743ec5194ed3ad304af32ca745f21acab74b66e236404"
+        "previous": "ddbed532e7861ceab2929f1fa0f77a9000825f967bcf517f5d96d357700cdc94",
+        "hash": "f7b25c72baf4f0f4c2dd768525c0c74d01e3d0d40d661fb557bb67b878ec322b",
+        "lot": 1249,
+        "code": null
       }
     ]
   },
@@ -42,6 +47,7 @@
     "winning_maximum": null,
     "runner_up_maximum": null,
     "increment": null,
-    "final_fingerprint": "af676a92dfe36d1c9fc743ec5194ed3ad304af32ca745f21acab74b66e236404"
-  }
+    "final_fingerprint": "f7b25c72baf4f0f4c2dd768525c0c74d01e3d0d40d661fb557bb67b878ec322b"
+  },
+  "marked": []
 }

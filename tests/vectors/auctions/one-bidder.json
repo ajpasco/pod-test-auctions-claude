@@ -5,6 +5,7 @@
     "title": "Olivetti Lettera 22",
     "status": "sold",
     "saved_at": "2026-12-20T12:00:00Z",
+    "start": 25000,
     "winner": 1,
     "price": 25000,
     "public_copy_url": null,
@@ -19,7 +20,9 @@
           "seller": 0
         },
         "previous": "0000000000000000000000000000000000000000000000000000000000000000",
-        "hash": "831d50f768b1806a1101b5eaaf7e32fa43cd8154681fbf0acd9a602f99f97f28"
+        "hash": "a1fd29507d6ce39208c8d4a5a79a0f3f90016d560de040547bf1e9c3049ba477",
+        "lot": 1256,
+        "code": null
       },
       {
         "seq": 2,
@@ -30,8 +33,10 @@
           "time": 1797696000000,
           "seal": "5fcb3f235fb66d329da3ad5620837e23712f20f79a44cc9285a4534dc71b1d5f"
         },
-        "previous": "831d50f768b1806a1101b5eaaf7e32fa43cd8154681fbf0acd9a602f99f97f28",
-        "hash": "3a1077c4e4248f8bfaf5f89c16fe07e4e5da0e8d9225c050a45d23ad7467e667"
+        "previous": "a1fd29507d6ce39208c8d4a5a79a0f3f90016d560de040547bf1e9c3049ba477",
+        "hash": "c6069122f63977f56da9f772da542de00ea7ab487689c19f8e3544fb1357caad",
+        "lot": 1256,
+        "code": "1-c6069122f639"
       },
       {
         "seq": 3,
@@ -42,8 +47,10 @@
           "time": 1797699600000,
           "seal": "019a9b00a6f0aed8a42bff953dc9f525c2e497d407c9a3de5bc6ca44ab4ce4ef"
         },
-        "previous": "3a1077c4e4248f8bfaf5f89c16fe07e4e5da0e8d9225c050a45d23ad7467e667",
-        "hash": "c8845581691f89fca109d229d9e6d62ffabfd8ef67a6d6c5685ef1692fb3975a"
+        "previous": "c6069122f63977f56da9f772da542de00ea7ab487689c19f8e3544fb1357caad",
+        "hash": "87a038914189bed82afd46db448708aed55ba21e19acebe032c7b6a88d1330b1",
+        "lot": 1256,
+        "code": "2-87a038914189"
       },
       {
         "seq": 4,
@@ -62,8 +69,10 @@
             }
           ]
         },
-        "previous": "c8845581691f89fca109d229d9e6d62ffabfd8ef67a6d6c5685ef1692fb3975a",
-        "hash": "f82d1a5bff20d4697b395511f18d0ce154571f3a7c33dfeff1c3328724b9736c"
+        "previous": "87a038914189bed82afd46db448708aed55ba21e19acebe032c7b6a88d1330b1",
+        "hash": "bc394c7549c1e41e94838745fd3eddd81ea6918603639f0c55f8d1aeeb94d400",
+        "lot": 1256,
+        "code": null
       },
       {
         "seq": 5,
@@ -73,8 +82,10 @@
           "winner": 1,
           "price": 25000
         },
-        "previous": "f82d1a5bff20d4697b395511f18d0ce154571f3a7c33dfeff1c3328724b9736c",
-        "hash": "627fda9027c97f4d23115c7119117abba30cbb325271d28bbf0520a513ef1cbc"
+        "previous": "bc394c7549c1e41e94838745fd3eddd81ea6918603639f0c55f8d1aeeb94d400",
+        "hash": "c0556fcf43c1e28e1b6411119d5ca925daecee00f03d4dc068dbe6525fdceea5",
+        "lot": 1256,
+        "code": null
       }
     ]
   },
@@ -86,6 +97,7 @@
     "winning_maximum": 42000,
     "runner_up_maximum": null,
     "increment": null,
-    "final_fingerprint": "627fda9027c97f4d23115c7119117abba30cbb325271d28bbf0520a513ef1cbc"
-  }
+    "final_fingerprint": "c0556fcf43c1e28e1b6411119d5ca925daecee00f03d4dc068dbe6525fdceea5"
+  },
+  "marked": []
 }

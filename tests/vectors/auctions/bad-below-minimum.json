@@ -1,0 +1,262 @@
+{
+  "name": "a bid below the lowest maximum allowed when it came",
+  "log": {
+    "lot": 1254,
+    "title": "Technics SL-1200 MK2",
+    "status": "sold",
+    "saved_at": "2026-12-20T12:00:00Z",
+    "start": 40000,
+    "winner": 4,
+    "price": 78000,
+    "public_copy_url": null,
+    "entries": [
+      {
+        "seq": 1,
+        "kind": "opened",
+        "data": {
+          "start": 40000,
+          "starts": 1797454800000,
+          "ends": 1797714000000,
+          "seller": 0
+        },
+        "previous": "0000000000000000000000000000000000000000000000000000000000000000",
+        "hash": "4f06bb23e26a1a511bbfe51e567e040d37f281c716a4b8f89a15b561a9e1bbfc",
+        "lot": 1254,
+        "code": null
+      },
+      {
+        "seq": 2,
+        "kind": "bid",
+        "data": {
+          "bid": 1,
+          "bidder": 1,
+          "time": 1797462000000,
+          "seal": "a1079ab63ed3ab3a88d917728dc66a4f1ffe1183e49a5df35065e3e3158a7f00"
+        },
+        "previous": "4f06bb23e26a1a511bbfe51e567e040d37f281c716a4b8f89a15b561a9e1bbfc",
+        "hash": "36fd3d50922ba0c6bf21998810d8f16f629692a1699817a2be7667f78ca213a4",
+        "lot": 1254,
+        "code": "1-36fd3d50922b"
+      },
+      {
+        "seq": 3,
+        "kind": "bid",
+        "data": {
+          "bid": 2,
+          "bidder": 2,
+          "time": 1797498000000,
+          "seal": "b944ead307ad3af49b89e30f081d8d548912dd59ed9bfd34bb3582550bd0dad2"
+        },
+        "previous": "36fd3d50922ba0c6bf21998810d8f16f629692a1699817a2be7667f78ca213a4",
+        "hash": "d9193a79f3c192c17579577c046d8ce4716df4380d23ddfdee789de4411d5509",
+        "lot": 1254,
+        "code": "2-d9193a79f3c1"
+      },
+      {
+        "seq": 4,
+        "kind": "bid",
+        "data": {
+          "bid": 3,
+          "bidder": 1,
+          "time": 1797534000000,
+          "seal": "75965f3b2319b70c2e6897ed27d2cdd307eb239646bd2aaf20b548dc17ef28e2"
+        },
+        "previous": "d9193a79f3c192c17579577c046d8ce4716df4380d23ddfdee789de4411d5509",
+        "hash": "70cc5aa36c1190020044b461d9d2421823c89176d4790e7f7b83a710a30f6975",
+        "lot": 1254,
+        "code": "3-70cc5aa36c11"
+      },
+      {
+        "seq": 5,
+        "kind": "bid",
+        "data": {
+          "bid": 4,
+          "bidder": 2,
+          "time": 1797552000000,
+          "seal": "573d5733389bfc1cc73f7f3bb9cd4f9868a368bd1a8296b5e92c7ed9f52e0cb8"
+        },
+        "previous": "70cc5aa36c1190020044b461d9d2421823c89176d4790e7f7b83a710a30f6975",
+        "hash": "133a2632cbd8e7d32c635a896427da11b1f469f1586d0621f1260c4e9190dc04",
+        "lot": 1254,
+        "code": "4-133a2632cbd8"
+      },
+      {
+        "seq": 6,
+        "kind": "bid",
+        "data": {
+          "bid": 5,
+          "bidder": 3,
+          "time": 1797570000000,
+          "seal": "b40c78c5d1d86df97e9e8d138b0d5c6136c9505e992bf8b319d00211f501e124"
+        },
+        "previous": "133a2632cbd8e7d32c635a896427da11b1f469f1586d0621f1260c4e9190dc04",
+        "hash": "22d4828f26a407bb42bdde83fb684320363bb1bbde28350ad5434e778e35d01b",
+        "lot": 1254,
+        "code": "5-22d4828f26a4"
+      },
+      {
+        "seq": 7,
+        "kind": "bid",
+        "data": {
+          "bid": 6,
+          "bidder": 2,
+          "time": 1797606000000,
+          "seal": "badd6301c965370aa741aa80570ce5eaa6b378dc4e89e3cd62d6bdde6742cc2e"
+        },
+        "previous": "22d4828f26a407bb42bdde83fb684320363bb1bbde28350ad5434e778e35d01b",
+        "hash": "224f53e0766cafd70d50c3b5b544592201bc1975aa075307edf610814e114ca6",
+        "lot": 1254,
+        "code": "6-224f53e0766c"
+      },
+      {
+        "seq": 8,
+        "kind": "bid",
+        "data": {
+          "bid": 7,
+          "bidder": 4,
+          "time": 1797642000000,
+          "seal": "882d727dc153daad033e541bd4138105fb1ff6ec119ac2bc21383bb478d11483"
+        },
+        "previous": "224f53e0766cafd70d50c3b5b544592201bc1975aa075307edf610814e114ca6",
+        "hash": "c8d48977da96103e7f2dec114675da4c07d2395e88f5308b05399729040559e6",
+        "lot": 1254,
+        "code": "7-c8d48977da96"
+      },
+      {
+        "seq": 9,
+        "kind": "bid",
+        "data": {
+          "bid": 8,
+          "bidder": 1,
+          "time": 1797678000000,
+          "seal": "71c100ebf9b21383210471bc89da0435ab890a39cc1485a6a049186309ec42da"
+        },
+        "previous": "c8d48977da96103e7f2dec114675da4c07d2395e88f5308b05399729040559e6",
+        "hash": "98c4772ea51b73ef51e7369ae57a8f31188694d614971611023ae3862ea12084",
+        "lot": 1254,
+        "code": "8-98c4772ea51b"
+      },
+      {
+        "seq": 10,
+        "kind": "bid",
+        "data": {
+          "bid": 9,
+          "bidder": 3,
+          "time": 1797706800000,
+          "seal": "defe07571a8acd96ebaf219f7ba1b645ea654aceb187375d5d558a47e38b55de"
+        },
+        "previous": "98c4772ea51b73ef51e7369ae57a8f31188694d614971611023ae3862ea12084",
+        "hash": "96e92421fedd3ee0ef13eaffbc58d7153355a46be5ffae5ee904343c1dc29d25",
+        "lot": 1254,
+        "code": "9-96e92421fedd"
+      },
+      {
+        "seq": 11,
+        "kind": "bid",
+        "data": {
+          "bid": 10,
+          "bidder": 4,
+          "time": 1797710400000,
+          "seal": "b8c39d6ab155cf090f8c031b433c290d2303ae3216a749c5ef0e6c8f90515c35"
+        },
+        "previous": "96e92421fedd3ee0ef13eaffbc58d7153355a46be5ffae5ee904343c1dc29d25",
+        "hash": "6847a15ab1ed0c9394e6e664d50fcd807745c424de86cc4931573b1c03d18843",
+        "lot": 1254,
+        "code": "10-6847a15ab1ed"
+      },
+      {
+        "seq": 12,
+        "kind": "revealed",
+        "data": {
+          "bids": [
+            {
+              "bid": 1,
+              "maximum": 40000,
+              "salt": "cc5bfe68aa35fd82a21a5952aa0aaa08906792c875595c0f449f638fb7d55d7b"
+            },
+            {
+              "bid": 2,
+              "maximum": 45000,
+              "salt": "89e4daaa00e73cafe8166657b80c654b656095846ea214014d70e4922dff7fb0"
+            },
+            {
+              "bid": 3,
+              "maximum": 50000,
+              "salt": "36ad06fee06694f8e88685446760963a7e915f0534314d10e8963f7cd7024bed"
+            },
+            {
+              "bid": 4,
+              "maximum": 40500,
+              "salt": "5ead0b9134c387effc1df621c73e2f75830afc7efd19d08f2452408f93643dea"
+            },
+            {
+              "bid": 5,
+              "maximum": 55000,
+              "salt": "65af29d76b247dcc9c07b97f312bd2353ba7a06ec19f587d57fa412ce53eb851"
+            },
+            {
+              "bid": 6,
+              "maximum": 60000,
+              "salt": "5e9660f9bc6e48a486859852af808c318fc1a02200f3e87183c24ebc0d7fa1ac"
+            },
+            {
+              "bid": 7,
+              "maximum": 65000,
+              "salt": "3b07a171ef933ba6be576857713968e86cec4b32b3e9b57fb1aeb56e4b2d99ee"
+            },
+            {
+              "bid": 8,
+              "maximum": 70000,
+              "salt": "23fab52b6a22d48965108422b94b67924d647b33dbbca66758b1bf4660d9012c"
+            },
+            {
+              "bid": 9,
+              "maximum": 77000,
+              "salt": "d994e4f7e3629c613a0d265b074fe74059587635ae2e9a3452c13b47aac69f0e"
+            },
+            {
+              "bid": 10,
+              "maximum": 79000,
+              "salt": "3e4b6e61ed4cc9e414fd5af346acd0214724a53c5e352e3392deba998ae8f28e"
+            }
+          ]
+        },
+        "previous": "6847a15ab1ed0c9394e6e664d50fcd807745c424de86cc4931573b1c03d18843",
+        "hash": "3e9e871bcfd521b44925df6ab26e143510c614141f15f146829c69b1d2afe8fb",
+        "lot": 1254,
+        "code": null
+      },
+      {
+        "seq": 13,
+        "kind": "closed",
+        "data": {
+          "time": 1797714000000,
+          "winner": 4,
+          "price": 78000
+        },
+        "previous": "3e9e871bcfd521b44925df6ab26e143510c614141f15f146829c69b1d2afe8fb",
+        "hash": "33ec0976df67e0734ad9adb8974df752878694bcf77463964407f39995e5f95d",
+        "lot": 1254,
+        "code": null
+      }
+    ]
+  },
+  "expected": {
+    "failed": [
+      "late"
+    ],
+    "bids": 10,
+    "winner": 4,
+    "price": 78000,
+    "winning_maximum": 79000,
+    "runner_up_maximum": 77000,
+    "increment": 1000,
+    "final_fingerprint": "33ec0976df67e0734ad9adb8974df752878694bcf77463964407f39995e5f95d"
+  },
+  "marked": [
+    {
+      "seq": 5,
+      "why": "late"
+    }
+  ]
+}

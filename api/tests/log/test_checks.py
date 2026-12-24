@@ -10,16 +10,16 @@ from httpx import AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.auctions import closing
+from app.auctions import closing, scheduling
 from app.db.models import Auction, Listing
 from app.log import checks
-from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.log.fingerprints import FIRST_PREVIOUS, body, fingerprint
 from app.log.seals import seal
-from tests.auctions.test_bidding import People, lot, people
+from tests.auctions.test_bidding import People, people
 from tests.auctions.test_closing import end_now, sessions
 from tests.support.repository import ROOT
 
-__all__ = ["lot", "people", "sessions"]
+__all__ = ["people", "sessions"]
 
 pytestmark = pytest.mark.anyio
 
@@ -65,6 +65,14 @@ def test_every_shared_log_is_here() -> None:
         "bad-salt",
         "bad-price",
         "bad-seller",
+        "bad-lot",
+        "bad-code",
+        "bad-start",
+        "bad-file-price",
+        "bad-no-extension",
+        "bad-below-minimum",
+        "bad-backwards",
+        "bad-before-open",
     } <= names
 
 
@@ -102,12 +110,23 @@ def test_one_bidder_wins_at_the_starting_price_with_no_runner_up() -> None:
     ("name", "failed"),
     [
         ("bad-changed", ["chain"]),
-        ("bad-missing", ["chain"]),
+        # The bid that moved the end has no extension after it either (BUG-186).
+        ("bad-missing", ["chain", "late"]),
         ("bad-swapped", ["chain"]),
         ("bad-late", ["late"]),
         ("bad-salt", ["seals"]),
         ("bad-price", ["rules"]),
         ("bad-seller", ["seller"]),
+        # REQ-19 AC2 and REQ-20 AC2, AC3.
+        ("bad-lot", ["chain"]),
+        ("bad-code", ["chain"]),
+        ("bad-start", ["chain"]),
+        ("bad-file-price", ["rules"]),
+        # BUG-186 and BUG-193.
+        ("bad-no-extension", ["late"]),
+        ("bad-below-minimum", ["late"]),
+        ("bad-backwards", ["late"]),
+        ("bad-before-open", ["late"]),
     ],
 )
 def test_each_spoiled_log_fails_the_right_check(name: str, failed: list[str]) -> None:
@@ -131,13 +150,63 @@ def test_an_extension_the_bids_do_not_give_fails_the_end_check() -> None:
     for entry in log["entries"]:
         if entry["kind"] == "extended":
             entry["data"]["ends"] += 60_000
-    # Fingerprinted again, so that only the end check can catch it.
+    rehash(log)
+    assert checks.check(log).failed == ["late"]
+
+
+def rehash(log: dict[str, Any]) -> None:
+    """Fingerprinted again after a change, with each bid's code, so that only the other checks
+    can catch it, as with a dishonest server."""
     previous = FIRST_PREVIOUS
     for entry in log["entries"]:
         entry["previous"] = previous
         entry["hash"] = previous = fingerprint(
-            seq=entry["seq"], kind=entry["kind"], data=entry["data"], previous=previous
+            previous,
+            body(
+                lot=entry["lot"],
+                seq=entry["seq"],
+                kind=entry["kind"],
+                data=entry["data"],
+            ),
         )
+        if entry["kind"] == "bid":
+            entry["code"] = f"{entry['data']['bid']}-{previous[:12]}"
+
+
+def test_an_entry_of_another_lot_fails_the_chain_even_fingerprinted_as_that_lots() -> (
+    None
+):
+    log = shared("technics")["log"]
+    log["entries"][0]["lot"] = 1300
+    rehash(log)
+    assert checks.check(log).failed == ["chain"]
+    # The whole log of another lot, under this file's number, fails as well.
+    log = shared("technics")["log"]
+    log["lot"] = 1300
+    assert checks.check(log).failed == ["chain"]
+
+
+def test_a_code_that_is_missing_fails_the_chain() -> None:
+    log = shared("technics")["log"]
+    del log["entries"][1]["code"]
+    assert checks.check(log).failed == ["chain"]
+
+
+def test_a_missing_start_fails_the_chain() -> None:
+    log = shared("technics")["log"]
+    del log["start"]
+    assert checks.check(log).failed == ["chain"]
+
+
+def test_an_extension_that_does_not_follow_its_bid_fails_the_end_check() -> None:
+    log = shared("extensions-ties-raise")["log"]
+    entries = log["entries"]
+    first = next(n for n, entry in enumerate(entries) if entry["kind"] == "extended")
+    # The extension moved after the next bid, and both renumbered: only the end check sees it.
+    entries[first], entries[first + 1] = entries[first + 1], entries[first]
+    for seq, entry in enumerate(entries, start=1):
+        entry["seq"] = seq
+    rehash(log)
     assert checks.check(log).failed == ["late"]
 
 
@@ -149,12 +218,38 @@ def test_nonsense_fails_every_check_without_raising() -> None:
 # The app's own closed logs
 
 
-async def published(db: AsyncSession, auction_id: int) -> None:
-    """Gives the auction's listing a lot number, as publishing does, so its log is public."""
-    listing = select(Auction.listing_id).where(Auction.id == auction_id)
+@pytest.fixture
+async def lot(people: People, db: AsyncSession) -> int:
+    """Theo's live auction, with a starting price of $10,000 and no bids. It is published as lot
+    3001 before its first entry, as publishing does, since every entry's fingerprint covers the lot
+    number (REQ-19 AC2)."""
+    listing = Listing(
+        seller_id=(await people("Theo Lind")).user_id,
+        starting_price_cents=10_000_00,
+        length_days=3,
+    )
+    db.add(listing)
+    await db.commit()
+    await published(db, listing_id=listing.id)
+    await db.refresh(listing)
+    found = await scheduling.schedule(db, listing)
+    await db.commit()
+    return found.id
+
+
+async def published(
+    db: AsyncSession, auction_id: int | None = None, *, listing_id: int | None = None
+) -> None:
+    """Gives the auction's listing, or the listing, a lot number, as publishing does, so its log
+    is public."""
+    listing = (
+        select(Auction.listing_id).where(Auction.id == auction_id).scalar_subquery()
+        if listing_id is None
+        else listing_id
+    )
     await db.execute(
         update(Listing)
-        .where(Listing.id == listing.scalar_subquery())
+        .where(Listing.id == listing)
         .values(
             status="published",
             lot_number=3001,
