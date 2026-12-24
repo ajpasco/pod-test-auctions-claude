@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.engine import make_engine, make_sessions
 from app.db.models import Listing, User
 from app.listings.photos import WIDTHS
+from app.schemas.listings import Category
 from app.seed.listings import LOTS, _keys
 from app.settings import get_settings
 
@@ -23,28 +24,28 @@ FIRST_NUMBER = 1_000_000
 SELLER_EMAIL = "load-test@example.com"
 
 # Category, title and description. Each listing takes one of these, a place and its own number.
-KINDS = (
+KINDS: tuple[tuple[Category, str, str], ...] = (
     ("Cameras", "Leica rangefinder camera", "Black paint body, shutter serviced."),
     ("Cameras", "Hasselblad medium format camera", "Waist level finder and one back."),
     ("Cameras", "Nikon film camera", "Meter works. Light wear on the top plate."),
     ("Watches", "Omega chronograph watch", "Steel case on its original bracelet."),
     ("Watches", "Seiko dive watch", "Bezel turns cleanly. New gaskets."),
-    ("Furniture", "Teak lounge chair", "Restored frame with new cushions."),
+    ("Design", "Teak lounge chair", "Restored frame with new cushions."),
     (
-        "Furniture",
+        "Design",
         "Walnut dining table and chairs",
         "Seats six. Small marks on one leaf.",
     ),
-    ("Audio", "Braun radio", "Plays on all bands. Battery cover present."),
-    ("Audio", "Tube amplifier", "Recapped in 2022. Quiet at idle."),
-    ("Instruments", "Gibson electric guitar", "Original pickups and hard case."),
-    ("Instruments", "Upright piano", "Tuned last spring. Buyer collects."),
-    ("Lighting", "Paper floor lamp", "Shade without tears. Rewired."),
-    ("Lighting", "Brass desk lamp", "Polished, with a new switch."),
-    ("Bicycles", "Steel road bicycle", "Campagnolo parts. Frame size 56."),
-    ("Bicycles", "Touring bicycle with racks", "Front and rear racks, new tires."),
-    ("Art", "Signed screen print", "Framed behind glass. Edition of 50."),
-    ("Art", "Oil painting of a harbor", "Canvas on stretcher, light craquelure."),
+    ("Music", "Braun radio", "Plays on all bands. Battery cover present."),
+    ("Music", "Tube amplifier", "Recapped in 2022. Quiet at idle."),
+    ("Music", "Gibson electric guitar", "Original pickups and hard case."),
+    ("Music", "Upright piano", "Tuned last spring. Buyer collects."),
+    ("Design", "Paper floor lamp", "Shade without tears. Rewired."),
+    ("Design", "Brass desk lamp", "Polished, with a new switch."),
+    ("Other", "Steel road bicycle", "Campagnolo parts. Frame size 56."),
+    ("Other", "Touring bicycle with racks", "Front and rear racks, new tires."),
+    ("Design", "Signed screen print", "Framed behind glass. Edition of 50."),
+    ("Design", "Oil painting of a harbor", "Canvas on stretcher, light craquelure."),
     ("Cars", "1970s sports car", "Runs and drives. Paperwork from new."),
     ("Other", "Vintage typewriter", "New ribbon. All keys strike."),
 )

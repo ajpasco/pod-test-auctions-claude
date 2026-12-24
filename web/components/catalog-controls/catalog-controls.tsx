@@ -3,10 +3,12 @@
 import { useRouter } from 'next/navigation'
 import { type FocusEvent, type KeyboardEvent, useRef, useState } from 'react'
 import { SelectField, TextField } from '@/components/field/field'
+import { Icon } from '@/components/icon/icon'
 import { tryLots } from '@/lib/api/lots'
+import { type Category, categories, categoryIcons } from '@/lib/categories'
 import { formatPrice } from '@/lib/format'
 import styles from './catalog-controls.module.css'
-import { type Category, categories, cents, lotsQuery, shows, sorts, type View, viewHref } from './view'
+import { cents, lotsQuery, shows, sorts, type View, viewHref } from './view'
 
 const typedFrom = (price: number | null) => (price === null ? '' : formatPrice(price))
 
@@ -22,10 +24,12 @@ export function CatalogControls({ view }: { view: View }) {
   const [highest, setHighest] = useState(typedFrom(view.highest))
   const [error, setError] = useState<string>()
 
+  const typedChanged = lowest !== typedFrom(view.lowest) || highest !== typedFrom(view.highest)
+
   /** Goes to the view with these changes, and with the prices as typed if the API takes them. */
   async function go(changes: Partial<View>) {
     let next: View = { ...view, ...changes, page: 1 }
-    if (lowest !== typedFrom(view.lowest) || highest !== typedFrom(view.highest)) {
+    if (typedChanged) {
       const [low, high] = [cents(lowest), cents(highest)]
       const answer = await tryLots({
         ...lotsQuery(next),
@@ -47,8 +51,9 @@ export function CatalogControls({ view }: { view: View }) {
   }
 
   // A phone's number pad may have no Enter key. Another control here takes the prices with it.
+  // Prices that are still the view's own leave nothing to take, so the page stays (BUG-98).
   function leave(event: FocusEvent<HTMLDivElement>) {
-    if (root.current?.contains(event.relatedTarget)) return
+    if (!typedChanged || root.current?.contains(event.relatedTarget)) return
     void go({})
   }
 
@@ -58,13 +63,14 @@ export function CatalogControls({ view }: { view: View }) {
       <div className={styles.chips} role="group" aria-label="Category">
         {[null, ...categories].map((category) => (
           <button
-            key={category ?? 'All'}
+            key={category ?? 'All items'}
             type="button"
             className={styles.chip}
             aria-pressed={view.category === category}
             onClick={choose(category)}
           >
-            {category ?? 'All'}
+            <Icon name={category ? categoryIcons[category] : 'grid'} />
+            {category ?? 'All items'}
           </button>
         ))}
       </div>

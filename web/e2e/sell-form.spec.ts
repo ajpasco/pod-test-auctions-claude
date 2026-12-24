@@ -402,3 +402,19 @@ test('another seller does not see the draft', async ({ page, context, baseURL })
   await open(page)
   await expect(field(page, 'Title')).toHaveValue('')
 })
+
+test('the Sell form offers the seven categories, in the category row\'s order (STR-68)', async ({ page }) => {
+  await open(page)
+  await expect(field(page, 'Category').locator('option')).toHaveText([
+    'Choose',
+    'Watches',
+    'Cameras',
+    'Design',
+    'Fashion',
+    'Cars',
+    'Music',
+    'Other',
+  ])
+  await field(page, 'Category').selectOption('Fashion')
+  await expect(field(page, 'Category')).toHaveValue('Fashion')
+})

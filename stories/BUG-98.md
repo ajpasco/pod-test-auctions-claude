@@ -2,6 +2,7 @@
 
 Severity: medium
 Category: core-flow
+Status: fixed
 Workaround: use Back, or the pager, to return to the page you were on.
 
 Found by: .pod/reports/STR-18-review-20261220T220040Z.md, finding 1; .pod/reports/bidding-batch-review-20261221T023852Z.md, finding 7 (set aside)
@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-18-review-20261220T220040Z.md, finding 1; .pod/report
 Fix: do nothing when leaving a price field if the typed prices equal the view's. Add a browser test with these steps.
 
 QA confirmed it in Chromium at 1280 and 390 pixels wide (.pod/reports/STR-18-qa-20261220T220649Z.md, defect 1): from /?sort=most_bids&page=2, click Lowest price, then a blank part of the page, and the page goes to /?sort=most_bids. Sort and filters stay. The Safari case was not tried.
+
+Fixed by STR-68 as the Fix line asks (leaving an untouched price field no longer navigates). The cases with a price typed are BUG-205.

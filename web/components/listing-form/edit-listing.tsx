@@ -11,9 +11,10 @@ import { Message } from '@/components/message/message'
 import { PhotoPicker } from '@/components/photo-picker/photo-picker'
 import type { ListingIn, ListingOut } from '@/lib/api/generated/types.gen'
 import { readListing, saveListing } from '@/lib/api/listings'
+import { categories } from '@/lib/categories'
 import { formatPrice } from '@/lib/format'
 import styles from './edit-listing.module.css'
-import { categories, lengths } from './listing-form'
+import { lengths } from './listing-form'
 import { draftFrom, localTime, type Typed, typedFrom } from './typed-draft'
 
 type Errors = Partial<Record<keyof ListingIn | 'photos', string>>

@@ -24,3 +24,4 @@ A form inside the app for reports. A bid sent after the session ended, which goe
 ## Notes
 Needs STR-25 and STR-26.
 `refusal` in `main.py` adds the address, never an area package or a dependency (rule 25 of `rules/fastapi.md`). The front end shows the report only when the answer carries it (rule 19 of `rules/nextjs.md`).
+Open bugs this story fixes: BUG-116, BUG-183 and BUG-120. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.

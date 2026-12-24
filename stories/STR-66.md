@@ -29,3 +29,4 @@ Which auctions are featured. White text on **View auction**, which keeps dark te
 ## Notes
 Needs STR-20 and STR-38.
 Every new colour, size, radius and shadow is a variable in `styles/tokens.css` with a light and a dark value (rule 13 of `rules/nextjs.md`).
+Open bugs this story fixes: BUG-113, BUG-114, BUG-115 and BUG-169. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.

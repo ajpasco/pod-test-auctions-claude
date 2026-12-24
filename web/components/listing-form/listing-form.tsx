@@ -12,21 +12,10 @@ import { call } from '@/lib/api/client'
 import { previewDraft } from '@/lib/api/generated/sdk.gen'
 import type { DraftIn, DraftOut } from '@/lib/api/generated/types.gen'
 import { saveDraft } from '@/lib/api/listing-drafts'
+import { categories } from '@/lib/categories'
 import styles from './listing-form.module.css'
 import { draftFrom, localTime, type Typed, typedFrom } from './typed-draft'
 
-export const categories: NonNullable<DraftIn['category']>[] = [
-  'Cars',
-  'Watches',
-  'Cameras',
-  'Furniture',
-  'Audio',
-  'Instruments',
-  'Lighting',
-  'Bicycles',
-  'Art',
-  'Other',
-]
 export const lengths: NonNullable<DraftIn['length_days']>[] = [1, 3, 5, 7]
 
 const starts: [value: Typed['start'], label: string][] = [

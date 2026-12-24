@@ -1,22 +1,35 @@
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, Field
 
 from app.schemas.fields import says
 from app.schemas.listing_photos import PhotoOut
 
-Category = Literal[
-    "Cars",
-    "Watches",
-    "Cameras",
-    "Furniture",
-    "Audio",
-    "Instruments",
-    "Lighting",
-    "Bicycles",
-    "Art",
-    "Other",
+# The one list, in the order of the category row and the Sell form (REQ-28 AC6).
+Category = Literal["Watches", "Cameras", "Design", "Fashion", "Cars", "Music", "Other"]
+# The old names that are not new ones. For one release the API still takes them (REQ-31 AC1).
+OldCategory = Literal[
+    "Furniture", "Lighting", "Art", "Audio", "Instruments", "Bicycles"
 ]
+NEW_NAMES: dict[str, Category] = {
+    "Furniture": "Design",
+    "Lighting": "Design",
+    "Art": "Design",
+    "Audio": "Music",
+    "Instruments": "Music",
+    "Bicycles": "Other",
+}
+
+
+def _renamed(category: object) -> object:
+    return NEW_NAMES.get(category, category) if isinstance(category, str) else category
+
+
+# A category as a request gives it: a new name, or an old one taken as its new name.
+CategoryIn = Annotated[Literal[Category, OldCategory], AfterValidator(_renamed)]
+# A stored category as an answer gives it. While a release goes out, the last one can still
+# write an old name after the revision has run, and the answer still names the new one.
+CategoryOut = Annotated[Category, BeforeValidator(_renamed)]
 LengthDays = Literal[1, 3, 5, 7]
 ListingStatus = Literal["scheduled", "live", "sold", "unsold", "cancelled"]
 
@@ -45,7 +58,7 @@ class ListingIn(BaseModel):
 
     title: Title
     description: Description
-    category: Annotated[Category, says("Choose a category.")]
+    category: Annotated[CategoryIn, says("Choose a category.")]
     location: Location
     starting_price_cents: StartingPrice
     length_days: Annotated[LengthDays, says("Choose a length.")]
@@ -60,7 +73,7 @@ class ListingOut(BaseModel):
     status: ListingStatus
     title: str
     description: str
-    category: Category
+    category: CategoryOut
     location: str
     starting_price_cents: int
     length_days: LengthDays
