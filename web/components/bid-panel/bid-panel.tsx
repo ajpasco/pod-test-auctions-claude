@@ -39,6 +39,13 @@ export function BidPanel({ lot, session, reconnecting = false }: Props) {
   // A sold lot's result sits with its price.
   if (lot.status === 'sold') return <SoldResult lot={lot} />
   if (lot.status === 'unsold') return <UnsoldResult lot={lot} />
+  if (lot.status === 'cancelled' && lot.removed_by_admin) {
+    return (
+      <Message icon="lock">
+        This auction was removed by an admin. No one won, and no payment is due.
+      </Message>
+    )
+  }
   if (lot.status === 'cancelled') return <Message icon="lock">This auction was cancelled.</Message>
   if (lot.status !== 'live') return null
   if (!session || !lot.viewer) {

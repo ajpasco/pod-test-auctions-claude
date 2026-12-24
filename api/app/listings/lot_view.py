@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import exists, false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.bidding import highest_maximums
@@ -13,7 +13,7 @@ from app.auctions.errors import ListingHasGaps
 from app.auctions.increments import increment
 from app.auctions.leader_raise import raise_may_add
 from app.auctions.price import Maximum, lowest_next, standing, suggested_next
-from app.db.models import Auction, AuctionBidder, Bid, Listing, Order, User
+from app.db.models import AdminAction, Auction, AuctionBidder, Bid, Listing, Order, User
 from app.listings import photos
 from app.listings.browse import is_watched
 from app.listings.errors import LotNotFound
@@ -59,7 +59,7 @@ class Lot:
     viewer: OwnView | None
     # Whether the person looking watches it. Always false for a visitor.
     is_watched: bool = False
-    # Set once it is sold. Nobody can remove a lot until STR-48.
+    # Set once it is sold.
     winner_bidder_number: int | None = None
     removed_by_admin: bool = False
 
@@ -82,7 +82,9 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
             .outerjoin(
                 AuctionBidder,
                 (AuctionBidder.auction_id == Auction.id)
-                & (AuctionBidder.user_id == (viewer.id if viewer else None)),
+                # A visitor has no number. Comparing with None would find every bidder row a
+                # deleted account left empty (BUG-104).
+                & (AuctionBidder.user_id == viewer.id if viewer else false()),
             )
             .where(Listing.lot_number == lot_number, Listing.status == "published")
         )
@@ -119,6 +121,7 @@ async def read(db: AsyncSession, lot_number: int, viewer: User | None) -> Lot:
         increment_cents=increment(auction.current_price_cents),
         closed_at=auction.closed_at,
         winner_bidder_number=await _winner(db, auction),
+        removed_by_admin=await _removed_by_admin(db, auction),
         now=await db_now(db),
         is_watched=watched,
         viewer=await _own_view(db, auction, starting_price, seller, viewer, number)
@@ -169,6 +172,23 @@ async def _winner(db: AsyncSession, auction: Auction) -> int | None:
         return None
     return await db.scalar(
         select(Bid.bidder_number).where(Bid.id == auction.leading_bid_id)
+    )
+
+
+async def _removed_by_admin(db: AsyncSession, auction: Auction) -> bool:
+    """Whether an admin's removal cancelled it (REQ-11 AC4). The admin log says so; the reason
+    stays there."""
+    if auction.status != "cancelled":
+        return False
+    return bool(
+        await db.scalar(
+            select(
+                exists().where(
+                    AdminAction.action == "remove_listing",
+                    AdminAction.listing_id == auction.listing_id,
+                )
+            )
+        )
     )
 
 
