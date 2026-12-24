@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import time
 from collections.abc import Iterator
 
@@ -30,6 +31,9 @@ from tests.support.servers import port, running, status, wait_until
 pytestmark = pytest.mark.anyio
 
 GOOD_CARD = "4242424242424242"
+# "4242" or "cvc" with no letter or digit touching either side, so a timestamp's
+# microseconds, a hash or a random key that happens to hold them doesn't count.
+CARD_TEXT = re.compile(r"(?<![A-Za-z0-9])(?:4242|cvc)(?![A-Za-z0-9])")
 DECLINED_CARD = "4000000000000002"
 ORIGIN = get_settings().app_origin
 LOT = 3254
@@ -497,7 +501,14 @@ async def test_only_stripes_references_are_kept_with_no_card_details(
             await db.scalars(text(f'SELECT row_to_json(t)::text FROM "{table}" t'))
         ).all()
         for row in rows:
-            for secret in (GOOD_CARD, "4242", "cvc", "exp_month"):
+            for secret in (GOOD_CARD, "exp_month"):
                 assert secret not in row, table
+            assert not CARD_TEXT.search(row), table
     assert GOOD_CARD not in caplog.text
-    assert "4242" not in caplog.text
+    assert not CARD_TEXT.search(caplog.text)
+
+
+def test_card_text_check_catches_card_details_but_not_chance_digits() -> None:
+    for found in ('{"last4": "4242"}', "4242 4242 4242 4242", "cvc_check"):
+        assert CARD_TEXT.search(found), found
+    assert not CARD_TEXT.search("2026-12-24T18:29:58.984242+00:00")
