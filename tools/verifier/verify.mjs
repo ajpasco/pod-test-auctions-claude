@@ -8,6 +8,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
+import { formatPrice } from '../../web/lib/format.ts'
 
 const USAGE = 'Usage: node verify.mjs auction-log.json'
 
@@ -37,13 +38,8 @@ async function read(path) {
   return log
 }
 
-function dollars(cents) {
-  const whole = cents % 100 === 0
-  return `$${(cents / 100).toLocaleString('en-US', {
-    minimumFractionDigits: whole ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`
-}
+// Every price is written as the page writes it (rule 12).
+const dollars = formatPrice
 
 /** What the page shows for the result, as lines. */
 function result(log, verdict) {
