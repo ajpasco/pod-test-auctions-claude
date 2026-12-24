@@ -11,3 +11,5 @@ Found by: .pod/reports/product-design-check-20261219T163446Z.md (unsure, from th
 Check both in the built app at real window heights. If the button is off screen, make the photo smaller.
 
 Batch 5 (STR-25) built and tested the Review bid part: at 390×700 Review bid ends inside the dialog (.pod/reports/bidding-batch-review-20261221T023852Z.md). Still open: Pay on `b-order`.
+
+Phase 2 (.pod/reports/product-design-check-20261223T235438Z.md, unsure): REQ-24 AC1 and AC4 put four rows of bid history before the bid form at every width, so at 390 Review bid now ends about 1,121, 1,186 and 1,270 pixels down in `b-lot`, `b-leading` and `b-outbid`, and Pay in `b-won` is as low. That order is the founder's; it is a question at the PRD stop (2026-12-23).
