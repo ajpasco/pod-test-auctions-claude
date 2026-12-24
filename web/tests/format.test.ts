@@ -33,15 +33,32 @@ test('time left changes unit at exactly 1 day, 1 hour, 1 minute and 0', () => {
   const cases: [number, string][] = [
     [2 * day + 4 * hour, '2d 4h'],
     [day, '1d 0h'],
-    [day - 1, '23h 59m'],
-    [3 * hour + 20 * minute, '3h 20m'],
-    [hour, '1h 0m'],
+    [day - 1, '23h 59m 59s'],
+    [3 * hour + 20 * minute, '03h 20m 00s'],
+    [hour, '01h 00m 00s'],
     [hour - 1, '59m 59s'],
     [48 * minute + 5, '48m 05s'],
     [minute, '1m 00s'],
     [minute - 1, '59s'],
     [0, '0s'],
     [-5, '0s'],
+  ]
+  for (const [seconds, text] of cases) assert.equal(formatTimeLeft(seconds), text)
+})
+
+test('time left has seconds under a day, with two digits for each part (REQ-26)', () => {
+  const minute = 60
+  const hour = 60 * minute
+  const day = 24 * hour
+  const cases: [number, string][] = [
+    [2 * day + 4 * hour + 10 * minute, '2d 4h'],
+    [day, '1d 0h'],
+    [2 * hour + 25 * minute + 37, '02h 25m 37s'],
+    [hour, '01h 00m 00s'],
+    [10 * hour, '10h 00m 00s'],
+    [10 * hour - 1, '09h 59m 59s'],
+    [12 * minute + 30, '12m 30s'],
+    [45, '45s'],
   ]
   for (const [seconds, text] of cases) assert.equal(formatTimeLeft(seconds), text)
 })

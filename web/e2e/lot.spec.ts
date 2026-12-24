@@ -119,7 +119,7 @@ test("the lot's own address shows the same dialog, also after a reload", async (
   await page.getByRole('link', { name: '1989 Porsche 911 Turbo' }).click()
   await expect(dialog(page)).toContainText('47 bids')
   // The time left differs from one moment to the next.
-  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m/g, 'TIME')
+  const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m \d+s/g, 'TIME')
   const opened = await words()
 
   await page.reload()
