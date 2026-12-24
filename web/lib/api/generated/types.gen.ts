@@ -432,7 +432,7 @@ export type DraftIn = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles' | null;
     /**
      * Location
      */
@@ -470,7 +470,7 @@ export type DraftOut = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | null;
     /**
      * Location
      */
@@ -688,7 +688,7 @@ export type ListingIn = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles';
     /**
      * Location
      */
@@ -736,7 +736,7 @@ export type ListingOut = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other';
     /**
      * Location
      */
@@ -906,7 +906,7 @@ export type LotOut = {
     /**
      * Category
      */
-    category: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other';
+    category: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other';
     /**
      * Location
      */
@@ -2852,7 +2852,7 @@ export type ReadLotsData = {
         /**
          * Category
          */
-        category?: 'Cars' | 'Watches' | 'Cameras' | 'Furniture' | 'Audio' | 'Instruments' | 'Lighting' | 'Bicycles' | 'Art' | 'Other' | null;
+        category?: 'Watches' | 'Cameras' | 'Design' | 'Fashion' | 'Cars' | 'Music' | 'Other' | 'Furniture' | 'Lighting' | 'Art' | 'Audio' | 'Instruments' | 'Bicycles' | null;
         /**
          * Lowest Price Cents
          */

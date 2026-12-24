@@ -1992,16 +1992,19 @@
               "anyOf": [
                 {
                   "enum": [
-                    "Cars",
                     "Watches",
                     "Cameras",
+                    "Design",
+                    "Fashion",
+                    "Cars",
+                    "Music",
+                    "Other",
                     "Furniture",
+                    "Lighting",
+                    "Art",
                     "Audio",
                     "Instruments",
-                    "Lighting",
-                    "Bicycles",
-                    "Art",
-                    "Other"
+                    "Bicycles"
                   ],
                   "type": "string"
                 },
@@ -3750,16 +3753,19 @@
               {
                 "type": "string",
                 "enum": [
-                  "Cars",
                   "Watches",
                   "Cameras",
+                  "Design",
+                  "Fashion",
+                  "Cars",
+                  "Music",
+                  "Other",
                   "Furniture",
+                  "Lighting",
+                  "Art",
                   "Audio",
                   "Instruments",
-                  "Lighting",
-                  "Bicycles",
-                  "Art",
-                  "Other"
+                  "Bicycles"
                 ]
               },
               {
@@ -3870,15 +3876,12 @@
               {
                 "type": "string",
                 "enum": [
-                  "Cars",
                   "Watches",
                   "Cameras",
-                  "Furniture",
-                  "Audio",
-                  "Instruments",
-                  "Lighting",
-                  "Bicycles",
-                  "Art",
+                  "Design",
+                  "Fashion",
+                  "Cars",
+                  "Music",
                   "Other"
                 ]
               },
@@ -4207,16 +4210,19 @@
           "category": {
             "type": "string",
             "enum": [
-              "Cars",
               "Watches",
               "Cameras",
+              "Design",
+              "Fashion",
+              "Cars",
+              "Music",
+              "Other",
               "Furniture",
+              "Lighting",
+              "Art",
               "Audio",
               "Instruments",
-              "Lighting",
-              "Bicycles",
-              "Art",
-              "Other"
+              "Bicycles"
             ],
             "title": "Category"
           },
@@ -4299,15 +4305,12 @@
           "category": {
             "type": "string",
             "enum": [
-              "Cars",
               "Watches",
               "Cameras",
-              "Furniture",
-              "Audio",
-              "Instruments",
-              "Lighting",
-              "Bicycles",
-              "Art",
+              "Design",
+              "Fashion",
+              "Cars",
+              "Music",
               "Other"
             ],
             "title": "Category"
@@ -4559,15 +4562,12 @@
           "category": {
             "type": "string",
             "enum": [
-              "Cars",
               "Watches",
               "Cameras",
-              "Furniture",
-              "Audio",
-              "Instruments",
-              "Lighting",
-              "Bicycles",
-              "Art",
+              "Design",
+              "Fashion",
+              "Cars",
+              "Music",
               "Other"
             ],
             "title": "Category"

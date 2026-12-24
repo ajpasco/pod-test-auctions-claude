@@ -157,6 +157,18 @@ class Listing(Base):
     published_at: Mapped[datetime | None]
 
 
+class ListingCategoryBefore(Base):
+    """The category a listing had before the seven of REQ-28 AC6. Written once by the category
+    revision, so that its downgrade can put each listing back. Dropped two releases later."""
+
+    __tablename__ = "listing_category_before"
+
+    listing_id: Mapped[int] = mapped_column(
+        ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True
+    )
+    category: Mapped[str]
+
+
 # Lots below 2001 are left for the sample data.
 LOT_NUMBERS = Sequence("lot_numbers", start=2001, metadata=Base.metadata)
 
