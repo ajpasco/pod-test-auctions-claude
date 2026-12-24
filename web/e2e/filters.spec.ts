@@ -6,7 +6,7 @@ import { loadSampleData } from './support/session.ts'
 
 const wrongPrices = 'Enter a lowest price below the highest.'
 const noMatch = 'No auctions match. Try fewer words or another category.'
-const categories = ['All', 'Cars', 'Watches', 'Cameras', 'Furniture', 'Audio', 'Instruments', 'Lighting', 'Bicycles', 'Art', 'Other']
+const categories = ['All items', 'Watches', 'Cameras', 'Design', 'Fashion', 'Cars', 'Music', 'Other']
 
 const main = (page: Page) => page.getByRole('main')
 const cards = (page: Page) => main(page).getByRole('article')
@@ -79,7 +79,7 @@ test.beforeEach(() => {
 test('everyone gets the same controls above the catalog', async ({ page }) => {
   await page.goto('/')
   await expect(chips(page)).toHaveText(categories)
-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
   await expect(show(page).locator('option')).toHaveText(['Live', 'Ending soon', 'Scheduled', 'Closed'])
   await expect(sortBy(page).locator('option')).toHaveText(['Ending soon', 'Newest', 'Most bids', 'Lowest price', 'Highest price'])
   await expect(show(page)).toHaveValue('live')
@@ -106,7 +106,7 @@ test('Cameras with a highest price of $2,600 leave only the Hasselblad', async (
   // The chosen category keeps its place in the row (BUG-5).
   await expect(chips(page)).toHaveText(categories)
   await expect(chip(page, 'Cameras')).toHaveAttribute('aria-pressed', 'true')
-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'false')
+  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'false')
   await checkScreens(page)
 })
 
@@ -216,7 +216,7 @@ test('with no match the page says so, and Clear filters shows every live lot', a
   await expect(page).toHaveURL(/\/$/)
   await expect(cards(page)).toHaveCount(12)
   await expect(heading(page)).toHaveText('Live auctions')
-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
   await expect(lowest(page)).toHaveValue('')
 })
 
@@ -254,7 +254,7 @@ test('filters are kept on reload, Back and the next page', async ({ page }) => {
   await expect(heading(page)).toHaveText('32 auctions')
 
   await page.goBack()
-  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(chip(page, 'All items')).toHaveAttribute('aria-pressed', 'true')
   await expect(heading(page)).toHaveText('Live auctions')
 
   await page.goForward()

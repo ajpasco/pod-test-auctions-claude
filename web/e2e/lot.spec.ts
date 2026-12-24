@@ -233,7 +233,7 @@ test('a scheduled lot shows its start and starting price, and no countdown', asy
   )
   await open(page, '/lots/1312')
   const lot = dialog(page)
-  for (const text of ['Scheduled', 'Lot 1312 · Bicycles', 'Starting price', '$900', 'Starts', notOpenYet]) {
+  for (const text of ['Scheduled', 'Lot 1312 · Other', 'Starting price', '$900', 'Starts', notOpenYet]) {
     await expect(lot).toContainText(text)
   }
   await expect(lot.locator('time')).toHaveText('Dec 207:05 PM EST')
