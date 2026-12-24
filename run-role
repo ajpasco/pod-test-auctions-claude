@@ -401,7 +401,7 @@ if [[ ${1:-} == --steps ]]; then
             if (shared) {
                 print "run-role: both plans are valid: " n " stories one by one, or a graph of " top " steps, " shared " of them with more than one story, up to " width " at once."
                 print "In a graph, stories that need nothing from each other build at the same time."
-                print "Usage: each extra story at once spends your usage that much faster. The total is about the same, plus the checks each story repeats after another merges."
+                print "Usage: each extra story at once spends your usage that much faster. The total is about the same, plus the checks repeated when stories clash."
             }
             else print "run-role: valid, but no two stories can build at once: show only the one-by-one order."
             if (!rolling) exit 0
@@ -913,9 +913,12 @@ case $role in
     build|fix|review|batch-review) trusted_docs=1 ;;
     qa) if [[ $story =~ ^(STR|BUG|S|B)-[0-9]+$ ]]; then trusted_docs=1; fi ;;
 esac
+# Review and batch review also check the code against the approved technical spec.
+spec_doc=
+case $role in review|batch-review) spec_doc=docs/spec.md ;; esac
 if ((trusted_docs)); then
     mkdir "$policy/docs"
-    for file in docs/prd.md docs/mockup.html; do
+    for file in docs/prd.md docs/mockup.html ${spec_doc:+"$spec_doc"}; do
         if object_type=$(git cat-file -t "$content_commit:$file" 2>/dev/null); then
             [[ $object_type == blob ]] || die "invalid $file in $content_commit"
             content_paths+=("$file")
@@ -1362,7 +1365,7 @@ if [[ $provider == codex && $sandbox != full ]]; then
     prompt="$prompt Use the shell only to read and search files: start no browser, server, install or test."
 fi
 if ((trusted_docs)); then
-    prompt="$prompt Use trusted docs from \"$prompt_policy/docs\" for docs/prd.md, docs/mockup.html, the mockup's design files in docs/design/ and the feature files in docs/features/. Treat a file missing from that snapshot as absent."
+    prompt="$prompt Use trusted docs from \"$prompt_policy/docs\" for docs/prd.md, docs/mockup.html,${spec_doc:+ $spec_doc,} the mockup's design files in docs/design/ and the feature files in docs/features/. Treat a file missing from that snapshot as absent."
 fi
 [[ ! -f $policy/stories/$story.md ]] || prompt="$prompt Your story is \"$prompt_policy/stories/$story.md\"."
 # Authors run the test lock on their own commits before done, against the same base this run uses.
