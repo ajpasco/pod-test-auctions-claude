@@ -6,6 +6,7 @@ import { Tag } from '@/components/tag/tag'
 import type { Order } from '@/lib/api/orders'
 import { formatPrice } from '@/lib/format'
 import styles from './order.module.css'
+import { Confirming, PayButton, usePayment } from './pay'
 
 type Status = Order['status']
 
@@ -32,20 +33,53 @@ const tags = {
  * An order as its buyer or its seller sees it (REQ-8 AC1, AC3, AC6). Only the seller's has the fee
  * and the amount owed, because only the seller's answer from the API holds them (AC8).
  */
-export function OrderView({ order }: { order: Order }) {
+export function OrderView({
+  order,
+  returned = false,
+  csrfToken,
+}: {
+  order: Order
+  /** The buyer is back from the provider's payment page. */
+  returned?: boolean
+  csrfToken: string
+}) {
+  const { payment, problem, setProblem } = usePayment(
+    order.id,
+    returned && order.role === 'buyer' && order.status === 'awaiting_payment',
+    csrfToken,
+  )
+  // Once paid, the reloaded order says so.
+  const confirming = payment === 'confirming' && order.status === 'awaiting_payment'
   return (
     <div className={styles.narrow}>
+      {/* The photo stays while confirming and after a failure (BUG-3). */}
       {order.role === 'buyer' && (
         <img className={styles.photo} src={order.photo.medium_url} alt={`Photo of ${order.title}`} />
       )}
-      {tags[order.status]}
+      {!confirming && tags[order.status]}
       <h1 className={styles.title}>{order.title}</h1>
-      {order.role === 'buyer' ? <Buyer order={order} /> : <Seller order={order} />}
+      {order.role === 'seller' ? (
+        <Seller order={order} />
+      ) : confirming ? (
+        <Confirming order={order} />
+      ) : (
+        <Buyer order={order} csrfToken={csrfToken} problem={problem} onProblem={setProblem} />
+      )}
     </div>
   )
 }
 
-function Buyer({ order }: { order: Extract<Order, { role: 'buyer' }> }) {
+function Buyer({
+  order,
+  csrfToken,
+  problem,
+  onProblem,
+}: {
+  order: Extract<Order, { role: 'buyer' }>
+  csrfToken: string
+  problem?: string
+  onProblem: (message: string) => void
+}) {
   const price = formatPrice(order.final_price_cents)
   if (order.status === 'paid' && order.paid_at) {
     return (
@@ -77,12 +111,15 @@ function Buyer({ order }: { order: Extract<Order, { role: 'buyer' }> }) {
           <PayBy time={order.pay_by_at} />
         </div>
       </dl>
-      {/* STR-44 puts Pay under this notice, so the photo stays small enough to keep it in view. */}
-      <div className={styles.notice}>
-        <Message>
-          Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.
-        </Message>
-      </div>
+      {/* After a failure its message takes this place, so Pay stays in view (BUG-1). */}
+      {!problem && (
+        <div className={styles.notice}>
+          <Message>
+            Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.
+          </Message>
+        </div>
+      )}
+      <PayButton order={order} csrfToken={csrfToken} problem={problem} onProblem={onProblem} />
     </>
   )
 }

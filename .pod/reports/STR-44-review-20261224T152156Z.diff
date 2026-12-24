@@ -1,0 +1,2042 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.RmjM5mFL6G/policy/AGENTS.md", Rules for all work)
+
+### 9b24c22 Check Stripe being down with a payment page already made
+Test-change: STR-44 the down check asked /check to reach Stripe with no session to ask about
+
+Why: the Stripe-down test called /check on an order that had no Checkout session yet and
+expected 503. With no session there is nothing to ask Stripe, so the check rightly answers
+"not_paid" without a call. No check is removed or loosened: the 503 for /check is kept and now
+runs on an order whose session was made while Stripe was up, and the test adds that the reused
+page also gives the shared message, that paid_at stays empty and that the session's reference
+is kept unchanged.
+To pass as written: /check would have to call Stripe even for an order with no session, such as
+a made-up request only to see whether Stripe answers. That is wrong: it asks Stripe about
+nothing, and it would refuse a buyer's check during an outage when the answer ("not paid") is
+already known from the database (REQ-8 AC6).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/payments/test_payment.py b/api/tests/payments/test_payment.py
+index fc467c9..cb39149 100644
+--- a/api/tests/payments/test_payment.py
++++ b/api/tests/payments/test_payment.py
+@@ -435,24 +435,39 @@ async def test_when_stripe_is_down_the_shared_message_and_the_order_still_waits(
+     db: AsyncSession,
+     priya: User,
+     order: Order,
++    stripe_url: str,
+     monkeypatch: pytest.MonkeyPatch,
+ ) -> None:
+     as_priya = await headers_for(db, priya)
+     # Nothing answers on this port.
+-    monkeypatch.setattr(
+-        get_settings(), "local_services_url", f"http://127.0.0.1:{port(8)}"
+-    )
+-    for path in ("", "/check"):
++    down = f"http://127.0.0.1:{port(8)}"
++
++    async def expect_shared_message(path: str) -> None:
+         response = await client.post(
+             f"/api/orders/{order.id}/payment{path}", headers=as_priya
+         )
+         assert response.status_code == 503, path
+         assert response.json()["code"] == "payments_unavailable"
+         assert response.json()["message"] == "That didn't go through. Try again."
++
++    # No payment page can be made.
++    monkeypatch.setattr(get_settings(), "local_services_url", down)
++    await expect_shared_message("")
+     order = await reread(db, order)
+     assert order.status == "awaiting_payment"
+     assert order.stripe_session_id is None
+ 
++    # A page made while Stripe was up can be neither reopened nor checked.
++    monkeypatch.setattr(get_settings(), "local_services_url", stripe_url)
++    url = await start(client, as_priya, order)
++    monkeypatch.setattr(get_settings(), "local_services_url", down)
++    for path in ("", "/check"):
++        await expect_shared_message(path)
++    order = await reread(db, order)
++    assert order.status == "awaiting_payment"
++    assert order.paid_at is None
++    assert order.stripe_session_id == session_id(url)
++
+ 
+ async def test_only_stripes_references_are_kept_with_no_card_details(
+     client: AsyncClient,
+
+### 2887669 Give the sample order time left to pay in the payment browser test
+Test-change: STR-44 the sample order's 48 hours are already over when the test loads it
+
+Why: the sample Technics sale closes three days before the sample data is loaded, so its order's
+deadline, 48 hours after the close, has passed and REQ-8 AC9 forbids paying it. Each test chose
+Pay on that order and expected Stripe's page. No check is removed or loosened: the change only
+adds a step to beforeEach that moves that one order's deadline a day ahead, as order.spec.ts
+already edits orders in the database to reach a state.
+To pass as written: the API would have to open a payment page after the order's deadline. That
+breaks REQ-8 AC9 ("After the close nobody can pay") and the locked API test
+test_a_paid_or_unpaid_order_cannot_be_paid_again, which refuses a payment past the deadline.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/web/e2e/pay.spec.ts b/web/e2e/pay.spec.ts
+index 4982d6b..453a6e3 100644
+--- a/web/e2e/pay.spec.ts
++++ b/web/e2e/pay.spec.ts
+@@ -94,6 +94,13 @@ async function expectHeaderAndPhoto(page: Page) {
+ test.beforeEach(() => {
+   truncate("users, rate_limits CASCADE");
+   loadSampleData();
++  // The sample sale closed three days before loading, so its 48 hours are over and nobody can
++  // pay (REQ-8 AC9). Give the buyer a day left.
++  query(
++    "UPDATE orders SET pay_by_at = now() + interval '1 day' FROM auctions, listings" +
++      " WHERE auctions.id = orders.auction_id AND listings.id = auctions.listing_id" +
++      " AND lot_number = 1254 RETURNING orders.id",
++  );
+ });
+ 
+ test("a good test card shows Confirming, then Paid, with one email to each side", async ({
+
+## All commits and the whole change
+
+b887b76 Test paying for an order in test mode (STR-44)
+Tests: STR-44
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9b24c22 Check Stripe being down with a payment page already made
+Test-change: STR-44 the down check asked /check to reach Stripe with no session to ask about
+
+Why: the Stripe-down test called /check on an order that had no Checkout session yet and
+expected 503. With no session there is nothing to ask Stripe, so the check rightly answers
+"not_paid" without a call. No check is removed or loosened: the 503 for /check is kept and now
+runs on an order whose session was made while Stripe was up, and the test adds that the reused
+page also gives the shared message, that paid_at stays empty and that the session's reference
+is kept unchanged.
+To pass as written: /check would have to call Stripe even for an order with no session, such as
+a made-up request only to see whether Stripe answers. That is wrong: it asks Stripe about
+nothing, and it would refuse a buyer's check during an outage when the answer ("not paid") is
+already known from the database (REQ-8 AC6).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2887669 Give the sample order time left to pay in the payment browser test
+Test-change: STR-44 the sample order's 48 hours are already over when the test loads it
+
+Why: the sample Technics sale closes three days before the sample data is loaded, so its order's
+deadline, 48 hours after the close, has passed and REQ-8 AC9 forbids paying it. Each test chose
+Pay on that order and expected Stripe's page. No check is removed or loosened: the change only
+adds a step to beforeEach that moves that one order's deadline a day ahead, as order.spec.ts
+already edits orders in the database to reach a state.
+To pass as written: the API would have to open a payment page after the order's deadline. That
+breaks REQ-8 AC9 ("After the close nobody can pay") and the locked API test
+test_a_paid_or_unpaid_order_cannot_be_paid_again, which refuses a payment past the deadline.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+715f1a8 Pay for an order in test mode, on Stripe's page (STR-44)
+The buyer's Pay opens a Stripe Checkout session, reused while open. Back in the
+app the order says Confirming until Stripe gives the result, then Paid; a
+declined or abandoned payment leaves it waiting with the message. The signed
+webhook stores each event once and settles the order; the buyer's return and
+the sweep settle it too. One payment email to each side. Locally,
+api/local/stripe.py stands in for Stripe.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+d9612ab Show Confirming as the mockup's message, and document paying (STR-44)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e528599 Add the STR-44 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 5331a17..5cfcff9 100644
+--- a/README.md
++++ b/README.md
+@@ -70,11 +70,13 @@ To see live updates, open the start page in one browser and lot 1308 in a second
+ 
+ To see an outbid, bid $131,000 on lot 1308 and $6,000 on lot 1291 as Priya, then open **Settings** or any other page. In a second browser, bid $140,000 on lot 1308 and $7,000 on lot 1291 as Theo. Within a second Priya's page shows "You've been outbid on the 1989 Porsche 911 Turbo." and the same for the Eames chair, each with **View lot** and **Close**. **View lot** opens the lot with "You've been outbid" and the field at $132,000 (or $6,050). On a lot's own page the status changes from "You're winning" to "You've been outbid" without a reload. Raising your own maximum while leading brings no notice, and after **Sign out**, in that tab or another, or a password reset, the page is sent the lot again without the status at once and gets the public updates only from then on. Each API copy hears of the ended session from PostgreSQL; a check every 2 seconds is the backstop. A lot bid on in another tab or on another device joins the page's notices within 2 seconds too. A signed-in page proves who it is with a one-minute ticket from `POST /api/live-tickets`, used once, as its live connection's first message. The ticket belongs to the session that asked for it, and works only while that session lasts.
+ 
+-To see a profile, choose the seller's name after "Sold by" on a lot, such as Theo Lindqvist on the Leica, or choose **My profile** in the profile menu. It shows the average rating, the number of ratings, the number of orders left unpaid, the latest 20 comments and the account's published listings. Priya has no ratings, so hers says "No ratings yet." Sample ratings are given on paid sample orders, both sides rating each other, and the sample data's one order, the Technics sale's, is not paid yet (paying comes with STR-44), so for now every profile has none.
++To see a profile, choose the seller's name after "Sold by" on a lot, such as Theo Lindqvist on the Leica, or choose **My profile** in the profile menu. It shows the average rating, the number of ratings, the number of orders left unpaid, the latest 20 comments and the account's published listings. Priya has no ratings, so hers says "No ratings yet." Sample ratings are given on paid sample orders, both sides rating each other, and the sample data's one order, the Technics sale's, is not paid yet (see "To pay" below), so for now every profile has none.
+ 
+ To see a close, open lot 1254, the Technics SL-1200 MK2. It closed three days before the sample data was loaded, with nine bids: the bid form is replaced by the winning price, $780, the winner, Bidder 4, and when it closed. Signed in as Priya, who is Bidder 4, it says "You won" and "That’s you". Its order holds the $780 price, the 5% fee of $39, the $741 owed to Theo, and a deadline 48 hours after the close. Lot 1249, the paper lamp, closed with no bids: it shows Unsold, its $45 starting price, when it closed, "No bids, so there is no winner." and its log. To watch one close, open lot 1308 with `bin/dev` running and move its end a few seconds ahead in the database: within a second of the end the worker closes it, and the open page turns Sold, with Bidder 1 as the winner, without a reload. The worker checks every 250 ms, closes each auction once even when two workers run, and closes anything overdue on its first pass after a restart. At the close the log gains a revealed entry with every bid's maximum and salt, then the closed entry, which is always last. The close also writes its emails, which the worker's minute sweep sends and `bin/sent-mail` prints: "You won" with the price and payment deadline to the winner, "You didn’t win this one" to every other bidder, and "Your item sold" with the fee and amount owed, or "No bids this time", to the seller. Lost and unsold emails follow each account's Settings; won and sold always go. After `bin/sample-data` with `bin/dev` running, the Technics sale and the lamp send these within a minute.
+ 
+-To see an order, sign in as Priya and open lot 1254, the Technics sale she won: **Pay $780** opens its order, and so do **Pay** beside it on **My bids** and the button in the "You won" email. It shows the photo, "Awaiting payment", the seller, the $780 price and the day and time to pay by, 48 hours after the close, with no fee. Signed in as Theo, **Order** beside the Technics on **My listings**, or **View order** in the "Your item sold" email, opens the same order with the buyer, the deadline, the $39 fee (5%) and the $741 owed. Anyone else, an admin too, is told "Order not found", and a visitor is sent to sign in. Paying comes with STR-44 and the deadline's end with STR-45; until then, to see the other looks, change the order in the database: `status = 'paid'` with a `paid_at` shows "Paid" and when Priya paid, and `status = 'unpaid'` shows "Unpaid" and that the 48 hours have ended. Loading the sample data again does not change an order back, so name a new database in `POD_DATABASE` for a fresh one.
++To see an order, sign in as Priya and open lot 1254, the Technics sale she won: **Pay $780** opens its order, and so do **Pay** beside it on **My bids** and the button in the "You won" email. It shows the photo, "Awaiting payment", the seller, the $780 price and the day and time to pay by, 48 hours after the close, with no fee. Signed in as Theo, **Order** beside the Technics on **My listings**, or **View order** in the "Your item sold" email, opens the same order with the buyer, the deadline, the $39 fee (5%) and the $741 owed. Anyone else, an admin too, is told "Order not found", and a visitor is sent to sign in. The deadline's end comes with STR-45; until then, to see the Unpaid look, change the order in the database: `status = 'paid'` with a `paid_at` shows "Paid" and when Priya paid, and `status = 'unpaid'` shows "Unpaid" and that the 48 hours have ended. Loading the sample data again does not change an order back, so name a new database in `POD_DATABASE` for a fresh one.
++
++To pay, sign in as Priya and choose **Pay $780** on the Technics order. The sample sale closed three days before loading, so its 48 hours are already over and the API refuses with "The 48 hours to pay have ended, so this order can't be paid now." Give it a day first: `UPDATE orders SET pay_by_at = now() + interval '1 day'`. **Pay $780** then opens the payment page, which `bin/dev` serves from `api/local/stripe.py` in place of Stripe's, so no keys are needed and no money moves. Enter `4242 4242 4242 4242` and choose **Pay $780**: back in the app the order says "Confirming your payment" until the API has asked for the result, then "Paid" with when. `bin/sent-mail` then prints "Payment received" to Priya and to Theo, within a minute. Any other card, such as `4000 0000 0000 0002`, is declined on that page; **Back to Lotline**, then or without paying, shows "The payment didn’t go through. Try again." and the order still waits. **Pay** in a second tab opens the same page. The page sends the API a signed event at `/api/stripe/webhook`, which is stored once by its ID; the buyer's return settles the order even if no event arrives. The database keeps only Stripe's session reference, never card details. To use a real Stripe sandbox, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` from it, leave `LOCAL_SERVICES_URL` unset and point a webhook for `checkout.session.completed` and `checkout.session.expired` at `https://<API_HOST>/api/stripe/webhook`, with cards as the only payment method.
+ 
+ To verify a result, open lot 1254 and choose **Verify result**. The page fetches the saved log once and runs every check in the browser: entries unbroken and in order, all 9 maximums match their seals, the rules give the same winner and price, no bids after the end and no bids from the seller. "Result verified" shows Bidder 4, the $780 price, the $790 winning maximum, the runner-up's $770 and the $10 increment, with a pass for each check. The final fingerprint says "Not published yet." until STR-37 publishes it. **View bid log** now shows each bid's revealed maximum and whether it matches its seal, and **Save log** on a closed lot includes every maximum and salt and the recorded winner and price. On lot 1249, the lamp, the checks pass and say "No bids, so there is no winner." Live and cancelled lots have no **Verify result**, and their maximums stay sealed. `api/app/log/checks.py` runs the same checks in Python. Both copies are tested against the shared logs in `tests/vectors/auctions/`; after changing `make.py` there, write them again from `api/` with `PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py`.
+ 
+diff --git a/api/app/notify/messages/payment_received.py b/api/app/notify/messages/payment_received.py
+new file mode 100644
+index 0000000..f0fbfd1
+--- /dev/null
++++ b/api/app/notify/messages/payment_received.py
+@@ -0,0 +1,49 @@
++"""The email to each side once an order is paid. Its subject is the order
++(docs/mockup.html#m-paid, #m-paid-seller)."""
++
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++from sqlalchemy.orm import aliased
++
++from app.auctions.bidding import dollars
++from app.db.models import Auction, Listing, Notification, Order, User
++from app.notify.email import Email, Kind
++
++
++async def _write(db: AsyncSession, notification: Notification) -> Email:
++    buyer, seller = aliased(User), aliased(User)
++    order, listing, bought_by, sold_by = (
++        await db.execute(
++            select(Order, Listing, buyer, seller)
++            .join(Auction, Auction.id == Order.auction_id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .join(buyer, buyer.id == Order.buyer_id)
++            .join(seller, seller.id == Order.seller_id)
++            .where(Order.id == notification.subject_id)
++        )
++    ).one()
++    price = dollars(order.final_price_cents)
++    buyer_name = bought_by.display_name or "Deleted user"
++    if notification.user_id == order.buyer_id:
++        subject = f"Payment received for {listing.title}"
++        paragraph = (
++            f"You paid {price} for {listing.title} in test mode. You can now rate"
++            f" {sold_by.display_name or 'Deleted user'}."
++        )
++    else:
++        subject = f"{buyer_name} paid for {listing.title}"
++        paragraph = (
++            f"{buyer_name} paid {price} for {listing.title} in test mode. After the"
++            f" {dollars(order.fee_cents)} fee, you’re owed"
++            f" {dollars(order.seller_amount_cents)}."
++        )
++    return Email(
++        subject=subject,
++        heading="Payment received",
++        paragraphs=(paragraph,),
++        button="View order",
++        path=f"/orders/{order.id}",
++    )
++
++
++KIND = Kind(_write, turn_off="Turn off payment emails")
+diff --git a/api/app/payments/checkout.py b/api/app/payments/checkout.py
+new file mode 100644
+index 0000000..8b191c8
+--- /dev/null
++++ b/api/app/payments/checkout.py
+@@ -0,0 +1,82 @@
++"""Stripe's payment page for an order: a Checkout session (REQ-8 AC1, AC5, AC9)."""
++
++from datetime import datetime, timedelta
++
++import stripe
++from sqlalchemy import func, select
++from sqlalchemy.ext.asyncio import AsyncSession
++from stripe.params.checkout import SessionCreateParams
++
++from app.db.models import Auction, Listing, User
++from app.payments import settle
++from app.payments.errors import OrderClosed, OrderPaid, PaymentsUnavailable
++from app.settings import get_settings
++
++# Stripe closes a session between 30 minutes and 24 hours after making it [46]. The minute more
++# allows for the time the call takes.
++SHORTEST = timedelta(minutes=31)
++LONGEST = timedelta(hours=24)
++
++
++def ends_at(now: datetime, pay_by_at: datetime) -> datetime:
++    """At the deadline or 24 hours from now, whichever is sooner, but never under Stripe's
++    minimum. The deadline sweep closes a later one at the deadline."""
++    return max(min(pay_by_at, now + LONGEST), now + SHORTEST)
++
++
++async def start(db: AsyncSession, order_id: int, user: User) -> str:
++    """The address of the order's open payment page. One that is still open is reused, so two
++    tabs share it, and a new one is made only once it has expired. None is made after the
++    deadline. The order's row lock keeps a second tab waiting until the first has its session,
++    and Stripe's library gives its own retries an idempotency key."""
++    order = await settle.buyers_order(db, order_id, user)
++    if order.status == "paid":
++        raise OrderPaid
++    now: datetime = (await db.execute(select(func.clock_timestamp()))).scalar_one()
++    if order.status != "awaiting_payment" or order.pay_by_at <= now:
++        raise OrderClosed
++
++    previous = order.stripe_session_id
++    if previous:
++        session = await settle.read_session(previous)
++        if session.status == "open" and session.url:
++            return session.url
++        if session.status == "complete":
++            # Paid in another tab, and not yet settled. Its emails go with the next sweep.
++            await settle.record(db, order, session)
++            await db.commit()
++            raise OrderPaid
++
++    title = await db.scalar(
++        select(Listing.title)
++        .join(Auction, Auction.listing_id == Listing.id)
++        .where(Auction.id == order.auction_id)
++    )
++    origin = get_settings().app_origin
++    params: SessionCreateParams = {
++        "mode": "payment",
++        "line_items": [
++            {
++                "quantity": 1,
++                "price_data": {
++                    "currency": "usd",
++                    "unit_amount": order.final_price_cents,
++                    "product_data": {"name": title or "Lotline order"},
++                },
++            }
++        ],
++        "client_reference_id": str(order.id),
++        "metadata": {"order_id": str(order.id)},
++        "success_url": f"{origin}/orders/{order.id}?payment=returned",
++        "cancel_url": f"{origin}/orders/{order.id}?payment=left",
++        "expires_at": int(ends_at(now, order.pay_by_at).timestamp()),
++    }
++    try:
++        session = await settle.stripe_client().v1.checkout.sessions.create_async(params)
++    except stripe.StripeError as error:
++        raise PaymentsUnavailable from error
++    if not session.url:
++        raise PaymentsUnavailable
++    order.stripe_session_id = session.id
++    await db.commit()
++    return session.url
+diff --git a/api/app/payments/due.py b/api/app/payments/due.py
+index d165f4f..f66904b 100644
+--- a/api/app/payments/due.py
++++ b/api/app/payments/due.py
+@@ -1,10 +1,21 @@
+ """What is due among orders. The minute sweep calls `due`."""
+ 
++from sqlalchemy import select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
++from app.db.models import Order, PaymentEvent
+ from app.jobs import Job
+ 
+ 
+-async def due(_db: AsyncSession) -> list[Job]:
+-    """Payment events not yet processed, and orders past their deadline (STR-44, STR-45)."""
+-    return []
++async def due(db: AsyncSession) -> list[Job]:
++    """A settle for each order with a payment event not yet processed, because a lost task or a
++    queue that was down must not lose a payment (rule 8). Orders past their deadline come with
++    STR-45."""
++    orders = await db.scalars(
++        select(Order.id)
++        .join(PaymentEvent, PaymentEvent.stripe_session_id == Order.stripe_session_id)
++        .where(PaymentEvent.processed_at.is_(None))
++        .distinct()
++        .order_by(Order.id)
++    )
++    return [Job("settle_payment", {"order_id": order_id}) for order_id in orders]
+diff --git a/api/app/payments/errors.py b/api/app/payments/errors.py
+index 349c61f..ce5f5cc 100644
+--- a/api/app/payments/errors.py
++++ b/api/app/payments/errors.py
+@@ -14,3 +14,42 @@ class OrderNotFound(PaymentsError):
+     status = 404
+     code = "order_not_found"
+     message = "There's no such order."
++
++
++class NotTheBuyer(PaymentsError):
++    """The seller asked to pay for their own sale."""
++
++    status = 403
++    code = "not_the_buyer"
++    message = "Only the buyer can pay for this order."
++
++
++class OrderPaid(PaymentsError):
++    status = 409
++    code = "order_paid"
++    message = "This order is already paid."
++
++
++class OrderClosed(PaymentsError):
++    """The 48 hours to pay have ended (REQ-8 AC9)."""
++
++    status = 409
++    code = "order_closed"
++    message = "The 48 hours to pay have ended, so this order can't be paid now."
++
++
++class PaymentsUnavailable(PaymentsError):
++    """Stripe could not be reached, or gave no answer. Nothing was changed."""
++
++    status = 503
++    code = "payments_unavailable"
++    # The shared message of web/lib/messages.ts (REQ-12 AC1).
++    message = "That didn't go through. Try again."
++
++
++class BadSignature(PaymentsError):
++    """A webhook call without Stripe's signature over its body."""
++
++    status = 400
++    code = "bad_signature"
++    message = "The event's signature is missing or wrong."
+diff --git a/api/app/payments/events.py b/api/app/payments/events.py
+new file mode 100644
+index 0000000..e8ed5c7
+--- /dev/null
++++ b/api/app/payments/events.py
+@@ -0,0 +1,56 @@
++"""The events Stripe sends to the webhook. Each is stored once, by its ID (REQ-8 AC2) [13]."""
++
++import stripe
++from sqlalchemy import select
++from sqlalchemy.dialects.postgresql import insert
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Order, PaymentEvent
++from app.jobs import Job
++from app.payments.errors import BadSignature
++from app.settings import get_settings
++
++# The Checkout session's events. Any other is answered and ignored.
++KINDS = frozenset(
++    {
++        "checkout.session.completed",
++        "checkout.session.async_payment_succeeded",
++        "checkout.session.async_payment_failed",
++        "checkout.session.expired",
++    }
++)
++
++
++async def receive(db: AsyncSession, body: bytes, signature: str | None) -> Job | None:
++    """Verifies Stripe's signature over the raw body before reading anything, then stores the
++    event. Gives the task that settles its order, or None when the event was already stored or is
++    about no order. Stripe may send an event twice and in any order, so the task asks Stripe
++    itself and trusts nothing in the event but the session's ID."""
++    secret = get_settings().stripe_webhook_secret.get_secret_value()
++    if not signature:
++        raise BadSignature
++    try:
++        event = stripe.Webhook.construct_event(body, signature, secret)
++    except (stripe.SignatureVerificationError, ValueError) as error:
++        raise BadSignature from error
++    session = event.data.object
++    session_id = getattr(session, "id", None)
++    if (
++        event.type not in KINDS
++        or getattr(session, "object", None) != "checkout.session"
++        or not isinstance(session_id, str)
++    ):
++        return None
++    added = await db.scalar(
++        insert(PaymentEvent)
++        .values(stripe_event_id=event.id, type=event.type, stripe_session_id=session_id)
++        .on_conflict_do_nothing()
++        .returning(PaymentEvent.stripe_event_id)
++    )
++    order_id = await db.scalar(
++        select(Order.id).where(Order.stripe_session_id == session_id)
++    )
++    await db.commit()
++    if added is None or order_id is None:
++        return None
++    return Job("settle_payment", {"order_id": order_id})
+diff --git a/api/app/payments/settle.py b/api/app/payments/settle.py
+index b57aa9d..315f056 100644
+--- a/api/app/payments/settle.py
++++ b/api/app/payments/settle.py
+@@ -1,10 +1,129 @@
+-"""The result of a payment."""
++"""The result of a payment. Stripe is called only from `app/payments/` (REQ-8 AC2, AC5)."""
+ 
++from dataclasses import dataclass, field
++from typing import Literal
++
++import stripe
++from sqlalchemy import Select, func, select, update
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+-from app.ops.errors import NotAvailable
++from app.db.models import Order, PaymentEvent, User
++from app.jobs import Job
++from app.notify import queue
++from app.payments.errors import NotTheBuyer, OrderNotFound, PaymentsUnavailable
++from app.settings import get_settings
++
++# Seconds to wait for Stripe before giving the shared message.
++TIMEOUT_SECONDS = 20
++
++State = Literal["confirming", "paid", "not_paid"]
++
++
++@dataclass(frozen=True)
++class Outcome:
++    """How the payment stands, and the emails to start once it is committed."""
++
++    state: State
++    jobs: list[Job] = field(default_factory=list)
++
++
++def stripe_client() -> stripe.StripeClient:
++    """Stripe, or `api/local/stripe.py` standing in for it on a developer's computer."""
++    settings = get_settings()
++    local = settings.local_services_url
++    return stripe.StripeClient(
++        settings.stripe_secret_key.get_secret_value(),
++        base_addresses={"api": f"{local}/stripe"} if local else {},
++        http_client=stripe.HTTPXClient(timeout=TIMEOUT_SECONDS),
++        max_network_retries=1,
++    )
++
++
++def _locked(order_id: int) -> Select[Order]:
++    """The order's row, read again under its lock, whatever the session already holds."""
++    return (
++        select(Order)
++        .where(Order.id == order_id)
++        .with_for_update()
++        .execution_options(populate_existing=True)
++    )
++
++
++async def buyers_order(db: AsyncSession, order_id: int, user: User) -> Order:
++    """The order, locked until the commit, if the user bought it. The seller is told only the
++    buyer can pay, and anyone else that there is no such order (REQ-8 AC8). A suspended buyer
++    can still pay."""
++    order = await db.scalar(_locked(order_id))
++    if order is None or user.id not in (order.buyer_id, order.seller_id):
++        raise OrderNotFound
++    if user.id != order.buyer_id:
++        raise NotTheBuyer
++    return order
++
++
++async def read_session(session_id: str) -> stripe.checkout.Session:
++    try:
++        return await stripe_client().v1.checkout.sessions.retrieve_async(session_id)
++    except stripe.StripeError as error:
++        raise PaymentsUnavailable from error
++
++
++async def record(
++    db: AsyncSession, order: Order, session: stripe.checkout.Session
++) -> Outcome:
++    """Marks the locked order Paid if Stripe says this session is paid and the order still awaits
++    payment, with one email to each side. Gives the same result however often it runs."""
++    if order.status == "paid":
++        return Outcome("paid")
++    if order.status != "awaiting_payment" or session.id != order.stripe_session_id:
++        return Outcome("not_paid")
++    if session.status == "complete" and session.payment_status == "paid":
++        order.status = "paid"
++        order.paid_at = await db.scalar(select(func.clock_timestamp()))
++        jobs = [
++            await queue.add(db, "payment_received", order.id, user_id=user_id)
++            for user_id in (order.buyer_id, order.seller_id)
++        ]
++        return Outcome("paid", jobs)
++    if session.status == "complete":
++        return Outcome("confirming")
++    return Outcome("not_paid")
++
++
++async def _settle_locked(db: AsyncSession, order: Order) -> Outcome:
++    if order.stripe_session_id is None:
++        return Outcome("paid" if order.status == "paid" else "not_paid")
++    if order.status == "awaiting_payment":
++        outcome = await record(db, order, await read_session(order.stripe_session_id))
++    else:
++        outcome = Outcome("paid" if order.status == "paid" else "not_paid")
++    # Every event about this session is now answered, so the sweep leaves it.
++    await db.execute(
++        update(PaymentEvent)
++        .where(
++            PaymentEvent.stripe_session_id == order.stripe_session_id,
++            PaymentEvent.processed_at.is_(None),
++        )
++        .values(processed_at=func.now())
++    )
++    return outcome
++
++
++async def settle(db: AsyncSession, order_id: int) -> Outcome:
++    """Asks Stripe about an order's payment and records the result. The webhook's task, the
++    buyer's return and the deadline sweep each call it, any number of times [48]."""
++    order = await db.scalar(_locked(order_id))
++    if order is None:
++        return Outcome("not_paid")
++    outcome = await _settle_locked(db, order)
++    await db.commit()
++    return outcome
+ 
+ 
+-async def settle(_db: AsyncSession, _order_id: int) -> None:
+-    """Asks Stripe about an order's payment and records the result (STR-44)."""
+-    raise NotAvailable
++async def check(db: AsyncSession, order_id: int, user: User) -> Outcome:
++    """The buyer is back from Stripe's page: settles their order now, so it does not wait for
++    the event (REQ-8 AC6)."""
++    order = await buyers_order(db, order_id, user)
++    outcome = await _settle_locked(db, order)
++    await db.commit()
++    return outcome
+diff --git a/api/app/routers/payments.py b/api/app/routers/payments.py
+index 969517e..49bbe01 100644
+--- a/api/app/routers/payments.py
++++ b/api/app/routers/payments.py
+@@ -2,8 +2,9 @@
+ 
+ from fastapi import APIRouter, Depends
+ 
+-from app.dependencies import csrf_check, current_user
+-from app.ops.errors import NotAvailable
++from app import tasks
++from app.dependencies import CurrentUser, DbSession, csrf_check, current_user
++from app.payments import checkout, settle
+ from app.schemas.fields import Id
+ from app.schemas.payments import CheckoutOut, PaymentOut
+ 
+@@ -13,14 +14,20 @@ router = APIRouter(
+     dependencies=[Depends(current_user)],
+ )
+ 
++# Seconds to wait for the queue before leaving an email to the sweep.
++QUEUE_SECONDS = 1
++
+ 
+ @router.post("", dependencies=[Depends(csrf_check)])
+-async def start_payment(order_id: Id) -> CheckoutOut:
++async def start_payment(order_id: Id, db: DbSession, user: CurrentUser) -> CheckoutOut:
+     """Gives the address of the order's open payment page, making one if needed."""
+-    raise NotAvailable
++    return CheckoutOut(url=await checkout.start(db, order_id, user))
+ 
+ 
+ @router.post("/check", dependencies=[Depends(csrf_check)])
+-async def check_payment(order_id: Id) -> PaymentOut:
++async def check_payment(order_id: Id, db: DbSession, user: CurrentUser) -> PaymentOut:
+     """Asks the provider for the result, once the buyer is back from its page."""
+-    raise NotAvailable
++    outcome = await settle.check(db, order_id, user)
++    for job in outcome.jobs:
++        await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
++    return PaymentOut(state=outcome.state)
+diff --git a/api/app/routers/stripe_webhook.py b/api/app/routers/stripe_webhook.py
+index 6b0a885..d4a0adc 100644
+--- a/api/app/routers/stripe_webhook.py
++++ b/api/app/routers/stripe_webhook.py
+@@ -1,14 +1,27 @@
+ """The payment events Stripe sends to `API_HOST`."""
+ 
+-from fastapi import APIRouter, Request
++from typing import Annotated
+ 
+-from app.ops.errors import NotAvailable
++from fastapi import APIRouter, Header, Request
++
++from app import tasks
++from app.dependencies import DbSession
++from app.payments import events
+ 
+ public = APIRouter(prefix="/api/stripe/webhook", tags=["stripe webhook"])
+ 
++# Seconds to wait for the queue. A job not queued is started by the sweep.
++QUEUE_SECONDS = 1
++
+ 
+ @public.post("", status_code=204)
+-async def receive_stripe_event(request: Request) -> None:
++async def receive_stripe_event(
++    request: Request,
++    db: DbSession,
++    stripe_signature: Annotated[str | None, Header(include_in_schema=False)] = None,
++) -> None:
+     """Has no Origin or CSRF check, as Stripe is not a browser. It must verify Stripe's signature
+     on the raw body before anything else."""
+-    raise NotAvailable
++    job = await events.receive(db, await request.body(), stripe_signature)
++    if job:
++        await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
+diff --git a/api/local/stripe.py b/api/local/stripe.py
+new file mode 100644
+index 0000000..569dde3
+--- /dev/null
++++ b/api/local/stripe.py
+@@ -0,0 +1,191 @@
++"""Stands in for Stripe's Checkout: the API calls the app makes, and the payment page the buyer
++sees. Paying sends a signed `checkout.session.completed` event to the API's webhook, as Stripe
++would. It keeps sessions in memory and never keeps or prints a card number.
++
++Cards, as in Stripe's sandbox: 4242 4242 4242 4242 pays, any other is declined."""
++
++import asyncio
++import hashlib
++import hmac
++import json
++import secrets
++import time
++from html import escape
++from typing import Any
++from urllib.parse import parse_qsl
++
++import httpx
++from fastapi import APIRouter, HTTPException, Request
++from fastapi.responses import HTMLResponse, RedirectResponse
++
++from app.auctions.bidding import dollars
++from app.settings import get_settings
++
++router = APIRouter(prefix="/stripe")
++sessions: dict[str, dict[str, Any]] = {}
++_sending: set[asyncio.Task[None]] = set()
++
++GOOD_CARD = "4242424242424242"
++
++
++async def _form(request: Request) -> dict[str, str]:
++    """A form-encoded body, as Stripe's library and the payment page send. FastAPI's own form
++    reading needs a package the app does not."""
++    return dict(parse_qsl((await request.body()).decode()))
++
++
++def _expire_if_due(session: dict[str, Any]) -> dict[str, Any]:
++    if session["status"] == "open" and session["expires_at"] <= time.time():
++        session["status"] = "expired"
++    return session
++
++
++def _find(session_id: str) -> dict[str, Any]:
++    if session_id not in sessions:
++        raise HTTPException(404, {"error": {"type": "invalid_request_error"}})
++    return _expire_if_due(sessions[session_id])
++
++
++@router.post("/v1/checkout/sessions")
++async def create(request: Request) -> dict[str, Any]:
++    """Answers as https://docs.stripe.com/api/checkout/sessions/create does, for what the app
++    sends. The same idempotency key gives the same session."""
++    form = await _form(request)
++    key = request.headers.get("idempotency-key")
++    for session in sessions.values():
++        if key and session["_key"] == key:
++            return session
++    session_id = f"cs_test_{secrets.token_hex(12)}"
++    session = {
++        "id": session_id,
++        "object": "checkout.session",
++        "status": "open",
++        "payment_status": "unpaid",
++        "mode": form.get("mode"),
++        "amount_total": int(str(form.get("line_items[0][price_data][unit_amount]"))),
++        "currency": form.get("line_items[0][price_data][currency]"),
++        "client_reference_id": form.get("client_reference_id"),
++        "metadata": {"order_id": form.get("metadata[order_id]")},
++        "success_url": form.get("success_url"),
++        "cancel_url": form.get("cancel_url"),
++        "expires_at": int(str(form.get("expires_at"))),
++        "url": f"{request.base_url}stripe/pay/{session_id}",
++        "_key": key,
++        "_name": form.get("line_items[0][price_data][product_data][name]"),
++    }
++    sessions[session_id] = session
++    return session
++
++
++@router.get("/v1/checkout/sessions")
++async def list_sessions() -> dict[str, Any]:
++    return {
++        "object": "list",
++        "data": [_expire_if_due(session) for session in sessions.values()],
++        "has_more": False,
++    }
++
++
++@router.get("/v1/checkout/sessions/{session_id}")
++async def retrieve(session_id: str) -> dict[str, Any]:
++    return _find(session_id)
++
++
++@router.post("/v1/checkout/sessions/{session_id}/expire")
++async def expire(session_id: str) -> dict[str, Any]:
++    """Only an open session can be expired [47]."""
++    session = _find(session_id)
++    if session["status"] != "open":
++        raise HTTPException(400, {"error": {"type": "invalid_request_error"}})
++    session["status"] = "expired"
++    _send_event("checkout.session.expired", session_id)
++    return session
++
++
++@router.get("/pay/{session_id}", response_class=HTMLResponse)
++async def payment_page(session_id: str) -> HTMLResponse:
++    return _page(_find(session_id))
++
++
++@router.post("/pay/{session_id}", response_model=None)
++async def pay(session_id: str, request: Request) -> HTMLResponse | RedirectResponse:
++    card = (await _form(request)).get("card", "")
++    session = _find(session_id)
++    if session["status"] != "open":
++        return _page(session)
++    if "".join(card.split()) != GOOD_CARD:
++        return _page(session, "Your card was declined.", 402)
++    session["status"] = "complete"
++    session["payment_status"] = "paid"
++    _send_event("checkout.session.completed", session_id)
++    return RedirectResponse(str(session["success_url"]), status_code=303)
++
++
++def _page(session: dict[str, Any], error: str = "", status: int = 200) -> HTMLResponse:
++    price = dollars(int(session["amount_total"]))
++    back = escape(str(session["cancel_url"]))
++    if session["status"] != "open":
++        body = "<p>This payment page has closed.</p>"
++    else:
++        alert = f'<p role="alert" class="bad">{escape(error)}</p>' if error else ""
++        body = f"""<p>{escape(str(session["_name"]))}</p>
++<form method="post">
++  {alert}
++  <label for="card">Card number</label>
++  <input id="card" name="card" inputmode="numeric" autocomplete="off">
++  <button>Pay {price}</button>
++</form>"""
++    return HTMLResponse(
++        f"""<!doctype html>
++<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
++<title>Pay {price} · Stripe stand-in</title>
++<style>
++body {{ font: 16px system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; }}
++label, input, button {{ display: block; width: 100%; margin: 0.5rem 0; font: inherit; }}
++input, button {{ padding: 0.75rem; box-sizing: border-box; }}
++.bad {{ color: #b3261e; }}
++</style></head>
++<body><main>
++<h1>Test mode payment</h1>
++<p>A stand-in for Stripe's page. No real money moves.</p>
++{body}
++<p><a href="{back}">Back to Lotline</a></p>
++</main></body></html>""",
++        status_code=status,
++    )
++
++
++def _send_event(kind: str, session_id: str) -> None:
++    """Delivers the event after this answer, as Stripe does, signed with the webhook's secret."""
++    task = asyncio.create_task(_deliver(kind, session_id))
++    _sending.add(task)
++    task.add_done_callback(_sending.discard)
++
++
++async def _deliver(kind: str, session_id: str) -> None:
++    settings = get_settings()
++    body = json.dumps(
++        {
++            "id": f"evt_{secrets.token_hex(12)}",
++            "object": "event",
++            "type": kind,
++            "created": int(time.time()),
++            "data": {"object": {"id": session_id, "object": "checkout.session"}},
++        }
++    ).encode()
++    stamp = int(time.time())
++    secret = settings.stripe_webhook_secret.get_secret_value().encode()
++    mac = hmac.new(secret, f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
++    try:
++        async with httpx.AsyncClient(timeout=10) as client:
++            await client.post(
++                f"http://{settings.api_host}/api/stripe/webhook",
++                content=body,
++                headers={
++                    "Content-Type": "application/json",
++                    "Stripe-Signature": f"t={stamp},v1={mac}",
++                },
++            )
++    except httpx.HTTPError:
++        # Stripe too gives up for now, and the buyer's return settles the order.
++        pass
+diff --git a/api/pyproject.toml b/api/pyproject.toml
+index 249a094..5aad87f 100644
+--- a/api/pyproject.toml
++++ b/api/pyproject.toml
+@@ -18,6 +18,7 @@ dependencies = [
+   "pydantic-settings>=2.16.4",
+   "sentry-sdk>=3.1.0",
+   "sqlalchemy[asyncio]>=2.1.10",
++  "stripe>=13",
+   "uvicorn[standard]>=0.58.0",
+ ]
+ 
+diff --git a/api/tests/payments/test_payment.py b/api/tests/payments/test_payment.py
+new file mode 100644
+index 0000000..cb39149
+--- /dev/null
++++ b/api/tests/payments/test_payment.py
+@@ -0,0 +1,503 @@
++"""Paying for an order in test mode, on the payment provider's page (REQ-8 AC2, AC5, AC6, AC7,
++REQ-7 AC2, REQ-11; docs/mockup.html#b-order, #b-confirming, #b-paid, #b-declined, #m-paid,
++#m-paid-seller).
++
++`api/local/stripe.py` stands in for Stripe, so every test here runs it."""
++
++import asyncio
++import hashlib
++import hmac
++import json
++import logging
++import time
++from collections.abc import Iterator
++
++import httpx
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import func, select, text, update
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.accounts import csrf
++from app.db.models import Notification, Order, PaymentEvent, User
++from app.notify.messages import KINDS
++from app.payments import due, settle
++from app.settings import get_settings
++from tests.auctions.test_my_bids import bid, close_now, publish
++from tests.support.accounts import add_user, sign_in
++from tests.support.servers import port, running, status, wait_until
++
++pytestmark = pytest.mark.anyio
++
++GOOD_CARD = "4242424242424242"
++DECLINED_CARD = "4000000000000002"
++ORIGIN = get_settings().app_origin
++LOT = 3254
++
++
++@pytest.fixture
++async def theo(db: AsyncSession) -> User:
++    return await add_user(db, "Theo Lindqvist")
++
++
++@pytest.fixture
++async def priya(db: AsyncSession) -> User:
++    return await add_user(db, "Priya Raman")
++
++
++@pytest.fixture
++async def ines(db: AsyncSession) -> User:
++    return await add_user(db, "Ines Okafor")
++
++
++@pytest.fixture
++async def order(db: AsyncSession, theo: User, priya: User, ines: User) -> Order:
++    """Theo's lot, sold to Priya for $780, with a $39 fee and $741 owed."""
++    auction = await publish(db, theo, LOT)
++    await bid(db, auction, ines, 770_00)
++    await bid(db, auction, priya, 790_00)
++    await close_now(db, auction)
++    found = await db.scalar(select(Order).where(Order.auction_id == auction.id))
++    assert found is not None
++    return found
++
++
++@pytest.fixture(scope="module")
++def stand_in() -> Iterator[str]:
++    """The stand-ins of `api/local/`, on a port of this worktree's own."""
++    url = f"http://127.0.0.1:{port(7)}"
++    with running("local", env={"LOCAL_SERVICES_URL": url}):
++        wait_until(lambda: status(f"{url}/healthz") == 200)
++        yield url
++
++
++@pytest.fixture(autouse=True)
++def stripe_url(stand_in: str, monkeypatch: pytest.MonkeyPatch) -> str:
++    """The app calls the stand-in in place of Stripe."""
++    monkeypatch.setattr(get_settings(), "local_services_url", stand_in)
++    return stand_in
++
++
++async def headers_for(db: AsyncSession, user: User) -> dict[str, str]:
++    """The headers of the user's browser, for a change."""
++    session = await sign_in(db, user)
++    token = csrf.token_for(session["Cookie"].partition("=")[2])
++    return {**session, "Origin": ORIGIN, "X-CSRF-Token": token}
++
++
++async def start(client: AsyncClient, headers: dict[str, str], order: Order) -> str:
++    response = await client.post(f"/api/orders/{order.id}/payment", headers=headers)
++    assert response.status_code == 200, response.text
++    url: str = response.json()["url"]
++    return url
++
++
++async def check(client: AsyncClient, headers: dict[str, str], order: Order) -> str:
++    response = await client.post(
++        f"/api/orders/{order.id}/payment/check", headers=headers
++    )
++    assert response.status_code == 200, response.text
++    state: str = response.json()["state"]
++    return state
++
++
++async def outside(method: str, url: str, **options: object) -> httpx.Response:
++    """A call from outside the app, such as the buyer's browser on Stripe's page."""
++    async with httpx.AsyncClient(timeout=10) as browser:
++        return await browser.request(method, url, **options)  # type: ignore[arg-type]
++
++
++async def pay(url: str, card: str) -> httpx.Response:
++    """Enters a card on the stand-in's payment page, as the buyer would."""
++    return await outside("POST", url, data={"card": card})
++
++
++async def reread(db: AsyncSession, order: Order) -> Order:
++    await db.refresh(order)
++    return order
++
++
++async def payment_emails(db: AsyncSession, order: Order) -> list[Notification]:
++    return list(
++        await db.scalars(
++            select(Notification)
++            .where(
++                Notification.kind == "payment_received",
++                Notification.subject_id == order.id,
++            )
++            .order_by(Notification.user_id)
++        )
++    )
++
++
++def event(event_id: str, kind: str, session_id: str) -> bytes:
++    return json.dumps(
++        {
++            "id": event_id,
++            "object": "event",
++            "type": kind,
++            "created": int(time.time()),
++            "data": {"object": {"id": session_id, "object": "checkout.session"}},
++        }
++    ).encode()
++
++
++def signature(body: bytes, secret: str | None = None) -> str:
++    """The Stripe-Signature header Stripe would send."""
++    key = secret or get_settings().stripe_webhook_secret.get_secret_value()
++    stamp = int(time.time())
++    mac = hmac.new(key.encode(), f"{stamp}.".encode() + body, hashlib.sha256)
++    return f"t={stamp},v1={mac.hexdigest()}"
++
++
++async def deliver(
++    client: AsyncClient, body: bytes, sign: str | None = "right"
++) -> httpx.Response:
++    headers = {"Content-Type": "application/json"}
++    if sign == "right":
++        headers["Stripe-Signature"] = signature(body)
++    elif sign is not None:
++        headers["Stripe-Signature"] = sign
++    return await client.post("/api/stripe/webhook", content=body, headers=headers)
++
++
++def session_id(url: str) -> str:
++    return url.rstrip("/").rpartition("/")[2]
++
++
++async def test_a_good_test_card_pays_the_order_with_one_email_each(
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    theo: User,
++    order: Order,
++    stripe_url: str,
++) -> None:
++    as_priya = await headers_for(db, priya)
++    url = await start(client, as_priya, order)
++    # The card is entered on the provider's page, never the app's (REQ-8 AC5).
++    assert url.startswith(f"{stripe_url}/stripe/pay/")
++
++    paid = await pay(url, GOOD_CARD)
++    assert paid.status_code == 303
++    back = paid.headers["location"]
++    assert back.startswith(f"{ORIGIN}/orders/{order.id}")
++
++    # Back in the app, the result is asked for until Stripe gives it.
++    assert await check(client, as_priya, order) == "paid"
++    order = await reread(db, order)
++    assert order.status == "paid"
++    assert order.paid_at is not None
++    assert order.fee_cents == 39_00
++    assert order.seller_amount_cents == 741_00
++
++    emails = await payment_emails(db, order)
++    assert sorted(email.user_id or 0 for email in emails) == sorted((priya.id, theo.id))
++    by_user = {
++        email.user_id: await KINDS["payment_received"].write(db, email)
++        for email in emails
++        if email.user_id is not None
++    }
++    to_priya, to_theo = by_user[priya.id], by_user[theo.id]
++    assert to_priya.subject == f"Payment received for Lot {LOT}"
++    assert to_priya.heading == "Payment received"
++    assert to_priya.paragraphs == (
++        f"You paid $780 for Lot {LOT} in test mode. You can now rate Theo Lindqvist.",
++    )
++    assert to_priya.button == "View order"
++    assert to_priya.path == f"/orders/{order.id}"
++    assert to_theo.subject == f"Priya Raman paid for Lot {LOT}"
++    assert to_theo.heading == "Payment received"
++    assert to_theo.paragraphs == (
++        (
++            f"Priya Raman paid $780 for Lot {LOT} in test mode. After the $39 fee,"
++            " you’re owed $741."
++        ),
++    )
++    assert to_theo.path == f"/orders/{order.id}"
++    assert KINDS["payment_received"].turn_off == "Turn off payment emails"
++
++    # The order's own answer now says Paid, with when.
++    found = (await client.get(f"/api/orders/{order.id}", headers=as_priya)).json()
++    assert found["status"] == "paid"
++    assert found["paid_at"] is not None
++
++
++@pytest.mark.parametrize("how", ["declined", "left"])
++async def test_a_declined_or_abandoned_payment_leaves_the_order_waiting(
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    order: Order,
++    how: str,
++) -> None:
++    as_priya = await headers_for(db, priya)
++    url = await start(client, as_priya, order)
++    if how == "declined":
++        refused = await pay(url, DECLINED_CARD)
++        # Stripe keeps the buyer on its page and says why.
++        assert refused.status_code == 402
++        assert "Your card was declined." in refused.text
++    # Either way the buyer comes back with nothing paid.
++    assert await check(client, as_priya, order) == "not_paid"
++    order = await reread(db, order)
++    assert order.status == "awaiting_payment"
++    assert order.paid_at is None
++    assert await payment_emails(db, order) == []
++    # And can try again, on the same page.
++    assert await start(client, as_priya, order) == url
++
++
++async def test_the_same_event_three_times_and_events_out_of_order_record_one_payment(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order
++) -> None:
++    as_priya = await headers_for(db, priya)
++    url = await start(client, as_priya, order)
++    session = session_id(url)
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    completed = event("evt_completed", "checkout.session.completed", session)
++    # An expired event for the same session, sent late and out of order.
++    expired = event("evt_expired", "checkout.session.expired", session)
++
++    for body in (completed, expired, completed, completed, expired):
++        response = await deliver(client, body)
++        assert response.status_code in (200, 204), response.text
++    stored = list(await db.scalars(select(PaymentEvent)))
++    assert sorted(row.stripe_event_id for row in stored) == [
++        "evt_completed",
++        "evt_expired",
++    ]
++    assert {row.stripe_session_id for row in stored} == {session}
++
++    # The sweep, the task run twice and the buyer's return all settle the same payment.
++    jobs = await due.due(db)
++    assert [(job.task, job.ids) for job in jobs] == [
++        ("settle_payment", {"order_id": order.id})
++    ]
++    await settle.settle(db, order.id)
++    first = (await reread(db, order)).paid_at
++    await settle.settle(db, order.id)
++    assert await check(client, as_priya, order) == "paid"
++    order = await reread(db, order)
++    assert order.status == "paid"
++    assert order.paid_at == first
++    assert order.final_price_cents == 780_00
++    assert order.fee_cents == 39_00
++    assert order.seller_amount_cents == 741_00
++    assert len(await payment_emails(db, order)) == 2
++    # Each event is done with, so the sweep leaves them.
++    assert await due.due(db) == []
++
++
++@pytest.mark.parametrize(
++    "sign", [None, "t=1,v1=0000", "made-up", "wrong secret"], ids=str
++)
++async def test_an_event_with_a_bad_or_missing_signature_is_refused(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order, sign: str | None
++) -> None:
++    as_priya = await headers_for(db, priya)
++    url = await start(client, as_priya, order)
++    body = event("evt_forged", "checkout.session.completed", session_id(url))
++    if sign == "wrong secret":
++        sign = signature(body, "whsec_someone-else")
++    response = await deliver(client, body, sign)
++    assert response.status_code == 400
++    assert response.json()["code"] == "bad_signature"
++    assert await db.scalar(select(func.count()).select_from(PaymentEvent)) == 0
++    order = await reread(db, order)
++    assert order.status == "awaiting_payment"
++    assert await payment_emails(db, order) == []
++
++
++async def test_a_signed_event_settles_the_order_with_no_return(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order
++) -> None:
++    """The buyer closes the tab on Stripe's page: the event alone pays the order."""
++    url = await start(client, await headers_for(db, priya), order)
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    body = event("evt_alone", "checkout.session.completed", session_id(url))
++    assert (await deliver(client, body)).status_code in (200, 204)
++    for job in await due.due(db):
++        assert job.task == "settle_payment"
++        await settle.settle(db, job.ids["order_id"])
++    assert (await reread(db, order)).status == "paid"
++
++
++async def test_the_order_becomes_paid_when_the_event_never_arrives_but_the_buyer_returns(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order
++) -> None:
++    as_priya = await headers_for(db, priya)
++    url = await start(client, as_priya, order)
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    assert await db.scalar(select(func.count()).select_from(PaymentEvent)) == 0
++    assert await check(client, as_priya, order) == "paid"
++    assert (await reread(db, order)).status == "paid"
++    assert len(await payment_emails(db, order)) == 2
++
++
++async def test_pay_in_two_tabs_gives_one_open_stripe_session(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order, stripe_url: str
++) -> None:
++    as_priya = await headers_for(db, priya)
++    before = (await outside("GET", f"{stripe_url}/stripe/v1/checkout/sessions")).json()[
++        "data"
++    ]
++    urls = await asyncio.gather(*(start(client, as_priya, order) for _ in range(2)))
++    again = await start(client, as_priya, order)
++    assert urls[0] == urls[1] == again
++    after = (await outside("GET", f"{stripe_url}/stripe/v1/checkout/sessions")).json()[
++        "data"
++    ]
++    made = [s for s in after if s["id"] not in {b["id"] for b in before}]
++    assert [s["id"] for s in made] == [session_id(again)]
++    assert made[0]["client_reference_id"] == str(order.id)
++    assert made[0]["amount_total"] == 780_00
++    assert (await reread(db, order)).stripe_session_id == session_id(again)
++
++
++async def test_an_expired_session_is_replaced_by_a_new_one(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order, stripe_url: str
++) -> None:
++    as_priya = await headers_for(db, priya)
++    first = await start(client, as_priya, order)
++    expired = await outside(
++        "POST", f"{stripe_url}/stripe/v1/checkout/sessions/{session_id(first)}/expire"
++    )
++    expired.raise_for_status()
++    second = await start(client, as_priya, order)
++    assert second != first
++    assert (await reread(db, order)).stripe_session_id == session_id(second)
++
++
++async def test_the_seller_a_third_account_and_a_visitor_cannot_pay(
++    client: AsyncClient, db: AsyncSession, theo: User, ines: User, order: Order
++) -> None:
++    for path in ("", "/check"):
++        address = f"/api/orders/{order.id}/payment{path}"
++        as_theo = await client.post(address, headers=await headers_for(db, theo))
++        assert as_theo.status_code == 403, path
++        assert as_theo.json()["code"] == "not_the_buyer"
++        as_ines = await client.post(address, headers=await headers_for(db, ines))
++        assert as_ines.status_code == 404, path
++        assert as_ines.json()["code"] == "order_not_found"
++        visitor = await client.post(address, headers={"Origin": ORIGIN})
++        assert visitor.status_code == 401, path
++    order = await reread(db, order)
++    assert order.stripe_session_id is None
++    assert order.status == "awaiting_payment"
++
++
++async def test_a_suspended_buyer_can_still_pay(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order
++) -> None:
++    await db.execute(
++        update(User).where(User.id == priya.id).values(suspended_at=func.now())
++    )
++    await db.commit()
++    as_priya = await headers_for(db, priya)
++    url = await start(client, as_priya, order)
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    assert await check(client, as_priya, order) == "paid"
++
++
++async def test_a_paid_or_unpaid_order_cannot_be_paid_again(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order
++) -> None:
++    as_priya = await headers_for(db, priya)
++    for status_now, code in (("paid", "order_paid"), ("unpaid", "order_closed")):
++        await db.execute(
++            update(Order).where(Order.id == order.id).values(status=status_now)
++        )
++        await db.commit()
++        response = await client.post(
++            f"/api/orders/{order.id}/payment", headers=as_priya
++        )
++        assert response.status_code == 409, status_now
++        assert response.json()["code"] == code
++    # Past the deadline, before the sweep marks it Unpaid, no page is made either (REQ-8 AC9).
++    await db.execute(
++        update(Order)
++        .where(Order.id == order.id)
++        .values(
++            status="awaiting_payment",
++            pay_by_at=func.now() - text("interval '1 minute'"),
++        )
++    )
++    await db.commit()
++    response = await client.post(f"/api/orders/{order.id}/payment", headers=as_priya)
++    assert response.status_code == 409
++    assert response.json()["code"] == "order_closed"
++    assert (await reread(db, order)).stripe_session_id is None
++
++
++async def test_when_stripe_is_down_the_shared_message_and_the_order_still_waits(
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    as_priya = await headers_for(db, priya)
++    # Nothing answers on this port.
++    down = f"http://127.0.0.1:{port(8)}"
++
++    async def expect_shared_message(path: str) -> None:
++        response = await client.post(
++            f"/api/orders/{order.id}/payment{path}", headers=as_priya
++        )
++        assert response.status_code == 503, path
++        assert response.json()["code"] == "payments_unavailable"
++        assert response.json()["message"] == "That didn't go through. Try again."
++
++    # No payment page can be made.
++    monkeypatch.setattr(get_settings(), "local_services_url", down)
++    await expect_shared_message("")
++    order = await reread(db, order)
++    assert order.status == "awaiting_payment"
++    assert order.stripe_session_id is None
++
++    # A page made while Stripe was up can be neither reopened nor checked.
++    monkeypatch.setattr(get_settings(), "local_services_url", stripe_url)
++    url = await start(client, as_priya, order)
++    monkeypatch.setattr(get_settings(), "local_services_url", down)
++    for path in ("", "/check"):
++        await expect_shared_message(path)
++    order = await reread(db, order)
++    assert order.status == "awaiting_payment"
++    assert order.paid_at is None
++    assert order.stripe_session_id == session_id(url)
++
++
++async def test_only_stripes_references_are_kept_with_no_card_details(
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    order: Order,
++    caplog: pytest.LogCaptureFixture,
++) -> None:
++    caplog.set_level(logging.DEBUG)
++    as_priya = await headers_for(db, priya)
++    url = await start(client, as_priya, order)
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    body = event("evt_ref", "checkout.session.completed", session_id(url))
++    assert (await deliver(client, body)).status_code in (200, 204)
++    assert await check(client, as_priya, order) == "paid"
++
++    order = await reread(db, order)
++    assert order.stripe_session_id == session_id(url)
++    assert order.stripe_session_id.startswith("cs_")
++    tables = (
++        await db.scalars(
++            text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
++        )
++    ).all()
++    for table in tables:
++        rows = (
++            await db.scalars(text(f'SELECT row_to_json(t)::text FROM "{table}" t'))
++        ).all()
++        for row in rows:
++            for secret in (GOOD_CARD, "4242", "cvc", "exp_month"):
++                assert secret not in row, table
++    assert GOOD_CARD not in caplog.text
++    assert "4242" not in caplog.text
+diff --git a/api/uv.lock b/api/uv.lock
+index 8a1f07d..e2a707a 100644
+--- a/api/uv.lock
++++ b/api/uv.lock
+@@ -702,6 +702,7 @@ dependencies = [
+     { name = "pydantic-settings" },
+     { name = "sentry-sdk" },
+     { name = "sqlalchemy", extra = ["asyncio"] },
++    { name = "stripe" },
+     { name = "uvicorn", extra = ["standard"] },
+ ]
+ 
+@@ -729,6 +730,7 @@ requires-dist = [
+     { name = "pydantic-settings", specifier = ">=2.16.4" },
+     { name = "sentry-sdk", specifier = ">=3.1.0" },
+     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
++    { name = "stripe", specifier = ">=13" },
+     { name = "uvicorn", extras = ["standard"], specifier = ">=0.58.0" },
+ ]
+ 
+@@ -1469,6 +1471,19 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/4f/c5/fe416a5a1e7666ad242bfe3fc875a3e0bc41636d0dbe55392ea6cabdda36/starlette-1.11.2-py3-none-any.whl", hash = "sha256:90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1", size = 81601, upload-time = "2026-12-19T14:19:31.431Z" },
+ ]
+ 
++[[package]]
++name = "stripe"
++version = "17.2.0"
++source = { registry = "https://pypi.org/simple" }
++dependencies = [
++    { name = "requests" },
++    { name = "typing-extensions" },
++]
++sdist = { url = "https://files.pythonhosted.org/packages/49/3e/fc0c249fc117758f511d7e2d2b185e8fa9eb56a9327e8710fa707dd1de46/stripe-17.2.0.tar.gz", hash = "sha256:6ff18e0ddffdefae2f85171fee0c265c0d572efad3c6462bd3c8afda56efc1ff", size = 1747779, upload-time = "2026-12-17T20:47:59.555Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/47/fa/ee61b38d7c7b9afa1ca83e9e0564d37c3daed375e67f6516169a002f7bff/stripe-17.2.0-py3-none-any.whl", hash = "sha256:75c8dff060b32b50fda9d077d02cbc8392828fd462c51b671237521a82ff0919", size = 2923605, upload-time = "2026-12-17T20:47:57.119Z" },
++]
++
+ [[package]]
+ name = "tomli"
+ version = "2.5.0"
+diff --git a/web/app/(account)/orders/[order]/page.tsx b/web/app/(account)/orders/[order]/page.tsx
+index ce0763d..f138caa 100644
+--- a/web/app/(account)/orders/[order]/page.tsx
++++ b/web/app/(account)/orders/[order]/page.tsx
+@@ -5,10 +5,12 @@ import { cache } from 'react'
+ import { OrderView } from '@/components/order/order'
+ import { SiteHeader } from '@/components/site-header/site-header'
+ import { getOrder } from '@/lib/api/orders'
++import { getSession } from '@/lib/api/session'
+ import { env } from '@/lib/env'
+ 
+ interface Props {
+   params: Promise<{ order: string }>
++  searchParams: Promise<{ payment?: string | string[] }>
+ }
+ 
+ /** One read for the title and the page. */
+@@ -24,16 +26,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
+   }
+ }
+ 
+-/** An order, open only to its buyer and its seller (REQ-8 AC8). */
+-export default async function OrderPage({ params }: Props) {
++/**
++ * An order, open only to its buyer and its seller (REQ-8 AC8). The provider's payment page sends
++ * the buyer back here with `payment` in the address, whether they paid or left.
++ */
++export default async function OrderPage({ params, searchParams }: Props) {
+   const order = await read((await params).order)
+   if (order === 'sign in') redirect('/sign-in')
+   if (order === 'not found') notFound()
++  const session = await getSession(env().API_INTERNAL_URL, (await headers()).get('cookie') ?? '')
++  if (!session) redirect('/sign-in')
++  const { payment } = await searchParams
+   return (
+     <>
+       <SiteHeader />
+       <main>
+-        <OrderView order={order} />
++        <OrderView order={order} returned={payment !== undefined} csrfToken={session.csrf_token} />
+       </main>
+     </>
+   )
+diff --git a/web/components/order/order.module.css b/web/components/order/order.module.css
+index 3f062b9..82af4b4 100644
+--- a/web/components/order/order.module.css
++++ b/web/components/order/order.module.css
+@@ -78,3 +78,40 @@
+ .notice {
+   margin-top: 16px;
+ }
++
++.actions {
++  margin-top: 16px;
++}
++
++/* The look of a plain message (docs/mockup.html#b-confirming). */
++.confirming {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  margin-top: 16px;
++  padding: 12px 16px;
++  border-radius: var(--radius-small);
++  background: var(--soft);
++}
++
++.spinner {
++  flex: none;
++  width: 16px;
++  height: 16px;
++  border: 2px solid currentColor;
++  border-right-color: transparent;
++  border-radius: var(--radius-pill);
++  animation: turn 1s linear infinite;
++}
++
++@keyframes turn {
++  to {
++    transform: rotate(360deg);
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .spinner {
++    animation-duration: 3s;
++  }
++}
+diff --git a/web/components/order/order.tsx b/web/components/order/order.tsx
+index 54de7dc..2e87337 100644
+--- a/web/components/order/order.tsx
++++ b/web/components/order/order.tsx
+@@ -6,6 +6,7 @@ import { Tag } from '@/components/tag/tag'
+ import type { Order } from '@/lib/api/orders'
+ import { formatPrice } from '@/lib/format'
+ import styles from './order.module.css'
++import { Confirming, PayButton, usePayment } from './pay'
+ 
+ type Status = Order['status']
+ 
+@@ -32,20 +33,53 @@ const tags = {
+  * An order as its buyer or its seller sees it (REQ-8 AC1, AC3, AC6). Only the seller's has the fee
+  * and the amount owed, because only the seller's answer from the API holds them (AC8).
+  */
+-export function OrderView({ order }: { order: Order }) {
++export function OrderView({
++  order,
++  returned = false,
++  csrfToken,
++}: {
++  order: Order
++  /** The buyer is back from the provider's payment page. */
++  returned?: boolean
++  csrfToken: string
++}) {
++  const { payment, problem, setProblem } = usePayment(
++    order.id,
++    returned && order.role === 'buyer' && order.status === 'awaiting_payment',
++    csrfToken,
++  )
++  // Once paid, the reloaded order says so.
++  const confirming = payment === 'confirming' && order.status === 'awaiting_payment'
+   return (
+     <div className={styles.narrow}>
++      {/* The photo stays while confirming and after a failure (BUG-3). */}
+       {order.role === 'buyer' && (
+         <img className={styles.photo} src={order.photo.medium_url} alt={`Photo of ${order.title}`} />
+       )}
+-      {tags[order.status]}
++      {!confirming && tags[order.status]}
+       <h1 className={styles.title}>{order.title}</h1>
+-      {order.role === 'buyer' ? <Buyer order={order} /> : <Seller order={order} />}
++      {order.role === 'seller' ? (
++        <Seller order={order} />
++      ) : confirming ? (
++        <Confirming order={order} />
++      ) : (
++        <Buyer order={order} csrfToken={csrfToken} problem={problem} onProblem={setProblem} />
++      )}
+     </div>
+   )
+ }
+ 
+-function Buyer({ order }: { order: Extract<Order, { role: 'buyer' }> }) {
++function Buyer({
++  order,
++  csrfToken,
++  problem,
++  onProblem,
++}: {
++  order: Extract<Order, { role: 'buyer' }>
++  csrfToken: string
++  problem?: string
++  onProblem: (message: string) => void
++}) {
+   const price = formatPrice(order.final_price_cents)
+   if (order.status === 'paid' && order.paid_at) {
+     return (
+@@ -77,12 +111,15 @@ function Buyer({ order }: { order: Extract<Order, { role: 'buyer' }> }) {
+           <PayBy time={order.pay_by_at} />
+         </div>
+       </dl>
+-      {/* STR-44 puts Pay under this notice, so the photo stays small enough to keep it in view. */}
+-      <div className={styles.notice}>
+-        <Message>
+-          Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.
+-        </Message>
+-      </div>
++      {/* After a failure its message takes this place, so Pay stays in view (BUG-1). */}
++      {!problem && (
++        <div className={styles.notice}>
++          <Message>
++            Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.
++          </Message>
++        </div>
++      )}
++      <PayButton order={order} csrfToken={csrfToken} problem={problem} onProblem={onProblem} />
+     </>
+   )
+ }
+diff --git a/web/components/order/pay.tsx b/web/components/order/pay.tsx
+new file mode 100644
+index 0000000..88db2f3
+--- /dev/null
++++ b/web/components/order/pay.tsx
+@@ -0,0 +1,112 @@
++'use client'
++
++import { usePathname, useRouter } from 'next/navigation'
++import { useEffect, useState } from 'react'
++import { Button } from '@/components/button/button'
++import { Message } from '@/components/message/message'
++import type { Order } from '@/lib/api/orders'
++import { checkPayment, startPayment } from '@/lib/api/payments'
++import { formatPrice } from '@/lib/format'
++import styles from './order.module.css'
++
++/** How long to wait between asks while Stripe has not given the result. */
++const AGAIN_MS = 2_000
++
++export const didNotGoThrough = 'The payment didn’t go through. Try again.'
++
++/** Where the buyer is with paying: back from the provider's page, or not. */
++export type Payment = 'confirming' | 'failed' | 'waiting'
++
++/**
++ * Asks the API for the result while the buyer is back from the provider's page (REQ-8 AC6). Paid
++ * reloads the order, which then says Paid. Anything else leaves it waiting, with the message
++ * (AC7). The address loses its `payment` part, so a reload does not ask again.
++ */
++export function usePayment(orderId: number, returned: boolean, csrfToken: string) {
++  const router = useRouter()
++  const path = usePathname()
++  const [payment, setPayment] = useState<Payment>(returned ? 'confirming' : 'waiting')
++  const [problem, setProblem] = useState<string>()
++
++  useEffect(() => {
++    if (!returned) return
++    let stopped = false
++    let timer: ReturnType<typeof setTimeout> | undefined
++    const ask = async () => {
++      const answer = await checkPayment(orderId, csrfToken)
++      if (stopped) return
++      if (answer.ok && answer.data.state === 'confirming') {
++        timer = setTimeout(ask, AGAIN_MS)
++        return
++      }
++      router.replace(path, { scroll: false })
++      if (answer.ok && answer.data.state === 'paid') {
++        router.refresh()
++        return
++      }
++      setPayment('failed')
++      setProblem(answer.ok ? didNotGoThrough : answer.message)
++    }
++    void ask()
++    return () => {
++      stopped = true
++      clearTimeout(timer)
++    }
++  }, [orderId, returned, csrfToken, router, path])
++
++  return { payment, problem, setProblem }
++}
++
++/** Pay, which opens the provider's page. A refusal or a failed call shows its message here. */
++export function PayButton({
++  order,
++  csrfToken,
++  problem,
++  onProblem,
++}: {
++  order: Order
++  csrfToken: string
++  problem?: string
++  onProblem: (message: string) => void
++}) {
++  const [busy, setBusy] = useState(false)
++
++  async function pay() {
++    setBusy(true)
++    const answer = await startPayment(order.id, csrfToken)
++    if (answer.ok) {
++      window.location.assign(answer.data.url)
++      return
++    }
++    onProblem(answer.message)
++    setBusy(false)
++  }
++
++  return (
++    <>
++      {problem && (
++        <div className={styles.notice}>
++          <Message kind="bad">{problem}</Message>
++        </div>
++      )}
++      <div className={styles.actions}>
++        <Button kind="primary" wide busy={busy} onClick={pay}>
++          Pay {formatPrice(order.final_price_cents)}
++        </Button>
++      </div>
++    </>
++  )
++}
++
++/** While the provider has not given the result (docs/mockup.html#b-confirming). */
++export function Confirming({ order }: { order: Order }) {
++  return (
++    <>
++      <p className={styles.sub}>Final price {formatPrice(order.final_price_cents)}</p>
++      <p className={styles.confirming} role="status">
++        <span className={styles.spinner} aria-hidden="true" />
++        Confirming your payment
++      </p>
++    </>
++  )
++}
+diff --git a/web/e2e/pay.spec.ts b/web/e2e/pay.spec.ts
+new file mode 100644
+index 0000000..453a6e3
+--- /dev/null
++++ b/web/e2e/pay.spec.ts
+@@ -0,0 +1,289 @@
++import { execFileSync } from "node:child_process";
++import { type Browser, expect, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData, signIn } from "./support/session.ts";
++
++// Paying for the sample Technics sale, lot 1254, which Priya won from Theo at $780. Locally,
++// api/local/stripe.py stands in for Stripe's payment page (REQ-8, STR-44).
++const technics = "Technics SL-1200 MK2";
++const shots = "../.pod/screenshots/STR-44";
++const goodCard = "4242 4242 4242 4242";
++const declinedCard = "4000 0000 0000 0002";
++const didNotGoThrough = "The payment didn’t go through. Try again.";
++
++test.use({ timezoneId: "America/New_York" });
++
++/** Runs Python on the tests' own database, and gives what it prints. */
++function python(code: string, ...args: string[]) {
++  return execFileSync(
++    "uv",
++    ["run", "--quiet", "--directory", "../api", "python", "-c", code, ...args],
++    { encoding: "utf8" },
++  ).trim();
++}
++
++/** The first column of each row a query gives, as text. */
++function query(statement: string) {
++  return python(
++    "import os, psycopg, sys\n" +
++      'rows = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1]).fetchall()\n' +
++      "print('\\n'.join(str(row[0]) for row in rows))",
++    statement,
++  )
++    .split("\n")
++    .filter(Boolean);
++}
++
++const technicsOrder = () =>
++  query(
++    "SELECT orders.id FROM orders JOIN auctions ON auctions.id = auction_id" +
++      " JOIN listings ON listings.id = listing_id WHERE lot_number = 1254",
++  )[0]!;
++
++const main = (page: Page) => page.getByRole("main");
++
++async function buyerPage(browser: Browser, baseURL: string) {
++  const context = await browser.newContext({
++    baseURL,
++    timezoneId: "America/New_York",
++  });
++  await signIn(context, baseURL, "priya@example.com");
++  return context.newPage();
++}
++
++async function openOrder(page: Page) {
++  await page.goto(`/orders/${technicsOrder()}`);
++  await page.waitForLoadState("networkidle");
++}
++
++/** The buyer chooses Pay and lands on the provider's page. */
++async function choosePay(page: Page) {
++  await main(page).getByRole("button", { name: "Pay $780" }).click();
++  await expect(page.getByLabel("Card number")).toBeVisible();
++}
++
++/** Each width, in light and dark, with a screenshot of each width in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, "desktop"],
++    [390, "phone"],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 });
++    for (const colorScheme of ["light", "dark"] as const) {
++      await page.emulateMedia({ colorScheme });
++      await checkScreen(page);
++    }
++    await page.emulateMedia({ colorScheme: "light" });
++    await page.screenshot({
++      path: `${shots}/after-${name}-${label}.png`,
++      fullPage: true,
++    });
++  }
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++/** The header and the item's photo stay on every look of the order (BUG-3). */
++async function expectHeaderAndPhoto(page: Page) {
++  await expect(page.getByRole("banner")).toBeVisible();
++  await expect(
++    main(page).getByRole("img", { name: `Photo of ${technics}` }),
++  ).toBeVisible();
++}
++
++test.beforeEach(() => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++  // The sample sale closed three days before loading, so its 48 hours are over and nobody can
++  // pay (REQ-8 AC9). Give the buyer a day left.
++  query(
++    "UPDATE orders SET pay_by_at = now() + interval '1 day' FROM auctions, listings" +
++      " WHERE auctions.id = orders.auction_id AND listings.id = auctions.listing_id" +
++      " AND lot_number = 1254 RETURNING orders.id",
++  );
++});
++
++test("a good test card shows Confirming, then Paid, with one email to each side", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++  await expect(main(page)).toContainText(
++    "Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.",
++  );
++  // Pay stays in view on a laptop and a phone (BUG-1).
++  for (const [width, height] of [
++    [1280, 720],
++    [390, 700],
++  ] as const) {
++    await page.setViewportSize({ width, height });
++    await expect(
++      main(page).getByRole("button", { name: "Pay $780" }),
++    ).toBeInViewport({ ratio: 1 });
++  }
++  await checkScreens(page, "buyer-pay");
++
++  await choosePay(page);
++  // The card goes to the provider's page, never to the app's (REQ-8 AC5).
++  expect(new URL(page.url()).port).toBe(process.env.LOCAL_PORT);
++
++  // Back in the app, the result is asked for: hold the answer to see the wait.
++  let release!: () => void;
++  const held = new Promise<void>((resolve) => (release = resolve));
++  await page.route("**/api/orders/*/payment/check", async (route) => {
++    await held;
++    await route.continue();
++  });
++  await page.getByLabel("Card number").fill(goodCard);
++  await page.getByRole("button", { name: "Pay $780" }).click();
++  await expect(page).toHaveURL(new RegExp(`/orders/${technicsOrder()}`));
++  const confirming = main(page).getByRole("status").filter({
++    hasText: "Confirming your payment",
++  });
++  await expect(confirming).toBeVisible();
++  await expectHeaderAndPhoto(page);
++  await expect(main(page)).toContainText("Final price $780");
++  await expect(
++    main(page).getByRole("button", { name: "Pay $780" }),
++  ).toHaveCount(0);
++  await checkScreens(page, "buyer-confirming");
++
++  release();
++  const paid = main(page).getByText("Paid", { exact: true });
++  await expect(paid).toBeVisible();
++  await expect(paid.locator("svg")).toHaveCount(1);
++  await expect(main(page)).toContainText(/You paid \$780 on .+\./);
++  await expect(main(page)).not.toContainText("Confirming your payment");
++  await expectHeaderAndPhoto(page);
++  await checkScreens(page, "buyer-paid");
++
++  // A reload keeps it Paid, and the address no longer asks again.
++  await page.reload();
++  await expect(main(page).getByText("Paid", { exact: true })).toBeVisible();
++
++  // One payment email each, to the buyer and the seller.
++  expect(
++    query(
++      "SELECT users.email FROM notifications JOIN users ON users.id = user_id" +
++        ` WHERE kind = 'payment_received' AND subject_id = ${technicsOrder()} ORDER BY 1`,
++    ),
++  ).toEqual(["priya@example.com", "theo@example.com"]);
++  // The database keeps only Stripe's reference.
++  const kept = query(
++    `SELECT row_to_json(orders)::text FROM orders WHERE id = ${technicsOrder()}`,
++  )[0]!;
++  expect(kept).toMatch(/"stripe_session_id":"cs_/);
++  expect(kept).not.toContain("4242");
++});
++
++test("a declined card, and leaving the payment page, keep the order waiting with the message", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++
++  await choosePay(page);
++  await page.getByLabel("Card number").fill(declinedCard);
++  await page.getByRole("button", { name: "Pay $780" }).click();
++  await expect(page.getByText("Your card was declined.")).toBeVisible();
++  await page.getByRole("link", { name: "Back to Lotline" }).click();
++
++  await expect(page).toHaveURL(new RegExp(`/orders/${technicsOrder()}`));
++  await expect(main(page).getByRole("alert")).toHaveText(didNotGoThrough);
++  await expect(
++    main(page).getByText("Awaiting payment", { exact: true }),
++  ).toBeVisible();
++  await expectHeaderAndPhoto(page);
++  const again = main(page).getByRole("button", { name: "Pay $780" });
++  await expect(again).toBeVisible();
++  for (const [width, height] of [
++    [1280, 720],
++    [390, 700],
++  ] as const) {
++    await page.setViewportSize({ width, height });
++    await expect(again).toBeInViewport({ ratio: 1 });
++  }
++  await checkScreens(page, "buyer-declined");
++
++  // Choosing Pay again, then leaving without paying.
++  await choosePay(page);
++  await page.getByRole("link", { name: "Back to Lotline" }).click();
++  await expect(main(page).getByRole("alert")).toHaveText(didNotGoThrough);
++  await expect(
++    main(page).getByText("Awaiting payment", { exact: true }),
++  ).toBeVisible();
++  expect(
++    query(`SELECT status FROM orders WHERE id = ${technicsOrder()}`),
++  ).toEqual(["awaiting_payment"]);
++});
++
++test("Pay in two tabs opens the same Stripe page", async ({
++  browser,
++  baseURL,
++}) => {
++  const first = await buyerPage(browser, baseURL!);
++  const second = await first.context().newPage();
++  await openOrder(first);
++  await openOrder(second);
++  await choosePay(first);
++  await choosePay(second);
++  expect(second.url()).toBe(first.url());
++  await first.context().close();
++});
++
++test("when Stripe can't be reached, the shared message shows and the order still waits", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++  // The API's answer when the provider is down.
++  await page.route("**/api/orders/*/payment", (route) =>
++    route.fulfill({
++      status: 503,
++      contentType: "application/json",
++      body: JSON.stringify({
++        code: "payments_unavailable",
++        message: "That didn't go through. Try again.",
++      }),
++    }),
++  );
++  await main(page).getByRole("button", { name: "Pay $780" }).click();
++  await expect(main(page).getByRole("alert")).toHaveText(
++    "That didn't go through. Try again.",
++  );
++  await expect(
++    main(page).getByText("Awaiting payment", { exact: true }),
++  ).toBeVisible();
++  await expect(
++    main(page).getByRole("button", { name: "Pay $780" }),
++  ).toBeVisible();
++  await expectHeaderAndPhoto(page);
++});
++
++test("a suspended buyer can pay", async ({ page, context, baseURL }) => {
++  query(
++    "UPDATE users SET suspended_at = now() WHERE email = 'priya@example.com' RETURNING id",
++  );
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++  await choosePay(page);
++  await page.getByLabel("Card number").fill(goodCard);
++  await page.getByRole("button", { name: "Pay $780" }).click();
++  await expect(main(page).getByText("Paid", { exact: true })).toBeVisible();
++});
++
++test("the seller sees no Pay", async ({ browser, baseURL }) => {
++  const context = await browser.newContext({ baseURL });
++  await signIn(context, baseURL!, "theo@example.com");
++  const page = await context.newPage();
++  await openOrder(page);
++  await expect(main(page)).toContainText("Owed to you");
++  await expect(main(page).getByRole("button", { name: /^Pay/ })).toHaveCount(0);
++  await context.close();
++});
+diff --git a/web/lib/api/payments.ts b/web/lib/api/payments.ts
+new file mode 100644
+index 0000000..cb71740
+--- /dev/null
++++ b/web/lib/api/payments.ts
+@@ -0,0 +1,13 @@
++import { type Answer, call } from './client.ts'
++import { checkPayment as check, startPayment as start } from './generated/sdk.gen.ts'
++import type { CheckoutOut, PaymentOut } from './generated/types.gen.ts'
++
++/** The address of the order's payment page on the provider's site, from the browser. */
++export function startPayment(orderId: number, csrfToken: string): Promise<Answer<CheckoutOut>> {
++  return call((options) => start({ ...options, path: { order_id: orderId }, headers: { 'X-CSRF-Token': csrfToken } }))
++}
++
++/** How the payment stands, once the buyer is back from the provider's page. */
++export function checkPayment(orderId: number, csrfToken: string): Promise<Answer<PaymentOut>> {
++  return call((options) => check({ ...options, path: { order_id: orderId }, headers: { 'X-CSRF-Token': csrfToken } }))
++}
