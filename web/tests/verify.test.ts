@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { CHECKS, type Shown, type Verdict, verify } from '../lib/verify/checks.ts'
+import { CHECKS, passes, type Shown, type Verdict, verify } from '../lib/verify/checks.ts'
 import { explain, failedAt } from '../lib/verify/explain.ts'
 import { body, FIRST_PREVIOUS, fingerprint, receiptCode } from '../lib/verify/fingerprints.ts'
 import type { LogEntry, SavedLog } from '../lib/verify/types.ts'
@@ -316,10 +316,10 @@ test('a live log that has closed entries in it fails the chain', async () => {
 test('a live file shown as a sold lot fails without throwing', async () => {
   const { log } = shared('live', sealedFolder)
   const verdict = await verify(log, technicsShown)
-  assert.deepEqual(verdict.failed, ['chain', 'rules'])
+  assert.deepEqual(verdict.failed, ['chain', 'seals', 'rules'])
   assert.deepEqual(
     verdict.faults.map(({ name }) => name),
-    ['the status', 'the winner', 'the price'],
+    ['the status', 'the winner', 'the price', 'bid 5'],
   )
 })
 
@@ -330,4 +330,41 @@ test('entries that are not objects fail the chain without throwing', async () =>
   const verdict = await verify({ ...log, entries: [...log.entries, null as unknown as LogEntry] })
   assert.ok(verdict.failed.includes('chain'))
   assert.ok(verdict.failed.includes('seals'))
+})
+
+// The review's high, with BUG-181: the page shows a closed lot, so every check runs whatever the
+// file's status says, and a check that did not run never passes.
+
+test('a clean log of another lot is refused', async () => {
+  const verdict = await verify(shared('one-bidder').log, technicsShown)
+  assert.equal(verdict.passed, false)
+  assert.deepEqual(verdict.ran, [...CHECKS])
+  assert.deepEqual(verdict.failed, ['chain', 'rules'])
+  assert.deepEqual(
+    verdict.faults.filter(({ why }) => why === 'shown').map(({ name }) => name),
+    ['the lot number', 'the winner', 'the price'],
+  )
+})
+
+for (const [name, served] of [
+  ['an empty scheduled file', (log: SavedLog) => ({ ...log, status: 'scheduled', winner: null, price: null, entries: [] })],
+  ['a cut-off live file', () => shared('live', sealedFolder).log],
+] as const) {
+  test(`a sold lot served ${name} runs every check and is refused`, async () => {
+    const verdict = await verify(served(shared('technics').log) as SavedLog, technicsShown)
+    assert.equal(verdict.sealed, false)
+    assert.deepEqual(verdict.ran, [...CHECKS])
+    assert.equal(verdict.passed, false)
+    for (const check of ['chain', 'rules'] as const) assert.ok(verdict.failed.includes(check), check)
+    assert.deepEqual([verdict.winner, verdict.price], [null, null])
+  })
+}
+
+test('a check that did not run never passes', async () => {
+  const sealed = await verify(shared('live', sealedFolder).log)
+  assert.deepEqual(CHECKS.map((check) => passes(sealed, check)), [true, false, false, false, false])
+  const technics = await verify(shared('technics').log, technicsShown)
+  assert.deepEqual(CHECKS.map((check) => passes(technics, check)), [true, true, true, true, true])
+  const spoiled = await verify(shared('bad-salt').log, technicsShown)
+  assert.deepEqual(CHECKS.map((check) => passes(spoiled, check)), [true, false, true, true, true])
 })
