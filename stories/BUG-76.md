@@ -18,3 +18,7 @@ Fix, before the first release:
 - Repeat QA's measures on the real host, the seconds after the request included. Its scripts are in `.pod/screenshots/BUG-72/timing/`, untracked.
 - Repeat them with each of the three faults above.
 - Fix any difference found, or bring it to the founder.
+
+Owned by STR-54, by the founder's answer (Opus 5.6, for the founder, msg_0a277499a6d9): "(a), STR-54, with the plan as written. Keep it critical and open until the probe passes on the real host." The plan is in STR-54's Notes.
+
+Correction for the record, from the same answer: the 2026-12-20 acceptance quoted in BUG-72 and in this file was the stand-in founder's, not Allan's own. Opus 5.6 is telling Allan.
