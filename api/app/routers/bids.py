@@ -14,6 +14,7 @@ from app.dependencies import (
     require_not_suspended,
 )
 from app.schemas.bids import BidIn, BidOut
+from app.schemas.errors import BidFieldsRefusedOut, BidRefusedOut, ErrorOut
 from app.schemas.fields import Id
 
 router = APIRouter(
@@ -30,6 +31,14 @@ QUEUE_SECONDS = 1
 @router.post(
     "",
     status_code=201,
+    # Every refusal but an ended session's names the address to report it to (REQ-18).
+    responses={
+        401: {"model": ErrorOut, "description": "Signed out"},
+        "4XX": {
+            "model": BidRefusedOut | BidFieldsRefusedOut,
+            "description": "Refused",
+        },
+    },
     dependencies=[
         Depends(require_confirmed_email),
         Depends(require_not_suspended),

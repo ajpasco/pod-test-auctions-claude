@@ -1,6 +1,6 @@
 'use client'
 
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button } from '@/components/button/button'
 import { Dialog } from '@/components/dialog/dialog'
 import { TextField } from '@/components/field/field'
@@ -21,10 +21,12 @@ interface MovedProps {
   /** A maximum in the new range, to review. */
   onReview: (maximumCents: number) => void
   onClose: () => void
+  /** The way to report the refusal, when the API gave one (REQ-18). */
+  report?: ReactNode
 }
 
 /** The price passed the maximum before it was confirmed (REQ-3). Nothing was placed. */
-export function BidMoved({ lot, maximumCents, message, onReview, onClose }: MovedProps) {
+export function BidMoved({ lot, maximumCents, message, onReview, onClose, report }: MovedProps) {
   const [typed, setTyped] = useState(() => formatPrice(maximumCents))
   const [error, setError] = useState(message)
   const minimum = lot.viewer?.minimum_cents ?? 0
@@ -59,6 +61,7 @@ export function BidMoved({ lot, maximumCents, message, onReview, onClose }: Move
           </Button>
         </div>
       </form>
+      {report}
     </Dialog>
   )
 }
@@ -67,10 +70,12 @@ interface EndedProps {
   maximumCents: number
   /** Back to the lot, which shows how it ended. */
   onClose: () => void
+  /** The way to report the refusal, when the API gave one (REQ-18). */
+  report?: ReactNode
 }
 
 /** The auction ended before the bid was confirmed (REQ-4). Nothing was placed. */
-export function BidEnded({ maximumCents, onClose }: EndedProps) {
+export function BidEnded({ maximumCents, onClose, report }: EndedProps) {
   return (
     <Dialog title="Bid not accepted" onClose={onClose}>
       <Message kind="bad" icon="clock">
@@ -84,6 +89,7 @@ export function BidEnded({ maximumCents, onClose }: EndedProps) {
           View result
         </Button>
       </div>
+      {report}
     </Dialog>
   )
 }
