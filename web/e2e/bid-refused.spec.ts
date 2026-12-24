@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { type Browser, expect, type Page, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
 import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -332,5 +333,131 @@ test('an admin opening a live lot sees that admins cannot bid, with no form', as
   await expect(lot).toContainText('$128,500')
   await expect(maximumField(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Review bid' })).toHaveCount(0)
+  await checkScreens(page)
+})
+
+// STR-61: the refusal screens follow the lot live. After Maximiliana's $131,000 and Theo's
+// $135,000 the price is $131,500 with 49 bids. Maximiliana's $150,000 then makes it $135,500
+// with 50 bids.
+const root = new URL('../../', import.meta.url).pathname
+// Tries come at growing waits, so a return can take a few seconds.
+const back = { timeout: 15_000 }
+
+/** A bid through the API, as `email`'s own browser would send it. */
+async function apiBid(baseURL: string, email: string, lot: number, dollars: number) {
+  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
+  const api = await request.newContext({
+    baseURL,
+    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
+  })
+  const { csrf_token } = await (await api.get('/api/session')).json()
+  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
+  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
+    headers: { 'X-CSRF-Token': csrf_token },
+    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
+  })
+  expect(answer.status(), await answer.text()).toBe(201)
+  await api.dispose()
+}
+
+/** Puts the page's live connection through a switch: `cut` ends it and refuses new ones until `restore`. */
+async function cuttable(page: Page) {
+  let cut = false
+  const open: WebSocketRoute[] = []
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    if (cut) {
+      void socket.close()
+      return
+    }
+    socket.connectToServer()
+    open.push(socket)
+  })
+  return {
+    async cut() {
+      cut = true
+      for (const socket of open.splice(0)) await socket.close()
+    },
+    restore() {
+      cut = false
+    },
+  }
+}
+
+/** Priya's $131,000, passed by two rivals during her review, on the price-moved screen. */
+async function priceMoves(page: Page, baseURL: string) {
+  await reviewBid(page, 1308, '$131,000')
+  await apiBid(baseURL, 'maximiliana.f@example.com', 1308, 131_000)
+  await apiBid(baseURL, 'theo@example.com', 1308, 135_000)
+  await confirmButton(page).click()
+  const dialog = moved(page)
+  await expect(dialog).toContainText('1989 Porsche 911 Turbo · Current bid $131,500')
+  return dialog
+}
+
+test('another bid while the price-moved screen is open: its price, bids and time left follow the lot', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signIn(context, baseURL!, 'priya@example.com')
+  const dialog = await priceMoves(page, baseURL!)
+  await expect(dialog).toContainText('49 bids')
+  await expect(dialog.locator('time').first()).toHaveText(/^03h \d\dm \d\ds$/)
+
+  await apiBid(baseURL!, 'maximiliana.f@example.com', 1308, 150_000)
+  await expect(dialog).toContainText('Current bid $135,500', { timeout: 1000 })
+  await expect(dialog).toContainText('50 bids', { timeout: 1000 })
+  await expect(dialog).not.toContainText('$131,500')
+  // What she typed stays.
+  await expect(dialog.getByRole('textbox', { name: 'Your maximum' })).toHaveValue('$131,000')
+  await checkScreens(page)
+})
+
+test('the connection drops on a refusal screen: the price is marked last known, then catches up', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const live = await cuttable(page)
+  await signIn(context, baseURL!, 'priya@example.com')
+  const dialog = await priceMoves(page, baseURL!)
+
+  await live.cut()
+  await expect(dialog).toContainText('Last known bid $131,500')
+  await expect(dialog).not.toContainText('Current bid')
+  await expect(dialog.getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
+  await expect(dialog.getByText('Last known end')).toBeVisible()
+  await checkScreens(page)
+
+  await apiBid(baseURL!, 'maximiliana.f@example.com', 1308, 150_000)
+  await page.waitForTimeout(500)
+  await expect(dialog).toContainText('Last known bid $131,500')
+  live.restore()
+
+  await expect(dialog).toContainText('Current bid $135,500', back)
+  await expect(dialog).toContainText('50 bids')
+  await expect(dialog).not.toContainText('Last known')
+})
+
+test('Bid not accepted shows the lot\'s price and bids, and marks them last known while the connection is down', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const live = await cuttable(page)
+  await signIn(context, baseURL!, 'priya@example.com')
+  await reviewBid(page, 1308, '$131,000')
+  sql(
+    "UPDATE auctions SET ends_at = now() - interval '1 second' FROM listings " +
+      'WHERE listings.id = auctions.listing_id AND lot_number = 1308',
+  )
+  await confirmButton(page).click()
+  const dialog = notAccepted(page)
+  await expect(dialog.getByText('Current bid', { exact: true }).locator('..')).toContainText('$128,500')
+  await expect(dialog).toContainText('47 bids')
+
+  await live.cut()
+  await expect(dialog.getByText('Last known bid', { exact: true }).locator('..')).toContainText('$128,500')
+  await expect(dialog.getByText('Current bid', { exact: true })).toHaveCount(0)
   await checkScreens(page)
 })

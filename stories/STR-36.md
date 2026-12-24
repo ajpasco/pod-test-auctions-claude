@@ -29,3 +29,5 @@ Receipts saved outside the account.
 Needs STR-33.
 Label the receipt code and space it from the row above (BUG-4).
 The won or lost sentence is correction C-1 of the phase 2 PRD (REQ-10 AC6).
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

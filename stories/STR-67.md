@@ -29,3 +29,5 @@ The category list and chips (STR-68).
 ## Notes
 Needs STR-15, STR-18 and STR-38.
 The sort menu is a native `<select>` styled as a pill. Every new colour and size is a variable in `styles/tokens.css` (rule 13 of `rules/nextjs.md`).
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

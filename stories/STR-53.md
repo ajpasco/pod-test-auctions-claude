@@ -24,3 +24,5 @@ Deploy settings: this setup is for tests only. New app behaviour: a failure beco
 ## Notes
 Needs STR-34, STR-35 and STR-42.
 These run before launch, not on every pull request.
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

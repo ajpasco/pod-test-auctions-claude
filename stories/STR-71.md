@@ -24,3 +24,5 @@ The bell's list and panel (STR-70).
 ## Notes
 Needs STR-30 and STR-70.
 Both places that insert a notification row, `queue.add` and the sweep in `notify.due`, issue `NOTIFY user_notices` in the same transaction (rule 22 of `rules/fastapi.md`).
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

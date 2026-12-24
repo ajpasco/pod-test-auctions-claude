@@ -1,0 +1,1365 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.Z8DixocRD3/policy/AGENTS.md", Rules for all work)
+
+### 7d32e1f Add the STR-61 tests: the receipt's truthful sentence, and live receipts and refusals
+The outbid receipt says "Another bidder is still ahead." and never "Another
+bidder's maximum is higher.". The receipt and the refusal screens follow the
+lot's price, bid count and time left live, mark the price as last known while
+the connection is down, and the receipt shows the lot closed when it closes.
+
+Why: STR-61 replaces the outbid receipt's sentence, so the STR-25 test asserting "Bid 48. Another bidder's maximum is higher." now asserts "Bid 48. Another bidder is still ahead." and adds a check that the old sentence is absent; no other check is removed or loosened. The rest of the bid.spec.ts and bid-refused.spec.ts changes only add tests and imports.
+To pass as written: the receipt would have to keep saying "Another bidder's maximum is higher.", which is false on a tie (Theo's $129,000 leads Priya's $129,000 because it came first, not because it is higher) and which STR-61's first What line and its test matrix forbid on any accepted, outbid receipt.
+
+Tests: STR-61
+Test-change: STR-25 the outbid receipt's sentence is now "Another bidder is still ahead." (STR-61)
+Test-change: STR-26 add STR-61's live refusal-screen tests
+Test-change: STR-29 add STR-61's test of withBid
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/bid-refused.spec.ts b/web/e2e/bid-refused.spec.ts
+index 6eafaa7..0ffef64 100644
+--- a/web/e2e/bid-refused.spec.ts
++++ b/web/e2e/bid-refused.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+-import { type Browser, expect, type Page, test } from '@playwright/test'
++import { randomUUID } from 'node:crypto'
++import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -334,3 +335,129 @@ test('an admin opening a live lot sees that admins cannot bid, with no form', as
+   await expect(page.getByRole('button', { name: 'Review bid' })).toHaveCount(0)
+   await checkScreens(page)
+ })
++
++// STR-61: the refusal screens follow the lot live. After Maximiliana's $131,000 and Theo's
++// $135,000 the price is $131,500 with 49 bids. Maximiliana's $150,000 then makes it $135,500
++// with 50 bids.
++const root = new URL('../../', import.meta.url).pathname
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++
++/** A bid through the API, as `email`'s own browser would send it. */
++async function apiBid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++/** Puts the page's live connection through a switch: `cut` ends it and refuses new ones until `restore`. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    socket.connectToServer()
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++/** Priya's $131,000, passed by two rivals during her review, on the price-moved screen. */
++async function priceMoves(page: Page, baseURL: string) {
++  await reviewBid(page, 1308, '$131,000')
++  await apiBid(baseURL, 'maximiliana.f@example.com', 1308, 131_000)
++  await apiBid(baseURL, 'theo@example.com', 1308, 135_000)
++  await confirmButton(page).click()
++  const dialog = moved(page)
++  await expect(dialog).toContainText('1989 Porsche 911 Turbo · Current bid $131,500')
++  return dialog
++}
++
++test('another bid while the price-moved screen is open: its price, bids and time left follow the lot', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  const dialog = await priceMoves(page, baseURL!)
++  await expect(dialog).toContainText('49 bids')
++  await expect(dialog.locator('time').first()).toHaveText(/^03h \d\dm \d\ds$/)
++
++  await apiBid(baseURL!, 'maximiliana.f@example.com', 1308, 150_000)
++  await expect(dialog).toContainText('Current bid $135,500', { timeout: 1000 })
++  await expect(dialog).toContainText('50 bids', { timeout: 1000 })
++  await expect(dialog).not.toContainText('$131,500')
++  // What she typed stays.
++  await expect(dialog.getByRole('textbox', { name: 'Your maximum' })).toHaveValue('$131,000')
++  await checkScreens(page)
++})
++
++test('the connection drops on a refusal screen: the price is marked last known, then catches up', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const live = await cuttable(page)
++  await signIn(context, baseURL!, 'priya@example.com')
++  const dialog = await priceMoves(page, baseURL!)
++
++  await live.cut()
++  await expect(dialog).toContainText('Last known bid $131,500')
++  await expect(dialog).not.toContainText('Current bid')
++  await expect(dialog.getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(dialog.getByText('Last known end')).toBeVisible()
++  await checkScreens(page)
++
++  await apiBid(baseURL!, 'maximiliana.f@example.com', 1308, 150_000)
++  await page.waitForTimeout(500)
++  await expect(dialog).toContainText('Last known bid $131,500')
++  live.restore()
++
++  await expect(dialog).toContainText('Current bid $135,500', back)
++  await expect(dialog).toContainText('50 bids')
++  await expect(dialog).not.toContainText('Last known')
++})
++
++test('Bid not accepted shows the lot\'s price and bids, and marks them last known while the connection is down', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const live = await cuttable(page)
++  await signIn(context, baseURL!, 'priya@example.com')
++  await reviewBid(page, 1308, '$131,000')
++  sql(
++    "UPDATE auctions SET ends_at = now() - interval '1 second' FROM listings " +
++      'WHERE listings.id = auctions.listing_id AND lot_number = 1308',
++  )
++  await confirmButton(page).click()
++  const dialog = notAccepted(page)
++  await expect(dialog.getByText('Current bid', { exact: true }).locator('..')).toContainText('$128,500')
++  await expect(dialog).toContainText('47 bids')
++
++  await live.cut()
++  await expect(dialog.getByText('Last known bid', { exact: true }).locator('..')).toContainText('$128,500')
++  await expect(dialog.getByText('Current bid', { exact: true })).toHaveCount(0)
++  await checkScreens(page)
++})
+diff --git a/web/e2e/bid.spec.ts b/web/e2e/bid.spec.ts
+index 1126e7a..159ce6c 100644
+--- a/web/e2e/bid.spec.ts
++++ b/web/e2e/bid.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+-import { type BrowserContext, expect, type Page, test } from '@playwright/test'
++import { randomUUID } from 'node:crypto'
++import { type BrowserContext, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -150,7 +151,8 @@ test('$129,000 on lot 1308 is accepted but outbid, with Raise bid', async ({
+   await placeBid(page, '$129,000')
+   const done = receipt(page)
+   await expect(done).toContainText("You've been outbid")
+-  await expect(done).toContainText("Bid 48. Another bidder's maximum is higher.")
++  await expect(done).toContainText('Bid 48. Another bidder is still ahead.')
++  await expect(done).not.toContainText("Another bidder's maximum is higher.")
+   await expect(done.getByText('Current bid').locator('..')).toContainText('$129,000')
+   await expect(done.getByText('Your maximum').locator('..')).toContainText('$129,000')
+   await expect(done.getByRole('button', { name: 'View lot' })).toHaveCount(0)
+@@ -478,3 +480,223 @@ test('amounts with cents fit the review and the receipt on a 390 pixel phone', a
+   await fits(receipt(page), ['$129,000.50'])
+   await checkScreen(page)
+ })
++
++// STR-61: the receipt follows the lot live. Priya's $129,000 ties Theo's hidden maximum, so the
++// price is $129,000 with 48 bids and Theo still leads. Maximiliana's $140,000 then makes it
++// $129,500 with 49 bids.
++const root = new URL('../../', import.meta.url).pathname
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++const stillAhead = 'Another bidder is still ahead.'
++const oldSentence = "Another bidder's maximum is higher."
++
++/** A bid through the API, as `email`'s own browser would send it. */
++async function bidAs(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++/** Puts the page's live connection through a switch: `cut` ends it and refuses new ones until `restore`. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    socket.connectToServer()
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++/** Moves lot 1308's end to this many seconds from now, without telling any page. */
++function endIn(seconds: number) {
++  sql(
++    `UPDATE auctions SET ends_at = now() + interval '${seconds} seconds'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1308`,
++  )
++}
++
++/** What the worker's loop does each quarter second, until lot 1308 has closed. */
++function closeWhenDue() {
++  execFileSync('uv', [
++    'run',
++    '--quiet',
++    '--directory',
++    '../api',
++    'python',
++    '-c',
++    `
++import asyncio
++from sqlalchemy import select
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await closing.close_due(sessions)
++        async with sessions() as db:
++            status = await db.scalar(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == 1308)
++            )
++        if status != "live":
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++  ])
++}
++
++/** Priya's tied $129,000 on lot 1308, with its receipt open. */
++async function priyaTies(page: Page, context: BrowserContext, baseURL: string) {
++  await signIn(context, baseURL, 'priya@example.com')
++  await open(page, '/lots/1308')
++  await placeBid(page, '$129,000')
++  return receipt(page)
++}
++
++const priceOf = (dialog: Locator, label = 'Current bid') =>
++  dialog.getByText(label, { exact: true }).locator('..')
++
++test('a tied maximum: "Bid accepted. Another bidder is still ahead." at $129,000', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaTies(page, context, baseURL!)
++  await expect(done.getByRole('heading', { name: 'Bid accepted' })).toBeVisible()
++  await expect(done).toContainText(`1989 Porsche 911 Turbo · Bid 48. ${stillAhead}`)
++  await expect(done).not.toContainText(oldSentence)
++  await expect(priceOf(done)).toContainText('$129,000')
++  await expect(done).toContainText('48 bids')
++})
++
++test("a rival's higher maximum gives the same sentence, and never the old one", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  // Maximiliana's $140,000 leads at $129,500. Priya's $131,000 makes it $131,500, still behind.
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1308')
++  await placeBid(page, '$131,000')
++  const done = receipt(page)
++  await expect(done).toContainText("You've been outbid")
++  await expect(done).toContainText(`Bid 49. ${stillAhead}`)
++  await expect(done).not.toContainText(oldSentence)
++  await expect(priceOf(done)).toContainText('$131,500')
++})
++
++test('another bid while the receipt is open: its price and bid count change within a second', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaTies(page, context, baseURL!)
++  await expect(priceOf(done)).toContainText('$129,000')
++  await expect(done).toContainText('48 bids')
++
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
++  await expect(priceOf(done)).toContainText('$129,500', { timeout: 1000 })
++  await expect(done).toContainText('49 bids', { timeout: 1000 })
++  // Her own maximum stays as it was.
++  await expect(done.getByText('Your maximum').locator('..')).toContainText('$129,000')
++  await expect(done).not.toContainText(oldSentence)
++  await checkScreens(page)
++  // Still the same page: nothing reloaded it.
++  expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(1)
++})
++
++test('a late bid extends the end while the receipt is open: the new end and time left show within a second', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaTies(page, context, baseURL!)
++  const end = done.locator('time').first()
++  await expect(end).toHaveText(/^03h \d\dm \d\ds$/)
++  const endBefore = await end.getAttribute('datetime')
++
++  // Under two minutes left, so Maximiliana's bid moves the end to two minutes after it.
++  endIn(60)
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
++  await expect(end).not.toHaveAttribute('datetime', endBefore!, { timeout: 1000 })
++  await expect(end).toHaveText(/^(2m 00s|1m 5\ds)$/, { timeout: 1000 })
++})
++
++test('the connection drops on the receipt: the price is marked last known, then catches up', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const live = await cuttable(page)
++  const done = await priyaTies(page, context, baseURL!)
++  await expect(priceOf(done)).toContainText('$129,000')
++
++  await live.cut()
++  await expect(priceOf(done, 'Last known bid')).toContainText('$129,000')
++  await expect(done.getByText('Current bid', { exact: true })).toHaveCount(0)
++  await expect(done.getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(done.getByText('Last known end')).toBeVisible()
++  await checkScreens(page)
++
++  // A bid during the cut is not shown as current until the connection is back.
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
++  await page.waitForTimeout(500)
++  await expect(priceOf(done, 'Last known bid')).toContainText('$129,000')
++  live.restore()
++
++  await expect(priceOf(done)).toContainText('$129,500', back)
++  await expect(done).toContainText('49 bids')
++  await expect(done.getByText('Last known bid')).toHaveCount(0)
++  await expect(done.getByText('Last known end')).toHaveCount(0)
++})
++
++test('the lot closes while the receipt is open: the receipt shows it closed', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaTies(page, context, baseURL!)
++  endIn(2)
++  closeWhenDue()
++
++  await expect(done.getByText('Sold', { exact: true })).toBeVisible({ timeout: 1000 })
++  await expect(priceOf(done, 'Winning price')).toContainText('$129,000')
++  await expect(done).not.toContainText('Ends in')
++  await expect(done.getByRole('button', { name: 'Raise bid' })).toHaveCount(0)
++  // It stays open, closed, once the lot behind it has loaded its result.
++  await expect(lotDialog(page)).toContainText(/Winner\s*Bidder/)
++  await expect(done.getByText('Sold', { exact: true })).toBeVisible()
++  await expect(done.getByText('Receipt code')).toBeVisible()
++  await checkScreens(page)
++})
+diff --git a/web/tests/live.test.ts b/web/tests/live.test.ts
+index cc9ace1..1aa477a 100644
+--- a/web/tests/live.test.ts
++++ b/web/tests/live.test.ts
+@@ -8,6 +8,7 @@ import {
+   liveAddress,
+   MOST_LOTS,
+   readMessage,
++  withBid,
+   withLive,
+ } from '../lib/live.ts'
+ 
+@@ -154,3 +155,14 @@ test('no lots left closes the connection, and closing it sends nothing more', ()
+   connection.close()
+   assert.equal(socket().closed, true)
+ })
++
++test('a receipt shows the lot as its bid left it, until the lot is newer (STR-61)', () => {
++  const loaded = { ...state, price_cents: 128_500_00, bid_count: 47, ends_at: '2026-12-21T21:00:00Z', title: 'P' }
++  const bid = { price_cents: 129_000_00, bid_count: 48, ends_at: '2026-12-21T21:02:00Z' }
++  assert.deepEqual(withBid(loaded, bid), { ...loaded, ...bid })
++  // Loaded again after the bid, the lot is as new as the answer, or newer.
++  const again = { ...loaded, price_cents: 129_000_00, bid_count: 48, status: 'sold' as const }
++  assert.equal(withBid(again, bid), again)
++  const later = { ...loaded, price_cents: 130_000_00, bid_count: 49 }
++  assert.equal(withBid(later, bid), later)
++})
+
+## All commits and the whole change
+
+7d32e1f Add the STR-61 tests: the receipt's truthful sentence, and live receipts and refusals
+The outbid receipt says "Another bidder is still ahead." and never "Another
+bidder's maximum is higher.". The receipt and the refusal screens follow the
+lot's price, bid count and time left live, mark the price as last known while
+the connection is down, and the receipt shows the lot closed when it closes.
+
+Why: STR-61 replaces the outbid receipt's sentence, so the STR-25 test asserting "Bid 48. Another bidder's maximum is higher." now asserts "Bid 48. Another bidder is still ahead." and adds a check that the old sentence is absent; no other check is removed or loosened. The rest of the bid.spec.ts and bid-refused.spec.ts changes only add tests and imports.
+To pass as written: the receipt would have to keep saying "Another bidder's maximum is higher.", which is false on a tie (Theo's $129,000 leads Priya's $129,000 because it came first, not because it is higher) and which STR-61's first What line and its test matrix forbid on any accepted, outbid receipt.
+
+Tests: STR-61
+Test-change: STR-25 the outbid receipt's sentence is now "Another bidder is still ahead." (STR-61)
+Test-change: STR-26 add STR-61's live refusal-screen tests
+Test-change: STR-29 add STR-61's test of withBid
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+36d97b2 Tell a tied bidder the truth, and keep the receipt and refusals live (STR-61)
+The outbid receipt now says "Another bidder is still ahead.", which is true on a
+tie as on a higher maximum. The receipt and the price-moved and Bid not accepted
+screens read the lot through withLive: price, bid count and time left change as
+on the lot, and while the connection is down the price and end are marked last
+known, with Reconnecting. The receipt starts from the bid's answer (withBid) and
+shows the lot closed when it closes.
+
+The receipt moves from BidForm to BidPanel, so it stays open when the closed lot
+loads again and BidPanel swaps the form for the result.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+cf03cd3 Add the STR-61 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/web/components/bid-form/bid-form.tsx b/web/components/bid-form/bid-form.tsx
+index 5d102cb..5a30526 100644
+--- a/web/components/bid-form/bid-form.tsx
++++ b/web/components/bid-form/bid-form.tsx
+@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation'
+ import { type FormEvent, useId, useRef, useState } from 'react'
+ import { Button } from '@/components/button/button'
+ import { IconButton } from '@/components/button/icon-button'
+-import { BidReceipt } from '@/components/bid-receipt/bid-receipt'
+ import { BidEnded, BidMoved } from '@/components/bid-refused/bid-refused'
+ import { BidReview } from '@/components/bid-review/bid-review'
+ import { Icon, type IconName } from '@/components/icon/icon'
+@@ -24,6 +23,8 @@ interface Props {
+   csrfToken: string
+   /** While the live connection is down, nothing is reviewed or sent, and the amount stays. */
+   reconnecting?: boolean
++  /** Told when the API accepts the bid, to show its receipt. */
++  onReceipt: (receipt: BidOut) => void
+ }
+ 
+ /** What a refusal needs to be reported: the address the API gave and when it was shown (REQ-18). */
+@@ -43,7 +44,6 @@ type Step =
+     }
+   | ({ kind: 'moved'; maximumCents: number; message: string } & Reportable)
+   | ({ kind: 'ended'; maximumCents: number; message: string } & Reportable)
+-  | { kind: 'receipt'; receipt: BidOut }
+ 
+ /** Refusals that keep the review open, with the icon each is shown with. */
+ const icons: Record<string, IconName> = { too_many_bids: 'clock' }
+@@ -52,7 +52,13 @@ const icons: Record<string, IconName> = { too_many_bids: 'clock' }
+  * The maximum a bidder enters, its review and its receipt (REQ-3 AC8 to AC12). Only Confirm bid
+  * sends it, and the receipt shows only once the API has taken it.
+  */
+-export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecting = false }: Props) {
++export function BidForm({
++  lot: given,
++  viewer: givenViewer,
++  csrfToken,
++  reconnecting = false,
++  onReceipt,
++}: Props) {
+   const router = useRouter()
+   const id = useId()
+   const [typed, setTyped] = useState(() => formatPrice(givenViewer.suggested_cents))
+@@ -109,7 +115,8 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
+     }
+     if (answer.ok) {
+       sending.current = false
+-      setStep({ kind: 'receipt', receipt: answer.data })
++      setStep({ kind: 'form' })
++      onReceipt(answer.data)
+       return
+     }
+     if (answer.code === 'not_signed_in') {
+@@ -263,12 +270,12 @@ export function BidForm({ lot: given, viewer: givenViewer, csrfToken, reconnecti
+       )}
+       {step.kind === 'ended' && (
+         <BidEnded
++          lot={lot}
+           maximumCents={step.maximumCents}
+           onClose={backToLot}
+           report={report(step, step.message)}
+         />
+       )}
+-      {step.kind === 'receipt' && <BidReceipt title={lot.title} receipt={step.receipt} onDone={backToLot} />}
+     </>
+   )
+ }
+diff --git a/web/components/bid-panel/bid-panel.tsx b/web/components/bid-panel/bid-panel.tsx
+index ebee0c7..1c6ea3c 100644
+--- a/web/components/bid-panel/bid-panel.tsx
++++ b/web/components/bid-panel/bid-panel.tsx
+@@ -1,12 +1,15 @@
+ 'use client'
+ 
++import { useRouter } from 'next/navigation'
++import { useState } from 'react'
+ import { BidForm } from '@/components/bid-form/bid-form'
++import { BidReceipt } from '@/components/bid-receipt/bid-receipt'
+ import { ButtonLink } from '@/components/button/button'
+ import { SoldResult, UnsoldResult } from '@/components/closed-result/closed-result'
+ import { ConfirmEmailNotice } from '@/components/confirm-email/confirm-email-notice'
+ import { useOwnStanding } from '@/components/live-provider/live-provider'
+ import { Message } from '@/components/message/message'
+-import type { LotOut, SessionOut } from '@/lib/api/generated/types.gen'
++import type { BidOut, LotOut, SessionOut } from '@/lib/api/generated/types.gen'
+ 
+ interface Props {
+   lot: LotOut
+@@ -31,8 +34,38 @@ export function BidStanding({ lot }: { lot: LotOut }) {
+   return null
+ }
+ 
+-/** Where a lot's bidding is: what this person can do about it now. */
++/**
++ * Where a lot's bidding is, and the receipt of a bid just placed. The receipt stays open when the
++ * lot closes, or loads again, under it (STR-61).
++ */
+ export function BidPanel({ lot, session, reconnecting = false }: Props) {
++  const router = useRouter()
++  const [receipt, setReceipt] = useState<BidOut>()
++  return (
++    <>
++      <Bidding lot={lot} session={session} reconnecting={reconnecting} onReceipt={setReceipt} />
++      {receipt && (
++        <BidReceipt
++          lot={lot}
++          receipt={receipt}
++          onDone={() => {
++            // Back to the lot, which the API gives again with this bid in it.
++            setReceipt(undefined)
++            router.refresh()
++          }}
++        />
++      )}
++    </>
++  )
++}
++
++/** What this person can do about the lot's bidding now. */
++function Bidding({
++  lot,
++  session,
++  reconnecting = false,
++  onReceipt,
++}: Props & { onReceipt: (receipt: BidOut) => void }) {
+   if (lot.status === 'scheduled') {
+     return <Message icon="clock">Bidding opens when the auction starts.</Message>
+   }
+@@ -78,6 +111,7 @@ export function BidPanel({ lot, session, reconnecting = false }: Props) {
+       viewer={lot.viewer}
+       csrfToken={session.csrf_token}
+       reconnecting={reconnecting}
++      onReceipt={onReceipt}
+     />
+   )
+ }
+diff --git a/web/components/bid-receipt/bid-receipt.tsx b/web/components/bid-receipt/bid-receipt.tsx
+index b494f1b..6677c9d 100644
+--- a/web/components/bid-receipt/bid-receipt.tsx
++++ b/web/components/bid-receipt/bid-receipt.tsx
+@@ -1,30 +1,49 @@
+ 'use client'
+ 
++import { useMemo } from 'react'
+ import { Button } from '@/components/button/button'
+ import { CopyCode } from '@/components/copy-code/copy-code'
+-import { Countdown } from '@/components/countdown/countdown'
+ import { Dialog } from '@/components/dialog/dialog'
++import { Reconnecting } from '@/components/live-provider/reconnecting'
+ import { Message } from '@/components/message/message'
+ import { Tag } from '@/components/tag/tag'
+-import type { BidOut } from '@/lib/api/generated/types.gen'
++import type { BidOut, LotOut } from '@/lib/api/generated/types.gen'
+ import { formatPrice, formatTime } from '@/lib/format'
++import { withBid } from '@/lib/live'
++import { bidCount, priceLabel, TimeLeft, useLiveLot } from './live-lot'
+ import styles from './bid-receipt.module.css'
+ 
+ const twoMinutes = 2 * 60 * 1000
+ 
+ interface Props {
+-  /** The lot's title. */
+-  title: string
++  /** The lot, as the page has it. */
++  lot: LotOut
+   receipt: BidOut
+   /** Back to the lot: to look at it, or to raise the bid. */
+   onDone: () => void
+ }
+ 
+-/** An accepted bid: its number and code, the bidder's maximum and the public price (REQ-3 AC12),
+- * and the new end when it came in the last two minutes (REQ-4 AC1). */
+-export function BidReceipt({ title, receipt, onDone }: Props) {
++/**
++ * An accepted bid: its number and code, the bidder's maximum and the public price (REQ-3 AC12),
++ * and the new end when it came in the last two minutes (REQ-4 AC1). The lot's price, bid count
++ * and time left go on changing while it is open, as on the lot (REQ-5, STR-61).
++ */
++export function BidReceipt({ lot: given, receipt, onDone }: Props) {
++  // Until the page loads the lot again, the answer to the bid is the newer of the two.
++  const atBid = useMemo(() => withBid(given, receipt), [given, receipt])
++  const { lot, lastKnown } = useLiveLot(atBid)
+   const leading = receipt.is_leading
++  const live = lot.status === 'live'
+   const maximum = formatPrice(receipt.maximum_cents)
++  // An extension ends 2 minutes after its bid, so that is the server's time at the bid.
++  const timeLeft = (className?: string) => (
++    <TimeLeft
++      lot={lot}
++      lastKnown={lastKnown}
++      className={className}
++      now={receipt.extended ? Date.parse(receipt.ends_at) - twoMinutes : undefined}
++    />
++  )
+   return (
+     <Dialog
+       title="Bid accepted"
+@@ -37,22 +56,18 @@ export function BidReceipt({ title, receipt, onDone }: Props) {
+       onClose={onDone}
+     >
+       <p className={styles.quiet}>
+-        {title} · Bid {receipt.bid_number}
+-        {leading ? '' : ". Another bidder's maximum is higher."}
++        {lot.title} · Bid {receipt.bid_number}
++        {leading ? '' : '. Another bidder is still ahead.'}
+       </p>
++      {lastKnown && <Reconnecting />}
+       <dl className={styles.terms}>
+         <div>
+-          <dt>Current bid</dt>
+-          <dd className={styles.big}>{formatPrice(receipt.price_cents)}</dd>
++          <dt>{priceLabel(lot, lastKnown)}</dt>
++          <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
++          <dd className={styles.quiet}>{bidCount(lot.bid_count)}</dd>
+         </div>
+         {receipt.extended ? (
+-          <div>
+-            <dt>Ends in</dt>
+-            <dd className={styles.big}>
+-              {/* An extension ends 2 minutes after its bid, so that is the server's time at the bid. */}
+-              <Countdown endsAt={receipt.ends_at} now={Date.parse(receipt.ends_at) - twoMinutes} />
+-            </dd>
+-          </div>
++          timeLeft(styles.big)
+         ) : (
+           <div>
+             <dt>Your maximum</dt>
+@@ -61,22 +76,25 @@ export function BidReceipt({ title, receipt, onDone }: Props) {
+         )}
+       </dl>
+       {receipt.extended && (
+-        <>
+-          <Message icon="clock">
+-            Your bid came in the last two minutes, so the auction now ends at {formatTime(receipt.ends_at)}.
+-          </Message>
+-          <dl className={styles.pairs}>
+-            <div>
+-              <dt>Your maximum</dt>
+-              <dd>{maximum}</dd>
+-            </div>
+-          </dl>
+-        </>
++        <Message icon="clock">
++          Your bid came in the last two minutes, so the auction {live ? 'now ends' : 'ended'} at{' '}
++          {formatTime(lot.ends_at)}.
++        </Message>
+       )}
++      <dl className={styles.pairs}>
++        {receipt.extended ? (
++          <div>
++            <dt>Your maximum</dt>
++            <dd>{maximum}</dd>
++          </div>
++        ) : (
++          timeLeft()
++        )}
++      </dl>
+       <CopyCode label="Receipt code" code={receipt.receipt_code} />
+       <div className={styles.actions}>
+         <Button kind="primary" onClick={onDone}>
+-          {leading ? 'View lot' : 'Raise bid'}
++          {leading || !live ? 'View lot' : 'Raise bid'}
+         </Button>
+       </div>
+     </Dialog>
+diff --git a/web/components/bid-receipt/live-lot.tsx b/web/components/bid-receipt/live-lot.tsx
+new file mode 100644
+index 0000000..4cf62e4
+--- /dev/null
++++ b/web/components/bid-receipt/live-lot.tsx
+@@ -0,0 +1,72 @@
++'use client'
++
++import { LocalTime } from '@/components/admin-log/local-time'
++import { Countdown } from '@/components/countdown/countdown'
++import { useLive, useReconnecting } from '@/components/live-provider/live-provider'
++import { StatusTag } from '@/components/tag/status-tag'
++import type { LotOut } from '@/lib/api/generated/types.gen'
++
++/**
++ * The lot with its latest price, bid count, status and end, for the receipt and the refusal
++ * screens as for the lot itself. `lastKnown` says a live lot's are only the last known ones,
++ * because the connection is down (REQ-5 AC2, rule 23).
++ */
++export function useLiveLot(given: LotOut) {
++  const lot = useLive(given)
++  const lastKnown = useReconnecting() && lot.status === 'live'
++  return { lot, lastKnown }
++}
++
++/** What the lot's price is, as the lot names it. */
++export function priceLabel({ status, bid_count: bids }: LotOut, lastKnown: boolean) {
++  if (lastKnown) return bids === 0 ? 'Last known price' : 'Last known bid'
++  if (bids === 0) return 'Starting price'
++  if (status === 'sold') return 'Winning price'
++  return status === 'live' ? 'Current bid' : 'Last price'
++}
++
++export const bidCount = (bids: number) => `${bids} ${bids === 1 ? 'bid' : 'bids'}`
++
++interface TimeLeftProps {
++  lot: LotOut
++  lastKnown: boolean
++  /** The class of the value, so it can be drawn large. */
++  className?: string
++  /** The server's time to draw first, when the page knows better than the lot. */
++  now?: number
++}
++
++/**
++ * One row of a description list: the time left while the lot is live, its last known end while
++ * the connection is down, and how it ended once it has.
++ */
++export function TimeLeft({ lot, lastKnown, className, now = Date.parse(lot.now) }: TimeLeftProps) {
++  if (lastKnown) {
++    return (
++      <div>
++        <dt>Last known end</dt>
++        <dd className={className}>
++          <LocalTime time={lot.ends_at} />
++        </dd>
++      </div>
++    )
++  }
++  if (lot.status !== 'live') {
++    return (
++      <div>
++        <dt>Auction</dt>
++        <dd className={className}>
++          <StatusTag status={lot.status} />
++        </dd>
++      </div>
++    )
++  }
++  return (
++    <div>
++      <dt>Ends in</dt>
++      <dd className={className}>
++        <Countdown endsAt={lot.ends_at} now={now} />
++      </dd>
++    </div>
++  )
++}
+diff --git a/web/components/bid-refused/bid-refused.module.css b/web/components/bid-refused/bid-refused.module.css
+index 9766e23..9aba9f2 100644
+--- a/web/components/bid-refused/bid-refused.module.css
++++ b/web/components/bid-refused/bid-refused.module.css
+@@ -10,3 +10,23 @@
+   gap: 8px;
+   margin-top: 20px;
+ }
++
++/* A label on the left and its value on the right, as on the receipt. */
++.pairs > div {
++  display: flex;
++  justify-content: space-between;
++  gap: 16px;
++  padding: 8px 0;
++  border-bottom: 1px solid var(--line);
++}
++
++.pairs dt {
++  color: var(--muted);
++}
++
++.pairs dd {
++  font-weight: 600;
++  font-variant-numeric: tabular-nums;
++  overflow-wrap: anywhere;
++  text-align: right;
++}
+diff --git a/web/components/bid-refused/bid-refused.tsx b/web/components/bid-refused/bid-refused.tsx
+index 4d08781..e16b396 100644
+--- a/web/components/bid-refused/bid-refused.tsx
++++ b/web/components/bid-refused/bid-refused.tsx
+@@ -3,7 +3,9 @@
+ import { type FormEvent, type ReactNode, useState } from 'react'
+ import { Button } from '@/components/button/button'
+ import { Dialog } from '@/components/dialog/dialog'
++import { bidCount, priceLabel, TimeLeft, useLiveLot } from '@/components/bid-receipt/live-lot'
+ import { TextField } from '@/components/field/field'
++import { Reconnecting } from '@/components/live-provider/reconnecting'
+ import { Message } from '@/components/message/message'
+ import { HIGHEST_CENTS } from '@/lib/api/bids'
+ import type { LotOut } from '@/lib/api/generated/types.gen'
+@@ -25,11 +27,14 @@ interface MovedProps {
+   report?: ReactNode
+ }
+ 
+-/** The price passed the maximum before it was confirmed (REQ-3). Nothing was placed. */
+-export function BidMoved({ lot, maximumCents, message, onReview, onClose, report }: MovedProps) {
++/** The price passed the maximum before it was confirmed (REQ-3). Nothing was placed. The lot's
++ * price, bid count and time left go on changing while it is open (REQ-5, STR-61). */
++export function BidMoved({ lot: given, maximumCents, message, onReview, onClose, report }: MovedProps) {
++  const { lot, lastKnown } = useLiveLot(given)
+   const [typed, setTyped] = useState(() => formatPrice(maximumCents))
+   const [error, setError] = useState(message)
+-  const minimum = lot.viewer?.minimum_cents ?? 0
++  // The range is the one the API gave when it refused, as its message says.
++  const minimum = given.viewer?.minimum_cents ?? 0
+ 
+   function review(event: FormEvent) {
+     event.preventDefault()
+@@ -44,8 +49,12 @@ export function BidMoved({ lot, maximumCents, message, onReview, onClose, report
+   return (
+     <Dialog title="The price has moved" onClose={onClose}>
+       <p className={styles.quiet}>
+-        {lot.title} · Current bid {formatPrice(lot.price_cents)}
++        {lot.title} · {priceLabel(lot, lastKnown)} {formatPrice(lot.price_cents)} · {bidCount(lot.bid_count)}
+       </p>
++      {lastKnown && <Reconnecting />}
++      <dl className={styles.pairs}>
++        <TimeLeft lot={lot} lastKnown={lastKnown} />
++      </dl>
+       <form onSubmit={review} noValidate>
+         <TextField
+           label="Your maximum"
+@@ -67,6 +76,8 @@ export function BidMoved({ lot, maximumCents, message, onReview, onClose, report
+ }
+ 
+ interface EndedProps {
++  /** The lot, as the page has it. */
++  lot: LotOut
+   maximumCents: number
+   /** Back to the lot, which shows how it ended. */
+   onClose: () => void
+@@ -74,8 +85,10 @@ interface EndedProps {
+   report?: ReactNode
+ }
+ 
+-/** The auction ended before the bid was confirmed (REQ-4). Nothing was placed. */
+-export function BidEnded({ maximumCents, onClose, report }: EndedProps) {
++/** The auction ended before the bid was confirmed (REQ-4). Nothing was placed. The lot's price,
++ * bid count and end follow the lot while it is open (REQ-5, STR-61). */
++export function BidEnded({ lot: given, maximumCents, onClose, report }: EndedProps) {
++  const { lot, lastKnown } = useLiveLot(given)
+   return (
+     <Dialog title="Bid not accepted" onClose={onClose}>
+       <Message kind="bad" icon="clock">
+@@ -84,6 +97,16 @@ export function BidEnded({ maximumCents, onClose, report }: EndedProps) {
+       <p className={styles.quiet}>
+         Your {formatPrice(maximumCents)} maximum was not placed, so there is no receipt.
+       </p>
++      {lastKnown && <Reconnecting />}
++      <dl className={styles.pairs}>
++        <div>
++          <dt>{priceLabel(lot, lastKnown)}</dt>
++          <dd>
++            {formatPrice(lot.price_cents)} · {bidCount(lot.bid_count)}
++          </dd>
++        </div>
++        <TimeLeft lot={lot} lastKnown={lastKnown} />
++      </dl>
+       <div className={styles.actions}>
+         <Button kind="primary" onClick={onClose}>
+           View result
+diff --git a/web/e2e/bid-refused.spec.ts b/web/e2e/bid-refused.spec.ts
+index 6eafaa7..0ffef64 100644
+--- a/web/e2e/bid-refused.spec.ts
++++ b/web/e2e/bid-refused.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+-import { type Browser, expect, type Page, test } from '@playwright/test'
++import { randomUUID } from 'node:crypto'
++import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -334,3 +335,129 @@ test('an admin opening a live lot sees that admins cannot bid, with no form', as
+   await expect(page.getByRole('button', { name: 'Review bid' })).toHaveCount(0)
+   await checkScreens(page)
+ })
++
++// STR-61: the refusal screens follow the lot live. After Maximiliana's $131,000 and Theo's
++// $135,000 the price is $131,500 with 49 bids. Maximiliana's $150,000 then makes it $135,500
++// with 50 bids.
++const root = new URL('../../', import.meta.url).pathname
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++
++/** A bid through the API, as `email`'s own browser would send it. */
++async function apiBid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++/** Puts the page's live connection through a switch: `cut` ends it and refuses new ones until `restore`. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    socket.connectToServer()
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++/** Priya's $131,000, passed by two rivals during her review, on the price-moved screen. */
++async function priceMoves(page: Page, baseURL: string) {
++  await reviewBid(page, 1308, '$131,000')
++  await apiBid(baseURL, 'maximiliana.f@example.com', 1308, 131_000)
++  await apiBid(baseURL, 'theo@example.com', 1308, 135_000)
++  await confirmButton(page).click()
++  const dialog = moved(page)
++  await expect(dialog).toContainText('1989 Porsche 911 Turbo · Current bid $131,500')
++  return dialog
++}
++
++test('another bid while the price-moved screen is open: its price, bids and time left follow the lot', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  const dialog = await priceMoves(page, baseURL!)
++  await expect(dialog).toContainText('49 bids')
++  await expect(dialog.locator('time').first()).toHaveText(/^03h \d\dm \d\ds$/)
++
++  await apiBid(baseURL!, 'maximiliana.f@example.com', 1308, 150_000)
++  await expect(dialog).toContainText('Current bid $135,500', { timeout: 1000 })
++  await expect(dialog).toContainText('50 bids', { timeout: 1000 })
++  await expect(dialog).not.toContainText('$131,500')
++  // What she typed stays.
++  await expect(dialog.getByRole('textbox', { name: 'Your maximum' })).toHaveValue('$131,000')
++  await checkScreens(page)
++})
++
++test('the connection drops on a refusal screen: the price is marked last known, then catches up', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const live = await cuttable(page)
++  await signIn(context, baseURL!, 'priya@example.com')
++  const dialog = await priceMoves(page, baseURL!)
++
++  await live.cut()
++  await expect(dialog).toContainText('Last known bid $131,500')
++  await expect(dialog).not.toContainText('Current bid')
++  await expect(dialog.getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(dialog.getByText('Last known end')).toBeVisible()
++  await checkScreens(page)
++
++  await apiBid(baseURL!, 'maximiliana.f@example.com', 1308, 150_000)
++  await page.waitForTimeout(500)
++  await expect(dialog).toContainText('Last known bid $131,500')
++  live.restore()
++
++  await expect(dialog).toContainText('Current bid $135,500', back)
++  await expect(dialog).toContainText('50 bids')
++  await expect(dialog).not.toContainText('Last known')
++})
++
++test('Bid not accepted shows the lot\'s price and bids, and marks them last known while the connection is down', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const live = await cuttable(page)
++  await signIn(context, baseURL!, 'priya@example.com')
++  await reviewBid(page, 1308, '$131,000')
++  sql(
++    "UPDATE auctions SET ends_at = now() - interval '1 second' FROM listings " +
++      'WHERE listings.id = auctions.listing_id AND lot_number = 1308',
++  )
++  await confirmButton(page).click()
++  const dialog = notAccepted(page)
++  await expect(dialog.getByText('Current bid', { exact: true }).locator('..')).toContainText('$128,500')
++  await expect(dialog).toContainText('47 bids')
++
++  await live.cut()
++  await expect(dialog.getByText('Last known bid', { exact: true }).locator('..')).toContainText('$128,500')
++  await expect(dialog.getByText('Current bid', { exact: true })).toHaveCount(0)
++  await checkScreens(page)
++})
+diff --git a/web/e2e/bid.spec.ts b/web/e2e/bid.spec.ts
+index 1126e7a..159ce6c 100644
+--- a/web/e2e/bid.spec.ts
++++ b/web/e2e/bid.spec.ts
+@@ -1,5 +1,6 @@
+ import { execFileSync } from 'node:child_process'
+-import { type BrowserContext, expect, type Page, test } from '@playwright/test'
++import { randomUUID } from 'node:crypto'
++import { type BrowserContext, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -150,7 +151,8 @@ test('$129,000 on lot 1308 is accepted but outbid, with Raise bid', async ({
+   await placeBid(page, '$129,000')
+   const done = receipt(page)
+   await expect(done).toContainText("You've been outbid")
+-  await expect(done).toContainText("Bid 48. Another bidder's maximum is higher.")
++  await expect(done).toContainText('Bid 48. Another bidder is still ahead.')
++  await expect(done).not.toContainText("Another bidder's maximum is higher.")
+   await expect(done.getByText('Current bid').locator('..')).toContainText('$129,000')
+   await expect(done.getByText('Your maximum').locator('..')).toContainText('$129,000')
+   await expect(done.getByRole('button', { name: 'View lot' })).toHaveCount(0)
+@@ -478,3 +480,223 @@ test('amounts with cents fit the review and the receipt on a 390 pixel phone', a
+   await fits(receipt(page), ['$129,000.50'])
+   await checkScreen(page)
+ })
++
++// STR-61: the receipt follows the lot live. Priya's $129,000 ties Theo's hidden maximum, so the
++// price is $129,000 with 48 bids and Theo still leads. Maximiliana's $140,000 then makes it
++// $129,500 with 49 bids.
++const root = new URL('../../', import.meta.url).pathname
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++const stillAhead = 'Another bidder is still ahead.'
++const oldSentence = "Another bidder's maximum is higher."
++
++/** A bid through the API, as `email`'s own browser would send it. */
++async function bidAs(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++/** Puts the page's live connection through a switch: `cut` ends it and refuses new ones until `restore`. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    socket.connectToServer()
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++/** Moves lot 1308's end to this many seconds from now, without telling any page. */
++function endIn(seconds: number) {
++  sql(
++    `UPDATE auctions SET ends_at = now() + interval '${seconds} seconds'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1308`,
++  )
++}
++
++/** What the worker's loop does each quarter second, until lot 1308 has closed. */
++function closeWhenDue() {
++  execFileSync('uv', [
++    'run',
++    '--quiet',
++    '--directory',
++    '../api',
++    'python',
++    '-c',
++    `
++import asyncio
++from sqlalchemy import select
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await closing.close_due(sessions)
++        async with sessions() as db:
++            status = await db.scalar(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == 1308)
++            )
++        if status != "live":
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++  ])
++}
++
++/** Priya's tied $129,000 on lot 1308, with its receipt open. */
++async function priyaTies(page: Page, context: BrowserContext, baseURL: string) {
++  await signIn(context, baseURL, 'priya@example.com')
++  await open(page, '/lots/1308')
++  await placeBid(page, '$129,000')
++  return receipt(page)
++}
++
++const priceOf = (dialog: Locator, label = 'Current bid') =>
++  dialog.getByText(label, { exact: true }).locator('..')
++
++test('a tied maximum: "Bid accepted. Another bidder is still ahead." at $129,000', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaTies(page, context, baseURL!)
++  await expect(done.getByRole('heading', { name: 'Bid accepted' })).toBeVisible()
++  await expect(done).toContainText(`1989 Porsche 911 Turbo · Bid 48. ${stillAhead}`)
++  await expect(done).not.toContainText(oldSentence)
++  await expect(priceOf(done)).toContainText('$129,000')
++  await expect(done).toContainText('48 bids')
++})
++
++test("a rival's higher maximum gives the same sentence, and never the old one", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  // Maximiliana's $140,000 leads at $129,500. Priya's $131,000 makes it $131,500, still behind.
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1308')
++  await placeBid(page, '$131,000')
++  const done = receipt(page)
++  await expect(done).toContainText("You've been outbid")
++  await expect(done).toContainText(`Bid 49. ${stillAhead}`)
++  await expect(done).not.toContainText(oldSentence)
++  await expect(priceOf(done)).toContainText('$131,500')
++})
++
++test('another bid while the receipt is open: its price and bid count change within a second', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaTies(page, context, baseURL!)
++  await expect(priceOf(done)).toContainText('$129,000')
++  await expect(done).toContainText('48 bids')
++
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
++  await expect(priceOf(done)).toContainText('$129,500', { timeout: 1000 })
++  await expect(done).toContainText('49 bids', { timeout: 1000 })
++  // Her own maximum stays as it was.
++  await expect(done.getByText('Your maximum').locator('..')).toContainText('$129,000')
++  await expect(done).not.toContainText(oldSentence)
++  await checkScreens(page)
++  // Still the same page: nothing reloaded it.
++  expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(1)
++})
++
++test('a late bid extends the end while the receipt is open: the new end and time left show within a second', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaTies(page, context, baseURL!)
++  const end = done.locator('time').first()
++  await expect(end).toHaveText(/^03h \d\dm \d\ds$/)
++  const endBefore = await end.getAttribute('datetime')
++
++  // Under two minutes left, so Maximiliana's bid moves the end to two minutes after it.
++  endIn(60)
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
++  await expect(end).not.toHaveAttribute('datetime', endBefore!, { timeout: 1000 })
++  await expect(end).toHaveText(/^(2m 00s|1m 5\ds)$/, { timeout: 1000 })
++})
++
++test('the connection drops on the receipt: the price is marked last known, then catches up', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const live = await cuttable(page)
++  const done = await priyaTies(page, context, baseURL!)
++  await expect(priceOf(done)).toContainText('$129,000')
++
++  await live.cut()
++  await expect(priceOf(done, 'Last known bid')).toContainText('$129,000')
++  await expect(done.getByText('Current bid', { exact: true })).toHaveCount(0)
++  await expect(done.getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(done.getByText('Last known end')).toBeVisible()
++  await checkScreens(page)
++
++  // A bid during the cut is not shown as current until the connection is back.
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 140_000)
++  await page.waitForTimeout(500)
++  await expect(priceOf(done, 'Last known bid')).toContainText('$129,000')
++  live.restore()
++
++  await expect(priceOf(done)).toContainText('$129,500', back)
++  await expect(done).toContainText('49 bids')
++  await expect(done.getByText('Last known bid')).toHaveCount(0)
++  await expect(done.getByText('Last known end')).toHaveCount(0)
++})
++
++test('the lot closes while the receipt is open: the receipt shows it closed', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaTies(page, context, baseURL!)
++  endIn(2)
++  closeWhenDue()
++
++  await expect(done.getByText('Sold', { exact: true })).toBeVisible({ timeout: 1000 })
++  await expect(priceOf(done, 'Winning price')).toContainText('$129,000')
++  await expect(done).not.toContainText('Ends in')
++  await expect(done.getByRole('button', { name: 'Raise bid' })).toHaveCount(0)
++  // It stays open, closed, once the lot behind it has loaded its result.
++  await expect(lotDialog(page)).toContainText(/Winner\s*Bidder/)
++  await expect(done.getByText('Sold', { exact: true })).toBeVisible()
++  await expect(done.getByText('Receipt code')).toBeVisible()
++  await checkScreens(page)
++})
+diff --git a/web/lib/live.ts b/web/lib/live.ts
+index 342dc8a..30b559d 100644
+--- a/web/lib/live.ts
++++ b/web/lib/live.ts
+@@ -97,6 +97,19 @@ export function withLive<Lot extends Omit<LotState, 'status'> & { status: string
+   return { ...lot, price_cents, bid_count, status, ends_at }
+ }
+ 
++/**
++ * The lot as an accepted bid's answer left it, while that answer is newer than the lot: a lot
++ * loaded before the bid has fewer bids. One loaded since then is as new, or newer.
++ */
++export function withBid<Lot extends Pick<LotState, 'price_cents' | 'bid_count' | 'ends_at'>>(
++  lot: Lot,
++  bid: Pick<LotState, 'price_cents' | 'bid_count' | 'ends_at'>,
++): Lot {
++  if (lot.bid_count >= bid.bid_count) return lot
++  const { price_cents, bid_count, ends_at } = bid
++  return { ...lot, price_cents, bid_count, ends_at }
++}
++
+ /** Shown while the live connection is down (REQ-5 AC2). The front end owns these words. */
+ export const reconnecting = 'Reconnecting'
+ 
+diff --git a/web/tests/live.test.ts b/web/tests/live.test.ts
+index cc9ace1..1aa477a 100644
+--- a/web/tests/live.test.ts
++++ b/web/tests/live.test.ts
+@@ -8,6 +8,7 @@ import {
+   liveAddress,
+   MOST_LOTS,
+   readMessage,
++  withBid,
+   withLive,
+ } from '../lib/live.ts'
+ 
+@@ -154,3 +155,14 @@ test('no lots left closes the connection, and closing it sends nothing more', ()
+   connection.close()
+   assert.equal(socket().closed, true)
+ })
++
++test('a receipt shows the lot as its bid left it, until the lot is newer (STR-61)', () => {
++  const loaded = { ...state, price_cents: 128_500_00, bid_count: 47, ends_at: '2026-12-21T21:00:00Z', title: 'P' }
++  const bid = { price_cents: 129_000_00, bid_count: 48, ends_at: '2026-12-21T21:02:00Z' }
++  assert.deepEqual(withBid(loaded, bid), { ...loaded, ...bid })
++  // Loaded again after the bid, the lot is as new as the answer, or newer.
++  const again = { ...loaded, price_cents: 129_000_00, bid_count: 48, status: 'sold' as const }
++  assert.equal(withBid(again, bid), again)
++  const later = { ...loaded, price_cents: 130_000_00, bid_count: 49 }
++  assert.equal(withBid(later, bid), later)
++})
