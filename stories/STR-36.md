@@ -2,7 +2,7 @@
 Requirements: REQ-3, REQ-10
 Visible: yes
 Product: yes
-Files: api/app/routers/receipts.py, api/app/log/receipts.py, api/tests/log/test_receipts.py, web/app/(public)/verify/**, web/components/receipt-check/**, web/components/bid-receipt/**, web/components/bid-log/**, web/lib/features/verify.ts, web/lib/api/receipts.ts, api/app/log/errors.py, web/e2e/verify-bid.spec.ts
+Files: api/app/routers/receipts.py, api/app/log/receipts.py, api/tests/log/test_receipts.py, web/app/(public)/verify/**, web/components/receipt-check/**, web/components/bid-receipt/**, web/components/bid-log/**, web/lib/features/verify.ts, web/lib/api/receipts.ts, api/app/log/errors.py, web/e2e/verify-bid.spec.ts, web/lib/verify/checks.ts, web/tests/verify.test.ts, tools/verifier/**
 ## What
 - Anyone opens [Verify a bid](../docs/mockup.html#v-verify) and enters a receipt code. A signed-in bidder can [pick a saved receipt](../docs/mockup.html#b-verify) instead.
 - For a closed auction, [Receipt found](../docs/mockup.html#v-receipt) shows whether the fingerprint matches the log and the maximum matches its seal, marks the bid in the log, and says whether that bid won: "This bid won at $780." or "This bid did not win. Bidder 4 won at $780."
@@ -31,3 +31,5 @@ Label the receipt code and space it from the row above (BUG-4).
 The won or lost sentence is correction C-1 of the phase 2 PRD (REQ-10 AC6).
 
 **Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
+
+Open bugs this story fixes: BUG-227, BUG-225 and the View bid log part of BUG-181. The founder (2026-12-24, Opus 5.6 deciding for Allan, msg_3b000d9a3464): "Own both, don't just file them" (BUG-227 and BUG-225), and BUG-225 "must be fixed before anyone outside gets a copy: the README tells them to copy two folders, and that copy crashes on every run." `web/lib/verify/checks.ts`, `web/tests/verify.test.ts` and `tools/verifier/**` are in Files for these two. The View bid log part of BUG-181 (it fetches the log again instead of using the file being checked) was left to this story by the founder's ruling for STR-35 (msg_e65603c9485f). Fix each as its file in `stories/` says, with a test that fails first, and name each in the report.
