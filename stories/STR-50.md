@@ -2,17 +2,20 @@
 Requirements: REQ-9, REQ-11
 Visible: yes
 Product: yes
-Files: api/app/routers/admin_ratings.py, api/app/admin/ratings.py, api/tests/admin/test_remove_rating.py, web/app/(public)/profiles/**, web/components/profile/**, web/components/remove-rating/**, web/lib/api/admin-ratings.ts, api/app/admin/actions.py, api/app/admin/errors.py, web/e2e/admin-ratings.spec.ts
+Files: api/app/routers/admin_ratings.py, api/app/admin/ratings.py, api/app/accounts/profiles.py, api/app/schemas/profiles.py, api/app/schemas/admin_ratings.py, api/tests/admin/test_remove_rating.py, api/openapi.json, web/lib/api/generated/**, web/app/(public)/profiles/**, web/components/profile/**, web/components/remove-rating/**, web/lib/api/admin-ratings.ts, api/app/admin/actions.py, api/app/admin/errors.py, web/e2e/admin-ratings.spec.ts
 ## What
-- On a [profile](../docs/mockup.html#a-rating), an admin sees **Remove** beside each rating. Nobody else does.
+- On a [profile](../docs/mockup.html#a-rating), an admin sees each rating with its writer and **Remove** beside it. Nobody else sees either (D-24).
 - [The dialog](../docs/mockup.html#a-rating-remove) needs a reason of up to 500 characters.
 - The rating leaves the profile, its count and its average. The removal and reason go into the admin log.
 ## Out of scope
-Editing a rating, and putting one back.
+Editing a rating, and putting one back. Showing writers on public profiles.
 ## Test matrix
 | Case | Kind (works / fails properly / edge) | Expected |
 | --- | --- | --- |
 | Remove the 2-star of ratings 2 and 5 | works | The average becomes 5.0 with 1 rating, and one admin entry |
+| An admin opens a profile | works | Each rating names its writer |
+| A visitor, the rated person and another account open it | fails properly | No writer in the page or in the API's answer |
+| A rating whose writer deleted their account | edge | It names no one, to the admin too (REQ-15 AC3) |
 | Remove the only rating | edge | "No ratings yet." |
 | No reason, and 501 characters | fails properly | The PRD's message, and the text stays |
 | Remove twice | edge | One entry |
@@ -22,3 +25,4 @@ Editing a rating, and putting one back.
 ## Notes
 Needs STR-47 and STR-48.
 The public profile lists comments only, so an admin's view lists every rating.
+Admins see who wrote a rating so they can judge one reported as abusive (REQ-9 AC2, D-24).

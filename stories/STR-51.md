@@ -2,11 +2,12 @@
 Requirements: REQ-15, REQ-11
 Visible: yes
 Product: yes
-Files: api/app/routers/account.py, api/app/accounts/deletion.py, api/app/listings/lot_view.py, api/app/payments/orders.py, api/app/accounts/profiles.py, api/app/admin/log_view.py, api/tests/accounts/test_deletion.py, web/app/(account)/settings/**, web/components/delete-account/**, web/components/lot-dialog/**, web/lib/api/account.ts, api/app/accounts/errors.py, api/app/accounts/sessions.py, web/e2e/delete-account.spec.ts
+Files: api/app/routers/account.py, api/app/accounts/deletion.py, api/app/listings/lot_view.py, api/app/payments/orders.py, api/app/accounts/profiles.py, api/app/admin/log_view.py, api/app/db/models.py, api/tests/accounts/test_deletion.py, web/app/(account)/settings/**, web/components/delete-account/**, web/components/lot-dialog/**, web/lib/api/account.ts, api/app/accounts/errors.py, api/app/accounts/sessions.py, web/e2e/delete-account.spec.ts
 ## What
 - In [Settings](../docs/mockup.html#b-settings), **Delete account** opens a [dialog](../docs/mockup.html#b-delete) that says what is erased and asks for the password.
 - The email, display name and password are erased, and the person is signed out everywhere. Their listings without bids are cancelled.
 - Their log entries stay, with nothing linking the bidder number to them. Closed listings and admin entries about them show "Deleted user". Ratings they wrote name no one, like every comment (REQ-9 AC2, BUG-110).
+- No stored row links any of their bidder numbers to their account, directly or through orders, ratings or notices. Their orders point to one shared "Deleted user" row and keep their amounts, the ratings they wrote lose their writer, and their notice rows are deleted.
 - [It is refused, with the reason](../docs/mockup.html#b-delete-blocked), while they have a live bid, an open listing with bids, or an order awaiting payment as buyer or seller.
 ## Out of scope
 Undoing a deletion.
@@ -20,6 +21,8 @@ Undoing a deletion.
 | A bid on their listing arrives at the same moment | edge | Either the deletion is refused or the bid is |
 | Verify an auction they won | edge | Every check still passes |
 | Search every table and the saved logs for their email and name | edge | Neither is found, and `auction_bidders` has no link |
+| Join every table to their old account ID, directly and through orders, ratings and notices | edge | Nothing is found |
+| An order they won or sold, after deletion | edge | It keeps its price, fee and seller amount, and points to the shared "Deleted user" row |
 | Their old lot, rating and admin entry | works | "Deleted user" on the lot and the admin entry; the rating names no one |
 | An email still waiting to be sent to them | edge | Never sent |
 | Another account calls the API for them | fails properly | Refused |
@@ -27,3 +30,4 @@ Undoing a deletion.
 ## Notes
 Needs STR-9, STR-23, STR-33, STR-43 and STR-46.
 BUG-104 is fixed before this story: a visitor's lot lookup must not match the empty bidder links that deleted accounts leave.
+The joins through orders, ratings and notices are correction C-3 of the phase 2 PRD (REQ-15 AC3).

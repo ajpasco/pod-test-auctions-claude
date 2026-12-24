@@ -5,23 +5,25 @@ Product: yes
 Files: api/app/routers/admin_listings.py, api/app/admin/listings.py, api/app/auctions/cancelling.py, api/app/notify/messages/listing_removed.py, api/tests/admin/test_remove_listing.py, web/app/admin/listings/**, web/components/admin-listings/**, web/components/reason-dialog/**, web/components/bid-panel/**, web/lib/features/admin.ts, web/lib/api/admin-listings.ts, api/app/admin/actions.py, api/app/admin/errors.py, api/app/listings/lot_view.py, web/e2e/admin-listings.spec.ts
 ## What
 - An admin finds a listing by title or lot number on [Listings](../docs/mockup.html#a-listings) and selects **Remove**.
-- [The dialog](../docs/mockup.html#a-remove) says what will happen and needs a reason of up to 500 characters.
-- The auction is cancelled, [the page confirms it](../docs/mockup.html#a-removed), and the reason joins the public log and the admin log.
+- [The dialog](../docs/mockup.html#a-remove) says what will happen and needs a reason of up to 500 characters. The reason field says to leave out names and emails, because a reason cannot be changed.
+- The auction is cancelled and [the page confirms it](../docs/mockup.html#a-removed). The public log records "Removed by an admin" with no reason. The reason goes only into the admin log (D-22).
 - The [lot](../docs/mockup.html#b-cancelled) says an admin removed it, no one won and no payment is due. Its maximums stay sealed.
-- The [seller](../docs/mockup.html#m-removed-seller) and [every bidder](../docs/mockup.html#m-removed) get one email with the reason.
+- The [seller](../docs/mockup.html#m-removed-seller) and [every bidder](../docs/mockup.html#m-removed) get one email, which gives no reason.
 ## Out of scope
-Removing a closed lot, and undoing a removal.
+Removing a closed lot, and undoing a removal. Telling anyone the reason by email.
 ## Test matrix
 | Case | Kind (works / fails properly / edge) | Expected |
 | --- | --- | --- |
-| Remove a live lot with 6 bids from 3 bidders | works | Cancelled; a last log entry with the reason; one admin entry; 4 emails |
+| Remove a live lot with 6 bids from 3 bidders | works | Cancelled; a last log entry "Removed by an admin"; one admin entry with the reason; 4 emails |
 | Remove a scheduled lot with no bids | works | Cancelled, and only the seller gets an email |
+| Read the public log, the saved log and the emails | edge | The reason appears in none of them |
 | No reason, and 501 characters | fails properly | "Give a reason of up to 500 characters." and the text stays |
 | The auction closes while the dialog is open | fails properly | Refused, and the result stands |
 | A bid arrives at the same moment | edge | The bid is in the log before the cancellation, or is refused |
 | Remove twice | edge | One cancellation and one set of emails |
 | An ordinary account calls the API | fails properly | Refused |
 | Search by lot number, part of a title, and nothing | edge | The right listings, or a plain message when none match |
-| Reason with accents and quotes | edge | The public log still verifies as unbroken |
+| Reason with accents and quotes | edge | The admin log keeps it as typed, and the public log still verifies as unbroken |
 ## Notes
 Needs STR-9, STR-23 and STR-28.
+The phase 2 PRD keeps the reason out of the public log and the emails (REQ-11 AC4, D-22), because free text can carry a name.
