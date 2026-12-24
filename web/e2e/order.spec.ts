@@ -320,9 +320,9 @@ test("each status has its words for the buyer and the seller", async ({
   await open(seller, address);
   await expectStatus(seller, "Unpaid");
   await expect(main(seller)).toContainText(
-    `Priya Raman didn’t pay by ${payBy}.`,
+    "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again.",
   );
-  await expect(main(seller)).toContainText("Owed to you");
+  await expect(main(seller)).not.toContainText("Owed to you");
   await checkScreens(seller, "seller-unpaid");
 
   await buyer.context().close();
