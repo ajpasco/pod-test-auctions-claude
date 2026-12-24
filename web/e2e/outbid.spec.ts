@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { type Browser, expect, type Page, request, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
 // Lot 1308 is at $128,500 with a hidden leader at $129,000. Priya's $131,000 leads at $129,500.
@@ -10,13 +11,6 @@ const eames = 'Eames lounge chair and ottoman'
 const root = new URL('../../', import.meta.url).pathname
 
 test.use({ timezoneId: 'America/New_York' })
-
-function sql(statement: string) {
-  const code =
-    'import os, psycopg, sys\n' +
-    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
-  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
-}
 
 /** A bid through the API, as `email`'s own browser would send it. */
 async function bid(baseURL: string, email: string, lot: number, dollars: number) {
@@ -69,7 +63,7 @@ const notice = (page: Page, title: string) =>
   notices(page).getByRole('listitem').filter({ hasText: `You've been outbid on the ${title}.` })
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 

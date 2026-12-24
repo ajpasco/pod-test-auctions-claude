@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { FrontEnd, port } from './support/front-end.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -51,7 +52,7 @@ async function openMyListings(page: Page) {
 }
 
 test.beforeEach(() => {
-  runSql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 

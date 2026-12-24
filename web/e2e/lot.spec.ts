@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { expect, type Page, test } from '@playwright/test'
+import { truncate } from './support/database.ts'
 import { FrontEnd, port } from './support/front-end.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -49,7 +50,7 @@ async function open(page: Page, address: string) {
 const scrolled = (page: Page) => page.evaluate(() => scrollY)
 
 test.beforeEach(() => {
-  sql('TRUNCATE users, rate_limits CASCADE')
+  truncate('users, rate_limits CASCADE')
   loadSampleData()
 })
 
