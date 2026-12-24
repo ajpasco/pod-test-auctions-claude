@@ -5,18 +5,28 @@ deleted accounts bid on still opens for a visitor."""
 
 import asyncio
 import json
+import os
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from httpx import AsyncClient, Response
 from procrastinate.testing import InMemoryConnector
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import tasks
 from app.auctions import closing
-from app.db.models import AdminAction, Auction, AuctionBidder, Listing, LogEntry, User
+from app.db.models import (
+    AdminAction,
+    Auction,
+    AuctionBidder,
+    Listing,
+    ListingPhoto,
+    LogEntry,
+    User,
+)
 from app.jobs import Job
 from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
 from tests.admin.test_invites import add_admin, browser
@@ -450,6 +460,7 @@ async def test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing(
         "price_cents": 242_500,
         "bid_count": 0,
         "seller_name": "Theo Lind",
+        "photo": photo_of(1),
     }
     for part in ("m6", "LEICA M", "Classic"):
         found = await find(client, admin, part)
@@ -467,6 +478,72 @@ async def test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing(
         other.listing_id,
         leica.listing_id,
     ]
+
+
+def photo_of(position: int) -> dict[str, str]:
+    """The copies `add_photo` gives a listing's photo at this position."""
+    base = os.environ["R2_PUBLIC_BASE_URL"]
+    return {
+        f"{size}_url": f"{base}/photos/{position}/{width}.webp"
+        for size, width in (("small", 400), ("medium", 800), ("large", 1600))
+    }
+
+
+async def without_photo(db: AsyncSession, editor: Editor) -> None:
+    """Its photo was refused after it was published, so it has none to show (BUG-93)."""
+    await db.execute(
+        update(ListingPhoto)
+        .where(ListingPhoto.listing_id == editor.listing_id)
+        .values(small_key=None, medium_key=None, large_key=None)
+    )
+    await db.commit()
+
+
+async def test_each_row_has_the_lots_first_photo_or_none_read_in_one_query(
+    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
+) -> None:
+    with_one = await listed(client, db)
+    with_two = await listed(client, db, name="Marcus Bell", photo_count=2)
+    bare = await listed(client, db, name="Ana Weiss")
+    await without_photo(db, bare)
+
+    photo_queries: list[str] = []
+
+    def count(*args: Any) -> None:
+        statement: str = args[2]
+        if "listing_photos" in statement:
+            photo_queries.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", count)
+    try:
+        found = await find(client, admin, "")
+    finally:
+        event.remove(Engine, "before_cursor_execute", count)
+    photos = {row["id"]: row["photo"] for row in found["listings"]}
+    assert photos == {
+        with_one.listing_id: photo_of(1),
+        with_two.listing_id: photo_of(1),
+        bare.listing_id: None,
+    }
+    # The photos come with the list, not one query per row.
+    assert len(photo_queries) == 1, photo_queries
+
+
+async def test_the_row_after_a_removal_keeps_its_photo_or_none(
+    client: AsyncClient, db: AsyncSession, sessions: Sessions, admin: dict[str, str]
+) -> None:
+    pictured = await listed(client, db)
+    bare = await listed(client, db, name="Marcus Bell")
+    await without_photo(db, bare)
+    assert (await remove(client, admin, sessions, pictured.listing_id))[
+        "photo"
+    ] == photo_of(1)
+    assert (await remove(client, admin, sessions, bare.listing_id))["photo"] is None
+    rows = (await find(client, admin, TITLE))["listings"]
+    assert {row["id"]: row["photo"] for row in rows} == {
+        pictured.listing_id: photo_of(1),
+        bare.listing_id: None,
+    }
 
 
 async def test_a_removed_listing_is_found_as_cancelled(
