@@ -31,3 +31,5 @@ Needs STR-15, STR-18 and STR-38.
 The sort menu is a native `<select>` styled as a pill. Every new colour and size is a variable in `styles/tokens.css` (rule 13 of `rules/nextjs.md`).
 
 **Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
+
+Open bugs this story fixes: BUG-204, BUG-205, BUG-155, BUG-99, BUG-108. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.
