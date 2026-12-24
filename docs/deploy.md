@@ -71,20 +71,20 @@ Your own proxy or host should not log the query of an address. Links in emails c
 2. Build both apps from the commit, with `RELEASE_COMMIT` set to it:
 
    ```
-   cd api && uv sync --locked --no-dev
-   cd web && npm ci && npm run build
+   (cd api && uv sync --locked --no-dev)
+   (cd web && npm ci && npm run build)
    ```
 
 3. Make the tables. This is the only time the target is `heads`:
 
    ```
-   cd api && uv run --no-dev alembic upgrade heads
+   (cd api && uv run --no-dev alembic upgrade heads)
    ```
 
 4. Make the first admin. The name cannot be changed later. Running it again changes nothing:
 
    ```
-   cd api && uv run --no-dev python -m app.seed --name "<display name>"
+   (cd api && uv run --no-dev python -m app.seed --name "<display name>")
    ```
 
    The account has no password. Once step 5 is done, the admin chooses **Forgot password?** on the sign-in page and sets one from the emailed link.
@@ -99,7 +99,7 @@ Your own proxy or host should not log the query of an address. Links in emails c
 2. Run the app's migrations. They only add to what the running release uses, so it keeps working:
 
    ```
-   cd api && uv run --no-dev alembic upgrade app@head
+   (cd api && uv run --no-dev alembic upgrade app@head)
    ```
 
 3. Start new copies of the API and the front end beside the old ones. Send each traffic once its `/healthz` answers 200.
@@ -115,7 +115,7 @@ Aim to finish within 10 minutes.
 3. Leave the database as it is. Each release's tables still serve the release before it.
 4. Run `bin/deployed-commit` and `bin/live-check`.
 
-Undo a migration only if it did harm itself: `cd api && uv run --no-dev alembic downgrade app@-1`. Back up first. This loses whatever the new tables or columns held.
+Undo a migration only if it did harm itself: `(cd api && uv run --no-dev alembic downgrade app@-1)`. Back up first. This loses whatever the new tables or columns held.
 
 ## Back up
 
@@ -142,7 +142,7 @@ Nightly backups are not built yet. Until they are, run this every day.
    pg_restore --exit-on-error --no-owner --dbname="<address of lotline_restored>" <file>
    ```
 
-4. Set `DATABASE_URL` to the new database. Run `cd api && uv run --no-dev alembic current` and check that both branches show a revision.
+4. Set `DATABASE_URL` to the new database. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
 5. Start the API, the worker and the front end, then run `bin/live-check`.
 
 Bids made after the backup are lost. Your database service may offer recovery to a point in time, which loses less.

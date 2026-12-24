@@ -138,7 +138,7 @@ checks/types    # mypy, TypeScript, and whether the front end's client matches t
 
 ```
 source checks/env.sh
-cd api && uv run pytest tests/accounts
+(cd api && uv run pytest tests/accounts)
 npm --prefix web run test:e2e
 ```
 
