@@ -25,3 +25,4 @@ Changing how countdowns follow the server's clock or turn red, which stay as the
 ## Notes
 Needs STR-2 and STR-29.
 `formatTimeLeft` in `lib/format.ts` is the one place that writes time left.
+Open bugs this story fixes: BUG-87. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.

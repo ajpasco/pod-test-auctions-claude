@@ -28,3 +28,4 @@ A sample Fashion lot, and photos for the sample lots (D-17). Stopping the old na
 ## Notes
 Needs STR-11, STR-15, STR-18 and STR-22.
 The one list is `Category` in `api/app/schemas/listings.py`. The front end keeps one constant, checked against the generated type (rule 24 of `rules/nextjs.md`). The migration has a working downgrade.
+Open bugs this story fixes: BUG-98. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.
