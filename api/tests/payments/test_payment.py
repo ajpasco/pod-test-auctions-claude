@@ -435,23 +435,38 @@ async def test_when_stripe_is_down_the_shared_message_and_the_order_still_waits(
     db: AsyncSession,
     priya: User,
     order: Order,
+    stripe_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     as_priya = await headers_for(db, priya)
     # Nothing answers on this port.
-    monkeypatch.setattr(
-        get_settings(), "local_services_url", f"http://127.0.0.1:{port(8)}"
-    )
-    for path in ("", "/check"):
+    down = f"http://127.0.0.1:{port(8)}"
+
+    async def expect_shared_message(path: str) -> None:
         response = await client.post(
             f"/api/orders/{order.id}/payment{path}", headers=as_priya
         )
         assert response.status_code == 503, path
         assert response.json()["code"] == "payments_unavailable"
         assert response.json()["message"] == "That didn't go through. Try again."
+
+    # No payment page can be made.
+    monkeypatch.setattr(get_settings(), "local_services_url", down)
+    await expect_shared_message("")
     order = await reread(db, order)
     assert order.status == "awaiting_payment"
     assert order.stripe_session_id is None
+
+    # A page made while Stripe was up can be neither reopened nor checked.
+    monkeypatch.setattr(get_settings(), "local_services_url", stripe_url)
+    url = await start(client, as_priya, order)
+    monkeypatch.setattr(get_settings(), "local_services_url", down)
+    for path in ("", "/check"):
+        await expect_shared_message(path)
+    order = await reread(db, order)
+    assert order.status == "awaiting_payment"
+    assert order.paid_at is None
+    assert order.stripe_session_id == session_id(url)
 
 
 async def test_only_stripes_references_are_kept_with_no_card_details(
