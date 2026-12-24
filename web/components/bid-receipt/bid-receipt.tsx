@@ -1,30 +1,49 @@
 'use client'
 
+import { useMemo } from 'react'
 import { Button } from '@/components/button/button'
 import { CopyCode } from '@/components/copy-code/copy-code'
-import { Countdown } from '@/components/countdown/countdown'
 import { Dialog } from '@/components/dialog/dialog'
+import { Reconnecting } from '@/components/live-provider/reconnecting'
 import { Message } from '@/components/message/message'
 import { Tag } from '@/components/tag/tag'
-import type { BidOut } from '@/lib/api/generated/types.gen'
+import type { BidOut, LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice, formatTime } from '@/lib/format'
+import { withBid } from '@/lib/live'
+import { bidCount, priceLabel, TimeLeft, useLiveLot } from './live-lot'
 import styles from './bid-receipt.module.css'
 
 const twoMinutes = 2 * 60 * 1000
 
 interface Props {
-  /** The lot's title. */
-  title: string
+  /** The lot, as the page has it. */
+  lot: LotOut
   receipt: BidOut
   /** Back to the lot: to look at it, or to raise the bid. */
   onDone: () => void
 }
 
-/** An accepted bid: its number and code, the bidder's maximum and the public price (REQ-3 AC12),
- * and the new end when it came in the last two minutes (REQ-4 AC1). */
-export function BidReceipt({ title, receipt, onDone }: Props) {
+/**
+ * An accepted bid: its number and code, the bidder's maximum and the public price (REQ-3 AC12),
+ * and the new end when it came in the last two minutes (REQ-4 AC1). The lot's price, bid count
+ * and time left go on changing while it is open, as on the lot (REQ-5, STR-61).
+ */
+export function BidReceipt({ lot: given, receipt, onDone }: Props) {
+  // Until the page loads the lot again, the answer to the bid is the newer of the two.
+  const atBid = useMemo(() => withBid(given, receipt), [given, receipt])
+  const { lot, lastKnown } = useLiveLot(atBid)
   const leading = receipt.is_leading
+  const live = lot.status === 'live'
   const maximum = formatPrice(receipt.maximum_cents)
+  // An extension ends 2 minutes after its bid, so that is the server's time at the bid.
+  const timeLeft = (className?: string) => (
+    <TimeLeft
+      lot={lot}
+      lastKnown={lastKnown}
+      className={className}
+      now={receipt.extended ? Date.parse(receipt.ends_at) - twoMinutes : undefined}
+    />
+  )
   return (
     <Dialog
       title="Bid accepted"
@@ -37,22 +56,18 @@ export function BidReceipt({ title, receipt, onDone }: Props) {
       onClose={onDone}
     >
       <p className={styles.quiet}>
-        {title} · Bid {receipt.bid_number}
-        {leading ? '' : ". Another bidder's maximum is higher."}
+        {lot.title} · Bid {receipt.bid_number}
+        {leading ? '' : '. Another bidder is still ahead.'}
       </p>
+      {lastKnown && <Reconnecting />}
       <dl className={styles.terms}>
         <div>
-          <dt>Current bid</dt>
-          <dd className={styles.big}>{formatPrice(receipt.price_cents)}</dd>
+          <dt>{priceLabel(lot, lastKnown)}</dt>
+          <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
+          <dd className={styles.quiet}>{bidCount(lot.bid_count)}</dd>
         </div>
         {receipt.extended ? (
-          <div>
-            <dt>Ends in</dt>
-            <dd className={styles.big}>
-              {/* An extension ends 2 minutes after its bid, so that is the server's time at the bid. */}
-              <Countdown endsAt={receipt.ends_at} now={Date.parse(receipt.ends_at) - twoMinutes} />
-            </dd>
-          </div>
+          timeLeft(styles.big)
         ) : (
           <div>
             <dt>Your maximum</dt>
@@ -61,22 +76,25 @@ export function BidReceipt({ title, receipt, onDone }: Props) {
         )}
       </dl>
       {receipt.extended && (
-        <>
-          <Message icon="clock">
-            Your bid came in the last two minutes, so the auction now ends at {formatTime(receipt.ends_at)}.
-          </Message>
-          <dl className={styles.pairs}>
-            <div>
-              <dt>Your maximum</dt>
-              <dd>{maximum}</dd>
-            </div>
-          </dl>
-        </>
+        <Message icon="clock">
+          Your bid came in the last two minutes, so the auction {live ? 'now ends' : 'ended'} at{' '}
+          {formatTime(lot.ends_at)}.
+        </Message>
       )}
+      <dl className={styles.pairs}>
+        {receipt.extended ? (
+          <div>
+            <dt>Your maximum</dt>
+            <dd>{maximum}</dd>
+          </div>
+        ) : (
+          timeLeft()
+        )}
+      </dl>
       <CopyCode label="Receipt code" code={receipt.receipt_code} />
       <div className={styles.actions}>
         <Button kind="primary" onClick={onDone}>
-          {leading ? 'View lot' : 'Raise bid'}
+          {leading || !live ? 'View lot' : 'Raise bid'}
         </Button>
       </div>
     </Dialog>
