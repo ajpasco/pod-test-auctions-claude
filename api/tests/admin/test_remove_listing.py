@@ -28,7 +28,7 @@ from app.db.models import (
     User,
 )
 from app.jobs import Job
-from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.log.fingerprints import FIRST_PREVIOUS, body, fingerprint
 from tests.admin.test_invites import add_admin, browser
 from tests.auctions.test_bidding import Bidder, bidder_for
 from tests.listings.test_editing import Editor, auction_of, listed
@@ -600,7 +600,10 @@ async def test_a_reason_with_accents_and_quotes_is_kept_and_the_log_still_verifi
     for seq, entry in enumerate(entries, start=1):
         assert (entry["seq"], entry["previous"]) == (seq, previous)
         found = fingerprint(
-            seq=seq, kind=entry["kind"], data=entry["data"], previous=previous
+            previous,
+            body(
+                lot=editor.lot_number, seq=seq, kind=entry["kind"], data=entry["data"]
+            ),
         )
         assert entry["hash"] == found
         previous = found
