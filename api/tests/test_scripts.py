@@ -576,3 +576,52 @@ def test_references_are_resolved_before_comparing(scratch: Scratch) -> None:
     assert done.returncode != 0
     assert "GET /api/lots\tremoved response field [].seller.name (200)" in done.stderr
     assert "GET /api/watchlist\tremoved response field seller.name (200)" in done.stderr
+
+
+def shallow_check(scratch: Scratch, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    """Runs bin/api-compat in a one-commit clone with no tags, as GitHub's checkout makes."""
+    scratch.git("commit", "--quiet", "--allow-empty", "--message=Top")
+    scratch.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
+    clone = tmp_path / "shallow"
+    scratch.git(
+        "clone",
+        "--quiet",
+        "--depth=1",
+        "--no-tags",
+        "--branch=main",
+        f"file://{scratch.origin}",
+        str(clone),
+    )
+    assert (
+        scratch.git("rev-parse", "--is-shallow-repository", cwd=clone).strip() == "true"
+    )
+    return subprocess.run(
+        (str(ROOT / "bin/api-compat"),),
+        cwd=clone,
+        env=scratch.env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+
+
+def test_a_shallow_checkout_with_no_release_tag_passes(
+    scratch: Scratch, tmp_path: Path
+) -> None:
+    scratch.commit(changed(remove_path))
+    done = shallow_check(scratch, tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "no release-* tag" in done.stdout
+    assert "cannot reach GitHub" not in done.stderr
+
+
+def test_a_shallow_checkout_fetches_the_newest_tag(
+    scratch: Scratch, tmp_path: Path
+) -> None:
+    scratch.release(NEWEST, made_up_schema())
+    scratch.commit(changed(remove_path))
+    done = shallow_check(scratch, tmp_path)
+    assert done.returncode != 0
+    assert "cannot reach GitHub" not in done.stderr
+    assert NEWEST in done.stdout + done.stderr
+    assert "removed path" in done.stderr
