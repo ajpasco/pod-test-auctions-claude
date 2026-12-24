@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Prints how many log entries, closed auctions and published fingerprints the database in
+# DATABASE_URL holds, and nothing else: no address, name or value from any row (REQ-19 AC6). Run it
+# on every environment before a change to how fingerprints are worked out; only development may hold
+# a log entry or a published fingerprint.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+
+if [[ -z ${DATABASE_URL:-} ]]; then
+    printf "%s: set DATABASE_URL to the database to count first\n" "$0" >&2
+    exit 1
+fi
+exec uv run --quiet --directory api python - <<'EOF'
+import os
+import sys
+
+import psycopg
+
+COUNTS = (
+    ("Log entries", "SELECT count(*) FROM log_entries"),
+    ("Closed auctions", "SELECT count(*) FROM auctions WHERE status IN ('sold', 'unsold')"),
+    ("Published fingerprints", "SELECT count(*) FROM published_fingerprints"),
+)
+try:
+    with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as connection:
+        for name, query in COUNTS:
+            row = connection.execute(query).fetchone()
+            print(f"{name}: {row[0] if row else 0}")
+except psycopg.Error:
+    # The error could name the server or the user, so it is not printed.
+    print("Could not count: the database in DATABASE_URL did not answer.", file=sys.stderr)
+    sys.exit(1)
+EOF
