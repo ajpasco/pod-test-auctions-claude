@@ -3,7 +3,9 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Button } from '@/components/button/button'
 import { Dialog } from '@/components/dialog/dialog'
+import { bidCount, priceLabel, TimeLeft, useLiveLot } from '@/components/bid-receipt/live-lot'
 import { TextField } from '@/components/field/field'
+import { Reconnecting } from '@/components/live-provider/reconnecting'
 import { Message } from '@/components/message/message'
 import { HIGHEST_CENTS } from '@/lib/api/bids'
 import type { LotOut } from '@/lib/api/generated/types.gen'
@@ -25,11 +27,14 @@ interface MovedProps {
   report?: ReactNode
 }
 
-/** The price passed the maximum before it was confirmed (REQ-3). Nothing was placed. */
-export function BidMoved({ lot, maximumCents, message, onReview, onClose, report }: MovedProps) {
+/** The price passed the maximum before it was confirmed (REQ-3). Nothing was placed. The lot's
+ * price, bid count and time left go on changing while it is open (REQ-5, STR-61). */
+export function BidMoved({ lot: given, maximumCents, message, onReview, onClose, report }: MovedProps) {
+  const { lot, lastKnown } = useLiveLot(given)
   const [typed, setTyped] = useState(() => formatPrice(maximumCents))
   const [error, setError] = useState(message)
-  const minimum = lot.viewer?.minimum_cents ?? 0
+  // The range is the one the API gave when it refused, as its message says.
+  const minimum = given.viewer?.minimum_cents ?? 0
 
   function review(event: FormEvent) {
     event.preventDefault()
@@ -44,8 +49,12 @@ export function BidMoved({ lot, maximumCents, message, onReview, onClose, report
   return (
     <Dialog title="The price has moved" onClose={onClose}>
       <p className={styles.quiet}>
-        {lot.title} · Current bid {formatPrice(lot.price_cents)}
+        {lot.title} · {priceLabel(lot, lastKnown)} {formatPrice(lot.price_cents)} · {bidCount(lot.bid_count)}
       </p>
+      {lastKnown && <Reconnecting />}
+      <dl className={styles.pairs}>
+        <TimeLeft lot={lot} lastKnown={lastKnown} />
+      </dl>
       <form onSubmit={review} noValidate>
         <TextField
           label="Your maximum"
@@ -67,6 +76,8 @@ export function BidMoved({ lot, maximumCents, message, onReview, onClose, report
 }
 
 interface EndedProps {
+  /** The lot, as the page has it. */
+  lot: LotOut
   maximumCents: number
   /** Back to the lot, which shows how it ended. */
   onClose: () => void
@@ -74,8 +85,10 @@ interface EndedProps {
   report?: ReactNode
 }
 
-/** The auction ended before the bid was confirmed (REQ-4). Nothing was placed. */
-export function BidEnded({ maximumCents, onClose, report }: EndedProps) {
+/** The auction ended before the bid was confirmed (REQ-4). Nothing was placed. The lot's price,
+ * bid count and end follow the lot while it is open (REQ-5, STR-61). */
+export function BidEnded({ lot: given, maximumCents, onClose, report }: EndedProps) {
+  const { lot, lastKnown } = useLiveLot(given)
   return (
     <Dialog title="Bid not accepted" onClose={onClose}>
       <Message kind="bad" icon="clock">
@@ -84,6 +97,16 @@ export function BidEnded({ maximumCents, onClose, report }: EndedProps) {
       <p className={styles.quiet}>
         Your {formatPrice(maximumCents)} maximum was not placed, so there is no receipt.
       </p>
+      {lastKnown && <Reconnecting />}
+      <dl className={styles.pairs}>
+        <div>
+          <dt>{priceLabel(lot, lastKnown)}</dt>
+          <dd>
+            {formatPrice(lot.price_cents)} · {bidCount(lot.bid_count)}
+          </dd>
+        </div>
+        <TimeLeft lot={lot} lastKnown={lastKnown} />
+      </dl>
       <div className={styles.actions}>
         <Button kind="primary" onClick={onClose}>
           View result

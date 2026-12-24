@@ -28,3 +28,4 @@ Refunds, payouts, real money and the 48-hour deadline (STR-45).
 Needs STR-43.
 Locally, `api/local/stripe.py` stands in for Stripe's page, so this can be tried before the founder supplies sandbox keys. A run against a real sandbox waits for those keys.
 Keep the header and item photo while confirming and after a failure (BUG-3).
+Open bugs this story fixes: BUG-170 and BUG-177. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.

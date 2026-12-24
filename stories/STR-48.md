@@ -27,3 +27,4 @@ Removing a closed lot, and undoing a removal. Telling anyone the reason by email
 ## Notes
 Needs STR-9, STR-23 and STR-28.
 The phase 2 PRD keeps the reason out of the public log and the emails (REQ-11 AC4, D-22), because free text can carry a name.
+Open bugs this story fixes: BUG-104. The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.
