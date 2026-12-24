@@ -1,0 +1,82 @@
+{
+  "name": "a lot cancelled after two bids",
+  "log": {
+    "lot": 1254,
+    "title": "Technics SL-1200 MK2",
+    "status": "cancelled",
+    "saved_at": "2026-12-20T12:00:00Z",
+    "start": 40000,
+    "winner": null,
+    "price": null,
+    "public_copy_url": null,
+    "entries": [
+      {
+        "seq": 1,
+        "kind": "opened",
+        "data": {
+          "start": 40000,
+          "starts": 1797454800000,
+          "ends": 1797714000000,
+          "seller": 0
+        },
+        "previous": "0000000000000000000000000000000000000000000000000000000000000000",
+        "hash": "4f06bb23e26a1a511bbfe51e567e040d37f281c716a4b8f89a15b561a9e1bbfc",
+        "lot": 1254,
+        "code": null
+      },
+      {
+        "seq": 2,
+        "kind": "bid",
+        "data": {
+          "bid": 1,
+          "bidder": 1,
+          "time": 1797462000000,
+          "seal": "de83f88f7663c3983494583e708f1bd1b111a29aab56e8646113f0c7705f0751"
+        },
+        "previous": "4f06bb23e26a1a511bbfe51e567e040d37f281c716a4b8f89a15b561a9e1bbfc",
+        "hash": "5ad2862ccccd2ea875c89f7e2676f145083b5305d6ad6e05553766d9eab53386",
+        "lot": 1254,
+        "code": "1-5ad2862ccccd"
+      },
+      {
+        "seq": 3,
+        "kind": "bid",
+        "data": {
+          "bid": 2,
+          "bidder": 2,
+          "time": 1797498000000,
+          "seal": "8c46d8a4d3bc86814615961bc7ddc3e380aeee41e7b327948bf0f7be6bd65818"
+        },
+        "previous": "5ad2862ccccd2ea875c89f7e2676f145083b5305d6ad6e05553766d9eab53386",
+        "hash": "656f71b70883cfc23476de1d98ba6f966eb92cd013912ad7159c54c2035ead50",
+        "lot": 1254,
+        "code": "2-656f71b70883"
+      },
+      {
+        "seq": 4,
+        "kind": "cancelled",
+        "data": {
+          "time": 1797710400000,
+          "reason": "Removed by an admin"
+        },
+        "previous": "656f71b70883cfc23476de1d98ba6f966eb92cd013912ad7159c54c2035ead50",
+        "hash": "79cfe8f949a933dc1f6e4bcdbd3b3bab15e5164a57c3cbabb7d931b3d04f49cb",
+        "lot": 1254,
+        "code": null
+      }
+    ]
+  },
+  "expected": {
+    "bids": 2,
+    "winner": null,
+    "price": null,
+    "winning_maximum": null,
+    "runner_up_maximum": null,
+    "increment": null,
+    "ran": [
+      "chain"
+    ],
+    "failed": []
+  },
+  "marked": []
+}

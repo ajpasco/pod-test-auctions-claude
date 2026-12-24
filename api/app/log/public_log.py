@@ -1,7 +1,9 @@
 """An auction's public log as everyone reads it, and the whole of it as **Save log** downloads it
 (REQ-10 AC2, AC3, AC5 and AC13). Entries are given as stored: they name bidder numbers only, and
 while the auction is live or cancelled none holds a maximum or a salt. Those arrive only in the
-reveal entry at the close, and the file then also gives the result the app records."""
+reveal entry at the close, and the file then also gives the result the app records. The file also
+carries what the founder's sample carries (REQ-20): the starting price and the price shown, the lot
+on every entry and the receipt code on every bid."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auctions.clock import db_now
 from app.db.models import Auction, Bid, Listing, LogEntry
 from app.log.errors import LogNotFound
+from app.log.fingerprints import receipt_code
 
 # Entries on one page of the log.
 PAGE = 4
@@ -24,6 +27,13 @@ class Entry:
     data: dict[str, object]
     previous: str
     hash: str
+
+
+@dataclass(frozen=True)
+class SavedEntry(Entry):
+    lot: int
+    # A bid's receipt code, worked out here: it is neither stored nor hashed. None for other kinds.
+    code: str | None
 
 
 @dataclass(frozen=True)
@@ -43,10 +53,13 @@ class SavedLog:
     title: str
     status: str
     saved_at: datetime
+    # The lot's starting price, in every status.
+    start: int
     winner: int | None
+    # The price the lot shows: the current price while live, the final price once sold.
     price: int | None
     public_copy_url: str | None
-    entries: list[Entry]
+    entries: list[SavedEntry]
 
 
 async def read_page(db: AsyncSession, auction_id: int, before: int | None) -> Page:
@@ -81,8 +94,9 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
         )
     )
     sold = auction.status == "sold"
+    lot = _number(listing)
     return SavedLog(
-        lot=_number(listing),
+        lot=lot,
         title=listing.title or "",
         status=auction.status,
         # To the second: the file needs no finer time, and a fraction of a second like .650000 reads
@@ -95,9 +109,10 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
         )
         if sold
         else None,
-        price=auction.current_price_cents if sold else None,
+        start=_start(auction, listing),
+        price=auction.current_price_cents if sold or auction.status == "live" else None,
         public_copy_url=None,
-        entries=[_entry(row) for row in rows],
+        entries=[_saved(row, lot) for row in rows],
     )
 
 
@@ -119,6 +134,28 @@ def _number(listing: Listing) -> int:
     if listing.lot_number is None:
         raise LogNotFound
     return listing.lot_number
+
+
+def _start(auction: Auction, listing: Listing) -> int:
+    # A published listing always has its starting price. Until the first bid, so does the auction.
+    if listing.starting_price_cents is not None:
+        return listing.starting_price_cents
+    return auction.current_price_cents
+
+
+def _saved(row: LogEntry, lot: int) -> SavedEntry:
+    bid = row.data.get("bid")
+    return SavedEntry(
+        seq=row.sequence,
+        kind=row.kind,
+        data=row.data,
+        previous=row.previous_fingerprint,
+        hash=row.fingerprint,
+        lot=lot,
+        code=receipt_code(bid, row.fingerprint)
+        if row.kind == "bid" and isinstance(bid, int)
+        else None,
+    )
 
 
 def _entry(row: LogEntry) -> Entry:
