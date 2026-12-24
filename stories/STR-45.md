@@ -2,7 +2,7 @@
 Requirements: REQ-8, REQ-7
 Visible: yes
 Product: yes
-Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/checkout.py, api/app/notify/messages/order_unpaid.py, api/tests/payments/test_deadline.py, web/components/order/**, api/app/payments/settle.py, api/app/payments/errors.py, api/local/stripe.py, web/e2e/unpaid.spec.ts
+Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/checkout.py, api/app/notify/messages/order_unpaid.py, api/tests/payments/test_deadline.py, web/components/order/**, api/app/payments/settle.py, api/app/payments/errors.py, api/local/stripe.py, web/e2e/unpaid.spec.ts, api/app/seed/closed.py, README.md
 ## What
 - When 48 hours pass without payment, the order becomes Unpaid, for good.
 - The [buyer's order](../docs/mockup.html#b-unpaid) says the time ended, that it can't be paid now and that admins can see it (BUG-112).
@@ -24,5 +24,9 @@ The count on the profile page (STR-46), paying after the payment page is closed,
 | The unpaid email is turned off | edge | Not sent, and the order still changes |
 ## Notes
 Needs STR-44.
+
+Fix BUG-240 (one minute off `LONGEST`, and the total Stripe wait under the browser's 10 seconds with one shared client) and BUG-236 (the sample order must be payable as loaded). The founder's answer (Opus 5.6, for the founder, msg_5f5a9512dae0) gives both to this story and adds `api/app/seed/closed.py` to its Files.
+
+For BUG-236, the founder's answer (Opus 5.6, for the founder, msg_065be83eba1b): move the Technics sale in `api/app/seed/closed.py` from 3 days ago to 1 day ago. That leaves about a day to pay and keeps it after the lamp (4 days ago), which `web/e2e/filters.spec.ts:170` relies on. Fix `README.md:77` and `:81`, which say "closed three days before", and drop the SQL workaround. Leave the locked `web/e2e/pay.spec.ts` unchanged: line 97 is only a comment, and the UPDATE at line 100 sets `pay_by_at` whatever the sample data says. Any new check for a payable sample order goes in this story's own new test. If a locked test fails after the change, stop and send the founder its name and the failure.
 
 **Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

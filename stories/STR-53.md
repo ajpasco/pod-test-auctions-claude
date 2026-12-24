@@ -2,7 +2,7 @@
 Requirements: REQ-17, REQ-4, REQ-16
 Visible: no
 Product: no
-Files: proof/README.md, proof/compose.yaml, proof/run, proof/support/**, proof/auctions/**, proof/results/auctions/**
+Files: proof/README.md, proof/compose.yaml, proof/run, proof/support/**, proof/auctions/**, proof/results/auctions/**, bin/verify-all, api/tests/log/test_log_scripts.py
 ## What
 - `proof/` holds a production-like setup in Docker Compose (two API copies, two front ends, a worker, PostgreSQL and the stand-ins) and one command to run each published proof test.
 - Last-second rush: 200 bids from 50 accounts in an auction's final second.
@@ -24,5 +24,7 @@ Deploy settings: this setup is for tests only. New app behaviour: a failure beco
 ## Notes
 Needs STR-34, STR-35 and STR-42.
 These run before launch, not on every pull request.
+
+Fix BUG-241 (`bin/verify-all` must compare each lot's listed number and status with its file's) before anyone signs the launch check with it. The founder's answer (Opus 5.6, for the founder, msg_5f5a9512dae0) gives it to this story; `bin/verify-all` and its test are added to its Files.
 
 **Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
