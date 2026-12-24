@@ -354,13 +354,19 @@ async def test_removing_twice_cancels_once_and_sends_one_set_of_emails(
     editor = await listed(client, db)
     auction_id = await six_bids(client, db, editor)
 
-    # Two at once, as from two tabs, then a third later.
-    (first, first_jobs), (second, second_jobs) = await asyncio.gather(
-        removal(client, admin, editor.listing_id),
-        removal(client, admin, editor.listing_id, "A second reason."),
-    )
+    # Two at once, as from two tabs, then a third later. One queue stands in for both, because
+    # swapping it twice at once would leave the stand-in in place for later tests.
+    def post(reason: str) -> Any:
+        return client.post(
+            f"{PATH}/{editor.listing_id}/remove", json={"reason": reason}, headers=admin
+        )
+
+    queue = InMemoryConnector()
+    with tasks.app.replace_connector(queue):
+        first, second = await asyncio.gather(post(REASON), post("A second reason."))
+    both = [Job(job["task_name"], job["args"]) for job in queue.jobs.values()]
     third, third_jobs = await removal(client, admin, editor.listing_id, "A third.")
-    await run_tasks(sessions, *first_jobs, *second_jobs, *third_jobs, sweep=True)
+    await run_tasks(sessions, *both, *third_jobs, sweep=True)
 
     for response in (first, second, third):
         assert response.status_code == 200, response.text
