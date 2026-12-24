@@ -92,7 +92,7 @@ test('a lot ending in 3 hours ticks each second in each of the eight places', as
 
   await card(page, porsche).getByRole('link').first().click()
   await expect(lotDialog(page)).toBeVisible()
-  await expectTicking(lotDialog(page).locator('time'), 'lot')
+  await expectTicking(lotDialog(page).locator('time').first(), 'lot')
   await lotDialog(page).getByRole('button', { name: `Watch ${porsche}`, exact: true }).click()
   await expect(lotDialog(page).getByRole('button', { name: `Stop watching ${porsche}` })).toBeVisible()
 

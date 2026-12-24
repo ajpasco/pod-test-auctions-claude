@@ -172,7 +172,7 @@ test('the dialog shows everything about a live lot', async ({ page }) => {
     await expect(lot).toContainText(text)
   }
   await expect(lot.getByRole('heading', { name: '1989 Porsche 911 Turbo' })).toBeVisible()
-  await expect(lot.locator('time').first()).toHaveText(/^3h (19|20)m$/)
+  await expect(lot.locator('time').first()).toHaveText(/^03h (19m \d\d|20m 00)s$/)
   await expect(lot.locator('time').last()).toHaveText(/^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M E[SD]T$/)
   const photo = lot.getByRole('img', { name: '1989 Porsche 911 Turbo' })
   await expect
