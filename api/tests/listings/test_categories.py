@@ -95,7 +95,7 @@ async def test_audio_is_saved_as_music_and_lighting_filters_design(
     client: AsyncClient, db: AsyncSession, seller: User
 ) -> None:
     """The matrix's worked case: writes and the filter take old names, answers give new ones."""
-    editor = await listed(client, db)
+    editor = await listed(client, db, name="Ada Moss")
     saved = await editor.saved(category="Audio")
     assert saved["category"] == "Music"
     lot_view = await client.get(f"/api/lots/{editor.lot_number}")
