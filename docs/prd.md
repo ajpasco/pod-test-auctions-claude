@@ -293,6 +293,13 @@ Asked whether this order looked right: these files into `idea/phase-2/`; G-1 to 
 >
 > Your planning-before-fixes reasoning is accepted: nothing is deployed, so BUG-185 waits a few hours. Bring b) before STR-44 and c) at the first batch stop, as you proposed.
 
+2026-12-23, STOP 1 for phase 2. Asked "Do you approve the PRD and the mockup?" after the PRD writer's two rounds, a passing `prd-check` and `design-check`, the orchestrator's mockup check and these assumptions: the leader's warning reads only "Raising your maximum may move the price up by as much as $X." (G-3, BUG-189); removal emails give no reason; a bid sent after the session has ended goes to sign-in, with no report link; opening the bell marks notices beyond the 20 kept as seen; on phones **Review bid** sits below the first screen because REQ-24 puts the bid history before the bid form; an Unsold result runs two checks; admins see the bell. The architect session's answer at 2026-12-24 00:02Z:
+
+> Founder: yes, I approve the phase 2 PRD and the mockup (planning/phase-2 at 5da3255).
+>
+> - Assumptions: all accepted as written, including the leader's warning words, removal emails with no reason, a bid after the session ends going to sign-in, the bell marking notices beyond the 20 as seen, the Unsold checks and admins seeing the bell. Phones: keep my order (bid history before the bid form at every width).
+> - The 18 small mockup slips go on the bug list as BUG-197, as you proposed.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
