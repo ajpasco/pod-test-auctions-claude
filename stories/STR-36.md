@@ -5,7 +5,7 @@ Product: yes
 Files: api/app/routers/receipts.py, api/app/log/receipts.py, api/tests/log/test_receipts.py, web/app/(public)/verify/**, web/components/receipt-check/**, web/components/bid-receipt/**, web/components/bid-log/**, web/lib/features/verify.ts, web/lib/api/receipts.ts, api/app/log/errors.py, web/e2e/verify-bid.spec.ts
 ## What
 - Anyone opens [Verify a bid](../docs/mockup.html#v-verify) and enters a receipt code. A signed-in bidder can [pick a saved receipt](../docs/mockup.html#b-verify) instead.
-- For a closed auction, [Receipt found](../docs/mockup.html#v-receipt) shows whether the fingerprint matches the log and the maximum matches its seal, and marks the bid in the log.
+- For a closed auction, [Receipt found](../docs/mockup.html#v-receipt) shows whether the fingerprint matches the log and the maximum matches its seal, marks the bid in the log, and says whether that bid won: "This bid won at $780." or "This bid did not win. Bidder 4 won at $780."
 - For a live one, the [receipt](../docs/mockup.html#b-live-receipt) shows the bid number, recorded time, fingerprint check and time to close. Other maximums stay sealed.
 - An unknown code stays in the field with "No receipt matches that code. Check it and try again."
 - **Check receipt** on a bid's receipt opens this directly.
@@ -16,6 +16,8 @@ Receipts saved outside the account.
 | --- | --- | --- |
 | Bid, then **Check receipt** | works | Bid number, time, fingerprint pass and time to close |
 | Code from the Technics sale | works | Two passes, and the entry marked in its log |
+| The winning code, and a losing code, from the Technics sale | works | "This bid won at $780."; "This bid did not win. Bidder 4 won at $780." |
+| Code from an Unsold auction's log, or a live one | edge | Neither sentence: no one has won |
 | Unknown code, and an empty field | fails properly | The unknown-code message; "Enter a receipt code." |
 | Code with spaces around it or capital letters | edge | Found |
 | Visitor enters another bidder's live code | edge | The entry is found, and its maximum stays sealed |
@@ -26,3 +28,4 @@ Receipts saved outside the account.
 ## Notes
 Needs STR-33.
 Label the receipt code and space it from the row above (BUG-4).
+The won or lost sentence is correction C-1 of the phase 2 PRD (REQ-10 AC6).

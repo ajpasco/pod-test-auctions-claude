@@ -4,16 +4,19 @@ Visible: no
 Product: no
 Files: load/**, proof/load/**, proof/results/load/**
 ## What
-- Load at the close: k6 holds 1,000 watchers on one auction and sends 50 bids a second in its last minute.
+- Load at the close: k6 holds 1,000 watchers on one auction and sends 50 bids a second for the 60 seconds before its end time as it stands when the load starts, about 3,000 bids. Each accepted bid extends the end as REQ-4 says. After the 60 seconds no more bids are sent, and the auction closes 2 minutes after the last accepted one (D-19 a).
+- Accepted bids and refusals are counted apart, and both answer times are reported.
 - Search at scale: searches across 100,000 seeded listings.
 - Page speed: the browse page, a lot and the other main pages.
-- Each publishes its script, the machine it ran on and its results in `proof/results/`.
+- Each publishes its script, the machine it ran on and its results, failures included, in `proof/results/`.
 ## Out of scope
 Tuning the app. A missed target becomes a bug story.
 ## Test matrix
 | Case | Kind (works / fails properly / edge) | Expected |
 | --- | --- | --- |
-| 1,000 watchers and 50 bids a second | edge | 95% of bids answered within 500 ms, and updates within 1 second |
+| 1,000 watchers and 50 bids a second for 60 seconds | edge | No accepted bid lost, updates within 1 second, 95% of accepted bids answered within 500 ms |
+| Count the answers | edge | Accepted and refused counted apart, with each one's times in the result file |
+| The end time as bids extend it | edge | The end moves with each accepted late bid, and the auction closes 2 minutes after the last accepted one |
 | Compare answers with the log afterwards | edge | Every accepted bid is in the log once, and it verifies |
 | 100,000 listings | edge | 95% of searches within 1 second |
 | Main pages | works | 95% load within 2 seconds |
@@ -22,3 +25,4 @@ Tuning the app. A missed target becomes a bug story.
 ## Notes
 Needs STR-19, STR-31 and STR-53.
 The bids come from enough accounts to stay under 20 a minute each: at least 150.
+Refusal times are reported but are not held to the 500 ms target (REQ-17 AC7).
