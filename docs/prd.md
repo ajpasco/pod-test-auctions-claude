@@ -547,6 +547,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC6: An order shows Awaiting payment, Paid or Unpaid. After the buyer returns from the provider, it shows "Confirming your payment" until the provider reports the result.
 - AC7: A declined or abandoned payment leaves the order awaiting payment, with "The payment didn't go through. Try again."
 - AC8: Only the buyer and the seller can open an order. Only the seller sees the fee and the amount owed.
+- AC9: An order's payment is settled when the app closes its payment page: at the deadline, or at the first check after it if the app was down. Every payment the provider completed before that close counts as paid, however late the provider reports it. After the close nobody can pay, and an order with no payment becomes Unpaid.
 
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 
