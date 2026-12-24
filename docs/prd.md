@@ -326,6 +326,10 @@ Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or c
 > - Standing settings unchanged.
 > - Push planning/phase-2 and open its pull request into main. Tell me when its checks are green; I merge it as founder, then you start batch 10 from main. Batch PRs come to me the same way.
 
+2026-12-24, A7 for batch 11 (how a late payment is judged). Asked, through the architect session, whether the close of the payment page or Stripe's completion time decides an order (option B: the close decides, no refunds; option A: completion time, with refunds in test mode). The draft: REQ-8 AC9, spec.md's Stripe line and STR-45.
+
+> Allan: option B is fine for stripe
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
