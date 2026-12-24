@@ -21,3 +21,5 @@ A hired penetration test. A finding becomes a bug story.
 ## Notes
 Needs STR-5, STR-36, STR-38, STR-49, STR-50, STR-51 and STR-53.
 This runs last, on the finished app and only against the local `proof/` setup.
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

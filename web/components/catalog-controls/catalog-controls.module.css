@@ -4,6 +4,7 @@
   display: flex;
   gap: 8px;
   margin-inline: -8px;
+  margin-bottom: 16px;
   padding: 8px;
   overflow-x: auto;
 }
@@ -39,26 +40,119 @@
   color: var(--bg);
 }
 
-/* Show, Sort by and the two prices, which stay side by side with or without an error (BUG-5). */
-.controls {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 176px));
-  align-items: start;
-  gap: 8px 16px;
-  margin: 8px 0 24px;
+/* The heading, then Filters and the sort menu at the right, then Clear filters when it shows
+   (REQ-28 AC2). */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
+.tools {
+  position: relative;
+  display: flex;
+  gap: 8px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pill:hover {
+  background: var(--soft);
+}
+
+.pill[aria-expanded='true'] {
+  border-color: var(--text);
+}
+
+/* The sort menu is a native select drawn as a pill, as tall as the pill's outside so that it is a
+   44-pixel target. The pill shows its focus. */
+.pill select {
+  min-height: 44px;
+  margin: -1px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  appearance: none;
+  cursor: pointer;
+}
+
+.pill select:focus-visible {
+  outline: none;
+}
+
+.pill:has(select:focus-visible) {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* Below the Filters button, at the right; full width at 740 pixels and below (REQ-28 AC7). */
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: var(--width-filters);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-medium);
+  background: var(--bg);
+  box-shadow: var(--lift);
+}
+
+.panelTitle {
+  font-size: var(--size-lead);
+}
+
+/* The two prices stay side by side, with or without an error (BUG-5). */
 .prices {
-  display: contents;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 16px;
 }
 
-.controls > div,
-.prices > div {
-  margin-top: 0;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
 }
 
 @media (max-width: 740px) {
-  .controls {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .line {
+    position: relative;
+  }
+
+  .tools {
+    position: static;
+    width: 100%;
+  }
+
+  .tools > * {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .panel {
+    right: 0;
+    left: 0;
+    width: auto;
   }
 }

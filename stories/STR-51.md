@@ -31,3 +31,5 @@ Undoing a deletion.
 Needs STR-9, STR-23, STR-33, STR-43 and STR-46.
 BUG-104 is fixed before this story: a visitor's lot lookup must not match the empty bidder links that deleted accounts leave.
 The joins through orders, ratings and notices are correction C-3 of the phase 2 PRD (REQ-15 AC3).
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.

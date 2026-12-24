@@ -30,3 +30,5 @@ Opening, extension and close entries in the lot, which stay in the full log.
 ## Notes
 Needs STR-16, STR-28, STR-29 and STR-32.
 The list loads its first page again when the lot's live bid count or status changes.
+
+**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
