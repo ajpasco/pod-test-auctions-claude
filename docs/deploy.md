@@ -91,6 +91,21 @@ Your own proxy or host should not log the query of an address. Links in emails c
 5. Start the API, the worker and the front end.
 6. Run `bin/deployed-commit` and `bin/live-check` with `APP_HOST` and `API_HOST` set.
 
+## Launch checklist
+
+The founder signs each item before launch (REQ-16 AC11, D-18):
+
+- [ ] No proof test fails: every script in `proof/` has run, and `proof/results/` shows no failure.
+- [ ] `bin/verify-all` passes against production: the separate verifier passes the saved log of every closed auction.
+- [ ] Staging and production are kept apart: separate databases, settings, `SEAL_KEY`s, buckets and fingerprint repositories, and no production data in staging.
+- [ ] The deployment is set up for 99.5% uptime: two API copies, health checks that count only an exact 200, alerts within 5 minutes, and a tested rollback.
+
+Signed: ____________________  Date: ____________
+
+### Before changing how fingerprints are worked out
+
+Stored fingerprints are never rewritten, so a change to the formula only verifies on logs written after it. Before such a change ships, run `bin/log-inventory` with `DATABASE_URL` set to each environment's database. It prints only three counts: log entries, closed auctions and published fingerprints. If any environment but development holds a log entry or a published fingerprint, stop and ask the founder. Development is rebuilt by naming a new `POD_DATABASE` and loading the sample data again.
+
 ## Later deploys
 
 `./release` takes a backup first when a release changes anything under `api/alembic/`. Then:
@@ -104,7 +119,7 @@ Your own proxy or host should not log the query of an address. Links in emails c
 
 3. Start new copies of the API and the front end beside the old ones. Send each traffic once its `/healthz` answers 200.
 4. Stop the old copies, and restart the worker on the new commit.
-5. Run `bin/deployed-commit`. It prints the commit, or fails if the two apps differ. Then run `bin/live-check`.
+5. Run `bin/deployed-commit`. It prints the commit, or fails if the two apps differ. Then run `bin/live-check`, which also runs the separate verifier over the newest closed auction's saved log.
 
 ## Roll back
 

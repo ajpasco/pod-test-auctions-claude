@@ -59,9 +59,16 @@ def test_deployed_commit_fails_when_the_apps_differ(
 def test_live_check_passes_when_all_is_healthy(
     recorder: Recorder, web: Recorder
 ) -> None:
+    # No auction has closed yet. STR-35: it also verifies the newest closed auction's log.
+    closed = "/api/lots?show=closed&sort=ending_soon&page=1"
+    recorder.answers[closed] = (200, '{"lots":[],"page":1,"pages":1}')
     done = run("bin/live-check", env=hosts(recorder, web))
     assert done.returncode == 0, done.stderr
-    assert {path for _, path, _ in recorder.requests} == {"/healthz", "/healthz/worker"}
+    assert {path for _, path, _ in recorder.requests} == {
+        "/healthz",
+        "/healthz/worker",
+        closed,
+    }
     assert [path for _, path, _ in web.requests] == ["/healthz"]
 
 

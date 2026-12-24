@@ -6,9 +6,9 @@ from typing import Any, Literal, get_args
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import LogEntry
+from app.db.models import Auction, Listing, LogEntry
 from app.log.errors import LockNotHeld, UnknownKind
-from app.log.fingerprints import FIRST_PREVIOUS, fingerprint
+from app.log.fingerprints import FIRST_PREVIOUS, body, fingerprint
 
 Kind = Literal["opened", "bid", "extended", "revealed", "closed", "cancelled"]
 
@@ -66,13 +66,22 @@ async def add(
     sequence, previous = (
         (last.sequence + 1, last.fingerprint) if last else (1, FIRST_PREVIOUS)
     )
+    # Every entry names its lot (REQ-19 AC2). Publishing gives the number before the auction's
+    # first entry, so only a draft, whose log is never public, has none.
+    lot = await db.scalar(
+        select(Listing.lot_number)
+        .join(Auction, Auction.listing_id == Listing.id)
+        .where(Auction.id == auction_id)
+    )
     entry = LogEntry(
         auction_id=auction_id,
         sequence=sequence,
         kind=kind,
         data=data,
         previous_fingerprint=previous,
-        fingerprint=fingerprint(seq=sequence, kind=kind, data=data, previous=previous),
+        fingerprint=fingerprint(
+            previous, body(lot=lot, seq=sequence, kind=kind, data=data)
+        ),
     )
     db.add(entry)
     await db.flush()

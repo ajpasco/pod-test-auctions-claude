@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails unless both apps and the worker are healthy.
+# Fails unless both apps and the worker are healthy and the newest closed auction's log verifies.
 set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 # shellcheck source=bin/addresses.sh
@@ -14,6 +14,5 @@ for address in "$app_url/healthz" "$api_url/healthz" "$api_url/healthz/worker"; 
         failed=1
     fi
 done
-# The verification of the newest closed auction joins this script with the verifier (STR-35).
-if ((!failed)); then printf "No auction has closed, so there is no bid log to verify.\n"; fi
-exit "$failed"
+if ((failed)); then exit 1; fi
+exec bin/verify-all --newest
