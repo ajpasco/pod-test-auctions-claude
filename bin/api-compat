@@ -13,12 +13,18 @@ cd "$repository"
 
 say() { printf "api-compat: %s\n" "$*"; }
 
-depth=()
-if [[ $(git rev-parse --is-shallow-repository) == true ]]; then depth=(--depth=1); fi
-if ! fetched=$(git fetch --quiet ${depth[@]+"${depth[@]}"} origin 'refs/tags/release-*:refs/tags/release-*' 2>&1); then
+cannot_fetch() {
     say "cannot reach GitHub to fetch release tags, so there is no baseline to compare with." >&2
-    printf "%s\n" "$fetched" >&2
+    printf "%s\n" "$1" >&2
     exit 1
+}
+# Asks origin for its tags first: in a shallow checkout, a --depth fetch that matches no tag fails.
+listed=$(git ls-remote --tags --refs origin 'refs/tags/release-*' 2>&1) || cannot_fetch "$listed"
+if [[ -n $listed ]]; then
+    depth=()
+    if [[ $(git rev-parse --is-shallow-repository) == true ]]; then depth=(--depth=1); fi
+    fetched=$(git fetch --quiet ${depth[@]+"${depth[@]}"} origin \
+        'refs/tags/release-*:refs/tags/release-*' 2>&1) || cannot_fetch "$fetched"
 fi
 
 tag=$(git tag --list 'release-*' --sort=-v:refname | sed -n 1p)
