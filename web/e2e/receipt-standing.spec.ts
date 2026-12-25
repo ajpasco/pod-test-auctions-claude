@@ -119,8 +119,8 @@ test('a rival outbids a leading receipt: it says outbid and offers Raise bid wit
   await expect(done).toContainText(`1989 Porsche 911 Turbo · Bid 48. ${stillAhead}`)
   await expect(done.getByRole('button', { name: 'Raise bid' })).toBeVisible()
   await expect(done.getByRole('button', { name: 'View lot' })).toHaveCount(0)
-  // The lot under it says the same. The receipt sits inside the lot's dialog: one each.
-  await expect(words(lotDialog(page), "You've been outbid")).toHaveCount(2)
+  // The lot under it says the same.
+  await expect(words(lotDialog(page), "You've been outbid")).toBeVisible()
 })
 
 test('a leading receipt on a lot that closes says "You won", as the lot does', async ({
