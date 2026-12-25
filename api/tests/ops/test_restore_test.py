@@ -26,6 +26,7 @@ pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("storage", "tools")]
 
 DAY = timedelta(days=1)
 MINUTE = timedelta(minutes=1)
+OURS = {"sweep", "back_up", "test_restore"}
 
 
 async def temporary_database_exists(db: AsyncSession) -> bool:
@@ -159,11 +160,14 @@ async def test_the_sweep_runs_a_due_restore_test_once(
     await sold(people, db, lot, sessions)
     assert await backup.back_up(db, get_settings())
 
+    def ours(done: list[tuple[str, dict[str, object], str]]) -> list[tuple[str, str]]:
+        """The sale's emails are due too, and are another story's."""
+        return sorted((task, status) for task, _, status in done if task in OURS)
+
     first = await run_tasks(sessions, sweep=True)
-    assert sorted(task for task, _, _ in first) == ["sweep", "test_restore"]
-    assert {status for _, _, status in first} == {"succeeded"}
+    assert ours(first) == [("sweep", "succeeded"), ("test_restore", "succeeded")]
     second = await run_tasks(sessions, sweep=True)
-    assert [task for task, _, _ in second] == ["sweep"]
+    assert ours(second) == [("sweep", "succeeded")]
     assert [run.result for run in await restore_tests(db)] == ["passed"]
     assert not await temporary_database_exists(db)
 

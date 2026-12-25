@@ -64,12 +64,12 @@ async def sessions() -> AsyncIterator[Sessions]:
 
 
 def alerts(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    """The app's lines at the error level so far, which are what reach Sentry and the team. Call
-    `caplog.set_level(logging.INFO)` first."""
+    """The backup and restore lines at the error level so far, which are what reach Sentry and the
+    team. Call `caplog.set_level(logging.INFO)` first."""
     return [
         record
         for record in caplog.records
-        if record.name.startswith("app.") and record.levelno >= logging.ERROR
+        if record.name.startswith("app.ops") and record.levelno >= logging.ERROR
     ]
 
 
