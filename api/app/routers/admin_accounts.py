@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Depends
 
-from app.dependencies import csrf_check, require_admin
-from app.ops.errors import NotAvailable
+from app.admin import accounts
+from app.dependencies import AdminUser, DbSession, csrf_check, require_admin
 from app.schemas.admin_accounts import (
     AccountSearchIn,
     AdminAccountOut,
@@ -19,16 +19,23 @@ router = APIRouter(
 
 
 @router.post("/search", dependencies=[Depends(csrf_check)])
-async def find_accounts(search: AccountSearchIn) -> AdminAccountsOut:
+async def find_accounts(search: AccountSearchIn, db: DbSession) -> AdminAccountsOut:
     """A POST, so that a name or an email is never in an address."""
-    raise NotAvailable
+    found = await accounts.find(db, search.search, search.page)
+    return AdminAccountsOut.model_validate(found, from_attributes=True)
 
 
 @router.post("/{account_id}/suspend", dependencies=[Depends(csrf_check)])
-async def suspend_account(account_id: Id, form: ReasonIn) -> AdminAccountOut:
-    raise NotAvailable
+async def suspend_account(
+    account_id: Id, form: ReasonIn, db: DbSession, admin: AdminUser
+) -> AdminAccountOut:
+    row = await accounts.suspend(db, admin.id, account_id, form.reason)
+    return AdminAccountOut.model_validate(row, from_attributes=True)
 
 
 @router.post("/{account_id}/restore", dependencies=[Depends(csrf_check)])
-async def restore_account(account_id: Id, form: ReasonIn) -> AdminAccountOut:
-    raise NotAvailable
+async def restore_account(
+    account_id: Id, form: ReasonIn, db: DbSession, admin: AdminUser
+) -> AdminAccountOut:
+    row = await accounts.restore(db, admin.id, account_id, form.reason)
+    return AdminAccountOut.model_validate(row, from_attributes=True)
