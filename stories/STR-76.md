@@ -15,7 +15,7 @@ The header and photo that b-declined leaves out, which the app keeps (BUG-3). Th
 | Pay with a declined card and come back, at 1280 and 390 | works | Tag, title, "Final price $780 · pay by …", the alert and **Pay $780**, with the header and photo; no "Sold by"; matching b-declined |
 | Choose **Pay**, then leave without paying | edge | The same screen |
 | After a decline at 1280×720 | edge | **Pay $780** fully in view |
-| An order awaiting payment, at 390 | works | The photo spans the content width, matching b-order; **Pay** may sit below a 700-pixel screen |
+| An order awaiting payment, at 390 | works | The photo spans the content width, matching b-order; at 390×700 **Pay** stays in view unless the full-width photo alone pushes it out |
 | The same at 1280×720 | edge | The photo as before; **Pay** fully in view |
 | An order awaiting payment with no failure | edge | As before: "Sold by", the price and deadline figures and the test-mode notice, as b-order draws them |
 | Payments stopped by a moved key | edge | BUG-256's message in place of **Pay**, unchanged |
@@ -26,6 +26,6 @@ Needs STR-43, STR-44 and STR-45.
 Closes BUG-1, BUG-221 and BUG-255: each bug gets its own `Status: fixed` when this story merges.
 QA: for each bug, capture the app and the mockup at 1280 and 390 and cite both paths.
 BUG-255: the locked `web/e2e/order.spec.ts:317` and `web/e2e/unpaid.spec.ts:165` pin the old sentence. Change both with `Test-change: STR-45`. New tests go in `web/e2e/order-drawn.spec.ts`.
-BUG-1: the locked `web/e2e/order.spec.ts:168-177` (`Test-change: STR-43`) and `web/e2e/pay.spec.ts:116-124` and `:210-213` (`Test-change: STR-44`) require **Pay** fully in view at 390×700. Drop only the 390×700 case, citing Allan's yes of 16:33 EST; the 1280 cases stay.
+BUG-1: the locked `web/e2e/order.spec.ts:168-177` (`Test-change: STR-43`) and `web/e2e/pay.spec.ts:116-124` and `:210-213` (`Test-change: STR-44`) require **Pay** fully in view at 390×700. Change a locked 390×700 case only where the finished page fails it because of the full-width photo, and put that failing run (command and failure line) in the `Test-change` reason. Keep every case that still passes, the 1280 cases and the one after a declined payment (`pay.spec.ts:210-213`) included, unless it fails for the same reason (Opus 5.6, for the founder, msg_f9c01b3fc2f0). Allan's yes of 16:33 EST covers the full-width photo, not dropping a check that passes.
 Start this story only after BUG-256's fix has merged: that fix also changes the order page.
 For the founder: "use the mockup's sentence, but later" on BUG-255 was a stand-in's word, not yours. The current sentence breaks REQ-8 AC4, so this story changes it now.
