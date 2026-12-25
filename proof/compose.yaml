@@ -1,0 +1,136 @@
+# A production-like setup for the proof tests (REQ-17): two API copies and two front ends behind a
+# load balancer, one worker, PostgreSQL and the stand-ins for the outside services. It is for tests
+# only and is not a deploy setting. proof/run starts it with the settings of proof/support/env.sh.
+
+x-settings: &settings
+  APP_ENV: local
+  APP_HOST: ${APP_HOST}
+  API_HOST: ${API_HOST}
+  API_INTERNAL_URL: http://balancer:8001
+  LOCAL_SERVICES_URL: http://local:8000
+  DATABASE_URL: postgresql://lotline:lotline@db:5432/lotline_proof
+  RELEASE_COMMIT: ${PROOF_COMMIT}
+  SEAL_KEY: ${SEAL_KEY}
+  CSRF_SECRET: ${CSRF_SECRET}
+  MAIL_FROM: ${MAIL_FROM}
+  SUPPORT_EMAIL: ${SUPPORT_EMAIL}
+  ADMIN_EMAIL: ${ADMIN_EMAIL}
+  POSTMARK_API_TOKEN: ${POSTMARK_API_TOKEN}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+  R2_ACCOUNT_ID: ${R2_ACCOUNT_ID}
+  R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID}
+  R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY}
+  R2_BUCKET: ${R2_BUCKET}
+  R2_PUBLIC_BUCKET: ${R2_PUBLIC_BUCKET}
+  R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL}
+  SENTRY_DSN_API: http://api@local:8000/sentry/1
+  SENTRY_DSN_WEB: ${SENTRY_DSN_WEB}
+  FINGERPRINT_REPO: ${FINGERPRINT_REPO}
+  FINGERPRINT_REPO_TOKEN: ${FINGERPRINT_REPO_TOKEN}
+  NEXT_TELEMETRY_DISABLED: "1"
+  SENTRY_AGENT_HINTS: "0"
+
+x-api: &api
+  image: lotline-proof-api:${PROOF_COMMIT}
+  build:
+    context: ..
+    dockerfile: proof/support/api.Dockerfile
+  environment: *settings
+  restart: "no"
+
+x-web: &web
+  image: lotline-proof-web:${PROOF_COMMIT}
+  build:
+    context: ..
+    dockerfile: proof/support/web.Dockerfile
+    args:
+      RELEASE_COMMIT: ${PROOF_COMMIT}
+  environment: *settings
+  depends_on:
+    api1: { condition: service_healthy }
+    api2: { condition: service_healthy }
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))"]
+    interval: 2s
+    timeout: 5s
+    retries: 60
+
+x-api-health: &api-health
+  test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).status != 200)"]
+  interval: 2s
+  timeout: 6s
+  retries: 60
+
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: lotline
+      POSTGRES_PASSWORD: lotline
+      POSTGRES_DB: lotline_proof
+    ports:
+      - "127.0.0.1:${PROOF_DB_PORT}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=lotline", "--dbname=lotline_proof", "--host=127.0.0.1"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  # The first deploy's migration step (docs/deploy.md).
+  migrate:
+    <<: *api
+    command: ["alembic", "upgrade", "heads"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  local:
+    <<: *api
+    command: ["uvicorn", "local.__main__:make_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning"]
+    ports:
+      - "127.0.0.1:${PROOF_LOCAL_PORT}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).status != 200)"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  api1:
+    <<: *api
+    command: ["fastapi", "run", "app/main.py", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${PROOF_API1_PORT}:8000"
+    depends_on: &api-needs
+      migrate: { condition: service_completed_successfully }
+      local: { condition: service_healthy }
+    healthcheck: *api-health
+
+  api2:
+    <<: *api
+    command: ["fastapi", "run", "app/main.py", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${PROOF_API2_PORT}:8000"
+    depends_on: *api-needs
+    healthcheck: *api-health
+
+  worker:
+    <<: *api
+    command: ["python", "-m", "app.worker"]
+    depends_on: *api-needs
+
+  web1:
+    <<: *web
+
+  web2:
+    <<: *web
+
+  balancer:
+    image: nginx:1.29
+    volumes:
+      - ./support/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${PROOF_WEB_PORT}:8000"
+      - "127.0.0.1:${PROOF_API_PORT}:8001"
+    depends_on:
+      web1: { condition: service_healthy }
+      web2: { condition: service_healthy }

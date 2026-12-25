@@ -170,6 +170,8 @@ npm --prefix web run test:e2e
 
 `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
 
+The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions` runs the auction ones in a production-like Docker Compose setup and writes the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
+
 After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
 
 ## Deploy, release and roll back

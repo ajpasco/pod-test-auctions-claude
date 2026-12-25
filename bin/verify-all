@@ -57,10 +57,21 @@ failed=0
 while read -r auction lot status _; do
     file=$work/lot-$lot.json
     fetch "/api/auctions/$auction/log/file" "$file"
-    if node tools/verifier/verify.mjs "$file" >"$work/out" 2>&1; then
+    # The file must be the listed lot's, with its status, as the Verify page requires (BUG-241).
+    differs=$(node -e '
+        const [path, lot, status] = process.argv.slice(1)
+        let file
+        try { file = JSON.parse(require("fs").readFileSync(path, "utf8")) } catch { file = {} }
+        const theirs = `lot ${file?.lot} (${file?.status})`
+        if (theirs !== `lot ${lot} (${status})`) console.log(`The file is for ${theirs}.`)
+    ' "$file" "$lot" "$status")
+    verified=yes
+    node tools/verifier/verify.mjs "$file" >"$work/out" 2>&1 || verified=""
+    if [[ -z $differs && -n $verified ]]; then
         printf "Pass: lot %s (%s)\n" "$lot" "$status"
     else
         printf "Fail: lot %s (%s)\n" "$lot" "$status" >&2
+        if [[ -n $differs ]]; then printf "    %s\n" "$differs" >&2; fi
         sed 's/^/    /' "$work/out" >&2
         failed=1
     fi
