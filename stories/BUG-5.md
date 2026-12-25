@@ -2,6 +2,7 @@
 
 Severity: low
 Category: visual
+Status: fixed
 
 Found by: .pod/reports/product-design-check-20261219T163446Z.md and .pod/reports/product-prd-check-20261219T163319Z.md
 
@@ -16,3 +17,5 @@ Found by: .pod/reports/product-design-check-20261219T163446Z.md and .pod/reports
 - `a-accounts`: emails use the typeface kept for receipt codes.
 
 Batch 5 (STR-18, STR-19) built and tested the category row, the price fields and "Search closed" (.pod/reports/bidding-batch-review-20261221T023852Z.md). The rest is still open.
+
+Fixed by STR-49, PR #124 (901098c, 2026-12-25): emails on the Accounts page use the normal typeface, and the e2e test checks it.

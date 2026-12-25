@@ -186,9 +186,10 @@ async def test_a_visitor_reads_the_sample_sellers_profile(
     )
     assert [each["status"] for each in answer["listings"]] == ["live", "sold", "sold"]
     assert answer["listings"][0]["lot_number"] == await lot_number(db, live)
-    # The sample buyers are rated back.
+    # The sample buyers are rated back, which counts on no profile: a profile counts only the
+    # ratings received as a seller (founder, 2026-12-21; REQ-9 AC2, BUG-248).
     priya = await profile(client, people["priya@example.com"])
-    assert priya["rating_count"] == 1
+    assert priya["rating_count"] == 0
 
 
 async def test_a_new_account_has_no_ratings_yet(

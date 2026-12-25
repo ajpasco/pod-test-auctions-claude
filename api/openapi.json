@@ -458,6 +458,7 @@
           "admin ratings"
         ],
         "summary": "Read Ratings Of Account",
+        "description": "Each rating the profile counts, with its writer (D-24).",
         "operationId": "read_ratings_of_account",
         "parameters": [
           {
@@ -3395,7 +3396,14 @@
             "title": "Id"
           },
           "writer_name": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Writer Name"
           },
           "stars": {

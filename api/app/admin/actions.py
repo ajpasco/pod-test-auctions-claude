@@ -12,6 +12,7 @@ async def record(
     *,
     listing_id: int | None = None,
     user_id: int | None = None,
+    rating_id: int | None = None,
     reason: str | None = None,
 ) -> int:
     """Adds one line, in the transaction that does what it records, and returns its ID. The reason
@@ -21,6 +22,7 @@ async def record(
         action=action,
         listing_id=listing_id,
         user_id=user_id,
+        rating_id=rating_id,
         reason=reason,
     )
     db.add(line)
