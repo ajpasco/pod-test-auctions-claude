@@ -348,8 +348,6 @@ Asked again, through the architect session and Opus 5.6 (msg_87e53d24d420), with
 
 > Allan (shortly before 16:10 EST): yes have the claude team fix the stuff because of your ruling changed it
 
-Re-rate every open bug.
-
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
