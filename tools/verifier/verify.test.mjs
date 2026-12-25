@@ -159,3 +159,46 @@ test('it imports nothing but Node and the checks the page runs', () => {
   const imports = [...source.matchAll(/(?:from|import\()\s*'([^']+)'/g)].map(([, name]) => name).sort()
   assert.deepEqual(imports, ['../../web/lib/format.ts', '../../web/lib/verify/checks.ts', '../../web/lib/verify/explain.ts', 'node:fs/promises', 'node:path'])
 })
+
+// BUG-225: a copy made as the README says works, and a copy of only the two folders still answers a
+// wrong file with one plain sentence.
+
+const { cpSync, mkdirSync } = await import('node:fs')
+const root = fileURLToPath(new URL('../../', import.meta.url))
+
+/** Copies the named paths of the repository into an empty folder, where they were relative to each
+ * other, and runs the copied verifier on `content`. */
+async function runCopy(paths, content) {
+  const copy = mkdtempSync(join(tmpdir(), 'lotline-verifier-copy-'))
+  for (const path of paths) {
+    mkdirSync(join(copy, path, '..'), { recursive: true })
+    cpSync(join(root, path), join(copy, path), { recursive: true })
+  }
+  const file = join(copy, 'auction-log.json')
+  if (content !== undefined) writeFileSync(file, JSON.stringify(content))
+  try {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [join(copy, 'tools/verifier/verify.mjs'), file], { cwd: copy })
+    return { code: 0, stdout, stderr }
+  } catch (error) {
+    return { code: error.code, stdout: error.stdout, stderr: error.stderr }
+  }
+}
+
+test('the README names every file a copy of the verifier needs', () => {
+  const readme = readFileSync(join(here, 'README.md'), 'utf8')
+  for (const path of ['tools/verifier/', 'web/lib/verify/', 'web/lib/format.ts']) assert.ok(readme.includes(path), path)
+})
+
+test('a copy made as the README says checks the Technics sale, exit 0', async () => {
+  const { code, stdout, stderr } = await runCopy(['tools/verifier', 'web/lib/verify', 'web/lib/format.ts'], shared('technics').log)
+  assert.equal(code, 0, stderr)
+  assert.ok(stdout.split('\n').includes('Result verified.'))
+})
+
+test('a copy of only the two folders answers a missing file with one sentence, exit 2', async () => {
+  const { code, stdout, stderr } = await runCopy(['tools/verifier', 'web/lib/verify'], undefined)
+  assert.equal(code, 2)
+  assert.equal(stdout, '')
+  assert.match(stderr, /^There is no file at .+ that can be read\.\n$/)
+  assert.doesNotMatch(stderr, /\bat \S+:\d+|Error/)
+})
