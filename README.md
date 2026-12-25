@@ -178,7 +178,7 @@ No host is chosen yet, so nothing deploys by itself. [docs/deploy.md](docs/deplo
 
 - [First deploy](docs/deploy.md#first-deploy) and [later deploys](docs/deploy.md#later-deploys)
 - [Roll back](docs/deploy.md#roll-back)
-- [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore)
+- [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore). The worker backs up the database every 24 hours, keeps the latest 30, tests a restore every 30 days and alerts Sentry when either is overdue.
 - [Upgrade Procrastinate](docs/deploy.md#upgrade-procrastinate)
 
 A release is a pull request from `main` to `release`, opened and merged with `./release`. It runs `bin/backup` first when the release changes the database. Afterwards `bin/deployed-commit` prints the commit both apps run, and `bin/live-check` checks that both apps and the worker are healthy and that the newest closed auction's log verifies. Before launch, `bin/verify-all` and the rest of the [launch checklist](docs/deploy.md#launch-checklist) must pass.

@@ -1,6 +1,7 @@
 """Cloudflare R2, through its S3-compatible API. The only module that talks to it. Every call
 blocks, so run it in a thread."""
 
+import shutil
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timedelta
@@ -57,6 +58,14 @@ def store_file(settings: StorageSettings, key: str, path: Path) -> None:
         _connect(settings).upload_file(str(path), settings.r2_bucket, key)
 
 
+def fetch_file(settings: StorageSettings, key: str, path: Path) -> None:
+    """Copies a file of the private bucket to `path`. Raises FileMissing."""
+    with _failing_as(f"could not read {key}"):
+        answer = _connect(settings).get_object(Bucket=settings.r2_bucket, Key=key)
+        with path.open("wb") as file:
+            shutil.copyfileobj(answer["Body"], file)
+
+
 def upload_address(
     settings: StorageSettings, key: str, content_type: str, lasts: timedelta
 ) -> str:
@@ -83,7 +92,7 @@ def read_upload(settings: StorageSettings, key: str, most: int) -> bytes:
 
 
 def delete_upload(settings: StorageSettings, key: str) -> None:
-    """Deletes a file from the private bucket, if it is there."""
+    """Deletes a file from the private bucket, if it is there: an upload or an old backup."""
     with _failing_as(f"could not delete {key}"):
         _connect(settings).delete_object(Bucket=settings.r2_bucket, Key=key)
 
