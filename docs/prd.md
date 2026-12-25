@@ -352,6 +352,10 @@ Asked whether to add a 24-hour minimum (msg_f5f14340e39f), having been told that
 
 > Allan (16:09 EST): yes have the claude team fix the stuff because of your ruling changed it
 
+Asked, through the architect session and Opus 5.6 (msg_866dcff91794), "Should the Claude team make the order photo full width on phones like the mockup, and make the keyboard outline on the dark banner light so it can be seen?" (BUG-1 and BUG-211). Allan was told that Pay then sits about 80 pixels lower on the order page, and that buyers on smaller phones may have to scroll to it.
+
+> Allan (16:33 EST): yes to both.  i am leaving for an hour
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
