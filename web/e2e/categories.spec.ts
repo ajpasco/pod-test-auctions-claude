@@ -123,16 +123,21 @@ test('leaving an untouched price field keeps the page and the sort', async ({ pa
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/?sort=most_bids&page=2')
+    // At 390 the panel is the modal dialog and the page behind it takes no clicks (BUG-229), so
+    // the field is left for the dialog's own heading.
+    const away = width === 390
+      ? page.getByRole('dialog', { name: 'Filters' }).getByRole('heading', { name: 'Filters' })
+      : page.getByRole('heading', { level: 1 })
     await expect(titles(page).first()).toBeVisible()
     await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
     await page.getByLabel('Lowest price').click()
-    await page.getByRole('heading', { level: 1 }).click()
+    await away.click()
     // Give a navigation the time it would take.
     await page.waitForTimeout(1000)
     await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
     // Leaving the other one does nothing either.
     await page.getByLabel('Highest price').click()
-    await page.getByRole('heading', { level: 1 }).click()
+    await away.click()
     await page.waitForTimeout(1000)
     await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
   }

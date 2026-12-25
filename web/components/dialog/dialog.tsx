@@ -14,22 +14,36 @@ interface Props {
   above?: ReactNode
   /** Small is at most 472 pixels wide, a lot 970. */
   size?: 'small' | 'lot'
+  /**
+   * False opens it in place, as a panel hung from a control: no backdrop, Close button or held
+   * focus, and Escape is for the caller to handle. It can change while open, keeping its fields.
+   */
+  modal?: boolean
+  id?: string
+  /** Places and sizes it, for a panel opened in place. */
+  className?: string
   /** Asked for with Escape or the close button. Stop rendering the dialog to close it. */
   onClose: () => void
   children: ReactNode
 }
 
 /** A dialog over the page, open for as long as it is rendered. Focus returns when it goes. */
-export function Dialog({ title, label, above, size = 'small', onClose, children }: Props) {
+export function Dialog({ title, label, above, size = 'small', modal = true, id, className, onClose, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
   // A layout effect, because focus returns only if the dialog closes while still on the page.
   useLayoutEffect(() => {
     const element = dialog.current
-    element?.showModal()
+    if (modal) element?.showModal()
+    else {
+      // In place, focus stays where it was, as on the control it hangs from.
+      const from = document.activeElement
+      element?.show()
+      if (from instanceof HTMLElement) from.focus()
+    }
     return () => element?.close()
-  }, [])
+  }, [modal])
 
   function cancel(event: SyntheticEvent) {
     // A file field inside the dialog sends this event too, when no file is chosen.
@@ -46,16 +60,19 @@ export function Dialog({ title, label, above, size = 'small', onClose, children 
   return (
     <dialog
       ref={dialog}
-      className={`${styles.dialog} ${styles[size]}`}
+      id={id}
+      className={[styles.dialog, styles[size], className].filter(Boolean).join(' ')}
       aria-labelledby={label ? undefined : titleId}
       aria-label={label}
       onCancel={cancel}
       onClose={closed}
-      onKeyDown={holdFocus}
+      onKeyDown={modal ? holdFocus : undefined}
     >
-      <div className={styles.close}>
-        <IconButton icon="x" label="Close" onClick={onClose} />
-      </div>
+      {modal && (
+        <div className={styles.close}>
+          <IconButton icon="x" label="Close" onClick={onClose} />
+        </div>
+      )}
       {above && <div className={styles.above}>{above}</div>}
       <h2 id={titleId} className={styles.title} hidden={size === 'lot'}>
         {title}
