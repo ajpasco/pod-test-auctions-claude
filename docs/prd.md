@@ -340,6 +340,12 @@ Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or c
 
 > Allan (about 15:12 EST): yes 1-4
 
+2026-12-25, the visual bugs for batch 14. Asked, through the architect session and Opus 5.6 (msg_e64a36a38ad4), "Should I have the Claude team re-rate its 40 open visual bugs by the kit's rules and fix every difference from the mockup, right after the three bugs you already approved (256, 267 and 76)?" "Your ruling" is the two rating lines a stand-in wrote into the stories (the visual line from 2026-12-24 11:17 and the chance line from 19:54), both withdrawn; they still stand in stories already built, where they are ignored.
+
+> Allan (shortly before 16:10 EST): yes have the claude team fix the stuff because of your ruling changed it
+
+Re-rate every open bug.
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
