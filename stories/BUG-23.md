@@ -11,3 +11,5 @@ Found by: .pod/reports/foundation-batch-review-20261219T211628Z.md, finding 1
 - The runbook's uptime checker still covers a stopped worker.
 
 Fix: add a second trigger to the runbook's rule, for an issue that returns after being resolved or is seen again after an hour. Or give each outage or row its own fingerprint.
+
+Seen again in STR-52's review (.pod/reports/STR-52-review-20261225T121424Z.md, finding 2, set aside, 2026-12-25): the new backup and restore alerts have fixed wording too (`api/app/ops/due.py:15-18`), so a second overdue spell or a second failed restore month joins the first issue and emails no one. `docs/deploy.md:180` says "Each one is sent once for each time it happens", which holds only once this bug is fixed. The reviewer's fix is the same: add "the issue changes state from resolved to unresolved" to step 3 of `docs/deploy.md`.
