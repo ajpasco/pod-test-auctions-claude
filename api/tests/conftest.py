@@ -16,6 +16,11 @@ from tests.support.servers import Recorder
 if os.environ.get("APP_ENV") != "local":
     pytest.exit("The tests empty the database. Load checks/env.sh first.", returncode=1)
 
+# A coding agent's session sets these, and Stripe's package then prints a hint to stderr among
+# the JSON log lines. Production never has them, so the tests and the servers they start don't.
+for name in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"):
+    os.environ.pop(name, None)
+
 
 @pytest.fixture
 def anyio_backend() -> str:
