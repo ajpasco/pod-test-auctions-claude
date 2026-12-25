@@ -1,0 +1,1652 @@
+5bad4e6 Add STR-49's tests: an admin suspends and restores accounts
+One test for each matrix row, through the API: suspending a seller with a
+Live and a Scheduled lot, the refusals a suspended account gets, a
+suspended leader who wins and pays, restore, a suspended admin's invite,
+suspending yourself, the reason's limits, suspending twice, the search
+and an ordinary account. Also BUG-85: a bid waiting for the account's
+lock when the suspension commits is refused.
+
+Tests: STR-49
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+910e743 Build STR-49: an admin suspends and restores accounts
+The Accounts page finds accounts by part of a display name or email,
+sent in the search request's body. Suspend and Restore each take a
+reason and write one admin log line. Suspending locks the account,
+cancels its Scheduled auctions (the public log says an admin did) and
+leaves its Live auctions and accepted bids alone. An admin cannot
+suspend themselves. Emails show in the normal typeface (BUG-5).
+
+BUG-85: bidding.place reads the suspension again under the account's
+lock, so a bid that waited while the suspension committed is refused.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+d5162e1 Add the STR-49 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/api/app/admin/accounts.py b/api/app/admin/accounts.py
+new file mode 100644
+index 0000000..1c4465b
+--- /dev/null
++++ b/api/app/admin/accounts.py
+@@ -0,0 +1,123 @@
++"""Finding an account, and suspending or restoring one with a reason (REQ-11 AC1, AC5, AC6;
++JRN-11)."""
++
++from dataclasses import dataclass
++
++from sqlalchemy import ColumnElement, func, or_, select, true
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.admin import actions
++from app.admin.errors import AccountNotFound, OwnAccount
++from app.auctions import cancelling
++from app.db.models import Auction, Listing, User
++
++PAGE_SIZE = 24
++
++
++@dataclass(frozen=True)
++class Row:
++    id: int
++    display_name: str
++    email: str
++    is_suspended: bool
++
++
++@dataclass(frozen=True)
++class Found:
++    page: int
++    pages: int
++    accounts: list[Row]
++
++
++async def find(db: AsyncSession, search: str, page: int) -> Found:
++    """Accounts whose display name or email holds the search, in any case, by name. No search lists
++    them all. Deleted accounts have neither, so they are left out. A page past the end is the last
++    one."""
++    matches = (User.deleted_at.is_(None), User.email.is_not(None), _matching(search))
++    total = await db.scalar(select(func.count()).select_from(User).where(*matches))
++    pages = max(1, -(-(total or 0) // PAGE_SIZE))
++    page = min(page, pages)
++    users = await db.scalars(
++        select(User)
++        .where(*matches)
++        .order_by(func.lower(User.display_name), User.id)
++        .limit(PAGE_SIZE)
++        .offset((page - 1) * PAGE_SIZE)
++    )
++    return Found(page, pages, [_row(user) for user in users])
++
++
++async def suspend(db: AsyncSession, admin_id: int, account_id: int, reason: str) -> Row:
++    """Suspends the account, cancels its Scheduled auctions and records the reason in the admin
++    log, and commits. Its accepted bids and Live auctions are left as they are (REQ-11 AC6).
++    Suspending it again changes nothing. Raises OwnAccount for the admin's own account and
++    AccountNotFound for an unknown or deleted one."""
++    if account_id == admin_id:
++        raise OwnAccount
++    user = await _locked(db, account_id)
++    if user.suspended_at is None:
++        user.suspended_at = func.now()
++        scheduled = await db.scalars(
++            select(Auction.id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.seller_id == account_id, Auction.status == "scheduled")
++            .order_by(Auction.id)
++        )
++        for auction_id in scheduled.all():
++            # The public log says an admin cancelled it, and never why (REQ-11 AC4, D-22).
++            await cancelling.cancel(db, auction_id, reason=reason)
++        await actions.record(db, admin_id, "suspend", user_id=account_id, reason=reason)
++    await db.commit()
++    return await _reread(db, account_id)
++
++
++async def restore(db: AsyncSession, admin_id: int, account_id: int, reason: str) -> Row:
++    """Lets the account bid, sell, rate and invite again, records the reason, and commits. What
++    the suspension cancelled stays cancelled. Restoring an account that is not suspended changes
++    nothing. Raises AccountNotFound for an unknown or deleted one."""
++    user = await _locked(db, account_id)
++    if user.suspended_at is not None:
++        user.suspended_at = None
++        await actions.record(db, admin_id, "restore", user_id=account_id, reason=reason)
++    await db.commit()
++    return await _reread(db, account_id)
++
++
++async def _locked(db: AsyncSession, account_id: int) -> User:
++    """The account, held until the commit. A full lock, so that a bid waiting for its key share
++    reads the suspension once it gets it (BUG-85), and two admins at once change it once."""
++    user = await db.scalar(
++        select(User)
++        .where(User.id == account_id, User.deleted_at.is_(None))
++        .with_for_update()
++        .execution_options(populate_existing=True)
++    )
++    if user is None or user.email is None:
++        raise AccountNotFound
++    return user
++
++
++async def _reread(db: AsyncSession, account_id: int) -> Row:
++    user = await db.get_one(User, account_id, populate_existing=True)
++    return _row(user)
++
++
++def _row(user: User) -> Row:
++    return Row(
++        id=user.id,
++        display_name=user.display_name or "",
++        email=user.email or "",
++        is_suspended=user.suspended_at is not None,
++    )
++
++
++def _matching(search: str) -> ColumnElement[bool]:
++    text = search.strip()
++    if not text:
++        return true()
++    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
++    pattern = f"%{escaped}%"
++    return or_(
++        User.display_name.ilike(pattern, escape="\\"),
++        User.email.ilike(pattern, escape="\\"),
++    )
+diff --git a/api/app/admin/actions.py b/api/app/admin/actions.py
+index 9544b34..4f01d9e 100644
+--- a/api/app/admin/actions.py
++++ b/api/app/admin/actions.py
+@@ -11,12 +11,17 @@ async def record(
+     action: str,
+     *,
+     listing_id: int | None = None,
++    user_id: int | None = None,
+     reason: str | None = None,
+ ) -> int:
+     """Adds one line, in the transaction that does what it records, and returns its ID. The reason
+     is kept as typed, and only admins read it (REQ-11 AC3, AC4)."""
+     line = AdminAction(
+-        admin_id=admin_id, action=action, listing_id=listing_id, reason=reason
++        admin_id=admin_id,
++        action=action,
++        listing_id=listing_id,
++        user_id=user_id,
++        reason=reason,
+     )
+     db.add(line)
+     await db.flush()
+diff --git a/api/app/admin/errors.py b/api/app/admin/errors.py
+index d0d0868..100b1ff 100644
+--- a/api/app/admin/errors.py
++++ b/api/app/admin/errors.py
+@@ -13,3 +13,20 @@ class ListingNotFound(AdminError):
+     status = 404
+     code = "listing_not_found"
+     message = "That listing isn't there."
++
++
++class AccountNotFound(AdminError):
++    """No account has this ID, or it is deleted."""
++
++    status = 404
++    code = "account_not_found"
++    message = "That account isn't there."
++
++
++class OwnAccount(AdminError):
++    """An admin cannot suspend themselves (PRD: Admins cannot make other admins or suspend
++    themselves)."""
++
++    status = 403
++    code = "own_account"
++    message = "You can't suspend your own account."
+diff --git a/api/app/auctions/bidding.py b/api/app/auctions/bidding.py
+index 4ab8676..97c79f8 100644
+--- a/api/app/auctions/bidding.py
++++ b/api/app/auctions/bidding.py
+@@ -8,7 +8,7 @@ from uuid import UUID
+ from sqlalchemy import func, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+-from app.accounts.errors import NotSignedIn
++from app.accounts.errors import AccountSuspended, NotSignedIn
+ from app.auctions import extension, opening
+ from app.auctions.clock import db_now, in_ms
+ from app.auctions.errors import (
+@@ -65,13 +65,18 @@ async def place(
+     this auction gives its first receipt again. The caller commits."""
+     # One account's bids go one at a time, whichever lots they are on, so that their count is right.
+     # A deletion holds the row until it commits, and then this finds no account (REQ-15 AC3).
+-    found = await db.scalar(
+-        select(User.id)
+-        .where(User.id == user_id, User.deleted_at.is_(None))
+-        .with_for_update(key_share=True)
+-    )
++    # A suspension holds the row too, so a bid that waited for it reads it here (BUG-85).
++    found = (
++        await db.execute(
++            select(User.id, User.suspended_at)
++            .where(User.id == user_id, User.deleted_at.is_(None))
++            .with_for_update(key_share=True)
++        )
++    ).one_or_none()
+     if found is None:
+         raise NotSignedIn
++    if found.suspended_at is not None:
++        raise AccountSuspended
+     auction, starting_price = await _locked(db, auction_id)
+     # Read after the wait for the lock, which can outlast the auction.
+     now = await db_now(db)
+diff --git a/api/app/routers/admin_accounts.py b/api/app/routers/admin_accounts.py
+index 511ccf7..9fa1fbf 100644
+--- a/api/app/routers/admin_accounts.py
++++ b/api/app/routers/admin_accounts.py
+@@ -2,8 +2,8 @@
+ 
+ from fastapi import APIRouter, Depends
+ 
+-from app.dependencies import csrf_check, require_admin
+-from app.ops.errors import NotAvailable
++from app.admin import accounts
++from app.dependencies import AdminUser, DbSession, csrf_check, require_admin
+ from app.schemas.admin_accounts import (
+     AccountSearchIn,
+     AdminAccountOut,
+@@ -19,16 +19,23 @@ router = APIRouter(
+ 
+ 
+ @router.post("/search", dependencies=[Depends(csrf_check)])
+-async def find_accounts(search: AccountSearchIn) -> AdminAccountsOut:
++async def find_accounts(search: AccountSearchIn, db: DbSession) -> AdminAccountsOut:
+     """A POST, so that a name or an email is never in an address."""
+-    raise NotAvailable
++    found = await accounts.find(db, search.search, search.page)
++    return AdminAccountsOut.model_validate(found, from_attributes=True)
+ 
+ 
+ @router.post("/{account_id}/suspend", dependencies=[Depends(csrf_check)])
+-async def suspend_account(account_id: Id, form: ReasonIn) -> AdminAccountOut:
+-    raise NotAvailable
++async def suspend_account(
++    account_id: Id, form: ReasonIn, db: DbSession, admin: AdminUser
++) -> AdminAccountOut:
++    row = await accounts.suspend(db, admin.id, account_id, form.reason)
++    return AdminAccountOut.model_validate(row, from_attributes=True)
+ 
+ 
+ @router.post("/{account_id}/restore", dependencies=[Depends(csrf_check)])
+-async def restore_account(account_id: Id, form: ReasonIn) -> AdminAccountOut:
+-    raise NotAvailable
++async def restore_account(
++    account_id: Id, form: ReasonIn, db: DbSession, admin: AdminUser
++) -> AdminAccountOut:
++    row = await accounts.restore(db, admin.id, account_id, form.reason)
++    return AdminAccountOut.model_validate(row, from_attributes=True)
+diff --git a/api/tests/admin/test_accounts.py b/api/tests/admin/test_accounts.py
+new file mode 100644
+index 0000000..bb3eebf
+--- /dev/null
++++ b/api/tests/admin/test_accounts.py
+@@ -0,0 +1,513 @@
++"""An admin finds an account and suspends or restores it with a reason (STR-49: REQ-11 AC1, AC3,
++AC5, AC6; docs/mockup.html#a-accounts, #a-suspend, #a-restore). A suspended account can sign in
++and pay, but cannot bid, sell, rate or invite. Its accepted bids stand, its Live listings continue
++and its Scheduled ones are cancelled. Also BUG-85: a bid already waiting for the account's lock
++when the suspension commits is refused."""
++
++import asyncio
++from datetime import timedelta
++from typing import Any
++
++import pytest
++from httpx import AsyncClient, Response
++from sqlalchemy import func, select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import AdminAction, Auction, Listing, LogEntry, Order, User
++from app.main import app
++from app.settings import get_settings
++from tests.accounts.test_profiles import sale
++from tests.admin.test_invites import add_admin, browser
++from tests.auctions.test_bidding import bidder_for
++from tests.auctions.test_my_bids import close_now, publish
++from tests.listings.test_drafts import add_photo, seller_for
++from tests.payments.test_payment import GOOD_CARD, pay, stand_in
++from tests.support.accounts import add_user
++from tests.support.rows import every_row
++
++pytestmark = pytest.mark.anyio
++
++__all__ = ["stand_in"]
++
++PATH = "/api/admin/accounts"
++REASON = "Listed items of unknown origin twice."
++NO_REASON = "Give a reason of up to 500 characters."
++SUSPENDED = {"code": "account_suspended", "message": "Your account is suspended."}
++
++
++@pytest.fixture
++async def dana(db: AsyncSession) -> User:
++    return await add_admin(db)
++
++
++@pytest.fixture
++async def admin(db: AsyncSession, dana: User) -> dict[str, str]:
++    return await browser(db, dana)
++
++
++async def act(
++    client: AsyncClient,
++    headers: dict[str, str],
++    account_id: int,
++    what: str = "suspend",
++    reason: object = REASON,
++) -> Response:
++    return await client.post(
++        f"{PATH}/{account_id}/{what}", json={"reason": reason}, headers=headers
++    )
++
++
++async def done(
++    client: AsyncClient,
++    headers: dict[str, str],
++    account_id: int,
++    what: str = "suspend",
++) -> dict[str, Any]:
++    response = await act(client, headers, account_id, what)
++    assert response.status_code == 200, response.text
++    answer: dict[str, Any] = response.json()
++    return answer
++
++
++async def find(
++    client: AsyncClient, headers: dict[str, str], search: str
++) -> list[dict[str, Any]]:
++    response = await client.post(
++        f"{PATH}/search", json={"search": search}, headers=headers
++    )
++    assert response.status_code == 200, response.text
++    found: list[dict[str, Any]] = response.json()["accounts"]
++    return found
++
++
++async def lines(db: AsyncSession, action: str | None = None) -> list[AdminAction]:
++    await db.commit()
++    query = select(AdminAction).order_by(AdminAction.id)
++    if action:
++        query = query.where(AdminAction.action == action)
++    return list(await db.scalars(query))
++
++
++async def publish_for(
++    client: AsyncClient,
++    db: AsyncSession,
++    user: User,
++    starts_in: timedelta | None = None,
++) -> int:
++    """Publishes a Leica as the sell page does, Live or Scheduled. Gives its auction's ID."""
++    seller = await seller_for(client, db, user)
++    await seller.start()
++    await add_photo(db, seller.draft, 1)
++    # Read without ending the transaction, which would make the test's rows unreadable.
++    clock = await db.scalar(select(func.clock_timestamp()))
++    start = (clock + starts_in).isoformat() if starts_in else None
++    assert (await seller.save(starts_at=start)).status_code == 200
++    published = await client.post(f"{seller.path}/publish", headers=seller.headers)
++    assert published.status_code == 200, published.text
++    await db.commit()
++    auction_id = await db.scalar(
++        select(Auction.id).where(Auction.listing_id == seller.draft)
++    )
++    assert auction_id
++    return auction_id
++
++
++async def status_of(db: AsyncSession, auction_id: int) -> str:
++    await db.commit()
++    found = await db.scalar(select(Auction.status).where(Auction.id == auction_id))
++    assert found
++    return found
++
++
++def assert_suspended(response: Response) -> None:
++    assert response.status_code == 403, response.text
++    assert {k: response.json()[k] for k in SUSPENDED} == SUSPENDED
++
++
++# Suspending
++
++
++async def test_a_seller_is_suspended_their_live_lot_stays_and_their_scheduled_one_is_cancelled(
++    client: AsyncClient, db: AsyncSession, dana: User, admin: dict[str, str]
++) -> None:
++    theo = await add_user(db, "Theo Lind")
++    live = await publish_for(client, db, theo)
++    scheduled = await publish_for(client, db, theo, timedelta(hours=2))
++    assert await status_of(db, scheduled) == "scheduled"
++
++    answer = await done(client, admin, theo.id)
++
++    assert answer == {
++        "id": theo.id,
++        "display_name": "Theo Lind",
++        "email": "theo.lind@example.com",
++        "is_suspended": True,
++    }
++    assert await status_of(db, live) == "live"
++    assert await status_of(db, scheduled) == "cancelled"
++    (line,) = await lines(db)
++    assert (line.action, line.admin_id, line.user_id, line.reason) == (
++        "suspend",
++        dana.id,
++        theo.id,
++        REASON,
++    )
++    # The public log says who cancelled it, never why.
++    last = await db.scalar(
++        select(LogEntry)
++        .where(LogEntry.auction_id == scheduled)
++        .order_by(LogEntry.sequence.desc())
++        .limit(1)
++    )
++    assert last is not None
++    assert last.kind == "cancelled"
++    assert last.data["by"] == "admin"
++    assert REASON not in str(last.data)
++    # The admin log shows it with the account's name.
++    log = await client.get("/api/admin/log", headers=admin)
++    assert log.status_code == 200, log.text
++    entry = log.json()["entries"][0]
++    assert (entry["action"], entry["account_name"], entry["reason"]) == (
++        "suspend",
++        "Theo Lind",
++        REASON,
++    )
++
++
++async def test_the_suspended_person_cannot_bid_sell_or_rate_and_their_accepted_bid_stands(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    theo = await add_user(db, "Theo Lind")
++    priya_user = await add_user(db, "Priya Raman")
++    lot = await publish_for(client, db, theo)
++    priya = await bidder_for(client, db, priya_user)
++    await priya.accepted(lot, 250_000)
++    order = await sale(db, theo, priya_user, "paid")
++
++    await done(client, admin, priya_user.id)
++
++    await db.commit()
++    before = await every_row(db)
++    assert_suspended(await priya.bid(lot, 300_000))
++    assert_suspended(await client.post("/api/listing-drafts", headers=priya.headers))
++    assert_suspended(
++        await client.post(
++            f"/api/orders/{order.id}/rating", json={"stars": 5}, headers=priya.headers
++        )
++    )
++    assert await every_row(db) == before
++    # She can still sign in, and her bid stands.
++    session = await client.get("/api/session", headers=priya.headers)
++    assert session.status_code == 200, session.text
++    assert session.json()["is_suspended"] is True
++    mine = await client.get("/api/my-bids", headers=priya.headers)
++    assert mine.status_code == 200, mine.text
++    assert len(mine.json()["bids"]) == 1
++
++
++async def test_a_suspended_leader_wins_when_the_auction_closes_and_can_pay(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    stand_in: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    monkeypatch.setattr(get_settings(), "local_services_url", stand_in)
++    theo = await add_user(db, "Theo Lind")
++    ines_user, priya_user = (
++        await add_user(db, "Ines Okafor"),
++        await add_user(db, "Priya Raman"),
++    )
++    auction = await publish(db, theo, 3254)
++    ines = await bidder_for(client, db, ines_user)
++    priya = await bidder_for(client, db, priya_user)
++    await ines.accepted(auction.id, 770_00)
++    await priya.accepted(auction.id, 790_00)
++
++    await done(client, admin, priya_user.id)
++    await close_now(db, auction)
++
++    order = await db.scalar(select(Order).where(Order.auction_id == auction.id))
++    assert order is not None
++    assert order.buyer_id == priya_user.id
++    started = await client.post(
++        f"/api/orders/{order.id}/payment", headers=priya.headers
++    )
++    assert started.status_code == 200, started.text
++    assert (await pay(started.json()["url"], GOOD_CARD)).status_code == 303
++    checked = await client.post(
++        f"/api/orders/{order.id}/payment/check", headers=priya.headers
++    )
++    assert checked.status_code == 200, checked.text
++    assert checked.json()["state"] == "paid"
++
++
++async def test_a_bid_waiting_for_the_accounts_lock_when_it_is_suspended_is_refused(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    """BUG-85: the bid passes the first check, then waits while the suspension holds the account,
++    and must be checked again once it gets the lock."""
++    theo = await add_user(db, "Theo Lind")
++    other = await publish_for(client, db, await add_user(db, "Sam Okafor"))
++    scheduled = await publish_for(client, db, theo, timedelta(hours=2))
++    seller = await bidder_for(client, db, theo)
++    # The suspension waits for this, after it has taken Theo's account.
++    await db.execute(
++        select(Auction.id).where(Auction.id == scheduled).with_for_update()
++    )
++    suspending = asyncio.create_task(act(client, admin, theo.id))
++    await asyncio.sleep(0.5)
++    bidding = asyncio.create_task(seller.bid(other, 250_000))
++    await asyncio.sleep(0.5)
++    assert not suspending.done()
++    assert not bidding.done()
++    await db.commit()
++
++    assert (await suspending).status_code == 200
++    assert_suspended(await bidding)
++    await db.commit()
++    count = await db.scalar(select(Auction.bid_count).where(Auction.id == other))
++    assert count == 0
++
++
++# Restoring
++
++
++async def test_restore_lets_them_bid_again_and_the_cancelled_listing_stays_cancelled(
++    client: AsyncClient, db: AsyncSession, dana: User, admin: dict[str, str]
++) -> None:
++    theo = await add_user(db, "Theo Lind")
++    scheduled = await publish_for(client, db, theo, timedelta(hours=2))
++    lot = await publish_for(client, db, await add_user(db, "Sam Okafor"))
++    seller = await bidder_for(client, db, theo)
++    await done(client, admin, theo.id)
++    assert_suspended(await seller.bid(lot, 250_000))
++
++    answer = await done(client, admin, theo.id, "restore")
++
++    assert answer["is_suspended"] is False
++    assert (await seller.bid(lot, 250_000)).status_code == 201
++    assert await status_of(db, scheduled) == "cancelled"
++    assert [(line.action, line.user_id) for line in await lines(db)] == [
++        ("suspend", theo.id),
++        ("restore", theo.id),
++    ]
++
++
++async def test_restoring_an_active_account_or_twice_writes_one_entry(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    theo = await add_user(db, "Theo Lind")
++    await done(client, admin, theo.id, "restore")
++    assert await lines(db) == []
++    await done(client, admin, theo.id)
++    for _ in range(2):
++        assert (await done(client, admin, theo.id, "restore"))["is_suspended"] is False
++    assert len(await lines(db, "restore")) == 1
++
++
++# Refusals
++
++
++async def test_a_suspended_admin_cannot_invite(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    ines = await add_admin(db, "Ines Okafor")
++    as_ines = await browser(db, ines)
++    await done(client, admin, ines.id)
++    await db.commit()
++    before = await every_row(db)
++
++    response = await client.post(
++        "/api/admin/invites", json={"email": "marcus@example.com"}, headers=as_ines
++    )
++
++    assert_suspended(response)
++    assert await every_row(db) == before
++
++
++async def test_an_admin_cannot_suspend_themselves(
++    client: AsyncClient, db: AsyncSession, dana: User, admin: dict[str, str]
++) -> None:
++    await db.commit()
++    before = await every_row(db)
++
++    response = await act(client, admin, dana.id)
++
++    assert response.status_code == 403, response.text
++    assert response.json() == {
++        "code": "own_account",
++        "message": "You can't suspend your own account.",
++    }
++    assert await every_row(db) == before
++
++
++@pytest.mark.parametrize("what", ["suspend", "restore"])
++@pytest.mark.parametrize("reason", ["", "   ", "x" * 501, None])
++async def test_no_reason_or_one_too_long_is_refused_and_nothing_changes(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    what: str,
++    reason: object,
++) -> None:
++    theo = await add_user(db, "Theo Lind")
++    if what == "restore":
++        await done(client, admin, theo.id)
++    await db.commit()
++    before = await every_row(db)
++
++    response = await act(client, admin, theo.id, what, reason)
++
++    assert response.status_code == 422, response.text
++    assert response.json()["fields"] == {"reason": NO_REASON}
++    assert await every_row(db) == before
++
++
++async def test_500_characters_is_enough(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    theo = await add_user(db, "Theo Lind")
++    response = await act(client, admin, theo.id, reason="x" * 500)
++    assert response.status_code == 200, response.text
++    (line,) = await lines(db)
++    assert line.reason == "x" * 500
++
++
++async def test_suspending_twice_writes_one_entry_even_at_the_same_moment(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    theo = await add_user(db, "Theo Lind")
++    first, second = await asyncio.gather(
++        act(client, admin, theo.id), act(client, admin, theo.id, reason="Again.")
++    )
++    third = await act(client, admin, theo.id, reason="A third.")
++    for response in (first, second, third):
++        assert response.status_code == 200, response.text
++        assert response.json()["is_suspended"] is True
++    assert len(await lines(db, "suspend")) == 1
++
++
++@pytest.mark.parametrize("what", ["suspend", "restore"])
++async def test_an_unknown_or_deleted_account_is_not_found(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str], what: str
++) -> None:
++    gone = User(deleted_at=func.now())
++    db.add(gone)
++    await db.commit()
++    for account_id in (gone.id, gone.id + 1000):
++        response = await act(client, admin, account_id, what)
++        assert response.status_code == 404, response.text
++        assert response.json() == {
++            "code": "account_not_found",
++            "message": "That account isn't there.",
++        }
++    assert await lines(db) == []
++
++
++async def test_an_ordinary_account_or_a_visitor_is_refused(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lind")
++    ordinary = await browser(db, await add_user(db, "Priya Raman"))
++    await db.commit()
++    before = await every_row(db)
++
++    for what in ("suspend", "restore"):
++        response = await act(client, ordinary, theo.id, what)
++        assert response.status_code == 403, response.text
++        assert response.json()["code"] == "not_admin"
++    searched = await client.post(
++        f"{PATH}/search", json={"search": "theo"}, headers=ordinary
++    )
++    assert searched.status_code == 403, searched.text
++    assert searched.json()["code"] == "not_admin"
++    origin = {"Origin": ordinary["Origin"]}
++    visitor = await client.post(
++        f"{PATH}/{theo.id}/suspend", json={"reason": REASON}, headers=origin
++    )
++    assert visitor.status_code == 401, visitor.text
++    assert await every_row(db) == before
++
++
++# Finding
++
++
++async def test_search_by_part_of_a_name_by_email_or_with_no_match(
++    client: AsyncClient, db: AsyncSession, dana: User, admin: dict[str, str]
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    maxi = await add_user(db, "Maximiliana Featherstonehaugh")
++    harbor = await add_user(db, "Harbor Clockworks")
++    db.add(User(deleted_at=func.now()))
++    await db.commit()
++    await done(client, admin, harbor.id)
++
++    assert [a["id"] for a in await find(client, admin, "lindq")] == [theo.id]
++    assert [a["id"] for a in await find(client, admin, "FEATHER")] == [maxi.id]
++    by_email = await find(client, admin, "Harbor.Clockworks@example.com")
++    assert by_email == [
++        {
++            "id": harbor.id,
++            "display_name": "Harbor Clockworks",
++            "email": "harbor.clockworks@example.com",
++            "is_suspended": True,
++        }
++    ]
++    assert await find(client, admin, "nobody-here") == []
++    # A % or _ is a letter like any other.
++    assert await find(client, admin, "%") == []
++    # No search lists every account but the deleted one, by name.
++    everyone = await find(client, admin, "")
++    assert [a["display_name"] for a in everyone] == [
++        "Dana Whitfield",
++        "Harbor Clockworks",
++        "Maximiliana Featherstonehaugh",
++        "Theo Lindqvist",
++    ]
++
++
++def test_the_search_term_goes_in_the_body_never_the_address() -> None:
++    """Sentry records every address, so a name or an email is never in one (rules/fastapi.md
++    rule 23)."""
++    operation = app.openapi()["paths"][f"{PATH}/search"]
++    assert list(operation) == ["post"]
++    assert "parameters" not in operation["post"]
++    assert "requestBody" in operation["post"]
++
++
++async def test_a_long_list_comes_24_a_page(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    for number in range(30):
++        await add_user(db, f"Bidder {number:02}")
++    first = await client.post(
++        f"{PATH}/search", json={"search": "bidder"}, headers=admin
++    )
++    second = await client.post(
++        f"{PATH}/search", json={"search": "bidder", "page": 2}, headers=admin
++    )
++    assert first.status_code == second.status_code == 200
++    assert (first.json()["page"], first.json()["pages"]) == (1, 2)
++    assert len(first.json()["accounts"]) == 24
++    assert [a["display_name"] for a in second.json()["accounts"]] == [
++        f"Bidder {number:02}" for number in range(24, 30)
++    ]
++
++
++async def test_the_suspension_is_kept_with_the_listing_rows_untouched(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    """Only the auction is cancelled: the listing keeps its status as published."""
++    theo = await add_user(db, "Theo Lind")
++    scheduled = await publish_for(client, db, theo, timedelta(hours=2))
++    await done(client, admin, theo.id)
++    await db.commit()
++    status = await db.scalar(
++        select(Listing.status)
++        .join(Auction, Auction.listing_id == Listing.id)
++        .where(Auction.id == scheduled)
++    )
++    assert status == "published"
++    suspended = await db.scalar(select(User.suspended_at).where(User.id == theo.id))
++    assert suspended is not None
+diff --git a/web/app/admin/accounts/page.tsx b/web/app/admin/accounts/page.tsx
+index c9ed106..444a9e1 100644
+--- a/web/app/admin/accounts/page.tsx
++++ b/web/app/admin/accounts/page.tsx
+@@ -1,6 +1,33 @@
+-import { notFound } from 'next/navigation'
++import type { Metadata } from "next";
++import { headers } from "next/headers";
++import { notFound } from "next/navigation";
++import { AdminAccounts } from "@/components/admin-accounts/admin-accounts";
++import { getAdminAccounts } from "@/lib/api/admin-accounts";
++import { getSession } from "@/lib/api/session";
++import { appOrigin, env } from "@/lib/env";
+ 
+-/** Not there until STR-49 builds it. */
+-export default function AdminAccountsPage() {
+-  notFound()
++export const metadata: Metadata = { title: "Accounts · Lotline" };
++
++/** Every account to start with. A search is sent from the browser, in a request's body, so that
++ * no name or email is ever in this page's address. */
++export default async function AdminAccountsPage() {
++  const cookie = (await headers()).get("cookie") ?? "";
++  const session = await getSession(env().API_INTERNAL_URL, cookie);
++  // The layout does not run again when a link leads here from another admin page.
++  if (!session?.is_admin) notFound();
++  const found = await getAdminAccounts({
++    apiUrl: env().API_INTERNAL_URL,
++    origin: appOrigin(),
++    cookie,
++    csrfToken: session.csrf_token,
++  });
++  return (
++    <main>
++      <AdminAccounts
++        found={found}
++        csrfToken={session.csrf_token}
++        accountId={session.account_id}
++      />
++    </main>
++  );
+ }
+diff --git a/web/components/admin-accounts/admin-accounts.module.css b/web/components/admin-accounts/admin-accounts.module.css
+new file mode 100644
+index 0000000..b4d96dd
+--- /dev/null
++++ b/web/components/admin-accounts/admin-accounts.module.css
+@@ -0,0 +1,92 @@
++.middle {
++  max-width: 760px;
++  margin-inline: auto;
++}
++
++.search {
++  margin-top: 16px;
++  margin-bottom: 8px;
++}
++
++.label {
++  display: block;
++  width: fit-content;
++  margin-bottom: 8px;
++  font-weight: 600;
++}
++
++.input {
++  display: block;
++  width: 100%;
++  min-height: 44px;
++  padding: 8px 12px;
++  border: 1px solid var(--edge);
++  border-radius: var(--radius-small);
++  background-color: var(--bg);
++}
++
++.input:hover {
++  border-color: var(--text);
++}
++
++.none {
++  padding: 24px 0;
++  color: var(--muted);
++}
++
++.row {
++  display: grid;
++  grid-template-columns: 44px minmax(0, 1fr) auto;
++  gap: 16px;
++  align-items: center;
++  padding: 16px 0;
++  border-bottom: 1px solid var(--line);
++}
++
++.avatar {
++  display: grid;
++  place-items: center;
++  width: 44px;
++  height: 44px;
++  border-radius: var(--radius-pill);
++  background: var(--soft);
++  font-weight: 600;
++}
++
++.who h2 {
++  font-size: var(--size-lead);
++  font-weight: 600;
++  line-height: 1.3;
++  letter-spacing: normal;
++  /* A name or an email can be one long word. */
++  overflow-wrap: anywhere;
++}
++
++/* The normal typeface: the code one is for receipt codes (BUG-5). */
++.who p {
++  margin-top: 4px;
++  color: var(--muted);
++  overflow-wrap: anywhere;
++}
++
++.end {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px;
++}
++
++.pager {
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  gap: 16px;
++  margin-top: 32px;
++}
++
++@media (max-width: 740px) {
++  .end {
++    grid-column: 2 / -1;
++    justify-self: start;
++  }
++}
+diff --git a/web/components/admin-accounts/admin-accounts.tsx b/web/components/admin-accounts/admin-accounts.tsx
+new file mode 100644
+index 0000000..3e20c64
+--- /dev/null
++++ b/web/components/admin-accounts/admin-accounts.tsx
+@@ -0,0 +1,179 @@
++"use client";
++
++import { type FormEvent, useId, useState } from "react";
++import { Button } from "@/components/button/button";
++import { Message } from "@/components/message/message";
++import { ReasonDialog } from "@/components/reason-dialog/reason-dialog";
++import { Tag } from "@/components/tag/tag";
++import { changeAccount, findAccounts } from "@/lib/api/admin-accounts";
++import type {
++  AdminAccountOut,
++  AdminAccountsOut,
++} from "@/lib/api/generated/types.gen";
++import styles from "./admin-accounts.module.css";
++
++interface Props {
++  /** Every account's first page. */
++  found: AdminAccountsOut;
++  /** The session's, for searching and changing. */
++  csrfToken: string;
++  /** The admin's own, who cannot suspend themselves. */
++  accountId: number;
++}
++
++type Asking = { what: "suspend" | "restore"; account: AdminAccountOut };
++
++/** Finds accounts by display name or email, and suspends or restores one with a reason (JRN-11).
++ * The search is sent in a request's body, so it is never in an address. */
++export function AdminAccounts({ found: first, csrfToken, accountId }: Props) {
++  const searchId = useId();
++  const [typed, setTyped] = useState("");
++  const [searched, setSearched] = useState("");
++  const [found, setFound] = useState(first);
++  const [problem, setProblem] = useState<string>();
++  const [asking, setAsking] = useState<Asking>();
++  const [done, setDone] = useState<string>();
++
++  async function show(search: string, page: number) {
++    const answer = await findAccounts(search, page, csrfToken);
++    setDone(undefined);
++    if (!answer.ok) return setProblem(answer.message);
++    setProblem(undefined);
++    setSearched(search);
++    setFound(answer.data);
++  }
++
++  function submit(event: FormEvent) {
++    event.preventDefault();
++    void show(typed, 1);
++  }
++
++  return (
++    <div className={styles.middle}>
++      <h1>Accounts</h1>
++      <form className={styles.search} onSubmit={submit} role="search">
++        <label htmlFor={searchId} className={styles.label}>
++          Display name or email
++        </label>
++        <input
++          id={searchId}
++          className={styles.input}
++          type="search"
++          value={typed}
++          onChange={(event) => setTyped(event.target.value)}
++          autoComplete="off"
++        />
++      </form>
++      {problem && <Message kind="bad">{problem}</Message>}
++      {done && <Message kind="good">{done}</Message>}
++      {found.accounts.length === 0 ? (
++        <p className={styles.none}>
++          {searched.trim()
++            ? `No accounts match “${searched.trim()}”.`
++            : "No accounts yet."}
++        </p>
++      ) : (
++        <ul>
++          {found.accounts.map((account) => (
++            <li key={account.id} className={styles.row}>
++              <span className={styles.avatar} aria-hidden="true">
++                {initials(account.display_name)}
++              </span>
++              <div className={styles.who}>
++                <h2>{account.display_name}</h2>
++                <p>{account.email}</p>
++              </div>
++              <div className={styles.end}>
++                {account.is_suspended ? (
++                  <Tag kind="bad">Suspended</Tag>
++                ) : (
++                  <Tag kind="good">Active</Tag>
++                )}
++                {account.id === accountId ? (
++                  <Tag>You</Tag>
++                ) : account.is_suspended ? (
++                  <Button
++                    onClick={() => setAsking({ what: "restore", account })}
++                  >
++                    Restore
++                  </Button>
++                ) : (
++                  <Button
++                    kind="danger"
++                    onClick={() => setAsking({ what: "suspend", account })}
++                  >
++                    Suspend
++                  </Button>
++                )}
++              </div>
++            </li>
++          ))}
++        </ul>
++      )}
++      {found.pages > 1 && (
++        <nav className={styles.pager} aria-label="Pages">
++          <Button
++            disabled={found.page <= 1}
++            onClick={() => void show(searched, found.page - 1)}
++          >
++            Previous
++          </Button>
++          <span>
++            Page {found.page} of {found.pages}
++          </span>
++          <Button
++            disabled={found.page >= found.pages}
++            onClick={() => void show(searched, found.page + 1)}
++          >
++            Next
++          </Button>
++        </nav>
++      )}
++      {asking && (
++        <ReasonDialog
++          title={
++            asking.what === "suspend"
++              ? "Suspend this account?"
++              : "Restore this account?"
++          }
++          hint="The admin log can’t be changed."
++          confirm={
++            asking.what === "suspend" ? "Suspend account" : "Restore account"
++          }
++          kind={asking.what === "suspend" ? "danger" : "primary"}
++          keep="Close"
++          send={(reason) =>
++            changeAccount(asking.what, asking.account.id, reason, csrfToken)
++          }
++          onDone={(account) => {
++            setAsking(undefined);
++            setFound({
++              ...found,
++              accounts: found.accounts.map((shown) =>
++                shown.id === account.id ? account : shown,
++              ),
++            });
++            setDone(
++              `${account.display_name} is ${account.is_suspended ? "suspended" : "restored"}.`,
++            );
++          }}
++          onClose={() => setAsking(undefined)}
++        >
++          <p>
++            {asking.what === "suspend"
++              ? `${asking.account.display_name} won’t be able to bid, sell or rate. Bids already accepted stand, live listings continue, and scheduled listings are cancelled.`
++              : `${asking.account.display_name} will be able to bid, sell and rate again.`}
++          </p>
++        </ReasonDialog>
++      )}
++    </div>
++  );
++}
++
++function initials(name: string) {
++  return name
++    .split(" ")
++    .slice(0, 2)
++    .map((word) => word.charAt(0))
++    .join("");
++}
+diff --git a/web/components/reason-dialog/reason-dialog.tsx b/web/components/reason-dialog/reason-dialog.tsx
+index 7289e4a..c2605f6 100644
+--- a/web/components/reason-dialog/reason-dialog.tsx
++++ b/web/components/reason-dialog/reason-dialog.tsx
+@@ -1,27 +1,29 @@
+-'use client'
++"use client";
+ 
+-import { type FormEvent, type ReactNode, useState } from 'react'
+-import { Button } from '@/components/button/button'
+-import { Dialog } from '@/components/dialog/dialog'
+-import { TextArea } from '@/components/field/field'
+-import { Message } from '@/components/message/message'
+-import type { Answer } from '@/lib/api/client'
+-import styles from './reason-dialog.module.css'
++import { type FormEvent, type ReactNode, useState } from "react";
++import { Button } from "@/components/button/button";
++import { Dialog } from "@/components/dialog/dialog";
++import { TextArea } from "@/components/field/field";
++import { Message } from "@/components/message/message";
++import type { Answer } from "@/lib/api/client";
++import styles from "./reason-dialog.module.css";
+ 
+ interface Props<Data> {
+-  title: string
++  title: string;
+   /** What will happen. */
+-  children: ReactNode
++  children: ReactNode;
+   /** Where the reason goes, said before the shared words about names and emails. */
+-  hint: string
++  hint: string;
+   /** The button that does it. */
+-  confirm: string
++  confirm: string;
++  /** Danger for what takes something away, primary for what gives it back. */
++  kind?: "primary" | "danger";
+   /** The button that keeps things as they are. */
+-  keep: string
++  keep: string;
+   /** Sends the reason. The dialog stays open, keeping what was typed, until it is done. */
+-  send: (reason: string) => Promise<Answer<Data>>
+-  onDone: (data: Data) => void
+-  onClose: () => void
++  send: (reason: string) => Promise<Answer<Data>>;
++  onDone: (data: Data) => void;
++  onClose: () => void;
+ }
+ 
+ /**
+@@ -33,24 +35,25 @@ export function ReasonDialog<Data>({
+   children,
+   hint,
+   confirm,
++  kind = "danger",
+   keep,
+   send,
+   onDone,
+   onClose,
+ }: Props<Data>) {
+-  const [reason, setReason] = useState('')
+-  const [busy, setBusy] = useState(false)
+-  const [answer, setAnswer] = useState<Answer<Data>>()
+-  const fieldError = answer?.ok === false ? answer.fields.reason : undefined
++  const [reason, setReason] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [answer, setAnswer] = useState<Answer<Data>>();
++  const fieldError = answer?.ok === false ? answer.fields.reason : undefined;
+ 
+   async function submit(event: FormEvent) {
+-    event.preventDefault()
+-    setBusy(true)
+-    setAnswer(undefined)
+-    const sent = await send(reason)
+-    setBusy(false)
+-    if (sent.ok) onDone(sent.data)
+-    else setAnswer(sent)
++    event.preventDefault();
++    setBusy(true);
++    setAnswer(undefined);
++    const sent = await send(reason);
++    setBusy(false);
++    if (sent.ok) onDone(sent.data);
++    else setAnswer(sent);
+   }
+ 
+   return (
+@@ -65,14 +68,16 @@ export function ReasonDialog<Data>({
+           value={reason}
+           onChange={(event) => setReason(event.target.value)}
+         />
+-        {answer?.ok === false && !fieldError && <Message kind="bad">{answer.message}</Message>}
++        {answer?.ok === false && !fieldError && (
++          <Message kind="bad">{answer.message}</Message>
++        )}
+         <div className={styles.actions}>
+-          <Button type="submit" kind="danger" busy={busy}>
++          <Button type="submit" kind={kind} busy={busy}>
+             {confirm}
+           </Button>
+           <Button onClick={onClose}>{keep}</Button>
+         </div>
+       </form>
+     </Dialog>
+-  )
++  );
+ }
+diff --git a/web/e2e/admin-accounts.spec.ts b/web/e2e/admin-accounts.spec.ts
+new file mode 100644
+index 0000000..da87f61
+--- /dev/null
++++ b/web/e2e/admin-accounts.spec.ts
+@@ -0,0 +1,311 @@
++import { execFileSync } from "node:child_process";
++import { type Browser, expect, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData, signIn } from "./support/session.ts";
++
++// STR-49: an admin finds an account, and suspends or restores it with a reason
++// (docs/mockup.html#a-accounts, #a-suspend, #a-restore). A suspended person can sign in and pay,
++// but can't bid, sell or rate (REQ-11 AC6). Emails show in the normal typeface (BUG-5).
++
++const root = new URL("../../", import.meta.url).pathname;
++const shots = "../.pod/screenshots/STR-49";
++const THEO = "Theo Lindqvist";
++const PRIYA = "Priya Raman";
++const NO_REASON = "Give a reason of up to 500 characters.";
++const REASON = "Listed items of unknown origin twice.";
++const SUSPENDED = "Your account is suspended.";
++
++/** Runs a query on the tests' own database, and gives the first value of its first row. */
++function sql(statement: string) {
++  const code =
++    "import os, psycopg, sys\n" +
++    'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++    "row = done.fetchone() if done.description else None\n" +
++    "print(row[0] if row else '')";
++  return execFileSync(
++    "uv",
++    [
++      "run",
++      "--quiet",
++      "--directory",
++      "../api",
++      "python",
++      "-c",
++      code,
++      statement,
++    ],
++    { encoding: "utf8" },
++  ).trim();
++}
++
++const statusOf = (lot: number) =>
++  sql(
++    `SELECT auctions.status FROM auctions JOIN listings ON listings.id = listing_id
++       WHERE lot_number = ${lot}`,
++  );
++
++const main = (page: Page) => page.getByRole("main");
++const rows = (page: Page) => main(page).getByRole("listitem");
++const row = (page: Page, name: string) => rows(page).filter({ hasText: name });
++const box = (page: Page) => page.getByLabel("Display name or email");
++const dialog = (page: Page, name: string) => page.getByRole("dialog", { name });
++const reason = (page: Page, name: string) =>
++  dialog(page, name).getByLabel("Reason");
++
++/** Screens are checked at each width, in light and dark. */
++async function checkScreens(page: Page, name?: string) {
++  for (const colorScheme of ["light", "dark"] as const) {
++    await page.emulateMedia({ colorScheme });
++    for (const width of [1280, 768, 390]) {
++      await page.setViewportSize({ width, height: 800 });
++      await checkScreen(page);
++      if (name && colorScheme === "light" && width !== 768) {
++        await page.screenshot({
++          path: `${shots}/${name}-${width === 1280 ? "desktop" : "phone"}.png`,
++        });
++      }
++    }
++  }
++  await page.emulateMedia({ colorScheme: "light" });
++  await page.setViewportSize({ width: 1280, height: 800 });
++}
++
++async function search(page: Page, text: string) {
++  await box(page).fill(text);
++  await box(page).press("Enter");
++  await page.waitForLoadState("networkidle");
++}
++
++async function open(page: Page) {
++  await page.goto("/admin/accounts");
++  await page.waitForLoadState("networkidle");
++}
++
++async function suspend(page: Page, name: string) {
++  await search(page, name);
++  await row(page, name).getByRole("button", { name: "Suspend" }).click();
++  await reason(page, "Suspend this account?").fill(REASON);
++  await dialog(page, "Suspend this account?")
++    .getByRole("button", { name: "Suspend account" })
++    .click();
++  await expect(dialog(page, "Suspend this account?")).toBeHidden();
++  await expect(row(page, name)).toContainText("Suspended");
++}
++
++async function pageFor(browser: Browser, baseURL: string, email: string) {
++  const context = await browser.newContext({ baseURL });
++  await signIn(context, baseURL, email);
++  return context.newPage();
++}
++
++test.beforeEach(async ({ context, baseURL }) => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++  execFileSync("bin/sample-admin", { cwd: root });
++  await signIn(context, baseURL!, "admin@example.com");
++});
++
++test("an admin finds accounts by part of a name or by email, and the term is in no address", async ({
++  page,
++}) => {
++  const addresses: string[] = [];
++  const bodies: string[] = [];
++  page.on("request", (request) => {
++    addresses.push(request.url());
++    if (request.url().includes("/api/admin/accounts/search")) {
++      expect(request.method()).toBe("POST");
++      bodies.push(request.postData() ?? "");
++    }
++  });
++  await page.goto("/admin/invites");
++  const link = page
++    .getByRole("navigation", { name: "Admin" })
++    .getByRole("link", { name: "Accounts" });
++  await link.click();
++  await expect(page).toHaveURL("/admin/accounts");
++  await expect(page).toHaveTitle("Accounts · Lotline");
++  await expect(
++    page.getByRole("heading", { name: "Accounts", level: 1 }),
++  ).toBeVisible();
++  await expect(link).toHaveAttribute("aria-current", "page");
++  await page.waitForLoadState("networkidle");
++  // Every account, as the mockup shows before a search.
++  await expect(row(page, THEO)).toContainText("theo@example.com");
++  await expect(row(page, THEO)).toContainText("Active");
++
++  await search(page, "lindq");
++  await expect(rows(page)).toHaveCount(1);
++  await expect(row(page, THEO)).toBeVisible();
++  // BUG-5: the email is in the normal typeface, not the one for receipt codes.
++  const font = (text: string) =>
++    main(page)
++      .getByText(text, { exact: true })
++      .evaluate((element) => getComputedStyle(element).fontFamily);
++  expect(await font("theo@example.com")).toBe(await font(THEO));
++  await checkScreens(page, "after-accounts");
++
++  await search(page, "PRIYA@example.com");
++  await expect(rows(page)).toHaveCount(1);
++  await expect(row(page, PRIYA)).toContainText("priya@example.com");
++
++  await search(page, "nobody like this");
++  await expect(rows(page)).toHaveCount(0);
++  await expect(main(page)).toContainText(
++    "No accounts match “nobody like this”.",
++  );
++
++  expect(bodies.some((body) => body.includes("lindq"))).toBe(true);
++  expect(bodies.some((body) => body.includes("PRIYA@example.com"))).toBe(true);
++  for (const address of [...addresses, page.url()]) {
++    expect(address).not.toContain("lindq");
++    expect(decodeURIComponent(address).toLowerCase()).not.toContain("priya@");
++    expect(address).not.toContain("nobody");
++  }
++});
++
++test("a reason is needed, and what was typed stays", async ({ page }) => {
++  await open(page);
++  await search(page, "lindq");
++  await row(page, THEO).getByRole("button", { name: "Suspend" }).click();
++  const asking = dialog(page, "Suspend this account?");
++  await expect(asking).toContainText(
++    `${THEO} won’t be able to bid, sell or rate. Bids already accepted stand, live listings continue, and scheduled listings are cancelled.`,
++  );
++  await expect(asking).toContainText(
++    "The admin log can’t be changed. Leave out names and emails.",
++  );
++  await asking.getByRole("button", { name: "Suspend account" }).click();
++  await expect(asking.getByText(NO_REASON)).toBeVisible();
++  await expect(reason(page, "Suspend this account?")).toHaveAttribute(
++    "aria-invalid",
++    "true",
++  );
++  await checkScreens(page, "after-reason-missing");
++
++  const long = "x".repeat(501);
++  await reason(page, "Suspend this account?").fill(long);
++  await asking.getByRole("button", { name: "Suspend account" }).click();
++  await expect(asking.getByText(NO_REASON)).toBeVisible();
++  await expect(reason(page, "Suspend this account?")).toHaveValue(long);
++
++  // The dialog's own close icon has the same name, so this is the last of the two.
++  await asking.getByRole("button", { name: "Close" }).last().click();
++  await expect(asking).toBeHidden();
++  await expect(row(page, THEO)).toContainText("Active");
++  const theoId = sql("SELECT id FROM users WHERE email = 'theo@example.com'");
++  expect(
++    sql(`SELECT count(*) FROM admin_actions WHERE user_id = ${theoId}`),
++  ).toBe("0");
++});
++
++test("suspending a seller cancels their scheduled lot, keeps the live one, and is logged", async ({
++  page,
++}) => {
++  await open(page);
++  await search(page, "lindq");
++  await row(page, THEO).getByRole("button", { name: "Suspend" }).click();
++  await reason(page, "Suspend this account?").fill(REASON);
++  await checkScreens(page, "after-suspend");
++  await dialog(page, "Suspend this account?")
++    .getByRole("button", { name: "Suspend account" })
++    .click();
++  await expect(dialog(page, "Suspend this account?")).toBeHidden();
++  await expect(page.getByRole("status")).toHaveText(`${THEO} is suspended.`);
++  await expect(row(page, THEO)).toContainText("Suspended");
++  await expect(
++    row(page, THEO).getByRole("button", { name: "Restore" }),
++  ).toBeVisible();
++  await expect(
++    row(page, THEO).getByRole("button", { name: "Suspend" }),
++  ).toHaveCount(0);
++  await checkScreens(page, "after-suspended");
++
++  expect(statusOf(1312)).toBe("cancelled");
++  expect(statusOf(1304)).toBe("live");
++
++  await page.goto("/admin/log");
++  await expect(rows(page).first()).toContainText(`Suspended ${THEO}`);
++  await expect(rows(page).first()).toContainText(REASON);
++});
++
++test("the suspended person is told so where they bid, sell and rate", async ({
++  page,
++  browser,
++  baseURL,
++}) => {
++  sql("UPDATE orders SET status = 'paid', paid_at = now()");
++  await open(page);
++  await suspend(page, PRIYA);
++  const order = sql(
++    "SELECT orders.id FROM orders JOIN auctions ON auctions.id = auction_id" +
++      " JOIN listings ON listings.id = listing_id WHERE lot_number = 1254",
++  );
++  const priya = await pageFor(browser, baseURL!, "priya@example.com");
++
++  await priya.goto("/lots/1304");
++  await expect(priya.getByText(SUSPENDED)).toBeVisible();
++  await expect(priya.getByRole("button", { name: /^Bid/ })).toHaveCount(0);
++
++  await priya.goto("/sell");
++  await expect(main(priya).getByRole("alert")).toHaveText(SUSPENDED);
++
++  await priya.goto(`/orders/${order}`);
++  await priya.waitForLoadState("networkidle");
++  await main(priya).getByRole("radio", { name: "5 stars" }).check();
++  await main(priya).getByRole("button", { name: "Post rating" }).click();
++  await expect(main(priya)).toContainText(SUSPENDED);
++  expect(sql("SELECT count(*) FROM ratings WHERE order_id = " + order)).toBe(
++    "0",
++  );
++  await priya.context().close();
++});
++
++test("restoring lets them bid again, and the cancelled lot stays cancelled", async ({
++  page,
++  browser,
++  baseURL,
++}) => {
++  await open(page);
++  await suspend(page, THEO);
++  await row(page, THEO).getByRole("button", { name: "Restore" }).click();
++  const asking = dialog(page, "Restore this account?");
++  await expect(asking).toContainText(
++    `${THEO} will be able to bid, sell and rate again.`,
++  );
++  await reason(page, "Restore this account?").fill(
++    "Sent proof of origin for both items.",
++  );
++  await checkScreens(page, "after-restore");
++  await asking.getByRole("button", { name: "Restore account" }).click();
++  await expect(asking).toBeHidden();
++  await expect(page.getByRole("status")).toHaveText(`${THEO} is restored.`);
++  await expect(row(page, THEO)).toContainText("Active");
++  await expect(
++    row(page, THEO).getByRole("button", { name: "Suspend" }),
++  ).toBeVisible();
++  expect(statusOf(1312)).toBe("cancelled");
++
++  const theo = await pageFor(browser, baseURL!, "theo@example.com");
++  await theo.goto("/sell");
++  await expect(main(theo).getByRole("alert")).toHaveCount(0);
++  await theo.context().close();
++});
++
++test("an admin's own row has no Suspend button", async ({ page }) => {
++  await open(page);
++  await search(page, "Dana");
++  await expect(rows(page)).toHaveCount(1);
++  await expect(row(page, "Dana Whitfield").getByRole("button")).toHaveCount(0);
++  await expect(row(page, "Dana Whitfield")).toContainText("You");
++});
++
++test("an ordinary account is told there is nothing here", async ({
++  browser,
++  baseURL,
++}) => {
++  const priya = await pageFor(browser, baseURL!, "priya@example.com");
++  const response = await priya.goto("/admin/accounts");
++  expect(response?.status()).toBe(404);
++  await priya.context().close();
++});
+diff --git a/web/lib/api/admin-accounts.ts b/web/lib/api/admin-accounts.ts
+new file mode 100644
+index 0000000..24f48f3
+--- /dev/null
++++ b/web/lib/api/admin-accounts.ts
+@@ -0,0 +1,77 @@
++import { type Answer, call } from "./client.ts";
++import { createClient } from "./generated/client/index.ts";
++import {
++  findAccounts as callFindAccounts,
++  restoreAccount as callRestoreAccount,
++  suspendAccount as callSuspendAccount,
++} from "./generated/sdk.gen.ts";
++import type {
++  AdminAccountOut,
++  AdminAccountsOut,
++} from "./generated/types.gen.ts";
++
++interface Asking {
++  apiUrl: string;
++  /** The app's own address, which every change must come from. The search is a POST. */
++  origin: string;
++  cookie: string;
++  csrfToken: string;
++}
++
++/** The first page of every account, for the page's server component, which passes on the
++ * admin's cookies. */
++export async function getAdminAccounts({
++  apiUrl,
++  origin,
++  cookie,
++  csrfToken,
++}: Asking): Promise<AdminAccountsOut> {
++  const { data, response, error } = await callFindAccounts({
++    client: createClient({ baseUrl: apiUrl }),
++    headers: { cookie, origin, "X-CSRF-Token": csrfToken },
++    body: { search: "", page: 1 },
++    cache: "no-store",
++    signal: AbortSignal.timeout(10_000),
++  });
++  if (data) return data;
++  throw new Error(
++    `The API did not give the accounts: ${response?.status ?? "no answer"}`,
++    {
++      cause: error,
++    },
++  );
++}
++
++/** Accounts whose display name or email holds `search`, from the browser. The term goes in the
++ * request's body, never its address, because addresses are logged (rules/fastapi.md rule 23). */
++export function findAccounts(
++  search: string,
++  page: number,
++  csrfToken: string,
++): Promise<Answer<AdminAccountsOut>> {
++  return call((options) =>
++    callFindAccounts({
++      ...options,
++      headers: { "X-CSRF-Token": csrfToken },
++      body: { search, page },
++    }),
++  );
++}
++
++/** Suspends or restores an account, from the browser. The reason goes into the admin log. */
++export function changeAccount(
++  what: "suspend" | "restore",
++  id: number,
++  reason: string,
++  csrfToken: string,
++): Promise<Answer<AdminAccountOut>> {
++  const send = what === "suspend" ? callSuspendAccount : callRestoreAccount;
++  return call((options) =>
++    send({
++      ...options,
++      headers: { "X-CSRF-Token": csrfToken },
++      path: { account_id: id },
++      body: { reason },
++    }),
++  );
++}
+diff --git a/web/lib/features/admin.ts b/web/lib/features/admin.ts
+index f3e21d9..a8ef428 100644
+--- a/web/lib/features/admin.ts
++++ b/web/lib/features/admin.ts
+@@ -4,7 +4,7 @@ import type { Feature } from './feature.ts'
+ export const admin: Feature[] = [
+   { label: 'Admin pages', href: '/admin/invites', place: 'profile', audience: 'admins', ready: true },
+   { label: 'Listings', href: '/admin/listings', place: 'admin', audience: 'admins', ready: true },
+-  { label: 'Accounts', href: '/admin/accounts', place: 'admin', audience: 'admins', ready: false },
++  { label: 'Accounts', href: '/admin/accounts', place: 'admin', audience: 'admins', ready: true },
+   { label: 'Invites', href: '/admin/invites', place: 'admin', audience: 'admins', ready: true },
+   { label: 'Admin log', href: '/admin/log', place: 'admin', audience: 'admins', ready: true },
+ ]

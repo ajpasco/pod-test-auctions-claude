@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.accounts.errors import NotSignedIn
+from app.accounts.errors import AccountSuspended, NotSignedIn
 from app.auctions import extension, opening
 from app.auctions.clock import db_now, in_ms
 from app.auctions.errors import (
@@ -65,13 +65,18 @@ async def place(
     this auction gives its first receipt again. The caller commits."""
     # One account's bids go one at a time, whichever lots they are on, so that their count is right.
     # A deletion holds the row until it commits, and then this finds no account (REQ-15 AC3).
-    found = await db.scalar(
-        select(User.id)
-        .where(User.id == user_id, User.deleted_at.is_(None))
-        .with_for_update(key_share=True)
-    )
+    # A suspension holds the row too, so a bid that waited for it reads it here (BUG-85).
+    found = (
+        await db.execute(
+            select(User.id, User.suspended_at)
+            .where(User.id == user_id, User.deleted_at.is_(None))
+            .with_for_update(key_share=True)
+        )
+    ).one_or_none()
     if found is None:
         raise NotSignedIn
+    if found.suspended_at is not None:
+        raise AccountSuspended
     auction, starting_price = await _locked(db, auction_id)
     # Read after the wait for the lock, which can outlast the auction.
     now = await db_now(db)

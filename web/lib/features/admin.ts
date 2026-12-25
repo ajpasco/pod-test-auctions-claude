@@ -4,7 +4,7 @@ import type { Feature } from './feature.ts'
 export const admin: Feature[] = [
   { label: 'Admin pages', href: '/admin/invites', place: 'profile', audience: 'admins', ready: true },
   { label: 'Listings', href: '/admin/listings', place: 'admin', audience: 'admins', ready: true },
-  { label: 'Accounts', href: '/admin/accounts', place: 'admin', audience: 'admins', ready: false },
+  { label: 'Accounts', href: '/admin/accounts', place: 'admin', audience: 'admins', ready: true },
   { label: 'Invites', href: '/admin/invites', place: 'admin', audience: 'admins', ready: true },
   { label: 'Admin log', href: '/admin/log', place: 'admin', audience: 'admins', ready: true },
 ]
