@@ -1,8 +1,10 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { type FormEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { type FormEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Button } from '@/components/button/button'
+import { Dialog } from '@/components/dialog/dialog'
 import { SelectField, TextField } from '@/components/field/field'
 import { Icon } from '@/components/icon/icon'
 import { tryLots } from '@/lib/api/lots'
@@ -12,6 +14,15 @@ import styles from './catalog-controls.module.css'
 import { cents, firstView, lotsQuery, panelFilters, shows, sorts, type View, viewHref } from './view'
 
 const typedFrom = (price: number | null) => (price === null ? '' : formatPrice(price))
+
+/** At 740 pixels and below the fields open in the shared dialog, above that in the hung panel. */
+const narrow = '(max-width: 740px)'
+function subscribe(changed: () => void) {
+  const query = window.matchMedia(narrow)
+  query.addEventListener('change', changed)
+  return () => query.removeEventListener('change', changed)
+}
+const useNarrow = () => useSyncExternalStore(subscribe, () => window.matchMedia(narrow).matches, () => false)
 
 interface Props {
   view: View
@@ -36,6 +47,7 @@ export function CatalogControls({ view, heading, after }: Props) {
   const [lowest, setLowest] = useState(typedFrom(view.lowest))
   const [highest, setHighest] = useState(typedFrom(view.highest))
   const [error, setError] = useState<string>()
+  const isNarrow = useNarrow()
   // Each choice is numbered, so that one still being checked never undoes a later one (BUG-205).
   const latest = useRef(0)
 
@@ -66,19 +78,69 @@ export function CatalogControls({ view, heading, after }: Props) {
     go({ ...view, show: firstView.show, showChosen: false, lowest: null, highest: null })
   }
 
-  function close(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !isOpen) return
-    event.preventDefault()
-    setIsOpen(false)
+  function close() {
+    // Closed first, as the page behind a modal dialog takes no focus.
+    flushSync(() => setIsOpen(false))
     button.current?.focus()
   }
+
+  function escape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !isOpen) return
+    event.preventDefault()
+    close()
+  }
+
+  // The same fields in the panel and in the dialog. Enter in a price takes them, as Apply does.
+  const fields = (
+    <form onSubmit={apply} noValidate>
+      <SelectField
+        label="Show"
+        value={show}
+        onChange={(event) => {
+          setShow(event.target.value as View['show'])
+          setIsShowChosen(true)
+        }}
+      >
+        {Object.entries(shows).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </SelectField>
+      <div className={styles.prices}>
+        <TextField
+          label="Lowest price"
+          inputMode="decimal"
+          enterKeyHint="search"
+          placeholder="Any"
+          value={lowest}
+          error={error}
+          onChange={(event) => setLowest(event.target.value)}
+        />
+        <TextField
+          label="Highest price"
+          inputMode="decimal"
+          enterKeyHint="search"
+          placeholder="Any"
+          value={highest}
+          onChange={(event) => setHighest(event.target.value)}
+        />
+      </div>
+      <div className={styles.actions}>
+        <Button kind="primary" type="submit">
+          Apply
+        </Button>
+        <Button onClick={clear}>Clear filters</Button>
+      </div>
+    </form>
+  )
 
   const count = panelFilters(view)
   return (
     <>
       <div className={styles.line}>
         {heading}
-        <div className={styles.tools} onKeyDown={close}>
+        <div className={styles.tools} onKeyDown={escape}>
           <button
             ref={button}
             type="button"
@@ -105,52 +167,12 @@ export function CatalogControls({ view, heading, after }: Props) {
             </select>
             <Icon name="chev" />
           </div>
+          {/* One element at every width, placed by the stylesheet, so that the fields, what was typed
+              and the place stay as the width crosses 740. */}
           {isOpen && (
-            <div id={panelId} className={styles.panel} role="dialog" aria-label="Filters">
-              <h2 className={styles.panelTitle}>Filters</h2>
-              {/* Enter in a price takes the filters, as Apply does. */}
-              <form onSubmit={apply} noValidate>
-                <SelectField
-                  label="Show"
-                  value={show}
-                  onChange={(event) => {
-                    setShow(event.target.value as View['show'])
-                    setIsShowChosen(true)
-                  }}
-                >
-                  {Object.entries(shows).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </SelectField>
-                <div className={styles.prices}>
-                  <TextField
-                    label="Lowest price"
-                    inputMode="decimal"
-                    enterKeyHint="search"
-                    placeholder="Any"
-                    value={lowest}
-                    error={error}
-                    onChange={(event) => setLowest(event.target.value)}
-                  />
-                  <TextField
-                    label="Highest price"
-                    inputMode="decimal"
-                    enterKeyHint="search"
-                    placeholder="Any"
-                    value={highest}
-                    onChange={(event) => setHighest(event.target.value)}
-                  />
-                </div>
-                <div className={styles.actions}>
-                  <Button kind="primary" type="submit">
-                    Apply
-                  </Button>
-                  <Button onClick={clear}>Clear filters</Button>
-                </div>
-              </form>
-            </div>
+            <Dialog title="Filters" id={panelId} modal={isNarrow} className={styles.panel} onClose={close}>
+              {fields}
+            </Dialog>
           )}
         </div>
         {after}
