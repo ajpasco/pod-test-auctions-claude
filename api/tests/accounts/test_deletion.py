@@ -151,6 +151,17 @@ async def saved_log(client: AsyncClient, auction: Auction) -> Response:
     return response
 
 
+async def unchanged_but_one_try(
+    db: AsyncSession, before: dict[str, list[tuple[object, ...]]]
+) -> None:
+    """Every row is as before, but for the one wrong sign-in try a wrong password adds (BUG-243)."""
+    after = await every_row(db)
+    added = [row for row in after["rate_limits"] if row not in before["rate_limits"]]
+    assert len(added) == 1 and str(added[0][0]).startswith("sign-in:")
+    after["rate_limits"].remove(added[0])
+    assert after == before
+
+
 async def user_row(db: AsyncSession, user_id: int) -> User:
     await db.rollback()
     return await db.get_one(User, user_id, populate_existing=True)
@@ -202,7 +213,7 @@ async def test_a_wrong_password_is_refused_and_nothing_is_deleted(
         "message": WRONG,
         "fields": {"password": WRONG},
     }
-    assert await every_row(db) == before
+    await unchanged_but_one_try(db, before)
     assert await signed_in(client, headers)
 
 
@@ -655,7 +666,7 @@ async def test_another_account_or_a_visitor_cannot_delete_it(
     assert elsewhere.status_code == 403
     no_token = await delete(client, priya_headers | {"X-CSRF-Token": "wrong"})
     assert no_token.status_code == 403
-    assert await every_row(db) == before
+    await unchanged_but_one_try(db, before)
 
     # Theo's own password deletes Theo, never Priya.
     assert (await delete(client, theo_headers)).status_code == 204

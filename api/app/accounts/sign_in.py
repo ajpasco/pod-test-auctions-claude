@@ -39,6 +39,18 @@ async def sign_in(db: AsyncSession, email: str, password: str) -> str:
     return await sessions.start(db, user.id)
 
 
+async def count_try(db: AsyncSession, email: str) -> str:
+    """Counts a password typed for this email somewhere else, such as to delete the account, as a
+    sign-in try. Raises SignInPaused, and returns the key to pass to `forget_try` if it is right.
+    The caller commits."""
+    return await _count_try(db, email.lower().replace("\0", ""))
+
+
+async def forget_try(db: AsyncSession, key: str) -> None:
+    """Uncounts a try whose password was right, in the caller's own transaction."""
+    await db.execute(delete(RateLimit).where(RateLimit.key == key))
+
+
 async def end_pause(db: AsyncSession, email: str) -> None:
     """Forgets an email's wrong passwords, in the caller's own transaction."""
     keys = _try_keys(_hash_email(email.lower()))
