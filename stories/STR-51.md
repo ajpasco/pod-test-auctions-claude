@@ -33,3 +33,7 @@ BUG-104 is fixed before this story: a visitor's lot lookup must not match the em
 The joins through orders, ratings and notices are correction C-3 of the phase 2 PRD (REQ-15 AC3).
 
 **Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
+
+For batch QA (the founder's answer, Opus 5.6, for the founder, msg_888c5af402b1): STR-47 stores ratings in the same batch, so batch QA deletes an account that has written a rating and checks that no link to it is left.
+
+Also for batch QA (the founder's answer, Opus 5.6, for the founder, msg_ba46d806760d): a sale that ends Unpaid, then the seller deletes their account, then the buyer opens the order. It shows "Deleted user" and still opens.

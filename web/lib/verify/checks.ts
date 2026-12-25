@@ -111,6 +111,10 @@ export async function verify(log: SavedLog, shown?: Shown): Promise<Verdict> {
   const results = new Map<Check, Ran>()
   for (const check of ran) results.set(check, await attempt(tests[check]))
   const differences = shown ? differ(file, shown) : []
+  // A sold lot had bids, so a file with none has no maximums to check against their seals (BUG-227).
+  if (shown && shown.winner !== null && results.has('seals') && count(entries, 'bid') === 0) {
+    results.set('seals', { ...results.get('seals')!, failed: true })
+  }
   for (const { check } of differences) {
     // A check the file's status kept from running still fails on the lot shown.
     const ran = results.get(check) ?? { failed: true, found: [], changed: [], stopped: null }
@@ -504,4 +508,76 @@ function outcome(entries: Entry[]) {
     runnerUpMaximum: runnerUp,
     increment: runnerUp === null ? null : increment(runnerUp),
   }
+}
+
+/** What a receipt's check found in the saved log (REQ-10 AC6, AC8). */
+export interface ReceiptVerdict {
+  /** The receipt's entry in the log, or null when the file has no bid of its number. */
+  seq: number | null
+  /** The bid's number, as the code gives it. */
+  bid: number | null
+  bidder: number | null
+  /** Every entry from the first to this one recomputes and follows the one before, and the code is
+   * this entry's. */
+  fingerprint: boolean
+  /** The revealed maximum matches the bid's seal. Null while the maximums are still sealed. */
+  seal: boolean | null
+  /** Once sold: the closed entry's winner and price, and whether this bid's bidder won. Null while
+   * no one has won. */
+  outcome: { won: boolean; winner: number; price: number } | null
+}
+
+/** Checks a receipt code against a saved log, as a visitor's browser does. `shown` is the lot and
+ * status the receipt is for, which the file must agree with. Never throws. */
+export async function checkReceipt(log: SavedLog, typed: string, shown?: { lot: number; status: string }) {
+  const code = typed.trim().toLowerCase()
+  const number = /^(\d+)-[0-9a-f]{12}$/.exec(code)
+  const found: ReceiptVerdict = { seq: null, bid: number ? Number(number[1]) : null, bidder: null, fingerprint: false, seal: false, outcome: null }
+  const file = (isData(log) ? log : {}) as Data
+  const entries = (Array.isArray(file.entries) ? file.entries : []) as Entry[]
+  // The entry the code was made from: a dishonest file could hold another entry of this number.
+  const place = entries.findIndex(
+    (entry) => found.bid !== null && bidOf(entry) === found.bid && receiptCode(found.bid, String(entry.hash)) === code,
+  )
+  if (place < 0) return found
+  const entry = entries[place]!
+  const status = shown ? shown.status : file.status
+  found.seq = seqOf(entry)
+  found.bidder = typeof entry.data.bidder === 'number' ? entry.data.bidder : null
+  found.fingerprint =
+    (await unbroken(entries.slice(0, place + 1), file.lot)) &&
+    (!shown || (file.lot === shown.lot && file.status === shown.status))
+  if (typeof status === 'string' && SEALED.includes(status)) {
+    found.seal = null
+    return found
+  }
+  try {
+    const bid = revealed(entries).get(found.bid!)
+    found.seal = !!bid && typeof bid.salt === 'string' && (await seal(bid.maximum, bid.salt)) === bid.data.seal
+  } catch {
+    found.seal = false
+  }
+  if (status === 'sold') {
+    const last = entries.at(-1)
+    const closing = isData(last) && last.kind === 'closed' && isData(last.data) ? last.data : {}
+    const { winner, price } = closing
+    if (typeof winner === 'number' && typeof price === 'number') {
+      found.outcome = { won: found.bidder === winner, winner, price }
+    }
+  }
+  return found
+}
+
+/** Each entry is numbered after the one before, follows its fingerprint, names the file's lot and
+ * recomputes to its own. */
+async function unbroken(entries: Entry[], lot: unknown) {
+  let previous = FIRST_PREVIOUS
+  for (const [place, entry] of entries.entries()) {
+    if (!isData(entry) || !isData(entry.data)) return false
+    if (entry.seq !== place + 1 || entry.previous !== previous || entry.lot !== lot) return false
+    const own = await fingerprint(previous, body(entry as unknown as LogEntry)).catch(() => null)
+    if (own === null || own !== entry.hash) return false
+    previous = own
+  }
+  return true
 }

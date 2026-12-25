@@ -1,0 +1,90 @@
+.stars {
+  min-inline-size: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  display: block;
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+/* A 44-pixel target for each star, as docs/mockup.html#b-paid draws them. The chosen stars are
+   filled and their boxes dark, so colour alone never says which (REQ-14 AC7). */
+.star,
+.on {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-small);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.star:hover {
+  border-color: var(--text);
+}
+
+.on {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.on svg {
+  fill: currentColor;
+}
+
+.star input,
+.on input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  /* Drawn as nothing over its box, so the box shows the choice. Not hidden by opacity, so its
+     text colour still reads against the box. The box shows the focus. */
+  appearance: none;
+  border: 0;
+  background: none;
+  outline: none;
+  cursor: pointer;
+}
+
+.star:focus-within,
+.on:focus-within {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--red);
+  font-weight: 500;
+}
+
+.notice {
+  margin-top: 16px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}

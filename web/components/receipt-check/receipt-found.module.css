@@ -1,0 +1,63 @@
+.about {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.pairs,
+.checks {
+  margin-top: 12px;
+}
+
+/* A label on the left and its value on the right. */
+.pairs > div,
+.checks > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.pairs dt {
+  color: var(--muted);
+}
+
+.pairs dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.checks {
+  padding: 0;
+  list-style: none;
+}
+
+.checks > li > span {
+  flex: none;
+}
+
+.outcome {
+  margin-top: 12px;
+}
+
+.heading {
+  margin-top: 16px;
+  font-size: var(--size-body);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.log {
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}

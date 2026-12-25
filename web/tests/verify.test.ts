@@ -368,3 +368,120 @@ test('a check that did not run never passes', async () => {
   const spoiled = await verify(shared('bad-salt').log, technicsShown)
   assert.deepEqual(CHECKS.map((check) => passes(spoiled, check)), [true, false, true, true, true])
 })
+
+// BUG-227: a check with nothing to check, on a sold lot, is never shown as passing.
+
+test('a sold lot served an empty file has no pass for its seals', async () => {
+  const empty = { ...shared('technics').log, status: 'scheduled', winner: null, price: null, entries: [] }
+  const verdict = await verify(empty as SavedLog, technicsShown)
+  assert.equal(passes(verdict, 'seals'), false)
+  assert.ok(verdict.failed.includes('seals'))
+  // A lot with no bids that really closed unsold still passes its seals.
+  const unsold = shared('no-bids').log
+  const lamp: Shown = { lot: unsold.lot, status: 'unsold', winner: null, price: null }
+  assert.equal(passes(await verify(unsold, lamp), 'seals'), true)
+})
+
+// STR-36: a receipt code checked against the saved log, in the browser (REQ-10 AC6, AC8).
+
+const { checkReceipt } = await import('../lib/verify/checks.ts')
+
+const technicsCode = (bid: number) => {
+  const entry = shared('technics').log.entries.find(({ kind, data }) => kind === 'bid' && data.bid === bid)!
+  return entry.code!
+}
+
+test('a winning receipt of the Technics sale: two passes, its entry, and that it won', async () => {
+  const found = await checkReceipt(shared('technics').log, technicsCode(9))
+  assert.deepEqual(found, {
+    seq: 10,
+    bid: 9,
+    bidder: 4,
+    fingerprint: true,
+    seal: true,
+    outcome: { won: true, winner: 4, price: 780_00 },
+  })
+})
+
+test('a losing receipt of the Technics sale says who won and at what price', async () => {
+  const found = await checkReceipt(shared('technics').log, technicsCode(8))
+  assert.equal(found.fingerprint, true)
+  assert.equal(found.seal, true)
+  assert.deepEqual(found.outcome, { won: false, winner: 4, price: 780_00 })
+})
+
+test('an earlier bid of the winning bidder says it won: its bidder won', async () => {
+  const found = await checkReceipt(shared('technics').log, technicsCode(6))
+  assert.deepEqual(found.outcome, { won: true, winner: 4, price: 780_00 })
+})
+
+test('a code with spaces around it or capital letters is the same code', async () => {
+  const code = technicsCode(3)
+  for (const typed of [`  ${code} `, code.toUpperCase()]) {
+    const found = await checkReceipt(shared('technics').log, typed)
+    assert.deepEqual([found.seq, found.fingerprint], [4, true], typed)
+  }
+})
+
+for (const [name, folderOf, status] of [
+  ['no-bids', folder, 'unsold'],
+  ['live', sealedFolder, 'live'],
+  ['cancelled', sealedFolder, 'cancelled'],
+] as const) {
+  test(`a receipt checked against the ${status} log says no one has won`, async () => {
+    const log = shared(name, folderOf).log
+    const bid = log.entries.find(({ kind }) => kind === 'bid')
+    const found = await checkReceipt(log, bid?.code ?? '1-000000000000')
+    assert.equal(found.outcome, null)
+    if (status !== 'unsold') {
+      // The entry is found and its fingerprint passes, and its maximum stays sealed.
+      assert.deepEqual([found.fingerprint, found.seal], [true, null])
+    }
+  })
+}
+
+test('a receipt whose entry was changed fails its fingerprint', async () => {
+  const log = shared('technics').log
+  log.entries[6]!.data.time = (log.entries[6]!.data.time as number) + 1
+  const found = await checkReceipt(log, technicsCode(6))
+  assert.equal(found.seq, 7)
+  assert.equal(found.fingerprint, false)
+})
+
+test('a receipt after a removed entry fails its fingerprint', async () => {
+  const log = shared('technics').log
+  log.entries.splice(5, 1)
+  assert.equal((await checkReceipt(log, technicsCode(6))).fingerprint, false)
+  // An entry before the break still checks out.
+  assert.equal((await checkReceipt(log, technicsCode(3))).fingerprint, true)
+})
+
+test('a receipt whose revealed maximum was changed fails its seal', async () => {
+  const log = shared('technics').log
+  const reveal = log.entries.find(({ kind }) => kind === 'revealed')!
+  const bids = reveal.data.bids as { bid: number; maximum: number }[]
+  bids.find(({ bid }) => bid === 6)!.maximum = 460_00
+  const found = await checkReceipt(log, technicsCode(6))
+  assert.deepEqual([found.fingerprint, found.seal], [true, false])
+})
+
+test('a code the file does not hold is not found, and nothing passes', async () => {
+  const found = await checkReceipt(shared('technics').log, '9-000000000000')
+  assert.deepEqual(found, { seq: null, bid: 9, bidder: null, fingerprint: false, seal: false, outcome: null })
+})
+
+test('a file for another lot or status than the receipt fails its fingerprint', async () => {
+  const log = shared('technics').log
+  const code = technicsCode(9)
+  assert.equal((await checkReceipt(log, code, { lot: 1254, status: 'sold' })).fingerprint, true)
+  assert.equal((await checkReceipt(log, code, { lot: 1308, status: 'sold' })).fingerprint, false)
+  const asLive = await checkReceipt(log, code, { lot: 1254, status: 'live' })
+  assert.equal(asLive.fingerprint, false)
+})
+
+test('nonsense never throws', async () => {
+  for (const log of [null, {}, { entries: 'no' }, { entries: [null, 3] }]) {
+    const found = await checkReceipt(log as unknown as SavedLog, '1-ca39d2dde17d')
+    assert.equal(found.fingerprint, false)
+  }
+})

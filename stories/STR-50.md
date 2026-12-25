@@ -28,3 +28,8 @@ The public profile lists comments only, so an admin's view lists every rating.
 Admins see who wrote a rating so they can judge one reported as abusive (REQ-9 AC2, D-24).
 
 **Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
+
+**Founder instruction for review and QA.** For every critical or high, answer two questions in plain words. What is the chance of this happening, the way this app will really be used and run? If it happens, can we live with it? Keep it critical or high only if it could really happen and we can't live with it. If you don't know the chance, don't assume the worst: rate it medium or low. One exception keeps its rating, and the founder decides: a bid, payment or auction result that is lost or wrong, or private data shown to the wrong person.
+
+Open bugs to fix in this story (the founder's batch 13 answer, Opus 5.6, for the founder, msg_50034da6a6de: "BUG-248's profile count goes into STR-50. Its sample-data part stays filed."):
+- BUG-248, profile count part: `api/app/accounts/profiles.py:68` counts every rating an account received. A profile counts only the ratings it received as a seller (founder, 2026-12-21; REQ-9 AC2, REQ-15 AC1). The sample-data part (`api/app/seed/ratings.py`, outside Files) stays open.

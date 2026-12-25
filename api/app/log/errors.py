@@ -33,3 +33,11 @@ class LogNotFound(LogError):
     status = 404
     code = "log_not_found"
     message = "There's no such lot."
+
+
+class ReceiptNotFound(LogError):
+    """No bid on a published lot has this receipt code (REQ-10 AC10)."""
+
+    status = 404
+    code = "receipt_not_found"
+    message = "No receipt matches that code. Check it and try again."

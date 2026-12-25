@@ -1,0 +1,66 @@
+.page {
+  max-width: 560px;
+  margin-inline: auto;
+}
+
+.title {
+  margin-bottom: 4px;
+}
+
+.about {
+  color: var(--muted);
+}
+
+.form {
+  margin-top: 20px;
+}
+
+.form input {
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.saved {
+  margin-top: 32px;
+}
+
+.heading {
+  font-size: var(--size-lead);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.list {
+  margin-top: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.what {
+  min-width: 0;
+}
+
+.what b {
+  overflow-wrap: anywhere;
+}
+
+.code {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

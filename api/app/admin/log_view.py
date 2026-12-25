@@ -49,7 +49,11 @@ async def read(db: AsyncSession, page: int) -> LogPage:
             _name(admin).label("admin_name"),
             AdminAction.created_at,
             AdminAction.reason,
-            case((account.id.is_not(None), _name(account))).label("account_name"),
+            case(
+                (account.id.is_not(None), _name(account)),
+                # A rating loses its writer when their account is deleted (REQ-15 AC3).
+                (AdminAction.rating_id.is_not(None), "Deleted user"),
+            ).label("account_name"),
             Listing.lot_number,
             case(
                 (AdminAction.action != "invite", None),

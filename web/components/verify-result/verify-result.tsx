@@ -21,8 +21,8 @@ type Step =
   | { name: 'checking' }
   | { name: 'checked'; verdict: Verdict; log: SavedLog }
   | { name: 'unread'; message: string }
-  /** A failed check's faults, for the log to mark. */
-  | { name: 'log'; failure?: Fault[] }
+  /** A failed check's faults, for the log to mark, and the copy that was checked. */
+  | { name: 'log'; failure?: Fault[]; log: SavedLog }
 
 interface Props {
   lot: LotOut
@@ -95,12 +95,16 @@ export function VerifyResult({ lot, primary = false }: Props) {
           onLog={() =>
             setStep({
               name: 'log',
+              log: step.log,
               failure: step.verdict.passed ? undefined : entryFaults(step.verdict),
             })
           }
         />
       )}
-      {step.name === 'log' && <BidLogDialog lot={lot} failure={step.failure} onClose={close} />}
+      {step.name === 'log' && (
+        // The log shown is the copy the checks read, not one fetched again (BUG-181).
+        <BidLogDialog lot={lot} failure={step.failure} file={step.log} onClose={close} />
+      )}
     </>
   )
 }
