@@ -2,7 +2,7 @@
 Requirements: REQ-8, REQ-7
 Visible: yes
 Product: yes
-Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/checkout.py, api/app/notify/messages/order_unpaid.py, api/tests/payments/test_deadline.py, web/components/order/**, api/app/payments/settle.py, api/app/payments/errors.py, api/local/stripe.py, web/e2e/unpaid.spec.ts, api/app/seed/closed.py, README.md
+Files: api/app/payments/deadline.py, api/app/payments/due.py, api/app/payments/checkout.py, api/app/notify/messages/order_unpaid.py, api/tests/payments/test_deadline.py, web/components/order/**, api/app/payments/settle.py, api/app/payments/errors.py, api/local/stripe.py, web/e2e/unpaid.spec.ts, api/app/seed/closed.py, README.md, web/e2e/order.spec.ts
 ## What
 - When 48 hours pass without payment, the order becomes Unpaid, for good.
 - The [buyer's order](../docs/mockup.html#b-unpaid) says the time ended, that it can't be paid now and that admins can see it (BUG-112).
@@ -30,3 +30,10 @@ Fix BUG-240 (one minute off `LONGEST`, and the total Stripe wait under the brows
 For BUG-236, the founder's answer (Opus 5.6, for the founder, msg_065be83eba1b): move the Technics sale in `api/app/seed/closed.py` from 3 days ago to 1 day ago. That leaves about a day to pay and keeps it after the lamp (4 days ago), which `web/e2e/filters.spec.ts:170` relies on. Fix `README.md:77` and `:81`, which say "closed three days before", and drop the SQL workaround. Leave the locked `web/e2e/pay.spec.ts` unchanged: line 97 is only a comment, and the UPDATE at line 100 sets `pay_by_at` whatever the sample data says. Any new check for a payable sample order goes in this story's own new test. If a locked test fails after the change, stop and send the founder its name and the failure.
 
 **Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
+
+Open bugs this story also fixes, for batch 12: BUG-216 (a stored Stripe session that no longer exists), BUG-218 (payment emails wait for the minute sweep) and BUG-238 (the README's catalog walk). The founder (2026-12-24): a story fixes the open bugs about the code or screen it changes. Fix each as its file in `stories/` says, with a test that fails first, and name each in the report. If one needs a file outside Files:, or more than about 3 USD of work, or puts this story's review at risk, leave it open and say why in the report.
+
+The founder's answer for batch 12 (Opus 5.6, for the founder, msg_888c5af402b1):
+- BUG-170 is part of this story and not optional under the drop rule, because the seller's Unpaid screen is this story's own work and would otherwise break the locked `web/e2e/order.spec.ts`. That file is added to Files.
+- Change `order.spec.ts` in its own `Test-change: STR-43` commit, for the seller's Unpaid part only (lines 318-326): check the mockup's sentence, and check that "Owed to you" is gone. The Why quotes the mockup's #s-order-unpaid. The Paid checks above it stay as they are: a paid seller must still see "Owed to you".
+- The deadline work comes first: a payment made in time must never end up Unpaid. BUG-216, BUG-236 and BUG-240 stay with this story. If it gets too big, drop BUG-238 first, then BUG-218.

@@ -12,10 +12,11 @@ from app.payments import settle
 from app.payments.errors import OrderClosed, OrderPaid, PaymentsUnavailable
 from app.settings import get_settings
 
-# Stripe closes a session between 30 minutes and 24 hours after making it [46]. The minute more
-# allows for the time the call takes.
+# Stripe closes a session between 30 minutes and 24 hours after making it [46]. The minute more,
+# and the minute less, allow for the time the call takes and a database clock a little ahead of
+# Stripe's (BUG-240).
 SHORTEST = timedelta(minutes=31)
-LONGEST = timedelta(hours=24)
+LONGEST = timedelta(hours=24) - timedelta(minutes=1)
 
 
 def ends_at(now: datetime, pay_by_at: datetime) -> datetime:
@@ -37,8 +38,9 @@ async def start(db: AsyncSession, order_id: int, user: User) -> str:
         raise OrderClosed
 
     previous = order.stripe_session_id
-    if previous:
-        session = await settle.read_session(previous)
+    # A session Stripe no longer has counts as none (BUG-216).
+    session = await settle.read_session(previous) if previous else None
+    if session is not None:
         if session.status == "open" and session.url:
             return session.url
         if session.status == "complete":
@@ -72,11 +74,13 @@ async def start(db: AsyncSession, order_id: int, user: User) -> str:
         "expires_at": int(ends_at(now, order.pay_by_at).timestamp()),
     }
     try:
-        session = await settle.stripe_client().v1.checkout.sessions.create_async(params)
-    except stripe.StripeError as error:
+        made = await settle.call(
+            settle.stripe_client().v1.checkout.sessions.create_async(params)
+        )
+    except stripe.InvalidRequestError as error:
         raise PaymentsUnavailable from error
-    if not session.url:
+    if not made.url:
         raise PaymentsUnavailable
-    order.stripe_session_id = session.id
+    order.stripe_session_id = made.id
     await db.commit()
-    return session.url
+    return made.url

@@ -1,0 +1,1496 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.9nGqymKtkY/policy/AGENTS.md", Rules for all work)
+
+### 09aa430 Check the mockup's words on the seller's Unpaid order
+Test-change: STR-43 the seller's Unpaid order follows the mockup (BUG-170)
+
+Why: lines 318-326 checked a made-up sentence, "Priya Raman didn't pay
+by <deadline>.", and that "Owed to you" is shown. The mockup's
+#s-order-unpaid says "Priya Raman didn't pay within 48 hours. The order
+is closed, and you can list the item again." and shows no price rows,
+so a seller is never told they are owed $741 on a sale that fell
+through. Removed: the check for the old sentence, replaced by the
+mockup's, and the check that "Owed to you" is shown, replaced by one
+that it is not. Safe: the Paid checks above stay as they are, so a paid
+seller must still see "Owed to you". The founder gave this change to
+STR-45 (msg_888c5af402b1).
+To pass as written: the seller's Unpaid order would have to keep the
+old sentence and the fee and owed rows. That breaks the mockup's
+#s-order-unpaid, STR-45's "## What" line for the seller's order and
+its new test web/e2e/unpaid.spec.ts, which checks the mockup's
+sentence and that "Owed to you" is gone.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/order.spec.ts b/web/e2e/order.spec.ts
+index 0060dac..f9183e2 100644
+--- a/web/e2e/order.spec.ts
++++ b/web/e2e/order.spec.ts
+@@ -320,9 +320,9 @@ test("each status has its words for the buyer and the seller", async ({
+   await open(seller, address);
+   await expectStatus(seller, "Unpaid");
+   await expect(main(seller)).toContainText(
+-    `Priya Raman didn’t pay by ${payBy}.`,
++    "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again.",
+   );
+-  await expect(main(seller)).toContainText("Owed to you");
++  await expect(main(seller)).not.toContainText("Owed to you");
+   await checkScreens(seller, "seller-unpaid");
+ 
+   await buyer.context().close();
+
+### 1d12063 Read order IDs and closing times without tripping SQLAlchemy
+Test-change: STR-45 the test's helpers crashed before checking anything
+
+Why: two helper mistakes, no check removed or loosened. unpaid_emails
+and payment_emails read order.id after db.rollback(), which expires the
+row, so the async session raised MissingGreenlet before any query; they
+now take the ID from the row's identity, which needs no query. The
+sample test built a dict from a Result, which dict() reads as a mapping
+because it has keys(); it now builds the same lot-to-close mapping row
+by row. Every assertion, value and query filter is unchanged.
+To pass as written: no app code can, because both errors are raised in
+the test's own reads before the app's answer is looked at. The only way
+would be for the app to keep the test's session from expiring its rows,
+or to change SQLAlchemy's Result, which would be wrong: the app does
+not own the test's session, and rule 14 keeps lazy loading off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/payments/test_deadline.py b/api/tests/payments/test_deadline.py
+index 8d876d6..d8ccd59 100644
+--- a/api/tests/payments/test_deadline.py
++++ b/api/tests/payments/test_deadline.py
+@@ -15,7 +15,7 @@ from typing import Any
+ 
+ import pytest
+ from httpx import AsyncClient
+-from sqlalchemy import func, select, update
++from sqlalchemy import func, inspect, select, update
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
+ from app.db.engine import make_engine, make_sessions
+@@ -115,24 +115,32 @@ async def stripe_session(stripe_url: str, session: str) -> dict[str, Any]:
+     return answer
+ 
+ 
++def order_key(order: Order) -> int:
++    """The order's ID, read with no query, as a rollback has expired the row."""
++    found: int = inspect(order).identity[0]
++    return found
++
++
+ async def unpaid_emails(db: AsyncSession, order: Order) -> list[Notification]:
++    order_id = order_key(order)
+     await db.rollback()
+     return list(
+         await db.scalars(
+             select(Notification).where(
+-                Notification.kind == "order_unpaid", Notification.subject_id == order.id
++                Notification.kind == "order_unpaid", Notification.subject_id == order_id
+             )
+         )
+     )
+ 
+ 
+ async def payment_emails(db: AsyncSession, order: Order) -> list[Notification]:
++    order_id = order_key(order)
+     await db.rollback()
+     return list(
+         await db.scalars(
+             select(Notification).where(
+                 Notification.kind == "payment_received",
+-                Notification.subject_id == order.id,
++                Notification.subject_id == order_id,
+             )
+         )
+     )
+@@ -479,15 +487,14 @@ async def test_the_sample_order_can_be_paid_as_loaded(db: AsyncSession) -> None:
+     assert timedelta(hours=23) < left < timedelta(hours=25)
+     assert all(job.task != "close_unpaid_order" for job in await due.due(db))
+     # It still closed after the lamp, which closed 4 days before.
+-    ends = dict(
+-        (
+-            await db.execute(
+-                select(Listing.lot_number, Auction.ends_at)
+-                .join(Auction, Auction.listing_id == Listing.id)
+-                .where(Listing.lot_number.in_((1249, 1254)))
+-            )
+-        ).tuples()
+-    )
++    ends = {
++        number: ends_at
++        for number, ends_at in await db.execute(
++            select(Listing.lot_number, Auction.ends_at)
++            .join(Auction, Auction.listing_id == Listing.id)
++            .where(Listing.lot_number.in_((1249, 1254)))
++        )
++    }
+     assert ends[1249] < ends[1254]
+     now = await db.scalar(select(func.now()))
+     assert now is not None
+
+## All commits and the whole change
+
+ef42e20 Add the tests for orders left unpaid after 48 hours
+Every matrix row of STR-45, and tests that fail first for BUG-216 (a
+missing Stripe session), BUG-236 (the sample order payable as loaded),
+BUG-238 (the README's Filters walk) and BUG-240 (Stripe's 24 hours and
+the browser's 10 seconds). "Pay after the deadline" already passes:
+STR-44 refuses it.
+
+Tests: STR-45
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+09aa430 Check the mockup's words on the seller's Unpaid order
+Test-change: STR-43 the seller's Unpaid order follows the mockup (BUG-170)
+
+Why: lines 318-326 checked a made-up sentence, "Priya Raman didn't pay
+by <deadline>.", and that "Owed to you" is shown. The mockup's
+#s-order-unpaid says "Priya Raman didn't pay within 48 hours. The order
+is closed, and you can list the item again." and shows no price rows,
+so a seller is never told they are owed $741 on a sale that fell
+through. Removed: the check for the old sentence, replaced by the
+mockup's, and the check that "Owed to you" is shown, replaced by one
+that it is not. Safe: the Paid checks above stay as they are, so a paid
+seller must still see "Owed to you". The founder gave this change to
+STR-45 (msg_888c5af402b1).
+To pass as written: the seller's Unpaid order would have to keep the
+old sentence and the fee and owed rows. That breaks the mockup's
+#s-order-unpaid, STR-45's "## What" line for the seller's order and
+its new test web/e2e/unpaid.spec.ts, which checks the mockup's
+sentence and that "Owed to you" is gone.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1d12063 Read order IDs and closing times without tripping SQLAlchemy
+Test-change: STR-45 the test's helpers crashed before checking anything
+
+Why: two helper mistakes, no check removed or loosened. unpaid_emails
+and payment_emails read order.id after db.rollback(), which expires the
+row, so the async session raised MissingGreenlet before any query; they
+now take the ID from the row's identity, which needs no query. The
+sample test built a dict from a Result, which dict() reads as a mapping
+because it has keys(); it now builds the same lot-to-close mapping row
+by row. Every assertion, value and query filter is unchanged.
+To pass as written: no app code can, because both errors are raised in
+the test's own reads before the app's answer is looked at. The only way
+would be for the app to keep the test's session from expiring its rows,
+or to change SQLAlchemy's Result, which would be wrong: the app does
+not own the test's session, and rule 14 keeps lazy loading off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+48b7e2d Mark orders Unpaid after 48 hours, once Stripe has been asked
+The minute sweep finds each order still awaiting payment past its
+deadline. Under the order's row lock it closes any open payment page,
+reads the session from Stripe and records a payment completed before
+that close; only an order with no payment becomes Unpaid, with one
+email to the seller, started after the commit. Stripe down leaves it
+waiting for the next sweep.
+
+The seller's Unpaid order shows the mockup's sentence and Sell an item,
+with no price rows (BUG-170).
+
+BUG-216: a session Stripe answers resource_missing for counts as none,
+and the stand-in answers errors in Stripe's shape.
+BUG-236: the sample Technics sale closes a day before loading, so its
+order can be paid as loaded; the README drops the SQL workaround.
+BUG-238: the README's catalog walk opens Filters and chooses Apply.
+BUG-240: LONGEST is a minute under 24 hours, and Stripe calls share one
+client, with no retry and 4 seconds each, under the browser's 10.
+
+app/tasks.py is outside the story's Files: the close task starts its
+email after the commit, as rule 8 says.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+66beb4b Add the STR-45 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 8fcd26f..84929e0 100644
+--- a/README.md
++++ b/README.md
+@@ -54,11 +54,11 @@ To edit a listing, choose **Edit** beside it on My listings. Only a listing with
+ 
+ To cancel a listing, choose **Cancel** beside **Edit** on My listings, which in the sample data is lot 1312, and then **Cancel listing** in "Cancel this listing?". **Cancel listing** beside **Save changes** on its edit page does the same and goes back to My listings. **Keep listing** changes nothing. The row then shows **Cancelled** with no buttons, the lot leaves the live and scheduled views, and <http://localhost:3000/lots/1312> stays, saying "This auction was cancelled." with no bid form. Its log ends with **Cancelled · Seller**, shown on the page with no bid count. A bid on it is refused with "This auction was cancelled." It cannot be reopened or edited. If a bid arrives first, nothing changes and a dialog says "This auction has a bid, so it can't be changed." Loading the sample data again leaves it cancelled: to have the bicycle back, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`.
+ 
+-The sample data publishes 15 lots: 12 live ones, lot 1312, which starts a day later, and two that have closed (see "To see a close" below). The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. Above them, the banner shows the three live lots with the most bids, one at a time: the Porsche (47 bids), the Rolex (31) and the Eames chair (26). Its arrows go round them. It is hidden while searching, filtering or choosing another view under **Show**, and it is left out, with the lots still listed, when its call to the API fails. It shows 24 to a page, so publish 13 more to see a second page. Above the lots, choose **Cameras** and enter $2,600 as the highest price to leave only the Hasselblad, or choose **Scheduled** under **Show** to see lot 1312 with its start. The page's address keeps the filters.
++The sample data publishes 15 lots: 12 live ones, lot 1312, which starts a day later, and two that have closed (see "To see a close" below). The Eames chair is Maximiliana's, the Porsche is Stuttgart Garage's and the rest are Theo's. Their times count from when you first load them, so the first ends after 12 minutes and the last after almost 6 days. The start page lists the live ones, ending soonest first, and leaves each out once its time is up. Above them, the banner shows the three live lots with the most bids, one at a time: the Porsche (47 bids), the Rolex (31) and the Eames chair (26). Its arrows go round them. It is hidden while searching, filtering or choosing another view under **Show**, and it is left out, with the lots still listed, when its call to the API fails. It shows 24 to a page, so publish 13 more to see a second page. Above the lots, choose **Cameras**, open **Filters**, enter $2,600 as the highest price and choose **Apply** to leave only the Hasselblad, or open **Filters**, choose **Scheduled** under **Show** and choose **Apply** to see lot 1312 with its start. The page's address keeps the filters.
+ 
+ The category row above the catalog starts with **All items**, then Watches, Cameras, Design, Fashion, Cars, Music and Other, each with its icon, and the Sell form offers the same seven. In the sample data **Music** holds the Gibson and the Braun radio, **Design** the Eames and Wegner chairs, the Noguchi lamp and the screen print, and **Fashion** is empty, so it shows **Clear filters**. The category revision moved existing listings: Furniture, Lighting and Art to Design, Audio and Instruments to Music, and Bicycles to Other. For one release the API still takes the ten old names on a listing's writes and in the browse filter, such as `GET /api/lots?category=Lighting`, and answers with the new ones. Its downgrade puts each old name back.
+ 
+-To search, type in the header's box and press Enter: try `hasselblad`, `chrome` (from the Leica's description), `cameras`, `Portland` or the lot number `1308`. Below 741 pixels the box is behind the search icon. A search looks in title, description, category, lot number and location, keeps to the view under **Show** and combines with the filters, and the address keeps it as `q`. `chrome espresso machine` matches nothing and shows **Clear filters**, which clears the search too. Choose **Closed** under **Show** to see the Technics and the lamp. To see all 12 live lots again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids on the live lots yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
++To search, type in the header's box and press Enter: try `hasselblad`, `chrome` (from the Leica's description), `cameras`, `Portland` or the lot number `1308`. Below 741 pixels the box is behind the search icon. A search looks in title, description, category, lot number and location, keeps to the view under **Show** and combines with the filters, and the address keeps it as `q`. `chrome espresso machine` matches nothing and shows **Clear filters**, which clears the search too. Open **Filters**, choose **Closed** under **Show** and choose **Apply** to see the Technics and the lamp. To see all 12 live lots again, name a new database in `POD_DATABASE`, then run `bin/setup`, `bin/sample-admin` and `bin/sample-data`. Their photos are drawings. The sellers have bid on each other's live lots: lot 1308 has 47 bids, a price of $128,500 and a leader whose hidden maximum is $129,000. Priya has no bids on the live lots yet. Loading the data again adds no lots, adds bids only to live lots that have none, and puts back any missing photo file.
+ 
+ To open a lot, choose its card on the start page, or go to its own address, such as <http://localhost:3000/lots/1308>. Below the price it says what you can do: a visitor is asked to sign in, Theo cannot bid on their own lots, Priya sees the bid form, and an account that has not confirmed its email can ask for a new link. <http://localhost:3000/lots/1312> is the scheduled lot.
+ 
+@@ -74,11 +74,13 @@ To see an outbid, bid $131,000 on lot 1308 and $6,000 on lot 1291 as Priya, then
+ 
+ To see a profile, choose the seller's name after "Sold by" on a lot, such as Theo Lindqvist on the Leica, or choose **My profile** in the profile menu. It shows the average rating, the number of ratings, the number of orders left unpaid, the latest 20 comments and the account's published listings. Priya has no ratings, so hers says "No ratings yet." Sample ratings are given on paid sample orders, both sides rating each other, and the sample data's one order, the Technics sale's, is not paid yet (see "To pay" below), so for now every profile has none.
+ 
+-To see a close, open lot 1254, the Technics SL-1200 MK2. It closed three days before the sample data was loaded, with nine bids: the bid form is replaced by the winning price, $780, the winner, Bidder 4, and when it closed. Signed in as Priya, who is Bidder 4, it says "You won" and "That’s you". Its order holds the $780 price, the 5% fee of $39, the $741 owed to Theo, and a deadline 48 hours after the close. Lot 1249, the paper lamp, closed with no bids: it shows Unsold, its $45 starting price, when it closed, "No bids, so there is no winner." and its log. To watch one close, open lot 1308 with `bin/dev` running and move its end a few seconds ahead in the database: within a second of the end the worker closes it, and the open page turns Sold, with Bidder 1 as the winner, without a reload. The worker checks every 250 ms, closes each auction once even when two workers run, and closes anything overdue on its first pass after a restart. At the close the log gains a revealed entry with every bid's maximum and salt, then the closed entry, which is always last. The close also writes its emails, which the worker's minute sweep sends and `bin/sent-mail` prints: "You won" with the price and payment deadline to the winner, "You didn’t win this one" to every other bidder, and "Your item sold" with the fee and amount owed, or "No bids this time", to the seller. Lost and unsold emails follow each account's Settings; won and sold always go. After `bin/sample-data` with `bin/dev` running, the Technics sale and the lamp send these within a minute.
++To see a close, open lot 1254, the Technics SL-1200 MK2. It closed a day before the sample data was loaded, with nine bids: the bid form is replaced by the winning price, $780, the winner, Bidder 4, and when it closed. Signed in as Priya, who is Bidder 4, it says "You won" and "That’s you". Its order holds the $780 price, the 5% fee of $39, the $741 owed to Theo, and a deadline 48 hours after the close. Lot 1249, the paper lamp, closed with no bids: it shows Unsold, its $45 starting price, when it closed, "No bids, so there is no winner." and its log. To watch one close, open lot 1308 with `bin/dev` running and move its end a few seconds ahead in the database: within a second of the end the worker closes it, and the open page turns Sold, with Bidder 1 as the winner, without a reload. The worker checks every 250 ms, closes each auction once even when two workers run, and closes anything overdue on its first pass after a restart. At the close the log gains a revealed entry with every bid's maximum and salt, then the closed entry, which is always last. The close also writes its emails, which the worker's minute sweep sends and `bin/sent-mail` prints: "You won" with the price and payment deadline to the winner, "You didn’t win this one" to every other bidder, and "Your item sold" with the fee and amount owed, or "No bids this time", to the seller. Lost and unsold emails follow each account's Settings; won and sold always go. After `bin/sample-data` with `bin/dev` running, the Technics sale and the lamp send these within a minute.
+ 
+-To see an order, sign in as Priya and open lot 1254, the Technics sale she won: **Pay $780** opens its order, and so do **Pay** beside it on **My bids** and the button in the "You won" email. It shows the photo, "Awaiting payment", the seller, the $780 price and the day and time to pay by, 48 hours after the close, with no fee. Signed in as Theo, **Order** beside the Technics on **My listings**, or **View order** in the "Your item sold" email, opens the same order with the buyer, the deadline, the $39 fee (5%) and the $741 owed. Anyone else, an admin too, is told "Order not found", and a visitor is sent to sign in. The deadline's end comes with STR-45; until then, to see the Unpaid look, change the order in the database: `status = 'paid'` with a `paid_at` shows "Paid" and when Priya paid, and `status = 'unpaid'` shows "Unpaid" and that the 48 hours have ended. Loading the sample data again does not change an order back, so name a new database in `POD_DATABASE` for a fresh one.
++To see an order, sign in as Priya and open lot 1254, the Technics sale she won: **Pay $780** opens its order, and so do **Pay** beside it on **My bids** and the button in the "You won" email. It shows the photo, "Awaiting payment", the seller, the $780 price and the day and time to pay by, 48 hours after the close, with no fee. Signed in as Theo, **Order** beside the Technics on **My listings**, or **View order** in the "Your item sold" email, opens the same order with the buyer, the deadline, the $39 fee (5%) and the $741 owed. Anyone else, an admin too, is told "Order not found", and a visitor is sent to sign in. To see the Paid look without paying, change the order in the database: `status = 'paid'` with a `paid_at` shows "Paid" and when Priya paid. For the Unpaid look, see "After 48 hours" below. Loading the sample data again does not change an order back, so name a new database in `POD_DATABASE` for a fresh one.
+ 
+-To pay, sign in as Priya and choose **Pay $780** on the Technics order. The sample sale closed three days before loading, so its 48 hours are already over and the API refuses with "The 48 hours to pay have ended, so this order can't be paid now." Give it a day first: `UPDATE orders SET pay_by_at = now() + interval '1 day'`. **Pay $780** then opens the payment page, which `bin/dev` serves from `api/local/stripe.py` in place of Stripe's, so no keys are needed and no money moves. Enter `4242 4242 4242 4242` and choose **Pay $780**: back in the app the order says "Confirming your payment" until the API has asked for the result, then "Paid" with when. `bin/sent-mail` then prints "Payment received" to Priya and to Theo, within a minute. Any other card, such as `4000 0000 0000 0002`, is declined on that page; **Back to Lotline**, then or without paying, shows "The payment didn’t go through. Try again." and the order still waits. **Pay** in a second tab opens the same page. The page sends the API a signed event at `/api/stripe/webhook`, which is stored once by its ID; the buyer's return settles the order even if no event arrives. The database keeps only Stripe's session reference, never card details. To use a real Stripe sandbox, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` from it, leave `LOCAL_SERVICES_URL` unset and point a webhook for `checkout.session.completed` and `checkout.session.expired` at `https://<API_HOST>/api/stripe/webhook`, with cards as the only payment method.
++To pay, sign in as Priya and choose **Pay $780** on the Technics order. The sample sale closed a day before loading, so about a day is left to pay. **Pay $780** opens the payment page, which `bin/dev` serves from `api/local/stripe.py` in place of Stripe's, so no keys are needed and no money moves. Enter `4242 4242 4242 4242` and choose **Pay $780**: back in the app the order says "Confirming your payment" until the API has asked for the result, then "Paid" with when. `bin/sent-mail` then prints "Payment received" to Priya and to Theo, within a minute. Any other card, such as `4000 0000 0000 0002`, is declined on that page; **Back to Lotline**, then or without paying, shows "The payment didn’t go through. Try again." and the order still waits. **Pay** in a second tab opens the same page. The page sends the API a signed event at `/api/stripe/webhook`, which is stored once by its ID; the buyer's return settles the order even if no event arrives. The database keeps only Stripe's session reference, never card details. To use a real Stripe sandbox, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` from it, leave `LOCAL_SERVICES_URL` unset and point a webhook for `checkout.session.completed` and `checkout.session.expired` at `https://<API_HOST>/api/stripe/webhook`, with cards as the only payment method.
++
++After 48 hours, an order nobody paid becomes Unpaid, for good. To see it, with `bin/dev` running, end the Technics order's time: `UPDATE orders SET pay_by_at = now() - interval '1 minute'`. **Pay $780** is then refused with "The 48 hours to pay have ended, so this order can't be paid now." and no payment page is made. Within a minute the worker's sweep closes any payment page still open, asks Stripe for its result and only then marks the order Unpaid, so a payment completed before that close counts as Paid even if its event never arrived. A page made in the order's last half hour stays open past the deadline, as Stripe's are, until the sweep closes it. Priya's order then says "The 48 hours to pay ended on …" and that it can't be paid now, and Theo's says "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again." with **Sell an item** and no price rows. `bin/sent-mail` prints one "Technics SL-1200 MK2 wasn’t paid for" email to Theo, unless Theo turned off "A buyer doesn't pay" in Settings; the order changes either way. If Stripe can't be reached, the order keeps waiting and the next sweep settles it; a worker that was down settles it on its first sweep. Loading the sample data again does not change it back, so name a new database in `POD_DATABASE` for a fresh one.
+ 
+ To verify a result, open lot 1254 and choose **Verify result**. The page fetches the saved log once and runs every check in the browser: entries unbroken and in order, all 9 maximums match their seals, the rules give the same winner and price, no bids after the end and no bids from the seller. "Result verified" shows Bidder 4, the $780 price, the $790 winning maximum, the runner-up's $770 and the $10 increment, with a pass for each check. The final fingerprint says "Not published yet." until STR-37 publishes it. **View bid log** now shows each bid's revealed maximum and whether it matches its seal, and **Save log** on a closed lot includes every maximum and salt and the recorded winner and price. On lot 1249, the lamp, the checks pass and say "No bids, so there is no winner." Live and cancelled lots have no **Verify result**, and their maximums stay sealed. `api/app/log/checks.py` runs the same checks in Python. Both copies are tested against the shared logs in `tests/vectors/auctions/`; after changing `make.py` there, write them again from `api/` with `PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py`.
+ 
+diff --git a/api/app/notify/messages/order_unpaid.py b/api/app/notify/messages/order_unpaid.py
+new file mode 100644
+index 0000000..635a78f
+--- /dev/null
++++ b/api/app/notify/messages/order_unpaid.py
+@@ -0,0 +1,35 @@
++"""The seller's email when the buyer did not pay within 48 hours. Its subject is the order
++(docs/mockup.html#m-unpaid)."""
++
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, Listing, Notification, Order, User
++from app.notify.email import Email, Kind
++
++
++async def _write(db: AsyncSession, notification: Notification) -> Email:
++    order, title, buyer = (
++        await db.execute(
++            select(Order, Listing.title, User.display_name)
++            .join(Auction, Auction.id == Order.auction_id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .join(User, User.id == Order.buyer_id)
++            .where(Order.id == notification.subject_id)
++        )
++    ).one()
++    return Email(
++        subject=f"{title} wasn’t paid for",
++        heading="The buyer didn’t pay",
++        paragraphs=(
++            (
++                f"{buyer or 'Deleted user'} didn’t pay within 48 hours, so the order is"
++                " closed. You can list the item again."
++            ),
++        ),
++        button="View order",
++        path=f"/orders/{order.id}",
++    )
++
++
++KIND = Kind(_write, turn_off="Turn off unpaid-order emails")
+diff --git a/api/app/payments/checkout.py b/api/app/payments/checkout.py
+index 8b191c8..b3caef1 100644
+--- a/api/app/payments/checkout.py
++++ b/api/app/payments/checkout.py
+@@ -12,10 +12,11 @@ from app.payments import settle
+ from app.payments.errors import OrderClosed, OrderPaid, PaymentsUnavailable
+ from app.settings import get_settings
+ 
+-# Stripe closes a session between 30 minutes and 24 hours after making it [46]. The minute more
+-# allows for the time the call takes.
++# Stripe closes a session between 30 minutes and 24 hours after making it [46]. The minute more,
++# and the minute less, allow for the time the call takes and a database clock a little ahead of
++# Stripe's (BUG-240).
+ SHORTEST = timedelta(minutes=31)
+-LONGEST = timedelta(hours=24)
++LONGEST = timedelta(hours=24) - timedelta(minutes=1)
+ 
+ 
+ def ends_at(now: datetime, pay_by_at: datetime) -> datetime:
+@@ -37,8 +38,9 @@ async def start(db: AsyncSession, order_id: int, user: User) -> str:
+         raise OrderClosed
+ 
+     previous = order.stripe_session_id
+-    if previous:
+-        session = await settle.read_session(previous)
++    # A session Stripe no longer has counts as none (BUG-216).
++    session = await settle.read_session(previous) if previous else None
++    if session is not None:
+         if session.status == "open" and session.url:
+             return session.url
+         if session.status == "complete":
+@@ -72,11 +74,13 @@ async def start(db: AsyncSession, order_id: int, user: User) -> str:
+         "expires_at": int(ends_at(now, order.pay_by_at).timestamp()),
+     }
+     try:
+-        session = await settle.stripe_client().v1.checkout.sessions.create_async(params)
+-    except stripe.StripeError as error:
++        made = await settle.call(
++            settle.stripe_client().v1.checkout.sessions.create_async(params)
++        )
++    except stripe.InvalidRequestError as error:
+         raise PaymentsUnavailable from error
+-    if not session.url:
++    if not made.url:
+         raise PaymentsUnavailable
+-    order.stripe_session_id = session.id
++    order.stripe_session_id = made.id
+     await db.commit()
+-    return session.url
++    return made.url
+diff --git a/api/app/payments/deadline.py b/api/app/payments/deadline.py
+index 69acf01..2754108 100644
+--- a/api/app/payments/deadline.py
++++ b/api/app/payments/deadline.py
+@@ -1,10 +1,35 @@
+-"""Orders nobody paid in time."""
++"""Orders nobody paid in time (REQ-8 AC4, AC9)."""
+ 
++from sqlalchemy import func, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+-from app.ops.errors import NotAvailable
++from app.jobs import Job
++from app.notify import queue
++from app.payments import settle
+ 
+ 
+-async def close(_db: AsyncSession, _order_id: int) -> None:
+-    """Closes an order whose 48 hours have passed (STR-45)."""
+-    raise NotAvailable
++async def close(db: AsyncSession, order_id: int) -> list[Job]:
++    """Closes an order whose 48 hours have passed. First its open payment page is closed and
++    Stripe is asked, under the order's row lock, so a payment Stripe completed before that close
++    counts, however late its event (REQ-8 AC9). Only then is an order with no payment marked
++    Unpaid, for good, with one email to the seller. If Stripe cannot be reached nothing changes,
++    and the next sweep tries again. Running it twice changes nothing more. Gives the emails to
++    start once it is committed."""
++    order = await db.scalar(settle.locked(order_id))
++    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
++    if order is None or order.status != "awaiting_payment" or order.pay_by_at > now:
++        await db.rollback()
++        return []
++    if order.stripe_session_id is not None:
++        session = await settle.close_session(order.stripe_session_id)
++        await settle.mark_processed(db, order)
++        if session is not None:
++            outcome = await settle.record(db, order, session)
++            if outcome.state != "not_paid":
++                # Paid, or paid and still being confirmed, which the next sweep looks at again.
++                await db.commit()
++                return outcome.jobs
++    order.status = "unpaid"
++    email = await queue.add(db, "order_unpaid", order.id, user_id=order.seller_id)
++    await db.commit()
++    return [email]
+diff --git a/api/app/payments/due.py b/api/app/payments/due.py
+index f66904b..1f579c7 100644
+--- a/api/app/payments/due.py
++++ b/api/app/payments/due.py
+@@ -1,6 +1,6 @@
+ """What is due among orders. The minute sweep calls `due`."""
+ 
+-from sqlalchemy import select
++from sqlalchemy import func, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.db.models import Order, PaymentEvent
+@@ -9,8 +9,8 @@ from app.jobs import Job
+ 
+ async def due(db: AsyncSession) -> list[Job]:
+     """A settle for each order with a payment event not yet processed, because a lost task or a
+-    queue that was down must not lose a payment (rule 8). Orders past their deadline come with
+-    STR-45."""
++    queue that was down must not lose a payment (rule 8), and a close for each order still
++    awaiting payment past its deadline, however late the worker is (REQ-8 AC4, AC9)."""
+     orders = await db.scalars(
+         select(Order.id)
+         .join(PaymentEvent, PaymentEvent.stripe_session_id == Order.stripe_session_id)
+@@ -18,4 +18,14 @@ async def due(db: AsyncSession) -> list[Job]:
+         .distinct()
+         .order_by(Order.id)
+     )
+-    return [Job("settle_payment", {"order_id": order_id}) for order_id in orders]
++    overdue = await db.scalars(
++        select(Order.id)
++        .where(
++            Order.status == "awaiting_payment",
++            Order.pay_by_at <= func.clock_timestamp(),
++        )
++        .order_by(Order.id)
++    )
++    return [Job("settle_payment", {"order_id": order_id}) for order_id in orders] + [
++        Job("close_unpaid_order", {"order_id": order_id}) for order_id in overdue
++    ]
+diff --git a/api/app/payments/settle.py b/api/app/payments/settle.py
+index 315f056..b7256e0 100644
+--- a/api/app/payments/settle.py
++++ b/api/app/payments/settle.py
+@@ -1,5 +1,7 @@
+ """The result of a payment. Stripe is called only from `app/payments/` (REQ-8 AC2, AC5)."""
+ 
++import asyncio
++from collections.abc import Awaitable
+ from dataclasses import dataclass, field
+ from typing import Literal
+ 
+@@ -13,8 +15,9 @@ from app.notify import queue
+ from app.payments.errors import NotTheBuyer, OrderNotFound, PaymentsUnavailable
+ from app.settings import get_settings
+ 
+-# Seconds to wait for Stripe before giving the shared message.
+-TIMEOUT_SECONDS = 20
++# Seconds to wait for each Stripe call before giving the shared message. Pay makes at most two,
++# so its whole wait stays under the browser's 10 seconds (REQ-12 AC1, BUG-240).
++TIMEOUT_SECONDS = 4
+ 
+ State = Literal["confirming", "paid", "not_paid"]
+ 
+@@ -27,19 +30,42 @@ class Outcome:
+     jobs: list[Job] = field(default_factory=list)
+ 
+ 
++_shared: tuple[tuple[object, ...], stripe.StripeClient] | None = None
++
++
+ def stripe_client() -> stripe.StripeClient:
+-    """Stripe, or `api/local/stripe.py` standing in for it on a developer's computer."""
++    """Stripe, or `api/local/stripe.py` standing in for it on a developer's computer. One client
++    is shared, with its connections, for as long as the settings and the event loop stay the
++    same. Its own retry would double the wait, so it makes none."""
++    global _shared
+     settings = get_settings()
++    secret = settings.stripe_secret_key.get_secret_value()
+     local = settings.local_services_url
+-    return stripe.StripeClient(
+-        settings.stripe_secret_key.get_secret_value(),
+-        base_addresses={"api": f"{local}/stripe"} if local else {},
+-        http_client=stripe.HTTPXClient(timeout=TIMEOUT_SECONDS),
+-        max_network_retries=1,
+-    )
++    key = (secret, local, asyncio.get_running_loop())
++    if _shared is None or _shared[0] != key:
++        client = stripe.StripeClient(
++            secret,
++            base_addresses={"api": f"{local}/stripe"} if local else {},
++            http_client=stripe.HTTPXClient(timeout=TIMEOUT_SECONDS),
++            max_network_retries=0,
++        )
++        _shared = (key, client)
++    return _shared[1]
++
++
++async def call[T](request: Awaitable[T]) -> T:
++    """One Stripe call, within its seconds. Any failure is the shared message, apart from a
++    refused request, which the caller reads."""
++    try:
++        async with asyncio.timeout(TIMEOUT_SECONDS):
++            return await request
++    except stripe.InvalidRequestError:
++        raise
++    except (stripe.StripeError, TimeoutError) as error:
++        raise PaymentsUnavailable from error
+ 
+ 
+-def _locked(order_id: int) -> Select[Order]:
++def locked(order_id: int) -> Select[Order]:
+     """The order's row, read again under its lock, whatever the session already holds."""
+     return (
+         select(Order)
+@@ -53,7 +79,7 @@ async def buyers_order(db: AsyncSession, order_id: int, user: User) -> Order:
+     """The order, locked until the commit, if the user bought it. The seller is told only the
+     buyer can pay, and anyone else that there is no such order (REQ-8 AC8). A suspended buyer
+     can still pay."""
+-    order = await db.scalar(_locked(order_id))
++    order = await db.scalar(locked(order_id))
+     if order is None or user.id not in (order.buyer_id, order.seller_id):
+         raise OrderNotFound
+     if user.id != order.buyer_id:
+@@ -61,13 +87,33 @@ async def buyers_order(db: AsyncSession, order_id: int, user: User) -> Order:
+     return order
+ 
+ 
+-async def read_session(session_id: str) -> stripe.checkout.Session:
++async def read_session(session_id: str) -> stripe.checkout.Session | None:
++    """The session, or None when Stripe no longer has it, as after a sandbox is replaced or the
++    stand-in restarts (BUG-216)."""
+     try:
+-        return await stripe_client().v1.checkout.sessions.retrieve_async(session_id)
+-    except stripe.StripeError as error:
++        return await call(
++            stripe_client().v1.checkout.sessions.retrieve_async(session_id)
++        )
++    except stripe.InvalidRequestError as error:
++        if error.code == "resource_missing":
++            return None
+         raise PaymentsUnavailable from error
+ 
+ 
++async def close_session(session_id: str) -> stripe.checkout.Session | None:
++    """Closes the session's payment page, so nobody can pay on it [47], and gives the session as
++    it then stands: expired, or complete if it was paid first. None when Stripe no longer has
++    it."""
++    session = await read_session(session_id)
++    if session is None or session.status != "open":
++        return session
++    try:
++        return await call(stripe_client().v1.checkout.sessions.expire_async(session_id))
++    except stripe.InvalidRequestError:
++        # It stopped being open in the meantime: paid, or expired by Stripe.
++        return await read_session(session_id)
++
++
+ async def record(
+     db: AsyncSession, order: Order, session: stripe.checkout.Session
+ ) -> Outcome:
+@@ -94,25 +140,20 @@ async def _settle_locked(db: AsyncSession, order: Order) -> Outcome:
+     if order.stripe_session_id is None:
+         return Outcome("paid" if order.status == "paid" else "not_paid")
+     if order.status == "awaiting_payment":
+-        outcome = await record(db, order, await read_session(order.stripe_session_id))
++        session = await read_session(order.stripe_session_id)
++        outcome = (
++            Outcome("not_paid") if session is None else await record(db, order, session)
++        )
+     else:
+         outcome = Outcome("paid" if order.status == "paid" else "not_paid")
+-    # Every event about this session is now answered, so the sweep leaves it.
+-    await db.execute(
+-        update(PaymentEvent)
+-        .where(
+-            PaymentEvent.stripe_session_id == order.stripe_session_id,
+-            PaymentEvent.processed_at.is_(None),
+-        )
+-        .values(processed_at=func.now())
+-    )
++    await mark_processed(db, order)
+     return outcome
+ 
+ 
+ async def settle(db: AsyncSession, order_id: int) -> Outcome:
+     """Asks Stripe about an order's payment and records the result. The webhook's task, the
+     buyer's return and the deadline sweep each call it, any number of times [48]."""
+-    order = await db.scalar(_locked(order_id))
++    order = await db.scalar(locked(order_id))
+     if order is None:
+         return Outcome("not_paid")
+     outcome = await _settle_locked(db, order)
+@@ -120,6 +161,18 @@ async def settle(db: AsyncSession, order_id: int) -> Outcome:
+     return outcome
+ 
+ 
++async def mark_processed(db: AsyncSession, order: Order) -> None:
++    """Every event about the order's session is answered, so the sweep leaves it."""
++    await db.execute(
++        update(PaymentEvent)
++        .where(
++            PaymentEvent.stripe_session_id == order.stripe_session_id,
++            PaymentEvent.processed_at.is_(None),
++        )
++        .values(processed_at=func.now())
++    )
++
++
+ async def check(db: AsyncSession, order_id: int, user: User) -> Outcome:
+     """The buyer is back from Stripe's page: settles their order now, so it does not wait for
+     the event (REQ-8 AC6)."""
+diff --git a/api/app/seed/closed.py b/api/app/seed/closed.py
+index d22a8b4..640a284 100644
+--- a/api/app/seed/closed.py
++++ b/api/app/seed/closed.py
+@@ -23,7 +23,9 @@ TECHNICS = Lot(
+     # The drawings have no turntable, and the radio is the nearest.
+     ("radio",),
+     "Serviced in 2025 with a new stylus. Small scuff on the dust cover.",
+-    ends_in=-timedelta(days=3),
++    # A day ago, so its order has about a day left to pay when loaded, and it closed after the
++    # lamp (BUG-236).
++    ends_in=-timedelta(days=1),
+ )
+ # The live lot whose photo each one shows: the radio and the floor lamp.
+ SAME_DRAWING = {1254: 1309, 1249: 1310}
+diff --git a/api/app/tasks.py b/api/app/tasks.py
+index 9e12a0e..8f2c99b 100644
+--- a/api/app/tasks.py
++++ b/api/app/tasks.py
+@@ -144,7 +144,10 @@ async def settle_payment(context: JobContext, order_id: int) -> None:
+ @app.task(name="close_unpaid_order", pass_context=True)
+ async def close_unpaid_order(context: JobContext, order_id: int) -> None:
+     async with _sessions(context)() as db:
+-        await deadline.close(db, order_id)
++        jobs = await deadline.close(db, order_id)
++    # The seller's email, once the close is committed (rule 8).
++    for job in jobs:
++        await start(job)
+ 
+ 
+ @app.task(name="back_up", pass_context=True)
+diff --git a/api/local/stripe.py b/api/local/stripe.py
+index 569dde3..ea6ac27 100644
+--- a/api/local/stripe.py
++++ b/api/local/stripe.py
+@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl
+ 
+ import httpx
+ from fastapi import APIRouter, HTTPException, Request
+-from fastapi.responses import HTMLResponse, RedirectResponse
++from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+ 
+ from app.auctions.bidding import dollars
+ from app.settings import get_settings
+@@ -42,10 +42,24 @@ def _expire_if_due(session: dict[str, Any]) -> dict[str, Any]:
+ 
+ def _find(session_id: str) -> dict[str, Any]:
+     if session_id not in sessions:
+-        raise HTTPException(404, {"error": {"type": "invalid_request_error"}})
++        raise HTTPException(404, "There is no such payment page.")
+     return _expire_if_due(sessions[session_id])
+ 
+ 
++def _refused(status: int, code: str, message: str) -> JSONResponse:
++    """An error as Stripe's API answers one, which its library reads [46]."""
++    return JSONResponse(
++        {"error": {"type": "invalid_request_error", "code": code, "message": message}},
++        status_code=status,
++    )
++
++
++def _missing(session_id: str) -> JSONResponse:
++    return _refused(
++        404, "resource_missing", f"No such checkout.session: '{session_id}'"
++    )
++
++
+ @router.post("/v1/checkout/sessions")
+ async def create(request: Request) -> dict[str, Any]:
+     """Answers as https://docs.stripe.com/api/checkout/sessions/create does, for what the app
+@@ -86,17 +100,25 @@ async def list_sessions() -> dict[str, Any]:
+     }
+ 
+ 
+-@router.get("/v1/checkout/sessions/{session_id}")
+-async def retrieve(session_id: str) -> dict[str, Any]:
++@router.get("/v1/checkout/sessions/{session_id}", response_model=None)
++async def retrieve(session_id: str) -> dict[str, Any] | JSONResponse:
++    if session_id not in sessions:
++        return _missing(session_id)
+     return _find(session_id)
+ 
+ 
+-@router.post("/v1/checkout/sessions/{session_id}/expire")
+-async def expire(session_id: str) -> dict[str, Any]:
++@router.post("/v1/checkout/sessions/{session_id}/expire", response_model=None)
++async def expire(session_id: str) -> dict[str, Any] | JSONResponse:
+     """Only an open session can be expired [47]."""
++    if session_id not in sessions:
++        return _missing(session_id)
+     session = _find(session_id)
+     if session["status"] != "open":
+-        raise HTTPException(400, {"error": {"type": "invalid_request_error"}})
++        return _refused(
++            400,
++            "checkout_session_not_open",
++            "Only Checkout Sessions with a status of open can be expired.",
++        )
+     session["status"] = "expired"
+     _send_event("checkout.session.expired", session_id)
+     return session
+diff --git a/api/tests/payments/test_deadline.py b/api/tests/payments/test_deadline.py
+new file mode 100644
+index 0000000..d8ccd59
+--- /dev/null
++++ b/api/tests/payments/test_deadline.py
+@@ -0,0 +1,533 @@
++"""Orders left unpaid after 48 hours (REQ-8 AC4, AC9, REQ-7 AC2, AC4;
++docs/mockup.html#b-unpaid, #s-order-unpaid, #m-unpaid), with BUG-216, BUG-236, BUG-238 and
++BUG-240.
++
++`api/local/stripe.py` stands in for Stripe. The webhook is not running here, so the stand-in's
++events never arrive: only the sweep, or the buyer's return, settles an order."""
++
++import asyncio
++import os
++import time
++from collections.abc import AsyncIterator, Iterator
++from datetime import timedelta
++from pathlib import Path
++from typing import Any
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import func, inspect, select, update
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, Notification, Order, PaymentEvent, User
++from app.jobs import Job
++from app.notify import queue
++from app.notify.email import as_text
++from app.notify.messages import KINDS
++from app.payments import checkout, due, settle
++from app.settings import get_settings
++from tests.auctions.test_my_bids import bid, close_now, publish
++from tests.payments.test_payment import (
++    GOOD_CARD,
++    check,
++    headers_for,
++    outside,
++    pay,
++    reread,
++    session_id,
++    start,
++)
++from tests.support.accounts import add_user
++from tests.support.rows import every_row
++from tests.support.servers import port, run, running, status, wait_until
++from tests.support.tasks import run_tasks
++
++pytestmark = pytest.mark.anyio
++
++LOT = 3255
++README = Path(__file__).resolve().parents[3] / "README.md"
++Sessions = async_sessionmaker[AsyncSession]
++
++
++@pytest.fixture
++async def sessions() -> AsyncIterator[Sessions]:
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    yield make_sessions(engine)
++    await engine.dispose()
++
++
++@pytest.fixture
++async def theo(db: AsyncSession) -> User:
++    return await add_user(db, "Theo Lindqvist")
++
++
++@pytest.fixture
++async def priya(db: AsyncSession) -> User:
++    return await add_user(db, "Priya Raman")
++
++
++@pytest.fixture
++async def order(db: AsyncSession, theo: User, priya: User) -> Order:
++    """Theo's lot, sold to Priya for $780, awaiting payment with 48 hours to pay."""
++    ines = await add_user(db, "Ines Okafor")
++    auction = await publish(db, theo, LOT)
++    await bid(db, auction, ines, 770_00)
++    await bid(db, auction, priya, 790_00)
++    await close_now(db, auction)
++    found = await db.scalar(select(Order).where(Order.auction_id == auction.id))
++    assert found is not None
++    return found
++
++
++@pytest.fixture(scope="module")
++def stand_in() -> Iterator[str]:
++    url = f"http://127.0.0.1:{port(7)}"
++    with running("local", env={"LOCAL_SERVICES_URL": url}):
++        wait_until(lambda: status(f"{url}/healthz") == 200)
++        yield url
++
++
++@pytest.fixture(autouse=True)
++def stripe_url(stand_in: str, monkeypatch: pytest.MonkeyPatch) -> str:
++    monkeypatch.setattr(get_settings(), "local_services_url", stand_in)
++    return stand_in
++
++
++async def deadline_in(db: AsyncSession, order: Order, minutes: float) -> None:
++    """Moves the order's deadline to this many minutes from the database's now."""
++    await db.execute(
++        update(Order)
++        .where(Order.id == order.id)
++        .values(pay_by_at=func.now() + timedelta(minutes=minutes))
++    )
++    await db.commit()
++
++
++async def sweep(sessions: Sessions) -> list[tuple[str, str]]:
++    """One minute's sweep, and every task it starts. Gives each task's name and status."""
++    return [(task, state) for task, _, state in await run_tasks(sessions, sweep=True)]
++
++
++async def stripe_session(stripe_url: str, session: str) -> dict[str, Any]:
++    found = await outside("GET", f"{stripe_url}/stripe/v1/checkout/sessions/{session}")
++    assert found.status_code == 200, found.text
++    answer: dict[str, Any] = found.json()
++    return answer
++
++
++def order_key(order: Order) -> int:
++    """The order's ID, read with no query, as a rollback has expired the row."""
++    found: int = inspect(order).identity[0]
++    return found
++
++
++async def unpaid_emails(db: AsyncSession, order: Order) -> list[Notification]:
++    order_id = order_key(order)
++    await db.rollback()
++    return list(
++        await db.scalars(
++            select(Notification).where(
++                Notification.kind == "order_unpaid", Notification.subject_id == order_id
++            )
++        )
++    )
++
++
++async def payment_emails(db: AsyncSession, order: Order) -> list[Notification]:
++    order_id = order_key(order)
++    await db.rollback()
++    return list(
++        await db.scalars(
++            select(Notification).where(
++                Notification.kind == "payment_received",
++                Notification.subject_id == order_id,
++            )
++        )
++    )
++
++
++async def test_48_hours_with_no_payment_make_the_order_unpaid_with_one_seller_email(
++    db: AsyncSession, sessions: Sessions, theo: User, order: Order
++) -> None:
++    # Not yet: a minute is left.
++    await deadline_in(db, order, 1)
++    assert ("close_unpaid_order", "succeeded") not in await sweep(sessions)
++    assert (await reread(db, order)).status == "awaiting_payment"
++
++    # The first sweep after the deadline closes it.
++    await deadline_in(db, order, -0.1)
++    assert ("close_unpaid_order", "succeeded") in await sweep(sessions)
++    order = await reread(db, order)
++    assert order.status == "unpaid"
++    assert order.paid_at is None
++
++    (email,) = await unpaid_emails(db, order)
++    assert email.user_id == theo.id
++    written = await KINDS["order_unpaid"].write(db, email)
++    assert written.subject == f"Lot {LOT} wasn’t paid for"
++    assert written.heading == "The buyer didn’t pay"
++    assert written.paragraphs == (
++        (
++            "Priya Raman didn’t pay within 48 hours, so the order is closed. You can list"
++            " the item again."
++        ),
++    )
++    assert written.button == "View order"
++    assert written.path == f"/orders/{order.id}"
++    words = as_text(written, KINDS["order_unpaid"], "https://lotline.test")
++    assert "Turn off unpaid-order emails: https://lotline.test/settings" in words
++
++
++async def test_paid_in_time_with_no_event_is_paid_not_unpaid(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++) -> None:
++    url = await start(client, await headers_for(db, priya), order)
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    # The event never arrives, and the buyer never returns.
++    await deadline_in(db, order, -1)
++    await sweep(sessions)
++    order = await reread(db, order)
++    assert order.status == "paid"
++    assert order.paid_at is not None
++    assert len(await payment_emails(db, order)) == 2
++    assert await unpaid_emails(db, order) == []
++
++
++async def test_paid_on_a_late_page_a_minute_after_the_deadline_is_paid_not_unpaid(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++) -> None:
++    # A page made in the last half hour stays open for Stripe's 30 minutes, past the deadline.
++    await deadline_in(db, order, 10)
++    url = await start(client, await headers_for(db, priya), order)
++    assert (await stripe_session(stripe_url, session_id(url)))["status"] == "open"
++    await deadline_in(db, order, -1)
++    # A minute after the deadline, before the sweep has closed the page.
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    await sweep(sessions)
++    order = await reread(db, order)
++    assert order.status == "paid"
++    assert await unpaid_emails(db, order) == []
++
++
++async def test_pay_after_the_deadline_is_refused_and_makes_no_stripe_session(
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++) -> None:
++    listed = f"{stripe_url}/stripe/v1/checkout/sessions"
++    before = (await outside("GET", listed)).json()["data"]
++    await deadline_in(db, order, -1)
++    response = await client.post(
++        f"/api/orders/{order.id}/payment", headers=await headers_for(db, priya)
++    )
++    assert response.status_code == 409
++    assert response.json()["code"] == "order_closed"
++    assert (await outside("GET", listed)).json()["data"] == before
++    assert (await reread(db, order)).stripe_session_id is None
++
++
++async def test_a_page_open_at_the_deadline_is_closed_and_nobody_can_pay_on_it(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++) -> None:
++    as_priya = await headers_for(db, priya)
++    url = await start(client, as_priya, order)
++    await deadline_in(db, order, -1)
++    await sweep(sessions)
++    assert (await stripe_session(stripe_url, session_id(url)))["status"] == "expired"
++    order = await reread(db, order)
++    assert order.status == "unpaid"
++
++    late = await pay(url, GOOD_CARD)
++    assert late.status_code == 200
++    assert "This payment page has closed." in late.text
++    assert await check(client, as_priya, order) == "not_paid"
++    again = await client.post(f"/api/orders/{order.id}/payment", headers=as_priya)
++    assert again.status_code == 409
++    assert again.json()["code"] == "order_closed"
++    assert (await reread(db, order)).status == "unpaid"
++
++
++async def test_stripe_down_at_the_deadline_leaves_it_waiting_until_the_next_sweep(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    url = await start(client, await headers_for(db, priya), order)
++    await deadline_in(db, order, -1)
++    # Nothing answers on this port.
++    monkeypatch.setattr(
++        get_settings(), "local_services_url", f"http://127.0.0.1:{port(8)}"
++    )
++    before = await every_row(db)
++    assert ("close_unpaid_order", "failed") in await sweep(sessions)
++    assert await every_row(db) == before
++
++    monkeypatch.setattr(get_settings(), "local_services_url", stripe_url)
++    await sweep(sessions)
++    assert (await reread(db, order)).status == "unpaid"
++    assert (await stripe_session(stripe_url, session_id(url)))["status"] == "expired"
++    assert len(await unpaid_emails(db, order)) == 1
++
++
++async def test_a_worker_down_at_the_deadline_settles_it_on_its_first_sweep(
++    db: AsyncSession, sessions: Sessions, order: Order
++) -> None:
++    # The worker was down for three hours after the deadline.
++    await deadline_in(db, order, -180)
++    await sweep(sessions)
++    assert (await reread(db, order)).status == "unpaid"
++    assert len(await unpaid_emails(db, order)) == 1
++
++
++async def test_the_sweep_twice_makes_one_change_and_one_email(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++) -> None:
++    await start(client, await headers_for(db, priya), order)
++    await deadline_in(db, order, -1)
++    await sweep(sessions)
++    after_one = await every_row(db)
++    await sweep(sessions)
++    # The task itself, run twice more.
++    job = Job("close_unpaid_order", {"order_id": order.id})
++    await run_tasks(sessions, job)
++    await run_tasks(sessions, job)
++    assert await every_row(db) == after_one
++    assert (await reread(db, order)).status == "unpaid"
++    assert len(await unpaid_emails(db, order)) == 1
++
++
++async def test_the_unpaid_email_turned_off_is_not_sent_and_the_order_still_changes(
++    db: AsyncSession, sessions: Sessions, theo: User, order: Order
++) -> None:
++    await db.execute(
++        update(User).where(User.id == theo.id).values(emails_off=["order_unpaid"])
++    )
++    await db.commit()
++    await deadline_in(db, order, -1)
++    await sweep(sessions)
++    assert (await reread(db, order)).status == "unpaid"
++    (email,) = await unpaid_emails(db, order)
++    await run_tasks(sessions, queue.job(email.id))
++    await db.refresh(email)
++    assert email.sent_at is None
++    assert email.skipped_at is not None
++
++
++# BUG-240: Stripe's 24 hours, and the browser's 10 seconds.
++
++
++async def test_a_page_ends_a_minute_inside_stripes_24_hours(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order, stripe_url: str
++) -> None:
++    now = await db.scalar(select(func.now()))
++    assert now is not None
++    later = now + timedelta(hours=48)
++    assert checkout.ends_at(now, later) == now + timedelta(hours=23, minutes=59)
++    # In the first 24 hours after the close too, a clock a little ahead of Stripe's is allowed.
++    made = time.time()
++    url = await start(client, await headers_for(db, priya), order)
++    expires_at = (await stripe_session(stripe_url, session_id(url)))["expires_at"]
++    assert expires_at <= made + 24 * 3600 - 50
++
++
++async def test_one_shared_stripe_client() -> None:
++    assert settle.stripe_client() is settle.stripe_client()
++
++
++@pytest.fixture
++async def silent() -> AsyncIterator[str]:
++    """A server that takes each connection and never answers."""
++    held: list[asyncio.StreamWriter] = []
++
++    async def hold(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
++        held.append(writer)
++
++    server = await asyncio.start_server(hold, "127.0.0.1", 0)
++    host, number = server.sockets[0].getsockname()[:2]
++    yield f"http://{host}:{number}"
++    for writer in held:
++        writer.close()
++    server.close()
++
++
++async def test_a_silent_stripe_answers_within_the_browsers_10_seconds(
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    order: Order,
++    silent: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    as_priya = await headers_for(db, priya)
++    await start(client, as_priya, order)
++    monkeypatch.setattr(get_settings(), "local_services_url", silent)
++    for path in ("", "/check"):
++        began = time.monotonic()
++        response = await client.post(
++            f"/api/orders/{order.id}/payment{path}", headers=as_priya
++        )
++        assert response.status_code == 503, path
++        assert time.monotonic() - began < 10, path
++    # A new page, with no session stored.
++    await db.execute(
++        update(Order).where(Order.id == order.id).values(stripe_session_id=None)
++    )
++    await db.commit()
++    began = time.monotonic()
++    response = await client.post(f"/api/orders/{order.id}/payment", headers=as_priya)
++    assert response.status_code == 503
++    assert time.monotonic() - began < 10
++
++
++# BUG-216: a stored Stripe session that no longer exists.
++
++
++async def test_the_stand_in_answers_a_missing_session_as_stripe_does(
++    stripe_url: str,
++) -> None:
++    for method, path in (("GET", ""), ("POST", "/expire")):
++        found = await outside(
++            method, f"{stripe_url}/stripe/v1/checkout/sessions/cs_test_gone{path}"
++        )
++        assert found.status_code == 404
++        error = found.json()["error"]
++        assert error["type"] == "invalid_request_error"
++        assert error["code"] == "resource_missing"
++
++
++async def gone(db: AsyncSession, order: Order) -> None:
++    """The order holds a session Stripe no longer has, as after the stand-in restarts, with an
++    event about it still waiting."""
++    await db.execute(
++        update(Order)
++        .where(Order.id == order.id)
++        .values(stripe_session_id="cs_test_gone")
++    )
++    db.add(
++        PaymentEvent(
++            stripe_event_id="evt_gone",
++            type="checkout.session.completed",
++            stripe_session_id="cs_test_gone",
++        )
++    )
++    await db.commit()
++
++
++async def test_a_missing_session_is_no_session_and_the_order_can_be_paid(
++    client: AsyncClient, db: AsyncSession, priya: User, order: Order
++) -> None:
++    await gone(db, order)
++    as_priya = await headers_for(db, priya)
++    assert await check(client, as_priya, order) == "not_paid"
++    # Its events are answered, so the sweep stops retrying them.
++    assert await due.due(db) == []
++    url = await start(client, as_priya, order)
++    assert (await reread(db, order)).stripe_session_id == session_id(url)
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    assert await check(client, as_priya, order) == "paid"
++
++
++async def test_a_missing_session_at_the_deadline_makes_the_order_unpaid(
++    db: AsyncSession, sessions: Sessions, order: Order
++) -> None:
++    await gone(db, order)
++    await deadline_in(db, order, -1)
++    await sweep(sessions)
++    assert (await reread(db, order)).status == "unpaid"
++    await db.rollback()
++    waiting = await db.scalar(
++        select(func.count())
++        .select_from(PaymentEvent)
++        .where(PaymentEvent.processed_at.is_(None))
++    )
++    assert waiting == 0
++
++
++# BUG-236 and BUG-238: the sample data and the README's walks.
++
++
++async def test_the_sample_order_can_be_paid_as_loaded(db: AsyncSession) -> None:
++    assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
++    await db.rollback()
++    found = (
++        await db.execute(
++            select(Order.status, Order.pay_by_at - func.now())
++            .join(Auction, Auction.id == Order.auction_id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == 1254)
++        )
++    ).one()
++    status_now, left = found
++    assert status_now == "awaiting_payment"
++    # About a day to pay.
++    assert timedelta(hours=23) < left < timedelta(hours=25)
++    assert all(job.task != "close_unpaid_order" for job in await due.due(db))
++    # It still closed after the lamp, which closed 4 days before.
++    ends = {
++        number: ends_at
++        for number, ends_at in await db.execute(
++            select(Listing.lot_number, Auction.ends_at)
++            .join(Auction, Auction.listing_id == Listing.id)
++            .where(Listing.lot_number.in_((1249, 1254)))
++        )
++    }
++    assert ends[1249] < ends[1254]
++    now = await db.scalar(select(func.now()))
++    assert now is not None
++    assert now - ends[1254] < timedelta(days=1, hours=1)
++
++
++def readme_paragraph(start: str) -> str:
++    (found,) = [
++        line for line in README.read_text().splitlines() if line.startswith(start)
++    ]
++    return found
++
++
++def test_the_readme_says_the_sample_sale_closed_a_day_before_with_no_sql() -> None:
++    walk = README.read_text()
++    assert "closed three days before" not in walk
++    assert "interval '1 day'" not in walk
++    assert "closed a day before" in readme_paragraph("To see a close")
++    assert "closed a day before" in readme_paragraph("To pay")
++
++
++def test_the_readme_catalog_walk_opens_filters_and_applies_them() -> None:
++    catalog = readme_paragraph("The sample data publishes 15 lots")
++    assert (
++        "choose **Cameras**, open **Filters**, enter $2,600 as the highest price and"
++        " choose **Apply**" in catalog
++    )
++    assert (
++        "open **Filters**, choose **Scheduled** under **Show** and choose **Apply**"
++        in (catalog)
++    )
++    search = readme_paragraph("To search")
++    assert (
++        "Open **Filters**, choose **Closed** under **Show** and choose **Apply**"
++        in (search)
++    )
+diff --git a/web/components/order/order.tsx b/web/components/order/order.tsx
+index 2e87337..8bf072e 100644
+--- a/web/components/order/order.tsx
++++ b/web/components/order/order.tsx
+@@ -1,6 +1,7 @@
+ 'use client'
+ 
+ import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
++import { ButtonLink } from '@/components/button/button'
+ import { Message } from '@/components/message/message'
+ import { Tag } from '@/components/tag/tag'
+ import type { Order } from '@/lib/api/orders'
+@@ -125,6 +126,21 @@ function Buyer({
+ }
+ 
+ function Seller({ order }: { order: Extract<Order, { role: 'seller' }> }) {
++  if (order.status === 'unpaid') {
++    // Nothing was paid, so nothing is owed: no price rows (docs/mockup.html#s-order-unpaid, BUG-170).
++    return (
++      <>
++        <div className={styles.notice}>
++          <Message>
++            {order.buyer_name} didn’t pay within 48 hours. The order is closed, and you can list the item again.
++          </Message>
++        </div>
++        <div className={styles.actions}>
++          <ButtonLink href="/sell">Sell an item</ButtonLink>
++        </div>
++      </>
++    )
++  }
+   return (
+     <>
+       <p className={styles.sub}>
+@@ -134,11 +150,6 @@ function Seller({ order }: { order: Extract<Order, { role: 'seller' }> }) {
+           </>
+         )}
+         {order.status === 'paid' && <>Bought by {order.buyer_name}</>}
+-        {order.status === 'unpaid' && (
+-          <>
+-            {order.buyer_name} didn’t pay by <LocalTime time={order.pay_by_at} />.
+-          </>
+-        )}
+       </p>
+       <dl className={styles.terms}>
+         <div>
+diff --git a/web/e2e/order.spec.ts b/web/e2e/order.spec.ts
+index 0060dac..f9183e2 100644
+--- a/web/e2e/order.spec.ts
++++ b/web/e2e/order.spec.ts
+@@ -320,9 +320,9 @@ test("each status has its words for the buyer and the seller", async ({
+   await open(seller, address);
+   await expectStatus(seller, "Unpaid");
+   await expect(main(seller)).toContainText(
+-    `Priya Raman didn’t pay by ${payBy}.`,
++    "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again.",
+   );
+-  await expect(main(seller)).toContainText("Owed to you");
++  await expect(main(seller)).not.toContainText("Owed to you");
+   await checkScreens(seller, "seller-unpaid");
+ 
+   await buyer.context().close();
+diff --git a/web/e2e/unpaid.spec.ts b/web/e2e/unpaid.spec.ts
+new file mode 100644
+index 0000000..9c8c94f
+--- /dev/null
++++ b/web/e2e/unpaid.spec.ts
+@@ -0,0 +1,195 @@
++import { execFileSync } from "node:child_process";
++import { type Browser, expect, type Page, test } from "@playwright/test";
++import { formatTime } from "../lib/format.ts";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData, signIn } from "./support/session.ts";
++
++// The sample Technics sale, lot 1254, which Priya won from Theo at $780, left unpaid past its
++// 48 hours (REQ-8 AC4, AC9; docs/mockup.html#b-unpaid, #s-order-unpaid). No worker runs here, so
++// each test closes the order as the minute sweep would.
++const technics = "Technics SL-1200 MK2";
++const shots = "../.pod/screenshots/STR-45";
++
++test.use({ timezoneId: "America/New_York" });
++
++/** Runs Python on the tests' own database, and gives what it prints. */
++function python(code: string, ...args: string[]) {
++  return execFileSync(
++    "uv",
++    ["run", "--quiet", "--directory", "../api", "python", "-c", code, ...args],
++    { encoding: "utf8" },
++  ).trim();
++}
++
++/** The first column of each row a query gives, as text. */
++function query(statement: string) {
++  return python(
++    "import os, psycopg, sys\n" +
++      'rows = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1]).fetchall()\n' +
++      "print('\\n'.join(str(row[0]) for row in rows))",
++    statement,
++  )
++    .split("\n")
++    .filter(Boolean);
++}
++
++const technicsOrder = () =>
++  query(
++    "SELECT orders.id FROM orders JOIN auctions ON auctions.id = auction_id" +
++      " JOIN listings ON listings.id = listing_id WHERE lot_number = 1254",
++  )[0]!;
++
++/** Ends the order's 48 hours a minute ago, and gives its new deadline. */
++function deadlinePassed() {
++  const [payBy] = query(
++    `UPDATE orders SET pay_by_at = date_trunc('minute', now()) - interval '1 minute'` +
++      ` WHERE id = ${technicsOrder()} RETURNING to_json(pay_by_at)`,
++  );
++  return formatTime(payBy!, "America/New_York");
++}
++
++/** What the minute sweep does for an order past its deadline. */
++function sweep() {
++  python(
++    `
++import asyncio, sys
++from app.db.engine import make_engine, make_sessions
++from app.payments import deadline
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        await deadline.close(db, int(sys.argv[1]))
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++    technicsOrder(),
++  );
++}
++
++const main = (page: Page) => page.getByRole("main");
++
++async function pageFor(browser: Browser, baseURL: string, email: string) {
++  const context = await browser.newContext({
++    baseURL,
++    timezoneId: "America/New_York",
++  });
++  await signIn(context, baseURL, email);
++  return context.newPage();
++}
++
++async function openOrder(page: Page) {
++  await page.goto(`/orders/${technicsOrder()}`);
++  await page.waitForLoadState("networkidle");
++}
++
++/** Each width, in light and dark, with a screenshot of each width in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, "desktop"],
++    [390, "phone"],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 });
++    for (const colorScheme of ["light", "dark"] as const) {
++      await page.emulateMedia({ colorScheme });
++      await checkScreen(page);
++    }
++    await page.emulateMedia({ colorScheme: "light" });
++    await page.screenshot({
++      path: `${shots}/after-${name}-${label}.png`,
++      fullPage: true,
++    });
++  }
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++async function expectUnpaid(page: Page) {
++  const tag = main(page).getByText("Unpaid", { exact: true });
++  await expect(tag).toBeVisible();
++  await expect(tag.locator("svg")).toHaveCount(1);
++}
++
++test.beforeEach(() => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++});
++
++test("the sample order can be paid as loaded", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++  await expect(main(page).getByText("Awaiting payment")).toBeVisible();
++  await main(page).getByRole("button", { name: "Pay $780" }).click();
++  await expect(page.getByLabel("Card number")).toBeVisible();
++});
++
++test("Pay after the deadline is refused and opens no payment page", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, "priya@example.com");
++  deadlinePassed();
++  await openOrder(page);
++  await main(page).getByRole("button", { name: "Pay $780" }).click();
++  await expect(main(page)).toContainText(
++    "The 48 hours to pay have ended, so this order can't be paid now.",
++  );
++  expect(new URL(page.url()).pathname).toBe(`/orders/${technicsOrder()}`);
++  expect(
++    query(
++      `SELECT stripe_session_id IS NULL FROM orders WHERE id = ${technicsOrder()}`,
++    ),
++  ).toEqual(["True"]);
++});
++
++test("after 48 hours the buyer and the seller see the order Unpaid, for good", async ({
++  browser,
++  baseURL,
++}) => {
++  const payBy = deadlinePassed();
++  sweep();
++  // A second sweep changes nothing.
++  sweep();
++
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await openOrder(buyer);
++  await expectUnpaid(buyer);
++  await expect(main(buyer)).toContainText(
++    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now, and admins can see it.`,
++  );
++  await expect(main(buyer).getByRole("button", { name: /Pay/ })).toHaveCount(0);
++  await checkScreens(buyer, "buyer-unpaid");
++
++  const seller = await pageFor(browser, baseURL!, "theo@example.com");
++  await openOrder(seller);
++  await expectUnpaid(seller);
++  await expect(
++    main(seller).getByRole("heading", { name: technics }),
++  ).toBeVisible();
++  await expect(main(seller)).toContainText(
++    "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again.",
++  );
++  for (const gone of ["Final price", "Seller fee", "Owed to you", "$741"]) {
++    await expect(main(seller)).not.toContainText(gone);
++  }
++  const sell = main(seller).getByRole("link", { name: "Sell an item" });
++  await expect(sell).toHaveAttribute("href", "/sell");
++  await checkScreens(seller, "seller-unpaid");
++  await sell.click();
++  await expect(seller).toHaveURL("/sell");
++
++  expect(
++    query(
++      `SELECT count(*) FROM notifications WHERE kind = 'order_unpaid' AND subject_id = ${technicsOrder()}`,
++    ),
++  ).toEqual(["1"]);
++  await buyer.context().close();
++  await seller.context().close();
++});
