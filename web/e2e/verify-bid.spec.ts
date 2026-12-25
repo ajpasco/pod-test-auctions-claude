@@ -236,7 +236,8 @@ test('a visitor enters another bidder’s live code: found, and its maximum stay
   for (const request of asked) {
     const answer = await request.response()
     if (answer && new URL(request.url()).pathname.startsWith('/api/')) {
-      expect(await answer.text()).not.toMatch(/"maximum|"salt/)
+      // No revealed maximum or salt, and the receipt's own maximum is empty.
+      expect(await answer.text()).not.toMatch(/"maximum"|"salt"|"maximum_cents":\s*\d/)
     }
   }
 })
@@ -258,6 +259,8 @@ test('Priya picks a saved receipt; an account with no bids has no list', async (
   await expect(found(page)).toContainText('This bid won at $780.')
 
   await context.clearCookies()
+  // The sample admin has no bids. The sample data alone does not make the account.
+  execFileSync('bin/sample-admin', { cwd: root })
   await signIn(context, baseURL!, 'admin@example.com')
   await openVerify(page)
   await expect(field(page)).toBeVisible()
