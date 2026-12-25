@@ -344,6 +344,10 @@ Asked again, through the architect session and Opus 5.6 (msg_87e53d24d420), with
 
 > Allan (16:12 EST): i approve of the stripe rule with deadline A.  Make the deadline 24 hours instead of 10.
 
+Asked whether to add a 24-hour minimum (msg_f5f14340e39f), having been told that no 10-hour rule exists and that option A alone leaves a buyer the same time as before the stop. There is no 24-hour rule: the window stays 48 hours, with option A, written as REQ-8 AC11.
+
+> Allan (16:16 EST): lets keep what thePRD has - 48 hours?
+
 2026-12-25, the visual bugs for batch 14. Asked, through the architect session and Opus 5.6 (msg_e64a36a38ad4), "Should I have the Claude team re-rate its 40 open visual bugs by the kit's rules and fix every difference from the mockup, right after the three bugs you already approved (256, 267 and 76)?" "Your ruling" is the two rating lines a stand-in wrote into the stories (the visual line from 2026-12-24 11:17 and the chance line from 19:54), both withdrawn; they still stand in stories already built, where they are ignored.
 
 > Allan (16:09 EST): yes have the claude team fix the stuff because of your ruling changed it
@@ -571,6 +575,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC8: Only the buyer and the seller can open an order. Only the seller sees the fee and the amount owed.
 - AC9: An order's payment is settled when the app closes its payment page: at the deadline, or at the first check after it if the app was down. Every payment the provider completed before that close counts as paid, however late the provider reports it. After the close nobody can pay, and an order with no payment becomes Unpaid.
 - AC10: The provider account and mode may not change. A new key for the same account still works, for payment pages opened before it too. If the key points to a different account, the app stops taking payments and says why. It never counts an order as Unpaid because of it.
+- AC11: While payments are stopped, no order turns Unpaid. When they restart, each 48-hour deadline moves by the length of the stop.
 
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 
