@@ -7,8 +7,6 @@
 # 1 when any fails. The result file's path prints last.
 set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
-# shellcheck source=bin/tools.sh
-. bin/tools.sh
 
 usage() { printf "usage: proof/run auctions [test ...]\n" >&2; exit 2; }
 suite=${1:-}
@@ -22,6 +20,10 @@ for name in "${names[@]}"; do
     [[ " ${all[*]} " == *" $name "* ]] || { printf "There is no proof test called %s.\n" "$name" >&2; usage; }
 done
 
+# What the scripts on this computer need: uv, Node.js and both apps' packages. Safe to run twice.
+bin/setup --tools >/dev/null
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
 # shellcheck source=proof/support/env.sh
 . proof/support/env.sh
 commit=$(git rev-parse HEAD)

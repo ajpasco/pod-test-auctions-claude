@@ -9,7 +9,7 @@ proof/run auctions              # every auction proof
 proof/run auctions rush seller  # only those named
 ```
 
-It needs Docker with Compose, and what `bin/setup` installs (uv, Node.js 26 and Playwright's Chromium). It builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; a run takes about ten.
+It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; a run takes about ten.
 
 ## The setup
 
