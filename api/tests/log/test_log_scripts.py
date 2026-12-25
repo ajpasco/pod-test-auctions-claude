@@ -117,6 +117,58 @@ def test_verify_all_fails_naming_the_tampered_auction(
     assert "Traceback" not in done.stderr
 
 
+@pytest.mark.parametrize(
+    ("listed", "log", "named"),
+    [
+        # Listed as sold, the file says it never closed and has no entries (BUG-241).
+        (
+            card(4, 1255, "sold", "2026-12-20T21:00:00Z"),
+            {
+                **shared("auctions/extensions-ties-raise"),
+                "status": "live",
+                "entries": [],
+            },
+            "live",
+        ),
+        (
+            card(4, 1255, "sold", "2026-12-20T21:00:00Z"),
+            {
+                **shared("auctions/extensions-ties-raise"),
+                "status": "scheduled",
+                "entries": [],
+            },
+            "scheduled",
+        ),
+        # A good unsold log, listed as sold.
+        (
+            card(4, 1249, "sold", "2026-12-20T21:00:00Z"),
+            shared("auctions/no-bids"),
+            "unsold",
+        ),
+        # A good sold log of another lot.
+        (
+            card(4, 1299, "sold", "2026-12-20T21:00:00Z"),
+            shared("auctions/extensions-ties-raise"),
+            "1255",
+        ),
+    ],
+)
+def test_verify_all_fails_when_a_file_differs_from_its_listed_lot(
+    recorder: Recorder, listed: dict[str, Any], log: dict[str, Any], named: str
+) -> None:
+    pages = [list(page) for page in GOOD]
+    pages[1][1] = (listed, log)
+    serve(recorder, pages)
+    done = run("bin/verify-all", env=hosts(recorder))
+    assert done.returncode == 1
+    lot, status = listed["lot_number"], listed["status"]
+    assert f"Pass: lot {lot} ({status})" not in done.stdout
+    assert "Pass: lot 1254 (sold)" in done.stdout
+    assert f"Fail: lot {lot} ({status})" in done.stderr
+    assert named in done.stderr
+    assert "Traceback" not in done.stderr
+
+
 def test_verify_all_with_none_closed_passes(recorder: Recorder) -> None:
     serve(recorder, [[]])
     done = run("bin/verify-all", env=hosts(recorder))
