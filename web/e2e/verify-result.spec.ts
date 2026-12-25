@@ -260,7 +260,7 @@ test('a clean log of another lot is refused', async ({ page }) => {
 
 test('a sold lot served an empty scheduled file or a cut-off live file is refused', async ({ page }) => {
   for (const [name, failed] of [
-    ['scheduled', [0, 2, 3, 4]],
+    ['scheduled', [0, 1, 2, 3, 4]],
     ['live', [0, 1, 2]],
   ] as const) {
     await page.unrouteAll()

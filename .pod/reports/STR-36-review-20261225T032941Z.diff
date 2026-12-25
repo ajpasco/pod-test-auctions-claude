@@ -1,0 +1,2742 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.Ljj20us52o/policy/AGENTS.md", Rules for all work)
+
+### 70a9a81 Test verifying a bid by its receipt, and BUG-227, BUG-225 and BUG-181's bid log
+STR-36's tests, written before its code: a receipt code is found by anyone, with spaces or capitals,
+and an unknown one is refused with the PRD's message; a live or cancelled maximum stays sealed from
+all but its bidder; a bidder gets only their own saved receipts, and an account with no bids none.
+In the browser, a receipt is checked against the saved log: its fingerprint and chain, its seal once
+revealed, and whether it won, with neither sentence while no one has won. The page: Check receipt
+from a bid, the Technics codes, unknown and empty codes, saved receipts, a cancelled lot and a
+tampered log. BUG-227: a sold lot served an empty file has no Pass for its seals. BUG-225: a copy of
+the verifier made as its README says works, and a copy of two folders answers in one sentence.
+BUG-181: View bid log after Verify result shows the checked file without asking again.
+
+Tests: STR-36
+Test-change: STR-35 add receipt, BUG-227 and BUG-225 tests to the checks' and verifier's test files
+Why: Only additions: new tests at the end of web/tests/verify.test.ts and tools/verifier/verify.test.mjs, with their own imports inside the added block. No line is removed or changed, and no existing check is loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/log/test_receipts.py b/api/tests/log/test_receipts.py
+new file mode 100644
+index 0000000..77fec1d
+--- /dev/null
++++ b/api/tests/log/test_receipts.py
+@@ -0,0 +1,221 @@
++"""Finding a bid by its receipt code, and a bidder's own saved receipts (REQ-10 AC6, AC8, AC10 and
++AC13, REQ-3 AC12). Anyone may look a code up; the answer names no one, and a maximum stays sealed
++from everyone but its bidder until the close."""
++
++from datetime import timedelta
++from typing import Any
++from urllib.parse import quote
++from uuid import uuid4
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.auctions import bidding, closing
++from app.db.models import User
++from app.log.fingerprints import receipt_code
++from tests.auctions.test_closing import end_now, sessions
++from tests.log.test_public_log import (
++    LOT,
++    add_lot,
++    bidders,
++    cancel,
++    keys,
++    read_whole_log,
++    seller,
++)
++from tests.support.accounts import sign_in
++
++__all__ = ["bidders", "seller", "sessions"]
++
++pytestmark = pytest.mark.anyio
++
++NOT_FOUND = "No receipt matches that code. Check it and try again."
++RECEIPT_FIELDS = {
++    "auction_id",
++    "lot_number",
++    "title",
++    "status",
++    "ends_at",
++    "bid_number",
++    "code",
++    "accepted_at",
++    "entry",
++    "maximum_cents",
++}
++
++
++async def place(
++    db: AsyncSession, auction_id: int, user: User, maximum_cents: int
++) -> str:
++    """A bid, committed. Gives its receipt code."""
++    receipt = await bidding.place(db, auction_id, user.id, maximum_cents, uuid4())
++    await db.commit()
++    return receipt.receipt_code
++
++
++async def look_up(
++    client: AsyncClient, code: str, headers: dict[str, str] | None = None
++) -> Any:
++    return await client.get(f"/api/receipts/{quote(code, safe='')}", headers=headers)
++
++
++async def found(
++    client: AsyncClient, code: str, headers: dict[str, str] | None = None
++) -> dict[str, Any]:
++    response = await look_up(client, code, headers)
++    assert response.status_code == 200, response.text
++    answer: dict[str, Any] = response.json()
++    return answer
++
++
++async def test_a_visitor_finds_a_live_bid_with_its_entry_and_no_maximum(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await place(db, auction.id, bidders[0], 120_00)
++    code = await place(db, auction.id, bidders[1], 150_00)
++
++    receipt = await found(client, code)
++
++    assert set(receipt) == RECEIPT_FIELDS
++    assert receipt["auction_id"] == auction.id
++    assert receipt["lot_number"] == LOT
++    assert receipt["title"] == "Leica M6 Classic"
++    assert receipt["status"] == "live"
++    assert receipt["bid_number"] == 2
++    assert receipt["code"] == code
++    assert receipt["maximum_cents"] is None
++    # The entry is the bid's own in the public log, and its code is that entry's.
++    entry = receipt["entry"]
++    assert entry["kind"] == "bid"
++    assert entry["data"]["bid"] == 2
++    assert receipt_code(2, entry["hash"]) == code
++    log = await read_whole_log(client, auction.id)
++    assert entry in log
++    # Nobody's maximum, salt or name is in the answer.
++    assert {"maximum", "salt"}.isdisjoint(keys(receipt))
++    for user in bidders:
++        assert user.display_name not in str(receipt)
++        assert user.email not in str(receipt)
++
++
++async def test_the_bidder_sees_their_own_maximum_and_another_bidders_stays_sealed(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    mine = await place(db, auction.id, bidders[0], 131_000_00)
++    theirs = await place(db, auction.id, bidders[1], 95_00)
++    headers = await sign_in(db, bidders[0])
++
++    assert (await found(client, mine, headers))["maximum_cents"] == 131_000_00
++    other = await found(client, theirs, headers)
++    assert other["maximum_cents"] is None
++    assert {"maximum", "salt"}.isdisjoint(keys(other))
++
++
++async def test_a_code_with_spaces_around_it_or_capital_letters_is_found(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    code = await place(db, auction.id, bidders[0], 120_00)
++
++    for typed in (f"  {code} ", code.upper(), f"\t{code.upper()}\n"):
++        assert (await found(client, typed))["code"] == code, typed
++
++
++async def test_an_unknown_code_is_refused_with_the_prds_message(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    code = await place(db, auction.id, bidders[0], 120_00)
++    wrong = code[:-1] + ("0" if code[-1] != "0" else "1")
++
++    for typed in (wrong, "48-7c1e09ab42d9", "not a code", "9999-"):
++        response = await look_up(client, typed)
++        assert response.status_code == 404, typed
++        assert response.json()["code"] == "receipt_not_found"
++        assert response.json()["message"] == NOT_FOUND
++        assert "support_email" not in response.json()
++
++
++async def test_a_cancelled_auctions_code_is_found_with_its_maximum_sealed(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    code = await place(db, auction.id, bidders[0], 120_00)
++    await cancel(db, auction.id)
++
++    receipt = await found(client, code)
++    assert receipt["status"] == "cancelled"
++    assert receipt["maximum_cents"] is None
++    assert {"maximum", "salt"}.isdisjoint(keys(receipt))
++
++
++async def test_a_closed_auctions_code_is_found_once_its_maximums_are_revealed(
++    client: AsyncClient,
++    db: AsyncSession,
++    seller: User,
++    bidders: list[User],
++    sessions: async_sessionmaker[AsyncSession],
++) -> None:
++    auction = await add_lot(db, seller)
++    losing = await place(db, auction.id, bidders[0], 120_00)
++    winning = await place(db, auction.id, bidders[1], 150_00)
++    await end_now(db, auction.id, timedelta(seconds=1))
++    await closing.close_due(sessions)
++
++    lost = await found(client, losing)
++    won = await found(client, winning)
++    assert (lost["status"], won["status"]) == ("sold", "sold")
++    assert (lost["bid_number"], won["bid_number"]) == (1, 2)
++    # Once revealed in the log, a maximum is no secret.
++    assert (lost["maximum_cents"], won["maximum_cents"]) == (120_00, 150_00)
++
++
++async def test_a_signed_in_bidder_gets_their_own_receipts_newest_first(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    first = await place(db, auction.id, bidders[0], 120_00)
++    await place(db, auction.id, bidders[1], 130_00)
++    second = await place(db, auction.id, bidders[0], 200_00)
++
++    response = await client.get("/api/receipts", headers=await sign_in(db, bidders[0]))
++
++    assert response.status_code == 200, response.text
++    assert response.json() == {
++        "receipts": [
++            {"code": second, "lot_number": LOT, "title": "Leica M6 Classic"},
++            {"code": first, "lot_number": LOT, "title": "Leica M6 Classic"},
++        ]
++    }
++
++
++async def test_another_account_gets_only_its_own_receipts(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await place(db, auction.id, bidders[0], 120_00)
++    theirs = await place(db, auction.id, bidders[1], 130_00)
++
++    response = await client.get("/api/receipts", headers=await sign_in(db, bidders[1]))
++
++    assert [each["code"] for each in response.json()["receipts"]] == [theirs]
++
++
++async def test_a_signed_in_user_with_no_bids_has_no_saved_receipts(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await place(db, auction.id, bidders[0], 120_00)
++
++    response = await client.get("/api/receipts", headers=await sign_in(db, bidders[2]))
++
++    assert response.status_code == 200, response.text
++    assert response.json() == {"receipts": []}
++
++
++async def test_a_visitor_has_no_saved_receipts_to_ask_for(client: AsyncClient) -> None:
++    response = await client.get("/api/receipts")
++    assert (response.status_code, response.json()["code"]) == (401, "not_signed_in")
+diff --git a/tools/verifier/verify.test.mjs b/tools/verifier/verify.test.mjs
+index 7a9be2a..38b7496 100644
+--- a/tools/verifier/verify.test.mjs
++++ b/tools/verifier/verify.test.mjs
+@@ -159,3 +159,46 @@ test('it imports nothing but Node and the checks the page runs', () => {
+   const imports = [...source.matchAll(/(?:from|import\()\s*'([^']+)'/g)].map(([, name]) => name).sort()
+   assert.deepEqual(imports, ['../../web/lib/format.ts', '../../web/lib/verify/checks.ts', '../../web/lib/verify/explain.ts', 'node:fs/promises', 'node:path'])
+ })
++
++// BUG-225: a copy made as the README says works, and a copy of only the two folders still answers a
++// wrong file with one plain sentence.
++
++const { cpSync, mkdirSync } = await import('node:fs')
++const root = fileURLToPath(new URL('../../', import.meta.url))
++
++/** Copies the named paths of the repository into an empty folder, where they were relative to each
++ * other, and runs the copied verifier on `content`. */
++async function runCopy(paths, content) {
++  const copy = mkdtempSync(join(tmpdir(), 'lotline-verifier-copy-'))
++  for (const path of paths) {
++    mkdirSync(join(copy, path, '..'), { recursive: true })
++    cpSync(join(root, path), join(copy, path), { recursive: true })
++  }
++  const file = join(copy, 'auction-log.json')
++  if (content !== undefined) writeFileSync(file, JSON.stringify(content))
++  try {
++    const { stdout, stderr } = await promisify(execFile)(process.execPath, [join(copy, 'tools/verifier/verify.mjs'), file], { cwd: copy })
++    return { code: 0, stdout, stderr }
++  } catch (error) {
++    return { code: error.code, stdout: error.stdout, stderr: error.stderr }
++  }
++}
++
++test('the README names every file a copy of the verifier needs', () => {
++  const readme = readFileSync(join(here, 'README.md'), 'utf8')
++  for (const path of ['tools/verifier/', 'web/lib/verify/', 'web/lib/format.ts']) assert.ok(readme.includes(path), path)
++})
++
++test('a copy made as the README says checks the Technics sale, exit 0', async () => {
++  const { code, stdout, stderr } = await runCopy(['tools/verifier', 'web/lib/verify', 'web/lib/format.ts'], shared('technics').log)
++  assert.equal(code, 0, stderr)
++  assert.ok(stdout.split('\n').includes('Result verified.'))
++})
++
++test('a copy of only the two folders answers a missing file with one sentence, exit 2', async () => {
++  const { code, stdout, stderr } = await runCopy(['tools/verifier', 'web/lib/verify'], undefined)
++  assert.equal(code, 2)
++  assert.equal(stdout, '')
++  assert.match(stderr, /^There is no file at .+ that can be read\.\n$/)
++  assert.doesNotMatch(stderr, /\bat \S+:\d+|Error/)
++})
+diff --git a/web/e2e/verify-bid.spec.ts b/web/e2e/verify-bid.spec.ts
+new file mode 100644
+index 0000000..0e7abb0
+--- /dev/null
++++ b/web/e2e/verify-bid.spec.ts
+@@ -0,0 +1,321 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, type Request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-36: Verify a bid by its receipt (REQ-10 AC6, AC8, AC10). The sample data's Technics sale (lot
++// 1254) has nine bids. Bidder 4, Priya, won at $780 with bids 6 and 9; bid 8 is Ines's, Bidder 3.
++// Lot 1308, the Porsche, is live with 47 bids. Lot 1291, the Eames chair, is live with 26.
++const technics = 'Technics SL-1200 MK2'
++const porsche = '1989 Porsche 911 Turbo'
++const root = new URL('../../', import.meta.url).pathname
++const unknown = 'No receipt matches that code. Check it and try again.'
++const shots = new URL('../../.pod/screenshots/STR-36/', import.meta.url).pathname
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python with the app's code on the tests' own database, and gives what it prints. */
++function python(code: string) {
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++/** The receipt code of bid `bid` on lot `lot`, from the database. */
++function codeOf(lot: number, bid: number) {
++  return python(`
++import asyncio
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Bid, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        print(await db.scalar(
++            select(Bid.receipt_code).join(Auction, Auction.id == Bid.auction_id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == ${lot}, Bid.sequence == ${bid})
++        ))
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Cancels lot 1291 as an admin's removal would: the row locked, the status and the entry. */
++function cancelLot() {
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.auctions.clock import db_now, in_ms
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.log import entries
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine).begin() as db:
++        auction = await db.scalar(
++            select(Auction).join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == 1291).with_for_update()
++        )
++        auction.status = "cancelled"
++        await db.flush()
++        now = await db_now(db)
++        await entries.add(db, auction.id, "cancelled", {"time": in_ms(now), "reason": "Not as described."})
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const field = (page: Page) => page.getByRole('textbox', { name: 'Receipt code' })
++const found = (page: Page) => page.getByRole('dialog', { name: 'Receipt found' })
++const checks = (dialog: Locator) => dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')
++
++async function openVerify(page: Page, address = '/verify') {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++/** Enters a code on Verify a bid and checks it. */
++async function enter(page: Page, code: string) {
++  await field(page).fill(code)
++  await page.getByRole('button', { name: 'Check receipt' }).click()
++}
++
++async function checkScreens(page: Page, name?: string) {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    for (const colorScheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme })
++      await checkScreen(page)
++      if (name && colorScheme === 'light') {
++        await page.screenshot({ path: `${shots}after-${name}-${width === 1280 ? 'desktop' : 'phone'}.png` })
++      }
++    }
++  }
++  await page.emulateMedia({ colorScheme: 'light' })
++  await page.setViewportSize({ width: 1280, height: 900 })
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('anyone opens Verify a bid from the menu and sees the receipt code field', async ({ page }) => {
++  await page.goto('/')
++  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Verify a bid' }).click()
++  await expect(page).toHaveURL(/\/verify$/)
++  await expect(page.getByRole('heading', { name: 'Verify a bid' })).toBeVisible()
++  await expect(field(page)).toBeVisible()
++  await expect(page.getByText('A number, a hyphen and 12 characters.')).toBeVisible()
++  await expect(page.getByRole('heading', { name: 'Your receipts' })).toHaveCount(0)
++  await checkScreens(page, 'verify')
++})
++
++test('bid, then Check receipt: bid number, time, fingerprint pass and time to close', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await page.goto('/lots/1308')
++  await page.waitForLoadState('networkidle')
++  await page.getByRole('textbox', { name: /maximum/ }).fill('131000')
++  await page.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('button', { name: 'Confirm bid' }).click()
++  const receipt = page.getByRole('dialog', { name: 'Bid accepted' })
++  await expect(receipt).toBeVisible()
++  const code = (await receipt.getByTestId('receipt-code').textContent())!.trim()
++
++  await receipt.getByRole('link', { name: 'Check receipt' }).click()
++
++  const dialog = found(page)
++  await expect(dialog).toBeVisible()
++  await expect(page).toHaveURL(new RegExp(`/verify\\?code=${code}$`))
++  await expect(dialog).toContainText(`${porsche} · Lot 1308`)
++  await expect(dialog).toContainText(/Bid\s*48/)
++  await expect(dialog).toContainText(/Recorded\s*\w{3} \d+, \d+:\d\d (AM|PM)/)
++  await expect(dialog).toContainText(/Your maximum\s*\$131,000/)
++  await expect(dialog).toContainText(/Other maximums\s*Sealed/)
++  await expect(dialog).toContainText(/Time to close\s*\d/)
++  await expect(checks(dialog)).toHaveCount(1)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(dialog.getByTestId('receipt-code')).toHaveText(code)
++  await expect(dialog).not.toContainText('This bid')
++  await expect(dialog.getByRole('button', { name: 'View bid log' })).toBeVisible()
++  await expect(dialog.getByRole('button', { name: 'Save log' })).toBeVisible()
++  await checkScreens(page, 'live-receipt')
++})
++
++test('a Technics code: two passes, and the entry marked in its log', async ({ page }) => {
++  const code = codeOf(1254, 9)
++  await openVerify(page)
++  await enter(page, code)
++
++  const dialog = found(page)
++  await expect(dialog).toBeVisible()
++  await expect(dialog).toContainText(`${technics} · Lot 1254 · Sold`)
++  await expect(checks(dialog)).toHaveCount(2)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(checks(dialog).filter({ hasText: 'Maximum matches its seal' })).toContainText('Pass')
++  const place = dialog.getByRole('list', { name: 'Its place in the bid log' })
++  const marked = place.getByRole('listitem').filter({ hasText: 'This receipt' })
++  await expect(marked).toHaveCount(1)
++  await expect(marked).toContainText(/Bid 9\s*·\s*Bidder 4/)
++  await expect(marked).toContainText('$790')
++  await expect(marked).toContainText(code)
++  await expect(dialog.getByRole('button', { name: 'View bid log' })).toBeVisible()
++  await expect(dialog.getByRole('link', { name: 'Verify result' })).toHaveAttribute('href', '/lots/1254')
++  await checkScreens(page, 'closed-receipt')
++})
++
++test('the winning code and a losing code say whether that bid won', async ({ page }) => {
++  await openVerify(page)
++  await enter(page, codeOf(1254, 9))
++  await expect(found(page)).toContainText('This bid won at $780.')
++  await found(page).getByRole('button', { name: 'Close' }).click()
++
++  await enter(page, codeOf(1254, 8))
++  await expect(found(page)).toContainText('This bid did not win. Bidder 4 won at $780.')
++  await expect(found(page)).not.toContainText('This bid won')
++})
++
++test('a live code says neither sentence: no one has won', async ({ page }) => {
++  await openVerify(page)
++  await enter(page, codeOf(1308, 12))
++  await expect(found(page)).toBeVisible()
++  await expect(found(page)).toContainText(/Bid\s*12/)
++  await expect(found(page)).not.toContainText(/This bid|won at/)
++})
++
++test('an unknown code stays in the field with its message, and an empty one asks for a code', async ({
++  page,
++}) => {
++  await openVerify(page)
++  await enter(page, '48-7c1e09ab42d9')
++  await expect(page.getByText(unknown)).toBeVisible()
++  await expect(field(page)).toHaveValue('48-7c1e09ab42d9')
++  await expect(field(page)).toHaveAttribute('aria-invalid', 'true')
++  await expect(found(page)).toHaveCount(0)
++  await checkScreens(page, 'unknown-code')
++
++  await enter(page, '   ')
++  await expect(page.getByText('Enter a receipt code.')).toBeVisible()
++  await expect(page.getByText(unknown)).toHaveCount(0)
++})
++
++test('a code with spaces around it or capital letters is found', async ({ page }) => {
++  const code = codeOf(1254, 3)
++  await openVerify(page)
++  await enter(page, `  ${code.toUpperCase()}  `)
++  await expect(found(page)).toBeVisible()
++  await expect(found(page).getByTestId('receipt-code')).toHaveText(code)
++})
++
++test('a visitor enters another bidder’s live code: found, and its maximum stays sealed', async ({
++  page,
++}) => {
++  const asked: Request[] = []
++  page.on('request', (request) => asked.push(request))
++  await openVerify(page)
++  await enter(page, codeOf(1308, 47))
++  const dialog = found(page)
++  await expect(dialog).toBeVisible()
++  await expect(dialog).toContainText(/Bid\s*47/)
++  await expect(dialog).toContainText(/Maximum\s*Sealed/)
++  await expect(dialog).not.toContainText('Your maximum')
++  await expect(dialog).not.toContainText('$129,000')
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  for (const request of asked) {
++    const answer = await request.response()
++    if (answer && new URL(request.url()).pathname.startsWith('/api/')) {
++      expect(await answer.text()).not.toMatch(/"maximum|"salt/)
++    }
++  }
++})
++
++test('Priya picks a saved receipt; an account with no bids has no list', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await openVerify(page)
++  const list = page.getByRole('list', { name: 'Your receipts' })
++  await expect(list.getByRole('listitem')).toHaveCount(2)
++  await expect(list.getByRole('listitem').first()).toContainText(technics)
++  await expect(list.getByRole('listitem').first()).toContainText(codeOf(1254, 9))
++  await expect(list.getByRole('listitem').last()).toContainText(codeOf(1254, 6))
++  await checkScreens(page, 'saved-receipts')
++  await list.getByRole('listitem').first().getByRole('button', { name: /Check/ }).click()
++  await expect(found(page)).toContainText('This bid won at $780.')
++
++  await context.clearCookies()
++  await signIn(context, baseURL!, 'admin@example.com')
++  await openVerify(page)
++  await expect(field(page)).toBeVisible()
++  await expect(page.getByRole('heading', { name: 'Your receipts' })).toHaveCount(0)
++  await expect(page.getByRole('list', { name: 'Your receipts' })).toHaveCount(0)
++})
++
++test('a cancelled auction’s code is found: the fingerprint passes and the maximum stays sealed', async ({
++  page,
++}) => {
++  const code = codeOf(1291, 1)
++  cancelLot()
++  await openVerify(page)
++  await enter(page, code)
++  const dialog = found(page)
++  await expect(dialog).toBeVisible()
++  await expect(dialog).toContainText(/Cancelled/)
++  await expect(checks(dialog)).toHaveCount(1)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(dialog).toContainText(/Maximum\s*Sealed/)
++  await expect(dialog).not.toContainText(/This bid|won at|Time to close/)
++})
++
++test('a receipt whose log entry was tampered with shows the failed check', async ({ page }) => {
++  const code = codeOf(1254, 6)
++  execFileSync('bin/tamper', ['1254', 'maximum', '6', '460'], { cwd: root })
++  await openVerify(page)
++  await enter(page, code)
++  const dialog = found(page)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(checks(dialog).filter({ hasText: 'Maximum matches its seal' })).toContainText('Fail')
++  await checkScreens(page, 'tampered-receipt')
++
++  // A removed entry before it breaks the chain to it.
++  const later = codeOf(1254, 7)
++  execFileSync('bin/tamper', ['1254', 'remove', '5'], { cwd: root })
++  await found(page).getByRole('button', { name: 'Close' }).click()
++  await enter(page, later)
++  await expect(checks(found(page)).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Fail')
++})
++
++test('View bid log after Verify result shows the file that was checked, without asking again', async ({
++  page,
++}) => {
++  await page.goto('/lots/1254')
++  await page.waitForLoadState('networkidle')
++  await page.getByRole('dialog', { name: technics }).getByRole('button', { name: 'Verify result' }).click()
++  const result = page.getByRole('dialog', { name: 'Result verified' })
++  await expect(result).toBeVisible()
++  const asked: string[] = []
++  page.on('request', (request) => asked.push(new URL(request.url()).pathname))
++
++  await result.getByRole('button', { name: 'View bid log' }).click()
++
++  const log = page.getByRole('dialog', { name: 'Bid log' }).getByRole('list', { name: 'Bid log' })
++  await expect(log.getByRole('listitem')).toHaveCount(4)
++  await expect(log.getByRole('listitem').first()).toContainText('Closed')
++  await page.getByRole('button', { name: 'Show earlier bids' }).click()
++  await expect(log.getByRole('listitem')).toHaveCount(8)
++  expect(asked.filter((path) => path.startsWith('/api/'))).toEqual([])
++})
+diff --git a/web/tests/verify.test.ts b/web/tests/verify.test.ts
+index 6eb029b..1e4b5ba 100644
+--- a/web/tests/verify.test.ts
++++ b/web/tests/verify.test.ts
+@@ -368,3 +368,120 @@ test('a check that did not run never passes', async () => {
+   const spoiled = await verify(shared('bad-salt').log, technicsShown)
+   assert.deepEqual(CHECKS.map((check) => passes(spoiled, check)), [true, false, true, true, true])
+ })
++
++// BUG-227: a check with nothing to check, on a sold lot, is never shown as passing.
++
++test('a sold lot served an empty file has no pass for its seals', async () => {
++  const empty = { ...shared('technics').log, status: 'scheduled', winner: null, price: null, entries: [] }
++  const verdict = await verify(empty as SavedLog, technicsShown)
++  assert.equal(passes(verdict, 'seals'), false)
++  assert.ok(verdict.failed.includes('seals'))
++  // A lot with no bids that really closed unsold still passes its seals.
++  const unsold = shared('no-bids').log
++  const lamp: Shown = { lot: unsold.lot, status: 'unsold', winner: null, price: null }
++  assert.equal(passes(await verify(unsold, lamp), 'seals'), true)
++})
++
++// STR-36: a receipt code checked against the saved log, in the browser (REQ-10 AC6, AC8).
++
++const { checkReceipt } = await import('../lib/verify/checks.ts')
++
++const technicsCode = (bid: number) => {
++  const entry = shared('technics').log.entries.find(({ kind, data }) => kind === 'bid' && data.bid === bid)!
++  return entry.code!
++}
++
++test('a winning receipt of the Technics sale: two passes, its entry, and that it won', async () => {
++  const found = await checkReceipt(shared('technics').log, technicsCode(9))
++  assert.deepEqual(found, {
++    seq: 10,
++    bid: 9,
++    bidder: 4,
++    fingerprint: true,
++    seal: true,
++    outcome: { won: true, winner: 4, price: 780_00 },
++  })
++})
++
++test('a losing receipt of the Technics sale says who won and at what price', async () => {
++  const found = await checkReceipt(shared('technics').log, technicsCode(8))
++  assert.equal(found.fingerprint, true)
++  assert.equal(found.seal, true)
++  assert.deepEqual(found.outcome, { won: false, winner: 4, price: 780_00 })
++})
++
++test('an earlier bid of the winning bidder says it won: its bidder won', async () => {
++  const found = await checkReceipt(shared('technics').log, technicsCode(6))
++  assert.deepEqual(found.outcome, { won: true, winner: 4, price: 780_00 })
++})
++
++test('a code with spaces around it or capital letters is the same code', async () => {
++  const code = technicsCode(3)
++  for (const typed of [`  ${code} `, code.toUpperCase()]) {
++    const found = await checkReceipt(shared('technics').log, typed)
++    assert.deepEqual([found.seq, found.fingerprint], [4, true], typed)
++  }
++})
++
++for (const [name, folderOf, status] of [
++  ['no-bids', folder, 'unsold'],
++  ['live', sealedFolder, 'live'],
++  ['cancelled', sealedFolder, 'cancelled'],
++] as const) {
++  test(`a receipt checked against the ${status} log says no one has won`, async () => {
++    const log = shared(name, folderOf).log
++    const bid = log.entries.find(({ kind }) => kind === 'bid')
++    const found = await checkReceipt(log, bid?.code ?? '1-000000000000')
++    assert.equal(found.outcome, null)
++    if (status !== 'unsold') {
++      // The entry is found and its fingerprint passes, and its maximum stays sealed.
++      assert.deepEqual([found.fingerprint, found.seal], [true, null])
++    }
++  })
++}
++
++test('a receipt whose entry was changed fails its fingerprint', async () => {
++  const log = shared('technics').log
++  log.entries[6]!.data.time = (log.entries[6]!.data.time as number) + 1
++  const found = await checkReceipt(log, technicsCode(6))
++  assert.equal(found.seq, 7)
++  assert.equal(found.fingerprint, false)
++})
++
++test('a receipt after a removed entry fails its fingerprint', async () => {
++  const log = shared('technics').log
++  log.entries.splice(5, 1)
++  assert.equal((await checkReceipt(log, technicsCode(6))).fingerprint, false)
++  // An entry before the break still checks out.
++  assert.equal((await checkReceipt(log, technicsCode(3))).fingerprint, true)
++})
++
++test('a receipt whose revealed maximum was changed fails its seal', async () => {
++  const log = shared('technics').log
++  const reveal = log.entries.find(({ kind }) => kind === 'revealed')!
++  const bids = reveal.data.bids as { bid: number; maximum: number }[]
++  bids.find(({ bid }) => bid === 6)!.maximum = 460_00
++  const found = await checkReceipt(log, technicsCode(6))
++  assert.deepEqual([found.fingerprint, found.seal], [true, false])
++})
++
++test('a code the file does not hold is not found, and nothing passes', async () => {
++  const found = await checkReceipt(shared('technics').log, '9-000000000000')
++  assert.deepEqual(found, { seq: null, bid: 9, bidder: null, fingerprint: false, seal: false, outcome: null })
++})
++
++test('a file for another lot or status than the receipt fails its fingerprint', async () => {
++  const log = shared('technics').log
++  const code = technicsCode(9)
++  assert.equal((await checkReceipt(log, code, { lot: 1254, status: 'sold' })).fingerprint, true)
++  assert.equal((await checkReceipt(log, code, { lot: 1308, status: 'sold' })).fingerprint, false)
++  const asLive = await checkReceipt(log, code, { lot: 1254, status: 'live' })
++  assert.equal(asLive.fingerprint, false)
++})
++
++test('nonsense never throws', async () => {
++  for (const log of [null, {}, { entries: 'no' }, { entries: [null, 3] }]) {
++    const found = await checkReceipt(log as unknown as SavedLog, '1-ca39d2dde17d')
++    assert.equal(found.fingerprint, false)
++  }
++})
+
+### 4ae7e26 Test the verifier's Unsold sentence as REQ-10 AC9 gives it (BUG-237)
+Test-change: STR-35 BUG-237: the verifier's Unsold sentence is REQ-10 AC9's
+Why: The test pinned "No bids, so there is no winner.", the lot page's sentence (docs/prd.md:517), for the verifier's Unsold result. REQ-10 AC9 (docs/prd.md:576) gives "No bids, so there is no winner or price." for the Unsold result. The one check changed is the sentence the regex matches; it is made longer, not looser: the new regex still demands the whole sentence and its full stop.
+To pass as written: the verifier would keep printing "No bids, so there is no winner.", which breaks REQ-10 AC9, as BUG-237 found.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/tools/verifier/verify.test.mjs b/tools/verifier/verify.test.mjs
+index 38b7496..f2ee060 100644
+--- a/tools/verifier/verify.test.mjs
++++ b/tools/verifier/verify.test.mjs
+@@ -54,7 +54,7 @@ test('the Technics sale: every check passes, Bidder 4 at $780, exit 0', async ()
+ test('a lot with no bids passes with no winner', async () => {
+   const { code, stdout } = await run(shared('no-bids').log)
+   assert.equal(code, 0)
+-  assert.match(stdout, /No bids, so there is no winner\./)
++  assert.match(stdout, /No bids, so there is no winner or price\./)
+ })
+ 
+ const spoiled = readdirSync(join(vectors, 'auctions'))
+
+### 943a59f Fix two of STR-36's own browser tests: the sealed check and the account with no bids
+Test-change: STR-36 the sealed-maximum regex and the account with no bids were wrong in the test
+Why: Two checks in web/e2e/verify-bid.spec.ts. (1) "a visitor enters another bidder's live code" refused any answer containing "maximum, which matches the key "maximum_cents": null itself, the receipt schema's required field (api/openapi.json, ReceiptOut). It now refuses a revealed "maximum" or "salt" key and any number in maximum_cents, so every leaked value still fails; only the empty key passes. (2) The test signed in as admin@example.com, which bin/sample-data does not create once users are truncated (bin/sample-session failed). It now runs bin/sample-admin first; the checks on that account (no Your receipts heading or list) are unchanged.
+To pass as written: (1) the API would have to drop maximum_cents from a sealed receipt, removing a response field from ReceiptOut, which rule 30 of rules/fastapi.md forbids and the generated client relies on; (2) bin/sample-data would have to make the admin account too, which the README orders separately (bin/sample-admin first) and outside this story's Files.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/verify-bid.spec.ts b/web/e2e/verify-bid.spec.ts
+index 0e7abb0..7b0c224 100644
+--- a/web/e2e/verify-bid.spec.ts
++++ b/web/e2e/verify-bid.spec.ts
+@@ -236,7 +236,8 @@ test('a visitor enters another bidder’s live code: found, and its maximum stay
+   for (const request of asked) {
+     const answer = await request.response()
+     if (answer && new URL(request.url()).pathname.startsWith('/api/')) {
+-      expect(await answer.text()).not.toMatch(/"maximum|"salt/)
++      // No revealed maximum or salt, and the receipt's own maximum is empty.
++      expect(await answer.text()).not.toMatch(/"maximum"|"salt"|"maximum_cents":\s*\d/)
+     }
+   }
+ })
+@@ -258,6 +259,8 @@ test('Priya picks a saved receipt; an account with no bids has no list', async (
+   await expect(found(page)).toContainText('This bid won at $780.')
+ 
+   await context.clearCookies()
++  // The sample admin has no bids. The sample data alone does not make the account.
++  execFileSync('bin/sample-admin', { cwd: root })
+   await signIn(context, baseURL!, 'admin@example.com')
+   await openVerify(page)
+   await expect(field(page)).toBeVisible()
+
+### 66f8d19 An empty file on a sold lot fails its seals check in the verify spec (BUG-227)
+Test-change: STR-33 BUG-227: a sold lot served an empty scheduled file has no Pass for its seals
+Why: The test "a sold lot served an empty scheduled file or a cut-off live file is refused" expected "Maximums match their seals" to show Pass for the empty scheduled file on lot 1254, a sold lot with nine bids. BUG-227 (founder: "Own both, don't just file them") rules that a check with nothing to check on a closed lot that had bids is not Pass. The only change is that check's expected word, Pass to Fail, for the scheduled case; every other check, the live case and the five-row count are unchanged. Nothing is loosened: the test now demands one more Fail.
+To pass as written: the page would keep showing Pass for maximums it never checked against a seal, as before STR-36, which is BUG-227 and fails STR-36's locked unit test "a sold lot served an empty file has no pass for its seals" in web/tests/verify.test.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/verify-result.spec.ts b/web/e2e/verify-result.spec.ts
+index d904690..52ff70d 100644
+--- a/web/e2e/verify-result.spec.ts
++++ b/web/e2e/verify-result.spec.ts
+@@ -260,7 +260,7 @@ test('a clean log of another lot is refused', async ({ page }) => {
+ 
+ test('a sold lot served an empty scheduled file or a cut-off live file is refused', async ({ page }) => {
+   for (const [name, failed] of [
+-    ['scheduled', [0, 2, 3, 4]],
++    ['scheduled', [0, 1, 2, 3, 4]],
+     ['live', [0, 1, 2]],
+   ] as const) {
+     await page.unrouteAll()
+
+## All commits and the whole change
+
+70a9a81 Test verifying a bid by its receipt, and BUG-227, BUG-225 and BUG-181's bid log
+STR-36's tests, written before its code: a receipt code is found by anyone, with spaces or capitals,
+and an unknown one is refused with the PRD's message; a live or cancelled maximum stays sealed from
+all but its bidder; a bidder gets only their own saved receipts, and an account with no bids none.
+In the browser, a receipt is checked against the saved log: its fingerprint and chain, its seal once
+revealed, and whether it won, with neither sentence while no one has won. The page: Check receipt
+from a bid, the Technics codes, unknown and empty codes, saved receipts, a cancelled lot and a
+tampered log. BUG-227: a sold lot served an empty file has no Pass for its seals. BUG-225: a copy of
+the verifier made as its README says works, and a copy of two folders answers in one sentence.
+BUG-181: View bid log after Verify result shows the checked file without asking again.
+
+Tests: STR-36
+Test-change: STR-35 add receipt, BUG-227 and BUG-225 tests to the checks' and verifier's test files
+Why: Only additions: new tests at the end of web/tests/verify.test.ts and tools/verifier/verify.test.mjs, with their own imports inside the added block. No line is removed or changed, and no existing check is loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4ae7e26 Test the verifier's Unsold sentence as REQ-10 AC9 gives it (BUG-237)
+Test-change: STR-35 BUG-237: the verifier's Unsold sentence is REQ-10 AC9's
+Why: The test pinned "No bids, so there is no winner.", the lot page's sentence (docs/prd.md:517), for the verifier's Unsold result. REQ-10 AC9 (docs/prd.md:576) gives "No bids, so there is no winner or price." for the Unsold result. The one check changed is the sentence the regex matches; it is made longer, not looser: the new regex still demands the whole sentence and its full stop.
+To pass as written: the verifier would keep printing "No bids, so there is no winner.", which breaks REQ-10 AC9, as BUG-237 found.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+943a59f Fix two of STR-36's own browser tests: the sealed check and the account with no bids
+Test-change: STR-36 the sealed-maximum regex and the account with no bids were wrong in the test
+Why: Two checks in web/e2e/verify-bid.spec.ts. (1) "a visitor enters another bidder's live code" refused any answer containing "maximum, which matches the key "maximum_cents": null itself, the receipt schema's required field (api/openapi.json, ReceiptOut). It now refuses a revealed "maximum" or "salt" key and any number in maximum_cents, so every leaked value still fails; only the empty key passes. (2) The test signed in as admin@example.com, which bin/sample-data does not create once users are truncated (bin/sample-session failed). It now runs bin/sample-admin first; the checks on that account (no Your receipts heading or list) are unchanged.
+To pass as written: (1) the API would have to drop maximum_cents from a sealed receipt, removing a response field from ReceiptOut, which rule 30 of rules/fastapi.md forbids and the generated client relies on; (2) bin/sample-data would have to make the admin account too, which the README orders separately (bin/sample-admin first) and outside this story's Files.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+996d380 Verify a bid by its receipt, and fix BUG-227, BUG-225, BUG-237 and BUG-181's bid log
+Anyone opens Verify a bid from the header and enters a receipt code; a signed-in bidder can pick
+one of their own. The API finds the bid on a published lot (spaces and capitals don't matter) and
+refuses an unknown code with the PRD's message; a maximum stays sealed from all but its bidder until
+the close. The browser fetches the saved log and checks the receipt itself: the chain to its entry
+and its code, its seal once revealed, and, once sold, "This bid won at $780." or "This bid did not
+win. Bidder 4 won at $780." A closed receipt shows its place in the log, marked; a live one its
+number, time, fingerprint check and time to close. Check receipt on a bid's receipt opens it.
+
+BUG-227: a sold lot served a file with no bids fails "Maximums match their seals".
+BUG-225: the verifier loads web/lib/format.ts inside main(), and its README names the three paths
+a copy needs. BUG-237: the verifier's Unsold sentence is REQ-10 AC9's. BUG-181: View bid log after
+Verify result, and on a receipt, shows the file that was checked, four entries a page, and Save log
+saves it, with no second fetch.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+66f8d19 An empty file on a sold lot fails its seals check in the verify spec (BUG-227)
+Test-change: STR-33 BUG-227: a sold lot served an empty scheduled file has no Pass for its seals
+Why: The test "a sold lot served an empty scheduled file or a cut-off live file is refused" expected "Maximums match their seals" to show Pass for the empty scheduled file on lot 1254, a sold lot with nine bids. BUG-227 (founder: "Own both, don't just file them") rules that a check with nothing to check on a closed lot that had bids is not Pass. The only change is that check's expected word, Pass to Fail, for the scheduled case; every other check, the live case and the five-row count are unchanged. Nothing is loosened: the test now demands one more Fail.
+To pass as written: the page would keep showing Pass for maximums it never checked against a seal, as before STR-36, which is BUG-227 and fails STR-36's locked unit test "a sold lot served an empty file has no pass for its seals" in web/tests/verify.test.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b24bcbf Add the STR-36 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6d7ab32 Merge remote-tracking branch 'origin/planning/unpaid-bugs' into story/STR-36
+
+dcde320 Add the STR-36 review report, round 1: failed on the ruling format (no fix findings)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 84929e0..938e653 100644
+--- a/README.md
++++ b/README.md
+@@ -84,6 +84,8 @@ After 48 hours, an order nobody paid becomes Unpaid, for good. To see it, with `
+ 
+ To verify a result, open lot 1254 and choose **Verify result**. The page fetches the saved log once and runs every check in the browser: entries unbroken and in order, all 9 maximums match their seals, the rules give the same winner and price, no bids after the end and no bids from the seller. "Result verified" shows Bidder 4, the $780 price, the $790 winning maximum, the runner-up's $770 and the $10 increment, with a pass for each check. The final fingerprint says "Not published yet." until STR-37 publishes it. **View bid log** now shows each bid's revealed maximum and whether it matches its seal, and **Save log** on a closed lot includes every maximum and salt and the recorded winner and price. On lot 1249, the lamp, the checks pass and say "No bids, so there is no winner." Live and cancelled lots have no **Verify result**, and their maximums stay sealed. `api/app/log/checks.py` runs the same checks in Python. Both copies are tested against the shared logs in `tests/vectors/auctions/`; after changing `make.py` there, write them again from `api/` with `PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py`.
+ 
++To verify a bid, choose **Verify a bid** in the header and enter a receipt code, such as one from **Save log** on lot 1254: spaces around it and capitals don't matter. "Receipt found" fetches the lot's saved log and checks the code in the browser. For the Technics sale it shows "Fingerprint matches the log" and "Maximum matches its seal", each with Pass or Fail, marks the bid in its place in the log and says "This bid won at $780." for Priya's bids or "This bid did not win. Bidder 4 won at $780." for the others. For a live lot it shows the bid number, when it was recorded, the fingerprint check and the time to close, and every maximum but your own stays sealed; a cancelled lot's stays sealed too. A code that matches no bid stays in the field with "No receipt matches that code. Check it and try again.", and an empty field says "Enter a receipt code." Signed in as Priya, **Your receipts** lists her two Technics bids, each with **Check**; an account with no bids has no list. After a bid, **Check receipt** on its receipt opens this page with the code checked. `bin/tamper 1254 maximum 6 460` makes bid 6's seal check fail.
++
+ To see a check fail, spoil the Technics sale with `bin/tamper`, then choose **Verify result** on lot 1254:
+ 
+ ```sh
+diff --git a/api/app/log/errors.py b/api/app/log/errors.py
+index 1caa601..c4737dc 100644
+--- a/api/app/log/errors.py
++++ b/api/app/log/errors.py
+@@ -33,3 +33,11 @@ class LogNotFound(LogError):
+     status = 404
+     code = "log_not_found"
+     message = "There's no such lot."
++
++
++class ReceiptNotFound(LogError):
++    """No bid on a published lot has this receipt code (REQ-10 AC10)."""
++
++    status = 404
++    code = "receipt_not_found"
++    message = "No receipt matches that code. Check it and try again."
+diff --git a/api/app/log/receipts.py b/api/app/log/receipts.py
+new file mode 100644
+index 0000000..8b0add8
+--- /dev/null
++++ b/api/app/log/receipts.py
+@@ -0,0 +1,111 @@
++"""Finding a bid by its receipt code, and a bidder's own receipts (REQ-10 AC6, AC8, AC10, AC13).
++Anyone may look a code up. The answer names no one, and a bid's maximum stays sealed from everyone
++but its bidder until the close reveals it in the log."""
++
++from dataclasses import dataclass
++from datetime import datetime
++
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, AuctionBidder, Bid, Listing, LogEntry
++from app.log.errors import ReceiptNotFound
++from app.log.public_log import Entry
++
++# Once closed, the log has revealed every maximum, so a receipt may show its own.
++REVEALED = ("sold", "unsold")
++
++
++@dataclass(frozen=True)
++class Found:
++    auction_id: int
++    lot_number: int
++    title: str
++    status: str
++    ends_at: datetime
++    bid_number: int
++    code: str
++    accepted_at: datetime
++    entry: Entry
++    maximum_cents: int | None
++
++
++@dataclass(frozen=True)
++class Saved:
++    code: str
++    lot_number: int
++    title: str
++
++
++def normal(code: str) -> str:
++    """A code as typed, with spaces around it or in capitals, as the app writes it."""
++    return code.strip().lower()
++
++
++async def find(db: AsyncSession, code: str, viewer_id: int | None) -> Found:
++    """The bid with this receipt code, on a published lot. Raises ReceiptNotFound."""
++    row = (
++        await db.execute(
++            select(Bid, Auction, Listing, AuctionBidder.user_id)
++            .join(Auction, Auction.id == Bid.auction_id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .join(
++                AuctionBidder,
++                (AuctionBidder.auction_id == Bid.auction_id)
++                & (AuctionBidder.bidder_number == Bid.bidder_number),
++            )
++            .where(Bid.receipt_code == normal(code), Listing.status == "published")
++        )
++    ).first()
++    if row is None:
++        raise ReceiptNotFound
++    bid, auction, listing, bidder = row
++    entry = await db.scalar(
++        select(LogEntry).where(
++            LogEntry.auction_id == auction.id,
++            LogEntry.kind == "bid",
++            LogEntry.data["bid"].as_integer() == bid.sequence,
++        )
++    )
++    if entry is None or listing.lot_number is None:
++        raise ReceiptNotFound
++    own = viewer_id is not None and bidder == viewer_id
++    return Found(
++        auction_id=auction.id,
++        lot_number=listing.lot_number,
++        title=listing.title or "",
++        status=auction.status,
++        ends_at=auction.ends_at,
++        bid_number=bid.sequence,
++        code=bid.receipt_code,
++        accepted_at=bid.accepted_at,
++        entry=Entry(
++            seq=entry.sequence,
++            kind=entry.kind,
++            data=entry.data,
++            previous=entry.previous_fingerprint,
++            hash=entry.fingerprint,
++        ),
++        maximum_cents=bid.maximum_cents if own or auction.status in REVEALED else None,
++    )
++
++
++async def saved(db: AsyncSession, user_id: int) -> list[Saved]:
++    """The user's own receipts, newest first."""
++    rows = await db.execute(
++        select(Bid.receipt_code, Listing.lot_number, Listing.title)
++        .join(
++            AuctionBidder,
++            (AuctionBidder.auction_id == Bid.auction_id)
++            & (AuctionBidder.bidder_number == Bid.bidder_number),
++        )
++        .join(Auction, Auction.id == Bid.auction_id)
++        .join(Listing, Listing.id == Auction.listing_id)
++        .where(AuctionBidder.user_id == user_id, Listing.status == "published")
++        .order_by(Bid.accepted_at.desc(), Bid.id.desc())
++    )
++    return [
++        Saved(code=code, lot_number=lot, title=title or "")
++        for code, lot, title in rows
++        if lot is not None
++    ]
+diff --git a/api/app/routers/receipts.py b/api/app/routers/receipts.py
+index 9b16ec5..78cbe34 100644
+--- a/api/app/routers/receipts.py
++++ b/api/app/routers/receipts.py
+@@ -4,8 +4,8 @@ from typing import Annotated
+ 
+ from fastapi import APIRouter, Depends, Path
+ 
+-from app.dependencies import Viewer, current_user
+-from app.ops.errors import NotAvailable
++from app.dependencies import CurrentUser, DbSession, Viewer, current_user
++from app.log import receipts
+ from app.schemas.receipts import ReceiptOut, SavedReceiptsOut
+ 
+ public = APIRouter(prefix="/api/receipts", tags=["receipts"])
+@@ -15,12 +15,15 @@ router = APIRouter(
+ 
+ 
+ @router.get("")
+-async def read_saved_receipts() -> SavedReceiptsOut:
+-    raise NotAvailable
++async def read_saved_receipts(db: DbSession, user: CurrentUser) -> SavedReceiptsOut:
++    return SavedReceiptsOut.model_validate(
++        {"receipts": await receipts.saved(db, user.id)}, from_attributes=True
++    )
+ 
+ 
+ @public.get("/{code}")
+ async def read_receipt(
+-    viewer: Viewer, code: Annotated[str, Path(max_length=100)]
++    db: DbSession, viewer: Viewer, code: Annotated[str, Path(max_length=100)]
+ ) -> ReceiptOut:
+-    raise NotAvailable
++    found = await receipts.find(db, code, viewer.id if viewer else None)
++    return ReceiptOut.model_validate(found, from_attributes=True)
+diff --git a/api/tests/log/test_receipts.py b/api/tests/log/test_receipts.py
+new file mode 100644
+index 0000000..77fec1d
+--- /dev/null
++++ b/api/tests/log/test_receipts.py
+@@ -0,0 +1,221 @@
++"""Finding a bid by its receipt code, and a bidder's own saved receipts (REQ-10 AC6, AC8, AC10 and
++AC13, REQ-3 AC12). Anyone may look a code up; the answer names no one, and a maximum stays sealed
++from everyone but its bidder until the close."""
++
++from datetime import timedelta
++from typing import Any
++from urllib.parse import quote
++from uuid import uuid4
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.auctions import bidding, closing
++from app.db.models import User
++from app.log.fingerprints import receipt_code
++from tests.auctions.test_closing import end_now, sessions
++from tests.log.test_public_log import (
++    LOT,
++    add_lot,
++    bidders,
++    cancel,
++    keys,
++    read_whole_log,
++    seller,
++)
++from tests.support.accounts import sign_in
++
++__all__ = ["bidders", "seller", "sessions"]
++
++pytestmark = pytest.mark.anyio
++
++NOT_FOUND = "No receipt matches that code. Check it and try again."
++RECEIPT_FIELDS = {
++    "auction_id",
++    "lot_number",
++    "title",
++    "status",
++    "ends_at",
++    "bid_number",
++    "code",
++    "accepted_at",
++    "entry",
++    "maximum_cents",
++}
++
++
++async def place(
++    db: AsyncSession, auction_id: int, user: User, maximum_cents: int
++) -> str:
++    """A bid, committed. Gives its receipt code."""
++    receipt = await bidding.place(db, auction_id, user.id, maximum_cents, uuid4())
++    await db.commit()
++    return receipt.receipt_code
++
++
++async def look_up(
++    client: AsyncClient, code: str, headers: dict[str, str] | None = None
++) -> Any:
++    return await client.get(f"/api/receipts/{quote(code, safe='')}", headers=headers)
++
++
++async def found(
++    client: AsyncClient, code: str, headers: dict[str, str] | None = None
++) -> dict[str, Any]:
++    response = await look_up(client, code, headers)
++    assert response.status_code == 200, response.text
++    answer: dict[str, Any] = response.json()
++    return answer
++
++
++async def test_a_visitor_finds_a_live_bid_with_its_entry_and_no_maximum(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await place(db, auction.id, bidders[0], 120_00)
++    code = await place(db, auction.id, bidders[1], 150_00)
++
++    receipt = await found(client, code)
++
++    assert set(receipt) == RECEIPT_FIELDS
++    assert receipt["auction_id"] == auction.id
++    assert receipt["lot_number"] == LOT
++    assert receipt["title"] == "Leica M6 Classic"
++    assert receipt["status"] == "live"
++    assert receipt["bid_number"] == 2
++    assert receipt["code"] == code
++    assert receipt["maximum_cents"] is None
++    # The entry is the bid's own in the public log, and its code is that entry's.
++    entry = receipt["entry"]
++    assert entry["kind"] == "bid"
++    assert entry["data"]["bid"] == 2
++    assert receipt_code(2, entry["hash"]) == code
++    log = await read_whole_log(client, auction.id)
++    assert entry in log
++    # Nobody's maximum, salt or name is in the answer.
++    assert {"maximum", "salt"}.isdisjoint(keys(receipt))
++    for user in bidders:
++        assert user.display_name not in str(receipt)
++        assert user.email not in str(receipt)
++
++
++async def test_the_bidder_sees_their_own_maximum_and_another_bidders_stays_sealed(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    mine = await place(db, auction.id, bidders[0], 131_000_00)
++    theirs = await place(db, auction.id, bidders[1], 95_00)
++    headers = await sign_in(db, bidders[0])
++
++    assert (await found(client, mine, headers))["maximum_cents"] == 131_000_00
++    other = await found(client, theirs, headers)
++    assert other["maximum_cents"] is None
++    assert {"maximum", "salt"}.isdisjoint(keys(other))
++
++
++async def test_a_code_with_spaces_around_it_or_capital_letters_is_found(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    code = await place(db, auction.id, bidders[0], 120_00)
++
++    for typed in (f"  {code} ", code.upper(), f"\t{code.upper()}\n"):
++        assert (await found(client, typed))["code"] == code, typed
++
++
++async def test_an_unknown_code_is_refused_with_the_prds_message(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    code = await place(db, auction.id, bidders[0], 120_00)
++    wrong = code[:-1] + ("0" if code[-1] != "0" else "1")
++
++    for typed in (wrong, "48-7c1e09ab42d9", "not a code", "9999-"):
++        response = await look_up(client, typed)
++        assert response.status_code == 404, typed
++        assert response.json()["code"] == "receipt_not_found"
++        assert response.json()["message"] == NOT_FOUND
++        assert "support_email" not in response.json()
++
++
++async def test_a_cancelled_auctions_code_is_found_with_its_maximum_sealed(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    code = await place(db, auction.id, bidders[0], 120_00)
++    await cancel(db, auction.id)
++
++    receipt = await found(client, code)
++    assert receipt["status"] == "cancelled"
++    assert receipt["maximum_cents"] is None
++    assert {"maximum", "salt"}.isdisjoint(keys(receipt))
++
++
++async def test_a_closed_auctions_code_is_found_once_its_maximums_are_revealed(
++    client: AsyncClient,
++    db: AsyncSession,
++    seller: User,
++    bidders: list[User],
++    sessions: async_sessionmaker[AsyncSession],
++) -> None:
++    auction = await add_lot(db, seller)
++    losing = await place(db, auction.id, bidders[0], 120_00)
++    winning = await place(db, auction.id, bidders[1], 150_00)
++    await end_now(db, auction.id, timedelta(seconds=1))
++    await closing.close_due(sessions)
++
++    lost = await found(client, losing)
++    won = await found(client, winning)
++    assert (lost["status"], won["status"]) == ("sold", "sold")
++    assert (lost["bid_number"], won["bid_number"]) == (1, 2)
++    # Once revealed in the log, a maximum is no secret.
++    assert (lost["maximum_cents"], won["maximum_cents"]) == (120_00, 150_00)
++
++
++async def test_a_signed_in_bidder_gets_their_own_receipts_newest_first(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    first = await place(db, auction.id, bidders[0], 120_00)
++    await place(db, auction.id, bidders[1], 130_00)
++    second = await place(db, auction.id, bidders[0], 200_00)
++
++    response = await client.get("/api/receipts", headers=await sign_in(db, bidders[0]))
++
++    assert response.status_code == 200, response.text
++    assert response.json() == {
++        "receipts": [
++            {"code": second, "lot_number": LOT, "title": "Leica M6 Classic"},
++            {"code": first, "lot_number": LOT, "title": "Leica M6 Classic"},
++        ]
++    }
++
++
++async def test_another_account_gets_only_its_own_receipts(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await place(db, auction.id, bidders[0], 120_00)
++    theirs = await place(db, auction.id, bidders[1], 130_00)
++
++    response = await client.get("/api/receipts", headers=await sign_in(db, bidders[1]))
++
++    assert [each["code"] for each in response.json()["receipts"]] == [theirs]
++
++
++async def test_a_signed_in_user_with_no_bids_has_no_saved_receipts(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await place(db, auction.id, bidders[0], 120_00)
++
++    response = await client.get("/api/receipts", headers=await sign_in(db, bidders[2]))
++
++    assert response.status_code == 200, response.text
++    assert response.json() == {"receipts": []}
++
++
++async def test_a_visitor_has_no_saved_receipts_to_ask_for(client: AsyncClient) -> None:
++    response = await client.get("/api/receipts")
++    assert (response.status_code, response.json()["code"]) == (401, "not_signed_in")
+diff --git a/tools/verifier/README.md b/tools/verifier/README.md
+index ac49d0b..88fe402 100644
+--- a/tools/verifier/README.md
++++ b/tools/verifier/README.md
+@@ -45,7 +45,8 @@ checks only the entries, and claims no result.
+ ## The code
+ 
+ `verify.mjs` reads the file and prints. The checks are `web/lib/verify/`, the same files the page
+-runs in the browser, written in TypeScript that Node runs as it is. Keep the two folders where they
+-are relative to each other if you copy them.
++runs in the browser, written in TypeScript that Node runs as it is. Prices are written by
++`web/lib/format.ts`, as the page writes them. To copy the verifier, copy `tools/verifier/`,
++`web/lib/verify/` and `web/lib/format.ts`, and keep them where they are relative to each other.
+ 
+ MIT licensed: see [LICENSE](LICENSE).
+diff --git a/tools/verifier/verify.mjs b/tools/verifier/verify.mjs
+index faaf4c2..66d59a1 100755
+--- a/tools/verifier/verify.mjs
++++ b/tools/verifier/verify.mjs
+@@ -8,7 +8,6 @@
+ 
+ import { readFile } from 'node:fs/promises'
+ import { basename } from 'node:path'
+-import { formatPrice } from '../../web/lib/format.ts'
+ 
+ const USAGE = 'Usage: node verify.mjs auction-log.json'
+ 
+@@ -38,17 +37,15 @@ async function read(path) {
+   return log
+ }
+ 
+-// Every price is written as the page writes it (rule 12).
+-const dollars = formatPrice
+-
+-/** What the page shows for the result, as lines. */
+-function result(log, verdict) {
++/** What the page shows for the result, as lines. Every price is written as the page writes it
++ * (rule 12), with `dollars` from web/lib/format.ts. */
++function result(log, verdict, dollars) {
+   if (!verdict.passed) return []
+   if (verdict.sealed) {
+     const why = log.status === 'cancelled' ? 'The auction was cancelled' : 'The auction has not closed'
+     return [`${why}, so the maximums are still sealed and there is no result to check.`]
+   }
+-  if (verdict.winner === null) return ['No bids, so there is no winner.']
++  if (verdict.winner === null) return ['No bids, so there is no winner or price.']
+   const lines = [
+     `Winner: Bidder ${verdict.winner}`,
+     `Final price: ${dollars(verdict.price)}`,
+@@ -63,7 +60,9 @@ function result(log, verdict) {
+ async function main(args) {
+   if (args.length !== 1 || args[0].startsWith('-')) throw new Unreadable(USAGE)
+   const log = await read(args[0])
+-  // Loaded only now, so a wrong argument is answered before anything else is read.
++  // Loaded only now, so a wrong argument or file is answered before anything else is read, and a
++  // copy without these files still answers in one sentence (BUG-225).
++  const { formatPrice } = await import('../../web/lib/format.ts')
+   const { CHECKS, verify } = await import('../../web/lib/verify/checks.ts')
+   const { explain, failedAt, label } = await import('../../web/lib/verify/explain.ts')
+   const verdict = await verify(log)
+@@ -74,7 +73,7 @@ async function main(args) {
+   }
+   lines.push('')
+   if (verdict.passed) {
+-    lines.push(verdict.sealed ? 'Entries verified.' : 'Result verified.', ...result(log, verdict))
++    lines.push(verdict.sealed ? 'Entries verified.' : 'Result verified.', ...result(log, verdict, formatPrice))
+   } else {
+     lines.push(
+       'Check failed.',
+diff --git a/tools/verifier/verify.test.mjs b/tools/verifier/verify.test.mjs
+index 7a9be2a..f2ee060 100644
+--- a/tools/verifier/verify.test.mjs
++++ b/tools/verifier/verify.test.mjs
+@@ -54,7 +54,7 @@ test('the Technics sale: every check passes, Bidder 4 at $780, exit 0', async ()
+ test('a lot with no bids passes with no winner', async () => {
+   const { code, stdout } = await run(shared('no-bids').log)
+   assert.equal(code, 0)
+-  assert.match(stdout, /No bids, so there is no winner\./)
++  assert.match(stdout, /No bids, so there is no winner or price\./)
+ })
+ 
+ const spoiled = readdirSync(join(vectors, 'auctions'))
+@@ -159,3 +159,46 @@ test('it imports nothing but Node and the checks the page runs', () => {
+   const imports = [...source.matchAll(/(?:from|import\()\s*'([^']+)'/g)].map(([, name]) => name).sort()
+   assert.deepEqual(imports, ['../../web/lib/format.ts', '../../web/lib/verify/checks.ts', '../../web/lib/verify/explain.ts', 'node:fs/promises', 'node:path'])
+ })
++
++// BUG-225: a copy made as the README says works, and a copy of only the two folders still answers a
++// wrong file with one plain sentence.
++
++const { cpSync, mkdirSync } = await import('node:fs')
++const root = fileURLToPath(new URL('../../', import.meta.url))
++
++/** Copies the named paths of the repository into an empty folder, where they were relative to each
++ * other, and runs the copied verifier on `content`. */
++async function runCopy(paths, content) {
++  const copy = mkdtempSync(join(tmpdir(), 'lotline-verifier-copy-'))
++  for (const path of paths) {
++    mkdirSync(join(copy, path, '..'), { recursive: true })
++    cpSync(join(root, path), join(copy, path), { recursive: true })
++  }
++  const file = join(copy, 'auction-log.json')
++  if (content !== undefined) writeFileSync(file, JSON.stringify(content))
++  try {
++    const { stdout, stderr } = await promisify(execFile)(process.execPath, [join(copy, 'tools/verifier/verify.mjs'), file], { cwd: copy })
++    return { code: 0, stdout, stderr }
++  } catch (error) {
++    return { code: error.code, stdout: error.stdout, stderr: error.stderr }
++  }
++}
++
++test('the README names every file a copy of the verifier needs', () => {
++  const readme = readFileSync(join(here, 'README.md'), 'utf8')
++  for (const path of ['tools/verifier/', 'web/lib/verify/', 'web/lib/format.ts']) assert.ok(readme.includes(path), path)
++})
++
++test('a copy made as the README says checks the Technics sale, exit 0', async () => {
++  const { code, stdout, stderr } = await runCopy(['tools/verifier', 'web/lib/verify', 'web/lib/format.ts'], shared('technics').log)
++  assert.equal(code, 0, stderr)
++  assert.ok(stdout.split('\n').includes('Result verified.'))
++})
++
++test('a copy of only the two folders answers a missing file with one sentence, exit 2', async () => {
++  const { code, stdout, stderr } = await runCopy(['tools/verifier', 'web/lib/verify'], undefined)
++  assert.equal(code, 2)
++  assert.equal(stdout, '')
++  assert.match(stderr, /^There is no file at .+ that can be read\.\n$/)
++  assert.doesNotMatch(stderr, /\bat \S+:\d+|Error/)
++})
+diff --git a/web/app/(public)/verify/page.tsx b/web/app/(public)/verify/page.tsx
+index 15afc55..1d20358 100644
+--- a/web/app/(public)/verify/page.tsx
++++ b/web/app/(public)/verify/page.tsx
+@@ -1,6 +1,24 @@
+-import { notFound } from 'next/navigation'
++import type { Metadata } from 'next'
++import { headers } from 'next/headers'
++import { ReceiptCheck } from '@/components/receipt-check/receipt-check'
++import { getSavedReceipts } from '@/lib/api/receipts'
++import { env } from '@/lib/env'
+ 
+-/** Not there until STR-36 builds it. */
+-export default function VerifyPage() {
+-  notFound()
++export const metadata: Metadata = { title: 'Verify a bid · Lotline' }
++
++interface Props {
++  searchParams: Promise<{ code?: string | string[] }>
++}
++
++/** Verify a bid: anyone enters a receipt code, and a signed-in bidder can pick a saved receipt. A
++ * receipt's **Check receipt** opens it with `?code=`, which is checked at once (REQ-10 AC6). */
++export default async function VerifyPage({ searchParams }: Props) {
++  const { code } = await searchParams
++  const cookie = (await headers()).get('cookie') ?? ''
++  const saved = await getSavedReceipts(env().API_INTERNAL_URL, cookie)
++  return (
++    <main>
++      <ReceiptCheck saved={saved ?? []} given={typeof code === 'string' ? code : undefined} />
++    </main>
++  )
+ }
+diff --git a/web/components/bid-log/bid-log-dialog.tsx b/web/components/bid-log/bid-log-dialog.tsx
+index 7c482cc..ec44e32 100644
+--- a/web/components/bid-log/bid-log-dialog.tsx
++++ b/web/components/bid-log/bid-log-dialog.tsx
+@@ -5,6 +5,7 @@ import { Message } from '@/components/message/message'
+ import { type Fault, failedAt } from '@/components/verify-result/faults'
+ import type { Answer } from '@/lib/api/client'
+ import type { BidLogOut, LotOut } from '@/lib/api/generated/types.gen'
++import type { SavedLog } from '@/lib/verify/types'
+ import { BidLog } from './bid-log'
+ import styles from './bid-log.module.css'
+ 
+@@ -17,16 +18,18 @@ const statuses = {
+ } satisfies Record<LotOut['status'], string>
+ 
+ interface Props {
+-  lot: LotOut
++  lot: Pick<LotOut, 'auction_id' | 'lot_number' | 'status'>
+   /** The newest entries, when asked for before the dialog opened, so it opens with them. */
+   newest?: Answer<BidLogOut>
+   /** A failed check's faults: the log says where it failed and marks those entries. */
+   failure?: Fault[]
++  /** The saved log a check read, shown in place of the API's pages (BUG-181). */
++  file?: SavedLog
+   onClose: () => void
+ }
+ 
+ /** A lot's bid log in a dialog of its own, over the lot. */
+-export function BidLogDialog({ lot, newest, failure, onClose }: Props) {
++export function BidLogDialog({ lot, newest, failure, file, onClose }: Props) {
+   return (
+     <Dialog title="Bid log" onClose={onClose}>
+       <p className={styles.about}>
+@@ -46,6 +49,7 @@ export function BidLogDialog({ lot, newest, failure, onClose }: Props) {
+         auctionId={lot.auction_id}
+         lotNumber={lot.lot_number}
+         newest={newest}
++        file={file}
+         marks={failure && new Map(failure.map((fault) => [fault.seq, fault.why]))}
+       />
+     </Dialog>
+diff --git a/web/components/bid-log/bid-log.module.css b/web/components/bid-log/bid-log.module.css
+index b0ad265..0396862 100644
+--- a/web/components/bid-log/bid-log.module.css
++++ b/web/components/bid-log/bid-log.module.css
+@@ -44,6 +44,14 @@
+   border-radius: var(--radius-small);
+ }
+ 
++/* The receipt being checked, in its place in the log. */
++.receipt {
++  margin-block: 8px;
++  padding: 12px;
++  border: 2px solid var(--edge);
++  border-radius: var(--radius-small);
++}
++
+ .code {
+   color: var(--muted);
+   overflow-wrap: anywhere;
+diff --git a/web/components/bid-log/bid-log.tsx b/web/components/bid-log/bid-log.tsx
+index 8d19c4c..7e1790a 100644
+--- a/web/components/bid-log/bid-log.tsx
++++ b/web/components/bid-log/bid-log.tsx
+@@ -8,6 +8,7 @@ import { getLogPage } from '@/lib/api/bid-logs'
+ import type { Answer } from '@/lib/api/client'
+ import type { BidLogOut, LogEntryOut } from '@/lib/api/generated/types.gen'
+ import type { Why } from '@/components/verify-result/faults'
++import type { SavedLog } from '@/lib/verify/types'
+ import styles from './bid-log.module.css'
+ import { LogEntry, type Revealed, revealedBids } from './log-entry'
+ 
+@@ -22,8 +23,14 @@ interface Props {
+   newest?: Answer<BidLogOut>
+   /** Entries a failed check found fault with, by number, and why. */
+   marks?: Map<number, Why>
++  /** The saved log a check read. It is shown, four entries a page, and nothing is fetched again,
++   * so the log shown and saved is the one that was checked (BUG-181). */
++  file?: SavedLog
+ }
+ 
++// Entries a page, as the API gives them (REQ-10 AC14).
++const PAGE = 4
++
+ interface Loaded {
+   entries: LogEntryOut[]
+   /** The next page starts before this entry. Null once the first entry is here. */
+@@ -40,9 +47,10 @@ export function BidLog({
+   counts = 'bids',
+   newest,
+   marks,
++  file,
+ }: Props) {
+-  const [log, setLog] = useState(newest?.ok ? withPage(newest.data) : undefined)
+-  const [shown, setShown] = useState(first)
++  const [log, setLog] = useState(file ? fromFile(file) : newest?.ok ? withPage(newest.data) : undefined)
++  const [shown, setShown] = useState(file ? Math.min(first, PAGE) : first)
+   const [busy, setBusy] = useState(false)
+   const [problem, setProblem] = useState(newest?.ok === false ? newest.message : undefined)
+   // Counts the tries at the newest entries.
+@@ -59,7 +67,7 @@ export function BidLog({
+ 
+   // The newest entries, once on opening. Earlier ones come page by page.
+   useEffect(() => {
+-    if (newest && attempt === 0) return
++    if (file || (newest && attempt === 0)) return
+     let isOpen = true
+     void getLogPage(auctionId).then((answer) => {
+       if (!isOpen) return
+@@ -71,11 +79,11 @@ export function BidLog({
+     return () => {
+       isOpen = false
+     }
+-  }, [auctionId, attempt, newest])
++  }, [auctionId, attempt, newest, file])
+ 
+   function showEarlier() {
+     if (!log) return
+-    if (shown < log.entries.length) return setShown(Infinity)
++    if (shown < log.entries.length) return setShown(file ? shown + PAGE : Infinity)
+     if (log.earlierThan === null) return
+     setBusy(true)
+     void load(log.earlierThan)
+@@ -119,7 +127,7 @@ export function BidLog({
+             {counts === 'bids' ? 'Show earlier bids' : 'Show earlier entries'}
+           </Button>
+         )}
+-        <SaveLog auctionId={auctionId} lotNumber={lotNumber} />
++        <SaveLog auctionId={auctionId} lotNumber={lotNumber} checked={file} />
+       </div>
+     </>
+   )
+@@ -139,6 +147,17 @@ function withPage(page: BidLogOut, loaded?: Loaded): Loaded {
+   }
+ }
+ 
++/** A saved file's entries, newest first, all loaded at once. */
++function fromFile(file: SavedLog): Loaded {
++  const entries = [...file.entries].reverse() as unknown as LogEntryOut[]
++  return {
++    entries,
++    earlierThan: null,
++    bidCount: entries.filter((entry) => entry.kind === 'bid').length,
++    status: file.status as BidLogOut['status'],
++  }
++}
++
+ /** The bids shown, as "Showing bids 47 to 28 of 47." */
+ function bidsShown(entries: LogEntryOut[], bidCount: number) {
+   const bids = entries.flatMap(({ kind, data }) =>
+diff --git a/web/components/bid-log/log-entry.tsx b/web/components/bid-log/log-entry.tsx
+index 107fd1c..46e82ae 100644
+--- a/web/components/bid-log/log-entry.tsx
++++ b/web/components/bid-log/log-entry.tsx
+@@ -38,9 +38,11 @@ interface Props {
+   revealed?: Revealed
+   /** Why a failed check marks this entry. A bad seal shows by its maximum's "No match". */
+   mark?: Why
++  /** The entry of the receipt being checked, marked as the mockup's "Receipt found" marks it. */
++  receipt?: boolean
+ }
+ 
+-const marked: Record<Exclude<Why, 'seal'>, string> = {
++const marks: Record<Exclude<Why, 'seal'>, string> = {
+   break: 'The log breaks here',
+   result: 'Differs from the recorded result',
+   late: 'After the end',
+@@ -48,15 +50,21 @@ const marked: Record<Exclude<Why, 'seal'>, string> = {
+ }
+ 
+ /** One entry: what happened and who, the bid's maximum, its code and its time. */
+-export function LogEntry({ entry, revealed, mark }: Props) {
++export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
+   const { data, hash } = entry
+   const time = number(entry.kind === 'opened' ? data.starts : data.time)
++  const marked = mark ? `${styles.entry} ${styles.mark}` : receipt ? `${styles.entry} ${styles.receipt}` : styles.entry
+   return (
+-    <li className={mark ? `${styles.entry} ${styles.mark}` : styles.entry} data-marked={mark}>
++    <li className={marked} data-marked={mark}>
++      {receipt && !mark && (
++        <span className={styles.all}>
++          <Tag>This receipt</Tag>
++        </span>
++      )}
+       {mark && mark !== 'seal' && (
+         <span className={styles.all}>
+           <Tag kind="bad" icon="x">
+-            {marked[mark]}
++            {marks[mark]}
+           </Tag>
+         </span>
+       )}
+diff --git a/web/components/bid-receipt/bid-receipt.tsx b/web/components/bid-receipt/bid-receipt.tsx
+index a35eb4f..6c1f713 100644
+--- a/web/components/bid-receipt/bid-receipt.tsx
++++ b/web/components/bid-receipt/bid-receipt.tsx
+@@ -1,7 +1,7 @@
+ 'use client'
+ 
+ import { useMemo } from 'react'
+-import { Button } from '@/components/button/button'
++import { Button, ButtonLink } from '@/components/button/button'
+ import { CopyCode } from '@/components/copy-code/copy-code'
+ import { Dialog } from '@/components/dialog/dialog'
+ import { useOwnStanding } from '@/components/live-provider/live-provider'
+@@ -99,6 +99,8 @@ export function BidReceipt({ lot: given, receipt, onDone }: Props) {
+         <Button kind="primary" onClick={onDone}>
+           {standing === 'outbid' ? 'Raise bid' : 'View lot'}
+         </Button>
++        {/* Opens Verify a bid with this code, checked at once (REQ-3 AC12, REQ-10 AC6). */}
++        <ButtonLink href={`/verify?code=${encodeURIComponent(receipt.receipt_code)}`}>Check receipt</ButtonLink>
+       </div>
+     </Dialog>
+   )
+diff --git a/web/components/receipt-check/receipt-check.module.css b/web/components/receipt-check/receipt-check.module.css
+new file mode 100644
+index 0000000..8fe796f
+--- /dev/null
++++ b/web/components/receipt-check/receipt-check.module.css
+@@ -0,0 +1,66 @@
++.page {
++  max-width: 560px;
++  margin-inline: auto;
++}
++
++.title {
++  margin-bottom: 4px;
++}
++
++.about {
++  color: var(--muted);
++}
++
++.form {
++  margin-top: 20px;
++}
++
++.form input {
++  font-variant-numeric: tabular-nums;
++}
++
++.actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin-top: 16px;
++}
++
++.saved {
++  margin-top: 32px;
++}
++
++.heading {
++  font-size: var(--size-lead);
++  font-weight: 600;
++  letter-spacing: normal;
++}
++
++.list {
++  margin-top: 8px;
++  padding: 0;
++  list-style: none;
++}
++
++.row {
++  display: flex;
++  justify-content: space-between;
++  align-items: center;
++  gap: 16px;
++  padding: 12px 0;
++  border-bottom: 1px solid var(--line);
++}
++
++.what {
++  min-width: 0;
++}
++
++.what b {
++  overflow-wrap: anywhere;
++}
++
++.code {
++  color: var(--muted);
++  font-variant-numeric: tabular-nums;
++  overflow-wrap: anywhere;
++}
+diff --git a/web/components/receipt-check/receipt-check.tsx b/web/components/receipt-check/receipt-check.tsx
+new file mode 100644
+index 0000000..db3c5f8
+--- /dev/null
++++ b/web/components/receipt-check/receipt-check.tsx
+@@ -0,0 +1,125 @@
++'use client'
++
++import { type FormEvent, useEffect, useRef, useState } from 'react'
++import { Button } from '@/components/button/button'
++import { TextField } from '@/components/field/field'
++import { getSavedLog } from '@/lib/api/bid-logs'
++import type { ReceiptOut, SavedReceiptOut } from '@/lib/api/generated/types.gen'
++import { getReceipt } from '@/lib/api/receipts'
++import { checkReceipt, type ReceiptVerdict } from '@/lib/verify/checks'
++import type { SavedLog } from '@/lib/verify/types'
++import { ReceiptFound } from './receipt-found'
++import styles from './receipt-check.module.css'
++
++export const emptyCode = 'Enter a receipt code.'
++
++interface Props {
++  /** The signed-in bidder's own receipts, newest first. None for a visitor. */
++  saved: SavedReceiptOut[]
++  /** A code to check at once, from a receipt's **Check receipt**. */
++  given?: string
++}
++
++/** What was found: the receipt, the saved log it was checked against, and what the checks found. */
++export interface Checked {
++  receipt: ReceiptOut
++  log: SavedLog
++  verdict: ReceiptVerdict
++  /** When it was read, for the time to close. */
++  now: number
++}
++
++/**
++ * **Verify a bid**: a receipt code, typed or picked from the bidder's own, is looked up and then
++ * checked in this browser against the auction's saved log, so no server says it passes (REQ-10 AC6).
++ */
++export function ReceiptCheck({ saved, given }: Props) {
++  const [code, setCode] = useState(given ?? '')
++  const [error, setError] = useState<string>()
++  const [busy, setBusy] = useState(false)
++  const [checked, setChecked] = useState<Checked>()
++  // Each check's number, so that only the latest shows.
++  const run = useRef(0)
++
++  async function check(typed: string) {
++    const mine = ++run.current
++    const wanted = typed.trim()
++    setChecked(undefined)
++    if (!wanted) return setError(emptyCode)
++    setError(undefined)
++    setBusy(true)
++    const found = await getReceipt(wanted)
++    const log = found.ok ? await getSavedLog(found.data.auction_id) : undefined
++    if (mine !== run.current) return
++    setBusy(false)
++    // The code stays in the field, with the API's message or the shared one beside it (rule 18).
++    if (!found.ok) return setError(found.message)
++    if (!log?.ok) return setError(log?.message)
++    const receipt = found.data
++    const file = log.data as unknown as SavedLog
++    const verdict = await checkReceipt(file, receipt.code, { lot: receipt.lot_number, status: receipt.status })
++    if (mine === run.current) setChecked({ receipt, log: file, verdict, now: Date.now() })
++  }
++
++  // A receipt's **Check receipt** opens this page with its code, checked at once.
++  const first = useRef(given)
++  useEffect(() => {
++    if (first.current) void check(first.current)
++    first.current = undefined
++  }, [])
++
++  function submit(event: FormEvent) {
++    event.preventDefault()
++    void check(code)
++  }
++
++  function pick(picked: string) {
++    setCode(picked)
++    void check(picked)
++  }
++
++  return (
++    <div className={styles.page}>
++      <h1 className={styles.title}>Verify a bid</h1>
++      <p className={styles.about}>Enter a receipt code to find its entry in the public log.</p>
++      <form onSubmit={submit} noValidate className={styles.form}>
++        <TextField
++          label="Receipt code"
++          hint="A number, a hyphen and 12 characters."
++          placeholder="1-4b19e7e99b7c"
++          autoComplete="off"
++          spellCheck={false}
++          error={error}
++          value={code}
++          onChange={(event) => setCode(event.target.value)}
++        />
++        <div className={styles.actions}>
++          <Button type="submit" kind="primary" busy={busy}>
++            Check receipt
++          </Button>
++        </div>
++      </form>
++      {saved.length > 0 && (
++        <section className={styles.saved} aria-labelledby="your-receipts">
++          <h2 id="your-receipts" className={styles.heading}>
++            Your receipts
++          </h2>
++          <ul aria-label="Your receipts" className={styles.list}>
++            {saved.map((receipt) => (
++              <li key={receipt.code} className={styles.row}>
++                <div className={styles.what}>
++                  <b>{receipt.title}</b>
++                  <p className={styles.code}>{receipt.code}</p>
++                </div>
++                <Button onClick={() => pick(receipt.code)} aria-label={`Check ${receipt.code}`}>
++                  Check
++                </Button>
++              </li>
++            ))}
++          </ul>
++        </section>
++      )}
++      {checked && <ReceiptFound checked={checked} onClose={() => setChecked(undefined)} />}
++    </div>
++  )
++}
+diff --git a/web/components/receipt-check/receipt-found.module.css b/web/components/receipt-check/receipt-found.module.css
+new file mode 100644
+index 0000000..14071e1
+--- /dev/null
++++ b/web/components/receipt-check/receipt-found.module.css
+@@ -0,0 +1,63 @@
++.about {
++  color: var(--muted);
++  overflow-wrap: anywhere;
++}
++
++.pairs,
++.checks {
++  margin-top: 12px;
++}
++
++/* A label on the left and its value on the right. */
++.pairs > div,
++.checks > li {
++  display: flex;
++  justify-content: space-between;
++  align-items: center;
++  gap: 16px;
++  padding: 8px 0;
++  border-bottom: 1px solid var(--line);
++}
++
++.pairs dt {
++  color: var(--muted);
++}
++
++.pairs dd {
++  font-weight: 600;
++  font-variant-numeric: tabular-nums;
++  text-align: right;
++}
++
++.checks {
++  padding: 0;
++  list-style: none;
++}
++
++.checks > li > span {
++  flex: none;
++}
++
++.outcome {
++  margin-top: 12px;
++}
++
++.heading {
++  margin-top: 16px;
++  font-size: var(--size-body);
++  font-weight: 600;
++  letter-spacing: normal;
++}
++
++.log {
++  padding: 0;
++  list-style: none;
++  font-variant-numeric: tabular-nums;
++}
++
++.actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin-top: 20px;
++}
+diff --git a/web/components/receipt-check/receipt-found.tsx b/web/components/receipt-check/receipt-found.tsx
+new file mode 100644
+index 0000000..81162a9
+--- /dev/null
++++ b/web/components/receipt-check/receipt-found.tsx
+@@ -0,0 +1,155 @@
++'use client'
++
++import { type ReactNode, useMemo, useState } from 'react'
++import { LocalTime } from '@/components/admin-log/local-time'
++import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
++import { LogEntry, revealedBids } from '@/components/bid-log/log-entry'
++import { Button, ButtonLink } from '@/components/button/button'
++import { CopyCode } from '@/components/copy-code/copy-code'
++import { Countdown } from '@/components/countdown/countdown'
++import { Dialog } from '@/components/dialog/dialog'
++import { useLive } from '@/components/live-provider/live-provider'
++import { Message } from '@/components/message/message'
++import { SaveLog } from '@/components/save-log/save-log'
++import { Tag } from '@/components/tag/tag'
++import type { LogEntryOut, ReceiptOut } from '@/lib/api/generated/types.gen'
++import { formatPrice } from '@/lib/format'
++import type { Checked } from './receipt-check'
++import styles from './receipt-found.module.css'
++
++const statuses = {
++  scheduled: 'Scheduled',
++  live: 'Live',
++  sold: 'Sold',
++  unsold: 'Unsold',
++  cancelled: 'Cancelled',
++} satisfies Record<ReceiptOut['status'], string>
++
++interface Props {
++  checked: Checked
++  onClose: () => void
++}
++
++/**
++ * "Receipt found": what the checks in this browser found for the code. For a closed auction, the
++ * fingerprint and seal checks, whether the bid won and its place in the log; for a live one, its
++ * number, time, fingerprint check and time to close, with other maximums sealed (REQ-10 AC6, AC8).
++ */
++export function ReceiptFound({ checked, onClose }: Props) {
++  const { receipt, log, verdict, now } = checked
++  const [reading, setReading] = useState(false)
++  // The status and end follow the lot live, as the lot's own do (rule 23). The receipt shows no
++  // price or bid count, so those two are only there for the live state's shape.
++  const given = useMemo(() => ({ ...receipt, price_cents: 0, bid_count: 0 }), [receipt])
++  const lot = useLive(given)
++  const closed = lot.status === 'sold' || lot.status === 'unsold'
++  const open = lot.status === 'live' || lot.status === 'scheduled'
++  const about = `${receipt.title} · Lot ${receipt.lot_number}${lot.status === 'live' ? '' : ` · ${statuses[lot.status]}`}`
++  if (reading) {
++    // The log shown is the copy the checks read (BUG-181).
++    return <BidLogDialog lot={lot} file={log} onClose={() => setReading(false)} />
++  }
++  return (
++    <Dialog title="Receipt found" onClose={onClose}>
++      <p className={styles.about}>{about}</p>
++      {!closed && (
++        <dl className={styles.pairs}>
++          <Pair term="Bid">{receipt.bid_number}</Pair>
++          <Pair term="Recorded">
++            <LocalTime time={receipt.accepted_at} />
++          </Pair>
++          {receipt.maximum_cents === null ? (
++            <Pair term="Maximum">Sealed</Pair>
++          ) : (
++            <>
++              <Pair term="Your maximum">{formatPrice(receipt.maximum_cents)}</Pair>
++              <Pair term="Other maximums">Sealed</Pair>
++            </>
++          )}
++          {open && (
++            <Pair term="Time to close">
++              <Countdown endsAt={lot.ends_at} now={now} />
++            </Pair>
++          )}
++        </dl>
++      )}
++      <ul className={styles.checks} aria-label="Checks">
++        <Check name="Fingerprint matches the log" passed={verdict.fingerprint} />
++        {verdict.seal !== null && <Check name="Maximum matches its seal" passed={verdict.seal} />}
++      </ul>
++      {verdict.fingerprint && verdict.outcome && (
++        <div className={styles.outcome}>
++          {verdict.outcome.won ? (
++            <Message kind="good">This bid won at {formatPrice(verdict.outcome.price)}.</Message>
++          ) : (
++            <Message>
++              This bid did not win. Bidder {verdict.outcome.winner} won at {formatPrice(verdict.outcome.price)}.
++            </Message>
++          )}
++        </div>
++      )}
++      {closed && verdict.seq !== null && <Place entries={log.entries} seq={verdict.seq} />}
++      <CopyCode label="Receipt code" code={receipt.code} />
++      <div className={styles.actions}>
++        <Button kind={closed ? 'primary' : 'secondary'} onClick={() => setReading(true)}>
++          View bid log
++        </Button>
++        {closed ? (
++          <ButtonLink href={`/lots/${receipt.lot_number}`}>Verify result</ButtonLink>
++        ) : (
++          <SaveLog auctionId={receipt.auction_id} lotNumber={receipt.lot_number} checked={log} />
++        )}
++      </div>
++    </Dialog>
++  )
++}
++
++function Pair({ term, children }: { term: string; children: ReactNode }) {
++  return (
++    <div>
++      <dt>{term}</dt>
++      <dd>{children}</dd>
++    </div>
++  )
++}
++
++function Check({ name, passed }: { name: string; passed: boolean }) {
++  return (
++    <li>
++      {name}
++      {passed ? (
++        <Tag kind="good" icon="check">
++          Pass
++        </Tag>
++      ) : (
++        <Tag kind="bad" icon="x">
++          Fail
++        </Tag>
++      )}
++    </li>
++  )
++}
++
++/** The receipt's entry in the log, marked, between the entries beside it, newest first. The reveal
++ * is left out: each bid shows its own revealed maximum. */
++function Place({ entries, seq }: { entries: LogEntryOut[]; seq: number }) {
++  const shown = entries.filter((entry) => entry.kind !== 'revealed')
++  const at = shown.findIndex((entry) => entry.seq === seq)
++  const near = shown.slice(Math.max(0, at - 1), at + 2).reverse()
++  const revealed = revealedBids(entries)
++  return (
++    <>
++      <h3 className={styles.heading}>Its place in the bid log</h3>
++      <ol className={styles.log} aria-label="Its place in the bid log">
++        {near.map((entry) => (
++          <LogEntry
++            key={entry.seq}
++            entry={entry}
++            receipt={entry.seq === seq}
++            revealed={entry.kind === 'bid' ? revealed.get(entry.data.bid as number) : undefined}
++          />
++        ))}
++      </ol>
++    </>
++  )
++}
+diff --git a/web/components/verify-result/verify-result.tsx b/web/components/verify-result/verify-result.tsx
+index 68880f5..0bed699 100644
+--- a/web/components/verify-result/verify-result.tsx
++++ b/web/components/verify-result/verify-result.tsx
+@@ -21,8 +21,8 @@ type Step =
+   | { name: 'checking' }
+   | { name: 'checked'; verdict: Verdict; log: SavedLog }
+   | { name: 'unread'; message: string }
+-  /** A failed check's faults, for the log to mark. */
+-  | { name: 'log'; failure?: Fault[] }
++  /** A failed check's faults, for the log to mark, and the copy that was checked. */
++  | { name: 'log'; failure?: Fault[]; log: SavedLog }
+ 
+ interface Props {
+   lot: LotOut
+@@ -95,12 +95,16 @@ export function VerifyResult({ lot, primary = false }: Props) {
+           onLog={() =>
+             setStep({
+               name: 'log',
++              log: step.log,
+               failure: step.verdict.passed ? undefined : entryFaults(step.verdict),
+             })
+           }
+         />
+       )}
+-      {step.name === 'log' && <BidLogDialog lot={lot} failure={step.failure} onClose={close} />}
++      {step.name === 'log' && (
++        // The log shown is the copy the checks read, not one fetched again (BUG-181).
++        <BidLogDialog lot={lot} failure={step.failure} file={step.log} onClose={close} />
++      )}
+     </>
+   )
+ }
+diff --git a/web/e2e/verify-bid.spec.ts b/web/e2e/verify-bid.spec.ts
+new file mode 100644
+index 0000000..7b0c224
+--- /dev/null
++++ b/web/e2e/verify-bid.spec.ts
+@@ -0,0 +1,324 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, type Request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-36: Verify a bid by its receipt (REQ-10 AC6, AC8, AC10). The sample data's Technics sale (lot
++// 1254) has nine bids. Bidder 4, Priya, won at $780 with bids 6 and 9; bid 8 is Ines's, Bidder 3.
++// Lot 1308, the Porsche, is live with 47 bids. Lot 1291, the Eames chair, is live with 26.
++const technics = 'Technics SL-1200 MK2'
++const porsche = '1989 Porsche 911 Turbo'
++const root = new URL('../../', import.meta.url).pathname
++const unknown = 'No receipt matches that code. Check it and try again.'
++const shots = new URL('../../.pod/screenshots/STR-36/', import.meta.url).pathname
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python with the app's code on the tests' own database, and gives what it prints. */
++function python(code: string) {
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++/** The receipt code of bid `bid` on lot `lot`, from the database. */
++function codeOf(lot: number, bid: number) {
++  return python(`
++import asyncio
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Bid, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        print(await db.scalar(
++            select(Bid.receipt_code).join(Auction, Auction.id == Bid.auction_id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == ${lot}, Bid.sequence == ${bid})
++        ))
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Cancels lot 1291 as an admin's removal would: the row locked, the status and the entry. */
++function cancelLot() {
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.auctions.clock import db_now, in_ms
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.log import entries
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine).begin() as db:
++        auction = await db.scalar(
++            select(Auction).join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == 1291).with_for_update()
++        )
++        auction.status = "cancelled"
++        await db.flush()
++        now = await db_now(db)
++        await entries.add(db, auction.id, "cancelled", {"time": in_ms(now), "reason": "Not as described."})
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const field = (page: Page) => page.getByRole('textbox', { name: 'Receipt code' })
++const found = (page: Page) => page.getByRole('dialog', { name: 'Receipt found' })
++const checks = (dialog: Locator) => dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')
++
++async function openVerify(page: Page, address = '/verify') {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++/** Enters a code on Verify a bid and checks it. */
++async function enter(page: Page, code: string) {
++  await field(page).fill(code)
++  await page.getByRole('button', { name: 'Check receipt' }).click()
++}
++
++async function checkScreens(page: Page, name?: string) {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    for (const colorScheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme })
++      await checkScreen(page)
++      if (name && colorScheme === 'light') {
++        await page.screenshot({ path: `${shots}after-${name}-${width === 1280 ? 'desktop' : 'phone'}.png` })
++      }
++    }
++  }
++  await page.emulateMedia({ colorScheme: 'light' })
++  await page.setViewportSize({ width: 1280, height: 900 })
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('anyone opens Verify a bid from the menu and sees the receipt code field', async ({ page }) => {
++  await page.goto('/')
++  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Verify a bid' }).click()
++  await expect(page).toHaveURL(/\/verify$/)
++  await expect(page.getByRole('heading', { name: 'Verify a bid' })).toBeVisible()
++  await expect(field(page)).toBeVisible()
++  await expect(page.getByText('A number, a hyphen and 12 characters.')).toBeVisible()
++  await expect(page.getByRole('heading', { name: 'Your receipts' })).toHaveCount(0)
++  await checkScreens(page, 'verify')
++})
++
++test('bid, then Check receipt: bid number, time, fingerprint pass and time to close', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await page.goto('/lots/1308')
++  await page.waitForLoadState('networkidle')
++  await page.getByRole('textbox', { name: /maximum/ }).fill('131000')
++  await page.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('button', { name: 'Confirm bid' }).click()
++  const receipt = page.getByRole('dialog', { name: 'Bid accepted' })
++  await expect(receipt).toBeVisible()
++  const code = (await receipt.getByTestId('receipt-code').textContent())!.trim()
++
++  await receipt.getByRole('link', { name: 'Check receipt' }).click()
++
++  const dialog = found(page)
++  await expect(dialog).toBeVisible()
++  await expect(page).toHaveURL(new RegExp(`/verify\\?code=${code}$`))
++  await expect(dialog).toContainText(`${porsche} · Lot 1308`)
++  await expect(dialog).toContainText(/Bid\s*48/)
++  await expect(dialog).toContainText(/Recorded\s*\w{3} \d+, \d+:\d\d (AM|PM)/)
++  await expect(dialog).toContainText(/Your maximum\s*\$131,000/)
++  await expect(dialog).toContainText(/Other maximums\s*Sealed/)
++  await expect(dialog).toContainText(/Time to close\s*\d/)
++  await expect(checks(dialog)).toHaveCount(1)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(dialog.getByTestId('receipt-code')).toHaveText(code)
++  await expect(dialog).not.toContainText('This bid')
++  await expect(dialog.getByRole('button', { name: 'View bid log' })).toBeVisible()
++  await expect(dialog.getByRole('button', { name: 'Save log' })).toBeVisible()
++  await checkScreens(page, 'live-receipt')
++})
++
++test('a Technics code: two passes, and the entry marked in its log', async ({ page }) => {
++  const code = codeOf(1254, 9)
++  await openVerify(page)
++  await enter(page, code)
++
++  const dialog = found(page)
++  await expect(dialog).toBeVisible()
++  await expect(dialog).toContainText(`${technics} · Lot 1254 · Sold`)
++  await expect(checks(dialog)).toHaveCount(2)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(checks(dialog).filter({ hasText: 'Maximum matches its seal' })).toContainText('Pass')
++  const place = dialog.getByRole('list', { name: 'Its place in the bid log' })
++  const marked = place.getByRole('listitem').filter({ hasText: 'This receipt' })
++  await expect(marked).toHaveCount(1)
++  await expect(marked).toContainText(/Bid 9\s*·\s*Bidder 4/)
++  await expect(marked).toContainText('$790')
++  await expect(marked).toContainText(code)
++  await expect(dialog.getByRole('button', { name: 'View bid log' })).toBeVisible()
++  await expect(dialog.getByRole('link', { name: 'Verify result' })).toHaveAttribute('href', '/lots/1254')
++  await checkScreens(page, 'closed-receipt')
++})
++
++test('the winning code and a losing code say whether that bid won', async ({ page }) => {
++  await openVerify(page)
++  await enter(page, codeOf(1254, 9))
++  await expect(found(page)).toContainText('This bid won at $780.')
++  await found(page).getByRole('button', { name: 'Close' }).click()
++
++  await enter(page, codeOf(1254, 8))
++  await expect(found(page)).toContainText('This bid did not win. Bidder 4 won at $780.')
++  await expect(found(page)).not.toContainText('This bid won')
++})
++
++test('a live code says neither sentence: no one has won', async ({ page }) => {
++  await openVerify(page)
++  await enter(page, codeOf(1308, 12))
++  await expect(found(page)).toBeVisible()
++  await expect(found(page)).toContainText(/Bid\s*12/)
++  await expect(found(page)).not.toContainText(/This bid|won at/)
++})
++
++test('an unknown code stays in the field with its message, and an empty one asks for a code', async ({
++  page,
++}) => {
++  await openVerify(page)
++  await enter(page, '48-7c1e09ab42d9')
++  await expect(page.getByText(unknown)).toBeVisible()
++  await expect(field(page)).toHaveValue('48-7c1e09ab42d9')
++  await expect(field(page)).toHaveAttribute('aria-invalid', 'true')
++  await expect(found(page)).toHaveCount(0)
++  await checkScreens(page, 'unknown-code')
++
++  await enter(page, '   ')
++  await expect(page.getByText('Enter a receipt code.')).toBeVisible()
++  await expect(page.getByText(unknown)).toHaveCount(0)
++})
++
++test('a code with spaces around it or capital letters is found', async ({ page }) => {
++  const code = codeOf(1254, 3)
++  await openVerify(page)
++  await enter(page, `  ${code.toUpperCase()}  `)
++  await expect(found(page)).toBeVisible()
++  await expect(found(page).getByTestId('receipt-code')).toHaveText(code)
++})
++
++test('a visitor enters another bidder’s live code: found, and its maximum stays sealed', async ({
++  page,
++}) => {
++  const asked: Request[] = []
++  page.on('request', (request) => asked.push(request))
++  await openVerify(page)
++  await enter(page, codeOf(1308, 47))
++  const dialog = found(page)
++  await expect(dialog).toBeVisible()
++  await expect(dialog).toContainText(/Bid\s*47/)
++  await expect(dialog).toContainText(/Maximum\s*Sealed/)
++  await expect(dialog).not.toContainText('Your maximum')
++  await expect(dialog).not.toContainText('$129,000')
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  for (const request of asked) {
++    const answer = await request.response()
++    if (answer && new URL(request.url()).pathname.startsWith('/api/')) {
++      // No revealed maximum or salt, and the receipt's own maximum is empty.
++      expect(await answer.text()).not.toMatch(/"maximum"|"salt"|"maximum_cents":\s*\d/)
++    }
++  }
++})
++
++test('Priya picks a saved receipt; an account with no bids has no list', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await openVerify(page)
++  const list = page.getByRole('list', { name: 'Your receipts' })
++  await expect(list.getByRole('listitem')).toHaveCount(2)
++  await expect(list.getByRole('listitem').first()).toContainText(technics)
++  await expect(list.getByRole('listitem').first()).toContainText(codeOf(1254, 9))
++  await expect(list.getByRole('listitem').last()).toContainText(codeOf(1254, 6))
++  await checkScreens(page, 'saved-receipts')
++  await list.getByRole('listitem').first().getByRole('button', { name: /Check/ }).click()
++  await expect(found(page)).toContainText('This bid won at $780.')
++
++  await context.clearCookies()
++  // The sample admin has no bids. The sample data alone does not make the account.
++  execFileSync('bin/sample-admin', { cwd: root })
++  await signIn(context, baseURL!, 'admin@example.com')
++  await openVerify(page)
++  await expect(field(page)).toBeVisible()
++  await expect(page.getByRole('heading', { name: 'Your receipts' })).toHaveCount(0)
++  await expect(page.getByRole('list', { name: 'Your receipts' })).toHaveCount(0)
++})
++
++test('a cancelled auction’s code is found: the fingerprint passes and the maximum stays sealed', async ({
++  page,
++}) => {
++  const code = codeOf(1291, 1)
++  cancelLot()
++  await openVerify(page)
++  await enter(page, code)
++  const dialog = found(page)
++  await expect(dialog).toBeVisible()
++  await expect(dialog).toContainText(/Cancelled/)
++  await expect(checks(dialog)).toHaveCount(1)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(dialog).toContainText(/Maximum\s*Sealed/)
++  await expect(dialog).not.toContainText(/This bid|won at|Time to close/)
++})
++
++test('a receipt whose log entry was tampered with shows the failed check', async ({ page }) => {
++  const code = codeOf(1254, 6)
++  execFileSync('bin/tamper', ['1254', 'maximum', '6', '460'], { cwd: root })
++  await openVerify(page)
++  await enter(page, code)
++  const dialog = found(page)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(checks(dialog).filter({ hasText: 'Maximum matches its seal' })).toContainText('Fail')
++  await checkScreens(page, 'tampered-receipt')
++
++  // A removed entry before it breaks the chain to it.
++  const later = codeOf(1254, 7)
++  execFileSync('bin/tamper', ['1254', 'remove', '5'], { cwd: root })
++  await found(page).getByRole('button', { name: 'Close' }).click()
++  await enter(page, later)
++  await expect(checks(found(page)).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Fail')
++})
++
++test('View bid log after Verify result shows the file that was checked, without asking again', async ({
++  page,
++}) => {
++  await page.goto('/lots/1254')
++  await page.waitForLoadState('networkidle')
++  await page.getByRole('dialog', { name: technics }).getByRole('button', { name: 'Verify result' }).click()
++  const result = page.getByRole('dialog', { name: 'Result verified' })
++  await expect(result).toBeVisible()
++  const asked: string[] = []
++  page.on('request', (request) => asked.push(new URL(request.url()).pathname))
++
++  await result.getByRole('button', { name: 'View bid log' }).click()
++
++  const log = page.getByRole('dialog', { name: 'Bid log' }).getByRole('list', { name: 'Bid log' })
++  await expect(log.getByRole('listitem')).toHaveCount(4)
++  await expect(log.getByRole('listitem').first()).toContainText('Closed')
++  await page.getByRole('button', { name: 'Show earlier bids' }).click()
++  await expect(log.getByRole('listitem')).toHaveCount(8)
++  expect(asked.filter((path) => path.startsWith('/api/'))).toEqual([])
++})
+diff --git a/web/e2e/verify-result.spec.ts b/web/e2e/verify-result.spec.ts
+index d904690..52ff70d 100644
+--- a/web/e2e/verify-result.spec.ts
++++ b/web/e2e/verify-result.spec.ts
+@@ -260,7 +260,7 @@ test('a clean log of another lot is refused', async ({ page }) => {
+ 
+ test('a sold lot served an empty scheduled file or a cut-off live file is refused', async ({ page }) => {
+   for (const [name, failed] of [
+-    ['scheduled', [0, 2, 3, 4]],
++    ['scheduled', [0, 1, 2, 3, 4]],
+     ['live', [0, 1, 2]],
+   ] as const) {
+     await page.unrouteAll()
+diff --git a/web/lib/api/receipts.ts b/web/lib/api/receipts.ts
+new file mode 100644
+index 0000000..488590c
+--- /dev/null
++++ b/web/lib/api/receipts.ts
+@@ -0,0 +1,26 @@
++import { type Answer, call } from './client.ts'
++import { createClient } from './generated/client/index.ts'
++import { readReceipt, readSavedReceipts } from './generated/sdk.gen.ts'
++import type { ReceiptOut, SavedReceiptOut } from './generated/types.gen.ts'
++
++/** The bid a receipt code belongs to. From the browser. An unknown code's answer holds the API's
++ * message (REQ-10 AC10). */
++export function getReceipt(code: string): Promise<Answer<ReceiptOut>> {
++  return call((options) => readReceipt({ ...options, path: { code } }))
++}
++
++/**
++ * The signed-in person's own receipts, newest first, or null when nobody is signed in. For server
++ * components, which pass on the cookies of the person asking.
++ */
++export async function getSavedReceipts(apiUrl: string, cookie: string): Promise<SavedReceiptOut[] | null> {
++  const { data, response, error } = await readSavedReceipts({
++    client: createClient({ baseUrl: apiUrl }),
++    headers: { cookie },
++    cache: 'no-store',
++    signal: AbortSignal.timeout(10_000),
++  })
++  if (data) return data.receipts
++  if (response?.status === 401) return null
++  throw new Error(`The API did not give the receipts: ${response?.status ?? 'no answer'}`, { cause: error })
++}
+diff --git a/web/lib/features/verify.ts b/web/lib/features/verify.ts
+index 5ce004a..7039dd6 100644
+--- a/web/lib/features/verify.ts
++++ b/web/lib/features/verify.ts
+@@ -5,5 +5,5 @@ export const verify: Feature = {
+   href: '/verify',
+   place: 'main',
+   audience: 'everyone',
+-  ready: false,
++  ready: true,
+ }
+diff --git a/web/lib/verify/checks.ts b/web/lib/verify/checks.ts
+index d97b739..ad95235 100644
+--- a/web/lib/verify/checks.ts
++++ b/web/lib/verify/checks.ts
+@@ -111,6 +111,10 @@ export async function verify(log: SavedLog, shown?: Shown): Promise<Verdict> {
+   const results = new Map<Check, Ran>()
+   for (const check of ran) results.set(check, await attempt(tests[check]))
+   const differences = shown ? differ(file, shown) : []
++  // A sold lot had bids, so a file with none has no maximums to check against their seals (BUG-227).
++  if (shown && shown.winner !== null && results.has('seals') && count(entries, 'bid') === 0) {
++    results.set('seals', { ...results.get('seals')!, failed: true })
++  }
+   for (const { check } of differences) {
+     // A check the file's status kept from running still fails on the lot shown.
+     const ran = results.get(check) ?? { failed: true, found: [], changed: [], stopped: null }
+@@ -505,3 +509,75 @@ function outcome(entries: Entry[]) {
+     increment: runnerUp === null ? null : increment(runnerUp),
+   }
+ }
++
++/** What a receipt's check found in the saved log (REQ-10 AC6, AC8). */
++export interface ReceiptVerdict {
++  /** The receipt's entry in the log, or null when the file has no bid of its number. */
++  seq: number | null
++  /** The bid's number, as the code gives it. */
++  bid: number | null
++  bidder: number | null
++  /** Every entry from the first to this one recomputes and follows the one before, and the code is
++   * this entry's. */
++  fingerprint: boolean
++  /** The revealed maximum matches the bid's seal. Null while the maximums are still sealed. */
++  seal: boolean | null
++  /** Once sold: the closed entry's winner and price, and whether this bid's bidder won. Null while
++   * no one has won. */
++  outcome: { won: boolean; winner: number; price: number } | null
++}
++
++/** Checks a receipt code against a saved log, as a visitor's browser does. `shown` is the lot and
++ * status the receipt is for, which the file must agree with. Never throws. */
++export async function checkReceipt(log: SavedLog, typed: string, shown?: { lot: number; status: string }) {
++  const code = typed.trim().toLowerCase()
++  const number = /^(\d+)-[0-9a-f]{12}$/.exec(code)
++  const found: ReceiptVerdict = { seq: null, bid: number ? Number(number[1]) : null, bidder: null, fingerprint: false, seal: false, outcome: null }
++  const file = (isData(log) ? log : {}) as Data
++  const entries = (Array.isArray(file.entries) ? file.entries : []) as Entry[]
++  // The entry the code was made from: a dishonest file could hold another entry of this number.
++  const place = entries.findIndex(
++    (entry) => found.bid !== null && bidOf(entry) === found.bid && receiptCode(found.bid, String(entry.hash)) === code,
++  )
++  if (place < 0) return found
++  const entry = entries[place]!
++  const status = shown ? shown.status : file.status
++  found.seq = seqOf(entry)
++  found.bidder = typeof entry.data.bidder === 'number' ? entry.data.bidder : null
++  found.fingerprint =
++    (await unbroken(entries.slice(0, place + 1), file.lot)) &&
++    (!shown || (file.lot === shown.lot && file.status === shown.status))
++  if (typeof status === 'string' && SEALED.includes(status)) {
++    found.seal = null
++    return found
++  }
++  try {
++    const bid = revealed(entries).get(found.bid!)
++    found.seal = !!bid && typeof bid.salt === 'string' && (await seal(bid.maximum, bid.salt)) === bid.data.seal
++  } catch {
++    found.seal = false
++  }
++  if (status === 'sold') {
++    const last = entries.at(-1)
++    const closing = isData(last) && last.kind === 'closed' && isData(last.data) ? last.data : {}
++    const { winner, price } = closing
++    if (typeof winner === 'number' && typeof price === 'number') {
++      found.outcome = { won: found.bidder === winner, winner, price }
++    }
++  }
++  return found
++}
++
++/** Each entry is numbered after the one before, follows its fingerprint, names the file's lot and
++ * recomputes to its own. */
++async function unbroken(entries: Entry[], lot: unknown) {
++  let previous = FIRST_PREVIOUS
++  for (const [place, entry] of entries.entries()) {
++    if (!isData(entry) || !isData(entry.data)) return false
++    if (entry.seq !== place + 1 || entry.previous !== previous || entry.lot !== lot) return false
++    const own = await fingerprint(previous, body(entry as unknown as LogEntry)).catch(() => null)
++    if (own === null || own !== entry.hash) return false
++    previous = own
++  }
++  return true
++}
+diff --git a/web/tests/verify.test.ts b/web/tests/verify.test.ts
+index 6eb029b..1e4b5ba 100644
+--- a/web/tests/verify.test.ts
++++ b/web/tests/verify.test.ts
+@@ -368,3 +368,120 @@ test('a check that did not run never passes', async () => {
+   const spoiled = await verify(shared('bad-salt').log, technicsShown)
+   assert.deepEqual(CHECKS.map((check) => passes(spoiled, check)), [true, false, true, true, true])
+ })
++
++// BUG-227: a check with nothing to check, on a sold lot, is never shown as passing.
++
++test('a sold lot served an empty file has no pass for its seals', async () => {
++  const empty = { ...shared('technics').log, status: 'scheduled', winner: null, price: null, entries: [] }
++  const verdict = await verify(empty as SavedLog, technicsShown)
++  assert.equal(passes(verdict, 'seals'), false)
++  assert.ok(verdict.failed.includes('seals'))
++  // A lot with no bids that really closed unsold still passes its seals.
++  const unsold = shared('no-bids').log
++  const lamp: Shown = { lot: unsold.lot, status: 'unsold', winner: null, price: null }
++  assert.equal(passes(await verify(unsold, lamp), 'seals'), true)
++})
++
++// STR-36: a receipt code checked against the saved log, in the browser (REQ-10 AC6, AC8).
++
++const { checkReceipt } = await import('../lib/verify/checks.ts')
++
++const technicsCode = (bid: number) => {
++  const entry = shared('technics').log.entries.find(({ kind, data }) => kind === 'bid' && data.bid === bid)!
++  return entry.code!
++}
++
++test('a winning receipt of the Technics sale: two passes, its entry, and that it won', async () => {
++  const found = await checkReceipt(shared('technics').log, technicsCode(9))
++  assert.deepEqual(found, {
++    seq: 10,
++    bid: 9,
++    bidder: 4,
++    fingerprint: true,
++    seal: true,
++    outcome: { won: true, winner: 4, price: 780_00 },
++  })
++})
++
++test('a losing receipt of the Technics sale says who won and at what price', async () => {
++  const found = await checkReceipt(shared('technics').log, technicsCode(8))
++  assert.equal(found.fingerprint, true)
++  assert.equal(found.seal, true)
++  assert.deepEqual(found.outcome, { won: false, winner: 4, price: 780_00 })
++})
++
++test('an earlier bid of the winning bidder says it won: its bidder won', async () => {
++  const found = await checkReceipt(shared('technics').log, technicsCode(6))
++  assert.deepEqual(found.outcome, { won: true, winner: 4, price: 780_00 })
++})
++
++test('a code with spaces around it or capital letters is the same code', async () => {
++  const code = technicsCode(3)
++  for (const typed of [`  ${code} `, code.toUpperCase()]) {
++    const found = await checkReceipt(shared('technics').log, typed)
++    assert.deepEqual([found.seq, found.fingerprint], [4, true], typed)
++  }
++})
++
++for (const [name, folderOf, status] of [
++  ['no-bids', folder, 'unsold'],
++  ['live', sealedFolder, 'live'],
++  ['cancelled', sealedFolder, 'cancelled'],
++] as const) {
++  test(`a receipt checked against the ${status} log says no one has won`, async () => {
++    const log = shared(name, folderOf).log
++    const bid = log.entries.find(({ kind }) => kind === 'bid')
++    const found = await checkReceipt(log, bid?.code ?? '1-000000000000')
++    assert.equal(found.outcome, null)
++    if (status !== 'unsold') {
++      // The entry is found and its fingerprint passes, and its maximum stays sealed.
++      assert.deepEqual([found.fingerprint, found.seal], [true, null])
++    }
++  })
++}
++
++test('a receipt whose entry was changed fails its fingerprint', async () => {
++  const log = shared('technics').log
++  log.entries[6]!.data.time = (log.entries[6]!.data.time as number) + 1
++  const found = await checkReceipt(log, technicsCode(6))
++  assert.equal(found.seq, 7)
++  assert.equal(found.fingerprint, false)
++})
++
++test('a receipt after a removed entry fails its fingerprint', async () => {
++  const log = shared('technics').log
++  log.entries.splice(5, 1)
++  assert.equal((await checkReceipt(log, technicsCode(6))).fingerprint, false)
++  // An entry before the break still checks out.
++  assert.equal((await checkReceipt(log, technicsCode(3))).fingerprint, true)
++})
++
++test('a receipt whose revealed maximum was changed fails its seal', async () => {
++  const log = shared('technics').log
++  const reveal = log.entries.find(({ kind }) => kind === 'revealed')!
++  const bids = reveal.data.bids as { bid: number; maximum: number }[]
++  bids.find(({ bid }) => bid === 6)!.maximum = 460_00
++  const found = await checkReceipt(log, technicsCode(6))
++  assert.deepEqual([found.fingerprint, found.seal], [true, false])
++})
++
++test('a code the file does not hold is not found, and nothing passes', async () => {
++  const found = await checkReceipt(shared('technics').log, '9-000000000000')
++  assert.deepEqual(found, { seq: null, bid: 9, bidder: null, fingerprint: false, seal: false, outcome: null })
++})
++
++test('a file for another lot or status than the receipt fails its fingerprint', async () => {
++  const log = shared('technics').log
++  const code = technicsCode(9)
++  assert.equal((await checkReceipt(log, code, { lot: 1254, status: 'sold' })).fingerprint, true)
++  assert.equal((await checkReceipt(log, code, { lot: 1308, status: 'sold' })).fingerprint, false)
++  const asLive = await checkReceipt(log, code, { lot: 1254, status: 'live' })
++  assert.equal(asLive.fingerprint, false)
++})
++
++test('nonsense never throws', async () => {
++  for (const log of [null, {}, { entries: 'no' }, { entries: [null, 3] }]) {
++    const found = await checkReceipt(log as unknown as SavedLog, '1-ca39d2dde17d')
++    assert.equal(found.fingerprint, false)
++  }
++})

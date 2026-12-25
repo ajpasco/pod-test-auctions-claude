@@ -8,6 +8,7 @@ import { getLogPage } from '@/lib/api/bid-logs'
 import type { Answer } from '@/lib/api/client'
 import type { BidLogOut, LogEntryOut } from '@/lib/api/generated/types.gen'
 import type { Why } from '@/components/verify-result/faults'
+import type { SavedLog } from '@/lib/verify/types'
 import styles from './bid-log.module.css'
 import { LogEntry, type Revealed, revealedBids } from './log-entry'
 
@@ -22,7 +23,13 @@ interface Props {
   newest?: Answer<BidLogOut>
   /** Entries a failed check found fault with, by number, and why. */
   marks?: Map<number, Why>
+  /** The saved log a check read. It is shown, four entries a page, and nothing is fetched again,
+   * so the log shown and saved is the one that was checked (BUG-181). */
+  file?: SavedLog
 }
+
+// Entries a page, as the API gives them (REQ-10 AC14).
+const PAGE = 4
 
 interface Loaded {
   entries: LogEntryOut[]
@@ -40,9 +47,10 @@ export function BidLog({
   counts = 'bids',
   newest,
   marks,
+  file,
 }: Props) {
-  const [log, setLog] = useState(newest?.ok ? withPage(newest.data) : undefined)
-  const [shown, setShown] = useState(first)
+  const [log, setLog] = useState(file ? fromFile(file) : newest?.ok ? withPage(newest.data) : undefined)
+  const [shown, setShown] = useState(file ? Math.min(first, PAGE) : first)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState(newest?.ok === false ? newest.message : undefined)
   // Counts the tries at the newest entries.
@@ -59,7 +67,7 @@ export function BidLog({
 
   // The newest entries, once on opening. Earlier ones come page by page.
   useEffect(() => {
-    if (newest && attempt === 0) return
+    if (file || (newest && attempt === 0)) return
     let isOpen = true
     void getLogPage(auctionId).then((answer) => {
       if (!isOpen) return
@@ -71,11 +79,11 @@ export function BidLog({
     return () => {
       isOpen = false
     }
-  }, [auctionId, attempt, newest])
+  }, [auctionId, attempt, newest, file])
 
   function showEarlier() {
     if (!log) return
-    if (shown < log.entries.length) return setShown(Infinity)
+    if (shown < log.entries.length) return setShown(file ? shown + PAGE : Infinity)
     if (log.earlierThan === null) return
     setBusy(true)
     void load(log.earlierThan)
@@ -119,7 +127,7 @@ export function BidLog({
             {counts === 'bids' ? 'Show earlier bids' : 'Show earlier entries'}
           </Button>
         )}
-        <SaveLog auctionId={auctionId} lotNumber={lotNumber} />
+        <SaveLog auctionId={auctionId} lotNumber={lotNumber} checked={file} />
       </div>
     </>
   )
@@ -136,6 +144,17 @@ function withPage(page: BidLogOut, loaded?: Loaded): Loaded {
     earlierThan: page.earlier_than,
     bidCount: page.bid_count,
     status: page.status,
+  }
+}
+
+/** A saved file's entries, newest first, all loaded at once. */
+function fromFile(file: SavedLog): Loaded {
+  const entries = [...file.entries].reverse() as unknown as LogEntryOut[]
+  return {
+    entries,
+    earlierThan: null,
+    bidCount: entries.filter((entry) => entry.kind === 'bid').length,
+    status: file.status as BidLogOut['status'],
   }
 }
 

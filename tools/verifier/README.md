@@ -45,7 +45,8 @@ checks only the entries, and claims no result.
 ## The code
 
 `verify.mjs` reads the file and prints. The checks are `web/lib/verify/`, the same files the page
-runs in the browser, written in TypeScript that Node runs as it is. Keep the two folders where they
-are relative to each other if you copy them.
+runs in the browser, written in TypeScript that Node runs as it is. Prices are written by
+`web/lib/format.ts`, as the page writes them. To copy the verifier, copy `tools/verifier/`,
+`web/lib/verify/` and `web/lib/format.ts`, and keep them where they are relative to each other.
 
 MIT licensed: see [LICENSE](LICENSE).

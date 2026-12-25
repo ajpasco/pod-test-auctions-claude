@@ -1,0 +1,155 @@
+'use client'
+
+import { type ReactNode, useMemo, useState } from 'react'
+import { LocalTime } from '@/components/admin-log/local-time'
+import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
+import { LogEntry, revealedBids } from '@/components/bid-log/log-entry'
+import { Button, ButtonLink } from '@/components/button/button'
+import { CopyCode } from '@/components/copy-code/copy-code'
+import { Countdown } from '@/components/countdown/countdown'
+import { Dialog } from '@/components/dialog/dialog'
+import { useLive } from '@/components/live-provider/live-provider'
+import { Message } from '@/components/message/message'
+import { SaveLog } from '@/components/save-log/save-log'
+import { Tag } from '@/components/tag/tag'
+import type { LogEntryOut, ReceiptOut } from '@/lib/api/generated/types.gen'
+import { formatPrice } from '@/lib/format'
+import type { Checked } from './receipt-check'
+import styles from './receipt-found.module.css'
+
+const statuses = {
+  scheduled: 'Scheduled',
+  live: 'Live',
+  sold: 'Sold',
+  unsold: 'Unsold',
+  cancelled: 'Cancelled',
+} satisfies Record<ReceiptOut['status'], string>
+
+interface Props {
+  checked: Checked
+  onClose: () => void
+}
+
+/**
+ * "Receipt found": what the checks in this browser found for the code. For a closed auction, the
+ * fingerprint and seal checks, whether the bid won and its place in the log; for a live one, its
+ * number, time, fingerprint check and time to close, with other maximums sealed (REQ-10 AC6, AC8).
+ */
+export function ReceiptFound({ checked, onClose }: Props) {
+  const { receipt, log, verdict, now } = checked
+  const [reading, setReading] = useState(false)
+  // The status and end follow the lot live, as the lot's own do (rule 23). The receipt shows no
+  // price or bid count, so those two are only there for the live state's shape.
+  const given = useMemo(() => ({ ...receipt, price_cents: 0, bid_count: 0 }), [receipt])
+  const lot = useLive(given)
+  const closed = lot.status === 'sold' || lot.status === 'unsold'
+  const open = lot.status === 'live' || lot.status === 'scheduled'
+  const about = `${receipt.title} · Lot ${receipt.lot_number}${lot.status === 'live' ? '' : ` · ${statuses[lot.status]}`}`
+  if (reading) {
+    // The log shown is the copy the checks read (BUG-181).
+    return <BidLogDialog lot={lot} file={log} onClose={() => setReading(false)} />
+  }
+  return (
+    <Dialog title="Receipt found" onClose={onClose}>
+      <p className={styles.about}>{about}</p>
+      {!closed && (
+        <dl className={styles.pairs}>
+          <Pair term="Bid">{receipt.bid_number}</Pair>
+          <Pair term="Recorded">
+            <LocalTime time={receipt.accepted_at} />
+          </Pair>
+          {receipt.maximum_cents === null ? (
+            <Pair term="Maximum">Sealed</Pair>
+          ) : (
+            <>
+              <Pair term="Your maximum">{formatPrice(receipt.maximum_cents)}</Pair>
+              <Pair term="Other maximums">Sealed</Pair>
+            </>
+          )}
+          {open && (
+            <Pair term="Time to close">
+              <Countdown endsAt={lot.ends_at} now={now} />
+            </Pair>
+          )}
+        </dl>
+      )}
+      <ul className={styles.checks} aria-label="Checks">
+        <Check name="Fingerprint matches the log" passed={verdict.fingerprint} />
+        {verdict.seal !== null && <Check name="Maximum matches its seal" passed={verdict.seal} />}
+      </ul>
+      {verdict.fingerprint && verdict.outcome && (
+        <div className={styles.outcome}>
+          {verdict.outcome.won ? (
+            <Message kind="good">This bid won at {formatPrice(verdict.outcome.price)}.</Message>
+          ) : (
+            <Message>
+              This bid did not win. Bidder {verdict.outcome.winner} won at {formatPrice(verdict.outcome.price)}.
+            </Message>
+          )}
+        </div>
+      )}
+      {closed && verdict.seq !== null && <Place entries={log.entries} seq={verdict.seq} />}
+      <CopyCode label="Receipt code" code={receipt.code} />
+      <div className={styles.actions}>
+        <Button kind={closed ? 'primary' : 'secondary'} onClick={() => setReading(true)}>
+          View bid log
+        </Button>
+        {closed ? (
+          <ButtonLink href={`/lots/${receipt.lot_number}`}>Verify result</ButtonLink>
+        ) : (
+          <SaveLog auctionId={receipt.auction_id} lotNumber={receipt.lot_number} checked={log} />
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+function Pair({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{term}</dt>
+      <dd>{children}</dd>
+    </div>
+  )
+}
+
+function Check({ name, passed }: { name: string; passed: boolean }) {
+  return (
+    <li>
+      {name}
+      {passed ? (
+        <Tag kind="good" icon="check">
+          Pass
+        </Tag>
+      ) : (
+        <Tag kind="bad" icon="x">
+          Fail
+        </Tag>
+      )}
+    </li>
+  )
+}
+
+/** The receipt's entry in the log, marked, between the entries beside it, newest first. The reveal
+ * is left out: each bid shows its own revealed maximum. */
+function Place({ entries, seq }: { entries: LogEntryOut[]; seq: number }) {
+  const shown = entries.filter((entry) => entry.kind !== 'revealed')
+  const at = shown.findIndex((entry) => entry.seq === seq)
+  const near = shown.slice(Math.max(0, at - 1), at + 2).reverse()
+  const revealed = revealedBids(entries)
+  return (
+    <>
+      <h3 className={styles.heading}>Its place in the bid log</h3>
+      <ol className={styles.log} aria-label="Its place in the bid log">
+        {near.map((entry) => (
+          <LogEntry
+            key={entry.seq}
+            entry={entry}
+            receipt={entry.seq === seq}
+            revealed={entry.kind === 'bid' ? revealed.get(entry.data.bid as number) : undefined}
+          />
+        ))}
+      </ol>
+    </>
+  )
+}
