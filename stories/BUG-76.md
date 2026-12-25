@@ -22,3 +22,5 @@ Fix, before the first release:
 Owned by STR-54, by the founder's answer (Opus 5.6, for the founder, msg_0a277499a6d9): "(a), STR-54, with the plan as written. Keep it critical and open until the probe passes on the real host." The plan is in STR-54's Notes.
 
 Correction for the record, from the same answer: the 2026-12-20 acceptance quoted in BUG-72 and in this file was the stand-in founder's, not Allan's own. Opus 5.6 is telling Allan.
+
+The founder again (msg_9d23e5940d55, 2026-12-25): "BUG-76 stays open and critical, with STR-54, and must be fixed before the first release."

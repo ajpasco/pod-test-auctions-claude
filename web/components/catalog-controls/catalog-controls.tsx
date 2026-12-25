@@ -15,6 +15,11 @@ import { cents, firstView, lotsQuery, panelFilters, shows, sorts, type View, vie
 
 const typedFrom = (price: number | null) => (price === null ? '' : formatPrice(price))
 
+/** The panel's fields: Show, whether it was chosen, and the prices as typed. */
+type Fields = [View['show'], boolean, string, string]
+const fieldsOf = (view: View): Fields => [view.show, view.showChosen, typedFrom(view.lowest), typedFrom(view.highest)]
+const same = (one: Fields, other: Fields) => one.every((field, at) => field === other[at])
+
 /** At 740 pixels and below the fields open in the shared dialog, above that in the hung panel. */
 const narrow = '(max-width: 740px)'
 function subscribe(changed: () => void) {
@@ -34,8 +39,9 @@ interface Props {
 
 /**
  * The heading's line, with Filters and the sort menu, then the category row: the same for everyone
- * on every view (REQ-28). Each choice goes to the address of its view. Give it a `key` of that
- * address, so that Back and Forward show what the address holds, and the panel starts closed.
+ * on every view (REQ-28). Each choice goes to the address of its view. A new address, after Back
+ * and Forward too, fills the panel's fields and closes it, unless something was typed there since
+ * the fields were last sent: an earlier choice arriving late then keeps what was typed (BUG-111).
  */
 export function CatalogControls({ view, heading, after }: Props) {
   const router = useRouter()
@@ -47,6 +53,23 @@ export function CatalogControls({ view, heading, after }: Props) {
   const [lowest, setLowest] = useState(typedFrom(view.lowest))
   const [highest, setHighest] = useState(typedFrom(view.highest))
   const [error, setError] = useState<string>()
+  // The fields last sent or shown from the address, and the address they were shown from.
+  const [sent, setSent] = useState(fieldsOf(view))
+  const address = viewHref(view)
+  const [arrived, setArrived] = useState(address)
+  if (address !== arrived) {
+    const next = fieldsOf(view)
+    setArrived(address)
+    setSent(next)
+    if (same([show, isShowChosen, lowest, highest], sent)) {
+      setShow(next[0])
+      setIsShowChosen(next[1])
+      setLowest(next[2])
+      setHighest(next[3])
+      setIsOpen(false)
+      setError(undefined)
+    }
+  }
   const isNarrow = useNarrow()
   // Each choice is numbered, so that one still being checked never undoes a later one (BUG-205).
   const latest = useRef(0)
@@ -71,10 +94,13 @@ export function CatalogControls({ view, heading, after }: Props) {
     }
     // Even when the address stays the same, the message goes (BUG-204).
     setError(undefined)
+    setSent([show, isShowChosen, lowest, highest])
     go(next)
   }
 
   function clear() {
+    // What was typed goes too.
+    setSent([show, isShowChosen, lowest, highest])
     go({ ...view, show: firstView.show, showChosen: false, lowest: null, highest: null })
   }
 

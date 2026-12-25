@@ -33,3 +33,5 @@ Admins see who wrote a rating so they can judge one reported as abusive (REQ-9 A
 
 Open bugs to fix in this story (the founder's batch 13 answer, Opus 5.6, for the founder, msg_50034da6a6de: "BUG-248's profile count goes into STR-50. Its sample-data part stays filed."):
 - BUG-248, profile count part: `api/app/accounts/profiles.py:68` counts every rating an account received. A profile counts only the ratings it received as a seller (founder, 2026-12-21; REQ-9 AC2, REQ-15 AC1). The sample-data part (`api/app/seed/ratings.py`, outside Files) stays open.
+
+Other open bugs that name its files stay filed: BUG-24 and BUG-201 are about `bin/generate-client` and the compatibility check, BUG-93 about the bid count, and BUG-102's month and test gaps are in files outside Files (checked 2026-12-25).
