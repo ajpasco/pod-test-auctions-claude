@@ -24,8 +24,8 @@ function python(code: string, ...args: string[]) {
 function sql(statement: string) {
   return python(
     "import os, psycopg, sys\n" +
-      'row = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])' +
-      ".fetchone() if sys.argv[1].lstrip().upper().startswith('SELECT') else None\n" +
+      'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
+      "row = done.fetchone() if done.description else None\n" +
       "print(row[0] if row else '')",
     statement,
   );
