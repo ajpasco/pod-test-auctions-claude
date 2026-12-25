@@ -71,6 +71,19 @@ test('the right email and password lead to the browse page, signed in', async ({
   await expect(page).toHaveURL('/')
 })
 
+test("a visitor's phone menu lists Sign in last, and it opens the sign-in page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  const menu = page.getByRole('navigation', { name: 'Menu' })
+  await expect(menu.getByRole('link').last()).toHaveText('Sign in')
+  await checkScreen(page)
+  await menu.getByRole('link', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL('/sign-in')
+  await expect(menu).toBeHidden()
+})
+
 test('a wrong password shows the message and keeps what was typed', async ({ page }) => {
   await openSignIn(page)
   await send(page, 'theo@example.com', 'wrong')
