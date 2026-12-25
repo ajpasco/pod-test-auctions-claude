@@ -1,0 +1,7 @@
+# The API's Ruff settings for proof/, which is test code: it asserts, starts processes of its own
+# and draws made-up bids at random, as api/tests/ does.
+#   uv run --directory api ruff check --config ../proof/support/ruff.toml ../proof
+extend = "../../api/pyproject.toml"
+
+[lint]
+extend-ignore = ["S101", "S311", "S603", "S607"]
