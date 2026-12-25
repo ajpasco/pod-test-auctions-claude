@@ -43,19 +43,29 @@ async def rush(proof: Proof, stack: Stack) -> None:
     window = timedelta(milliseconds=want["window_ms"])
     first = lot.ends_at - window
     await stack.sleep_until(first)
+    # The database clock as the first bid goes, and this computer's clock from then on.
+    started = await stack.now()
+    clock = asyncio.get_running_loop().time
+    zero = clock()
     gap = window.total_seconds() / len(plan)
+    sent_at: dict[int, timedelta] = {}
 
     async def send(n: int) -> tuple[int, Any]:
         await asyncio.sleep(n * gap)
+        sent_at[n] = timedelta(seconds=clock() - zero)
         return n, await stack.bid(plan[n], lot.auction_id, maximums[n])
 
     answers = dict(await asyncio.gather(*(send(n) for n in range(len(plan)))))
-    sent_by = await stack.now()
-    proof.note(f"All {len(plan)} bids were sent by {sent_by.isoformat()}.")
+    last_sent = started + max(sent_at.values())
+    answered = await stack.now()
+    proof.note(
+        f"The first bid was sent at {started.isoformat()} and the last at"
+        f" {last_sent.isoformat()}. Every answer was in by {answered.isoformat()}."
+    )
     proof.check(
         "every bid was sent within the final second",
         True,
-        sent_by - first < window + timedelta(milliseconds=250),
+        first <= started and last_sent < lot.ends_at,
     )
 
     accepted = {
