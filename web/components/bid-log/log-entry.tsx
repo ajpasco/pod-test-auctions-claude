@@ -38,9 +38,11 @@ interface Props {
   revealed?: Revealed
   /** Why a failed check marks this entry. A bad seal shows by its maximum's "No match". */
   mark?: Why
+  /** The entry of the receipt being checked, marked as the mockup's "Receipt found" marks it. */
+  receipt?: boolean
 }
 
-const marked: Record<Exclude<Why, 'seal'>, string> = {
+const marks: Record<Exclude<Why, 'seal'>, string> = {
   break: 'The log breaks here',
   result: 'Differs from the recorded result',
   late: 'After the end',
@@ -48,15 +50,21 @@ const marked: Record<Exclude<Why, 'seal'>, string> = {
 }
 
 /** One entry: what happened and who, the bid's maximum, its code and its time. */
-export function LogEntry({ entry, revealed, mark }: Props) {
+export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
   const { data, hash } = entry
   const time = number(entry.kind === 'opened' ? data.starts : data.time)
+  const marked = mark ? `${styles.entry} ${styles.mark}` : receipt ? `${styles.entry} ${styles.receipt}` : styles.entry
   return (
-    <li className={mark ? `${styles.entry} ${styles.mark}` : styles.entry} data-marked={mark}>
+    <li className={marked} data-marked={mark}>
+      {receipt && !mark && (
+        <span className={styles.all}>
+          <Tag>This receipt</Tag>
+        </span>
+      )}
       {mark && mark !== 'seal' && (
         <span className={styles.all}>
           <Tag kind="bad" icon="x">
-            {marked[mark]}
+            {marks[mark]}
           </Tag>
         </span>
       )}

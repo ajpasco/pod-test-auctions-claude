@@ -8,7 +8,6 @@
 
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
-import { formatPrice } from '../../web/lib/format.ts'
 
 const USAGE = 'Usage: node verify.mjs auction-log.json'
 
@@ -38,17 +37,15 @@ async function read(path) {
   return log
 }
 
-// Every price is written as the page writes it (rule 12).
-const dollars = formatPrice
-
-/** What the page shows for the result, as lines. */
-function result(log, verdict) {
+/** What the page shows for the result, as lines. Every price is written as the page writes it
+ * (rule 12), with `dollars` from web/lib/format.ts. */
+function result(log, verdict, dollars) {
   if (!verdict.passed) return []
   if (verdict.sealed) {
     const why = log.status === 'cancelled' ? 'The auction was cancelled' : 'The auction has not closed'
     return [`${why}, so the maximums are still sealed and there is no result to check.`]
   }
-  if (verdict.winner === null) return ['No bids, so there is no winner.']
+  if (verdict.winner === null) return ['No bids, so there is no winner or price.']
   const lines = [
     `Winner: Bidder ${verdict.winner}`,
     `Final price: ${dollars(verdict.price)}`,
@@ -63,7 +60,9 @@ function result(log, verdict) {
 async function main(args) {
   if (args.length !== 1 || args[0].startsWith('-')) throw new Unreadable(USAGE)
   const log = await read(args[0])
-  // Loaded only now, so a wrong argument is answered before anything else is read.
+  // Loaded only now, so a wrong argument or file is answered before anything else is read, and a
+  // copy without these files still answers in one sentence (BUG-225).
+  const { formatPrice } = await import('../../web/lib/format.ts')
   const { CHECKS, verify } = await import('../../web/lib/verify/checks.ts')
   const { explain, failedAt, label } = await import('../../web/lib/verify/explain.ts')
   const verdict = await verify(log)
@@ -74,7 +73,7 @@ async function main(args) {
   }
   lines.push('')
   if (verdict.passed) {
-    lines.push(verdict.sealed ? 'Entries verified.' : 'Result verified.', ...result(log, verdict))
+    lines.push(verdict.sealed ? 'Entries verified.' : 'Result verified.', ...result(log, verdict, formatPrice))
   } else {
     lines.push(
       'Check failed.',
