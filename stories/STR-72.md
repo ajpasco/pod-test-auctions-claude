@@ -23,10 +23,6 @@ Searching this list. A new web address for it.
 ## Notes
 Needs STR-33 and STR-36.
 
-**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
-
-**Founder instruction for review and QA.** For every critical or high, answer two questions in plain words. What is the chance of this happening, the way this app will really be used and run? If it happens, can we live with it? Keep it critical or high only if it could really happen and we can't live with it. If you don't know the chance, don't assume the worst: rate it medium or low. One exception keeps its rating, and the founder decides: a bid, payment or auction result that is lost or wrong, or private data shown to the wrong person.
-
 Open bugs to fix in this story (the founder's batch 13 answer, Opus 5.6, for the founder, msg_50034da6a6de: "BUG-249 and BUG-250 wait for STR-72."):
 - BUG-249: Check receipt from the catalog's lot dialog leaves the dialog open over Verify a bid.
 - BUG-250: Receipt found on a tampered log shows no "Check failed", and its won/lost sentence can contradict the failed check.

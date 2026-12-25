@@ -334,6 +334,12 @@ Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or c
 
 > Allan: this is ok with me
 
+2026-12-25, REQ-8 AC10 for batch 14 (BUG-256: a Stripe key moved to another account loses an open page's payment). Asked, through the architect session and Opus 5.6, "Do you approve 1 to 4: merging Claude batch 13 into main with BUG-256, BUG-267 and BUG-76 open, having the Claude team work on those three next with the Stripe account rule added to the PRD, sending the correction [...]?" (parts about other work left out). The rule as explained to Allan: the Stripe account and mode may not change; replacing a key on the same account still works. If the key points to a different account, the app stops taking payments and says why. It never counts an order as unpaid because of it. The draft: REQ-8 AC10.
+
+> Allan: we should never allow a stripe key to move
+
+> Allan (about 15:12 EST): yes 1-4
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -556,6 +562,7 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC7: A declined or abandoned payment leaves the order awaiting payment, with "The payment didn't go through. Try again."
 - AC8: Only the buyer and the seller can open an order. Only the seller sees the fee and the amount owed.
 - AC9: An order's payment is settled when the app closes its payment page: at the deadline, or at the first check after it if the app was down. Every payment the provider completed before that close counts as paid, however late the provider reports it. After the close nobody can pay, and an order with no payment becomes Unpaid.
+- AC10: The provider account and mode may not change. A new key for the same account still works, for payment pages opened before it too. If the key points to a different account, the app stops taking payments and says why. It never counts an order as Unpaid because of it.
 
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 
