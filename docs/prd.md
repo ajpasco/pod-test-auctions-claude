@@ -334,6 +334,28 @@ Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or c
 
 > Allan: this is ok with me
 
+2026-12-25, REQ-8 AC10 for batch 14 (BUG-256: a Stripe key moved to another account loses an open page's payment). Asked, through the architect session and Opus 5.6, "Do you approve 1 to 4: merging Claude batch 13 into main with BUG-256, BUG-267 and BUG-76 open, having the Claude team work on those three next with the Stripe account rule added to the PRD, sending the correction [...]?" (parts about other work left out). The rule as explained to Allan: the Stripe account and mode may not change; replacing a key on the same account still works. If the key points to a different account, the app stops taking payments and says why. It never counts an order as unpaid because of it. The draft: REQ-8 AC10.
+
+> Allan: we should never allow a stripe key to move
+
+> Allan (about 15:12 EST): yes 1-4
+
+Asked again, through the architect session and Opus 5.6 (msg_87e53d24d420), with REQ-8 AC10 word for word as it stands and the deadline options; A was that the 48-hour deadline "moves by the length of the stop. Ten hours stopped means ten more hours to pay." AC10's wording is approved as written. How the 24 hours works waits for Allan's confirmation before it is written as a rule.
+
+> Allan (16:12 EST): i approve of the stripe rule with deadline A.  Make the deadline 24 hours instead of 10.
+
+Asked whether to add a 24-hour minimum (msg_f5f14340e39f), having been told that no 10-hour rule exists and that option A alone leaves a buyer the same time as before the stop. There is no 24-hour rule: the window stays 48 hours, with option A, written as REQ-8 AC11.
+
+> Allan (16:16 EST): lets keep what thePRD has - 48 hours?
+
+2026-12-25, the visual bugs for batch 14. Asked, through the architect session and Opus 5.6 (msg_e64a36a38ad4), "Should I have the Claude team re-rate its 40 open visual bugs by the kit's rules and fix every difference from the mockup, right after the three bugs you already approved (256, 267 and 76)?" "Your ruling" is the two rating lines a stand-in wrote into the stories (the visual line from 2026-12-24 11:17 and the chance line from 19:54), both withdrawn; they still stand in stories already built, where they are ignored.
+
+> Allan (16:09 EST): yes have the claude team fix the stuff because of your ruling changed it
+
+Asked, through the architect session and Opus 5.6 (msg_866dcff91794), "Should the Claude team make the order photo full width on phones like the mockup, and make the keyboard outline on the dark banner light so it can be seen?" (BUG-1 and BUG-211). Allan was told that Pay then sits about 80 pixels lower on the order page, and that buyers on smaller phones may have to scroll to it.
+
+> Allan (16:33 EST): yes to both.  i am leaving for an hour
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
@@ -556,6 +578,8 @@ JRN-3, carried through to JRN-5 and JRN-6: a bidder finds a live auction, sets a
 - AC7: A declined or abandoned payment leaves the order awaiting payment, with "The payment didn't go through. Try again."
 - AC8: Only the buyer and the seller can open an order. Only the seller sees the fee and the amount owed.
 - AC9: An order's payment is settled when the app closes its payment page: at the deadline, or at the first check after it if the app was down. Every payment the provider completed before that close counts as paid, however late the provider reports it. After the close nobody can pay, and an order with no payment becomes Unpaid.
+- AC10: The provider account and mode may not change. A new key for the same account still works, for payment pages opened before it too. If the key points to a different account, the app stops taking payments and says why. It never counts an order as Unpaid because of it.
+- AC11: While payments are stopped, no order turns Unpaid. When they restart, each 48-hour deadline moves by the length of the stop.
 
 ### REQ-9 · Ratings (JRN-5, JRN-11)
 

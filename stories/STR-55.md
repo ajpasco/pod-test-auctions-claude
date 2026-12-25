@@ -26,7 +26,3 @@ Tuning the app. A missed target becomes a bug story.
 Needs STR-19, STR-31 and STR-53.
 The bids come from enough accounts to stay under 20 a minute each: at least 150.
 Refusal times are reported but are not held to the 500 ms target (REQ-17 AC7).
-
-**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
-
-**Founder instruction for review and QA.** For every critical or high, answer two questions in plain words. What is the chance of this happening, the way this app will really be used and run? If it happens, can we live with it? Keep it critical or high only if it could really happen and we can't live with it. If you don't know the chance, don't assume the worst: rate it medium or low. One exception keeps its rating, and the founder decides: a bid, payment or auction result that is lost or wrong, or private data shown to the wrong person.
