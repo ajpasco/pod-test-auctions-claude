@@ -34,6 +34,13 @@ def empty_tables() -> None:
     names = ", ".join(table.name for table in Base.metadata.sorted_tables)
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
         connection.execute(f"TRUNCATE {names} RESTART IDENTITY CASCADE".encode())
+        # Backed up and restore-tested just now, as a running app is, so that no test's sweep
+        # starts either (STR-52). The tests in tests/ops/ empty ops_runs again.
+        connection.execute(
+            "INSERT INTO ops_runs (kind, started_at, finished_at, result, stored_file)"
+            " VALUES ('backup', now(), now(), 'passed', 'backups/seed.dump'),"
+            " ('restore_test', now(), now(), 'passed', 'backups/seed.dump')"
+        )
 
 
 @pytest.fixture
