@@ -1,9 +1,10 @@
+import { execFileSync } from 'node:child_process'
 import { expect, type Page, test } from '@playwright/test'
 import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
-// The sample account with nothing left to settle, and the sample password.
+// An account with nothing left to settle, made for these tests, and the sample password.
 const ROWAN = 'rowan@example.com'
 const PASSWORD = 'sample-password'
 const WRONG = "That password isn't right."
@@ -39,9 +40,23 @@ async function openDialog(page: Page) {
   await expect(ask(page)).toBeVisible()
 }
 
+/** Adds Rowan, who has never bid, sold or bought, beside the sample accounts. */
+function addRowan() {
+  const code =
+    'import os, psycopg\n' +
+    'from app.accounts.passwords import hash_password\n' +
+    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(\n' +
+    '    "INSERT INTO users (email, display_name, password_hash, email_confirmed_at)"\n' +
+    '    " VALUES (%s, %s, %s, now())",\n' +
+    `    ("${ROWAN}", "Rowan Ashby", hash_password("${PASSWORD}")),\n` +
+    ')'
+  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
+}
+
 test.beforeEach(() => {
   truncate('users, rate_limits CASCADE')
   loadSampleData()
+  addRowan()
 })
 
 test('Settings offers Delete account, which says what is erased', async ({

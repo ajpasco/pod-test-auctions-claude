@@ -13,10 +13,9 @@ from app.settings import get_settings
 
 # Every sample account has this password. README.md gives it, and only local mode loads them.
 PASSWORD = "sample-password"  # noqa: S105
-# A bidder, the mockup's sellers, and an account with nothing to settle, to delete (STR-51).
+# A bidder and the mockup's sellers.
 ACCOUNTS = {
     "priya@example.com": "Priya Raman",
-    "rowan@example.com": "Rowan Ashby",
     "theo@example.com": "Theo Lindqvist",
     "maximiliana.f@example.com": "Maximiliana Featherstonehaugh",
     "garage@example.com": "Stuttgart Garage",
