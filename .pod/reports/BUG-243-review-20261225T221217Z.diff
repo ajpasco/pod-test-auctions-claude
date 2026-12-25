@@ -1,0 +1,295 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.lk1vVdY1Ld/policy/AGENTS.md", Rules for all work)
+
+### 675116d Let the deletion tests allow the one sign-in try a wrong password now adds
+Test-change: STR-51 a wrong deletion password now counts as a sign-in try
+
+Why: test_a_wrong_password_is_refused_and_nothing_is_deleted and test_another_account_or_a_visitor_cannot_delete_it asserted that every row of every table is unchanged after a wrong password. BUG-243, by the founder's decision, makes that wrong password count as a wrong sign-in try for the email, which is one new rate_limits row under a sign-in key. The only check loosened is that rate_limits stays the same: it now allows exactly one added row, whose key must start with "sign-in:". Every other table, and every other rate_limits row, must still be unchanged, so nothing is deleted or signed out, which is what those tests are about. test_deletion_tries.py checks that the row is the sign-in try and holds no email.
+To pass as written: deletion would have to write no row on a wrong password, so it could not count the try with sign_in's keys and pause (keeping the count in memory would not survive a restart or reach other API processes). That leaves the guessing BUG-243 describes, and fails test_deletion_tries.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/accounts/test_deletion.py b/api/tests/accounts/test_deletion.py
+index 5005596..2cf7c9f 100644
+--- a/api/tests/accounts/test_deletion.py
++++ b/api/tests/accounts/test_deletion.py
+@@ -151,6 +151,17 @@ async def saved_log(client: AsyncClient, auction: Auction) -> Response:
+     return response
+ 
+ 
++async def unchanged_but_one_try(
++    db: AsyncSession, before: dict[str, list[tuple[object, ...]]]
++) -> None:
++    """Every row is as before, but for the one wrong sign-in try a wrong password adds (BUG-243)."""
++    after = await every_row(db)
++    added = [row for row in after["rate_limits"] if row not in before["rate_limits"]]
++    assert len(added) == 1 and str(added[0][0]).startswith("sign-in:")
++    after["rate_limits"].remove(added[0])
++    assert after == before
++
++
+ async def user_row(db: AsyncSession, user_id: int) -> User:
+     await db.rollback()
+     return await db.get_one(User, user_id, populate_existing=True)
+@@ -202,7 +213,7 @@ async def test_a_wrong_password_is_refused_and_nothing_is_deleted(
+         "message": WRONG,
+         "fields": {"password": WRONG},
+     }
+-    assert await every_row(db) == before
++    await unchanged_but_one_try(db, before)
+     assert await signed_in(client, headers)
+ 
+ 
+@@ -655,7 +666,7 @@ async def test_another_account_or_a_visitor_cannot_delete_it(
+     assert elsewhere.status_code == 403
+     no_token = await delete(client, priya_headers | {"X-CSRF-Token": "wrong"})
+     assert no_token.status_code == 403
+-    assert await every_row(db) == before
++    await unchanged_but_one_try(db, before)
+ 
+     # Theo's own password deletes Theo, never Priya.
+     assert (await delete(client, theo_headers)).status_code == 204
+
+## All commits and the whole change
+
+21cb008 Add the tests for counting wrong deletion passwords as sign-in tries
+Tests: BUG-243
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+675116d Let the deletion tests allow the one sign-in try a wrong password now adds
+Test-change: STR-51 a wrong deletion password now counts as a sign-in try
+
+Why: test_a_wrong_password_is_refused_and_nothing_is_deleted and test_another_account_or_a_visitor_cannot_delete_it asserted that every row of every table is unchanged after a wrong password. BUG-243, by the founder's decision, makes that wrong password count as a wrong sign-in try for the email, which is one new rate_limits row under a sign-in key. The only check loosened is that rate_limits stays the same: it now allows exactly one added row, whose key must start with "sign-in:". Every other table, and every other rate_limits row, must still be unchanged, so nothing is deleted or signed out, which is what those tests are about. test_deletion_tries.py checks that the row is the sign-in try and holds no email.
+To pass as written: deletion would have to write no row on a wrong password, so it could not count the try with sign_in's keys and pause (keeping the count in memory would not survive a restart or reach other API processes). That leaves the guessing BUG-243 describes, and fails test_deletion_tries.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+dda1478 Count a wrong deletion password as a wrong sign-in try (BUG-243)
+Deleting an account now counts the password as a sign-in try for the
+account's email before checking it, using sign_in's try keys, and is
+refused with sign_in_paused while that email is paused. A right password
+is uncounted, as on sign-in, so an account refused as unsettled is not
+paused by it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+263a31e Add BUG-243's fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+c0f71e0 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-243
+
+
+diff --git a/api/app/accounts/deletion.py b/api/app/accounts/deletion.py
+index 8cde5dd..00cbead 100644
+--- a/api/app/accounts/deletion.py
++++ b/api/app/accounts/deletion.py
+@@ -39,13 +39,18 @@ _FIRST_BIDDER = 1
+ 
+ 
+ async def delete_account(db: AsyncSession, user: User, password: str) -> None:
+-    """Deletes the signed-in person's account and commits. Raises WrongPassword, or
+-    AccountUnsettled naming what is left to settle, and then changes nothing."""
++    """Deletes the signed-in person's account and commits. Raises SignInPaused, WrongPassword, or
++    AccountUnsettled naming what is left to settle, and then changes nothing but the count of
++    wrong passwords."""
+     user_id, password_hash = user.id, user.password_hash
+-    # This gives the connection back while the password is checked.
++    # A wrong password here is a wrong sign-in try for the email, and the pause stops this too.
++    this_try = await sign_in.count_try(db, user.email or "")
++    # This keeps the try and gives the connection back while the password is checked.
+     await db.commit()
+     if not await passwords.matches(password, password_hash):
+         raise WrongPassword
++    await sign_in.forget_try(db, this_try)
++    await db.commit()
+     # Their own bids, a sign-in and a password reset wait here until this commits, or got here
+     # first. A reset that got here first has changed the hash, so the password is wrong now.
+     locked = await db.scalar(
+diff --git a/api/app/accounts/sign_in.py b/api/app/accounts/sign_in.py
+index 2b1ae98..5273f2a 100644
+--- a/api/app/accounts/sign_in.py
++++ b/api/app/accounts/sign_in.py
+@@ -39,6 +39,18 @@ async def sign_in(db: AsyncSession, email: str, password: str) -> str:
+     return await sessions.start(db, user.id)
+ 
+ 
++async def count_try(db: AsyncSession, email: str) -> str:
++    """Counts a password typed for this email somewhere else, such as to delete the account, as a
++    sign-in try. Raises SignInPaused, and returns the key to pass to `forget_try` if it is right.
++    The caller commits."""
++    return await _count_try(db, email.lower().replace("\0", ""))
++
++
++async def forget_try(db: AsyncSession, key: str) -> None:
++    """Uncounts a try whose password was right, in the caller's own transaction."""
++    await db.execute(delete(RateLimit).where(RateLimit.key == key))
++
++
+ async def end_pause(db: AsyncSession, email: str) -> None:
+     """Forgets an email's wrong passwords, in the caller's own transaction."""
+     keys = _try_keys(_hash_email(email.lower()))
+diff --git a/api/tests/accounts/test_deletion.py b/api/tests/accounts/test_deletion.py
+index 5005596..2cf7c9f 100644
+--- a/api/tests/accounts/test_deletion.py
++++ b/api/tests/accounts/test_deletion.py
+@@ -151,6 +151,17 @@ async def saved_log(client: AsyncClient, auction: Auction) -> Response:
+     return response
+ 
+ 
++async def unchanged_but_one_try(
++    db: AsyncSession, before: dict[str, list[tuple[object, ...]]]
++) -> None:
++    """Every row is as before, but for the one wrong sign-in try a wrong password adds (BUG-243)."""
++    after = await every_row(db)
++    added = [row for row in after["rate_limits"] if row not in before["rate_limits"]]
++    assert len(added) == 1 and str(added[0][0]).startswith("sign-in:")
++    after["rate_limits"].remove(added[0])
++    assert after == before
++
++
+ async def user_row(db: AsyncSession, user_id: int) -> User:
+     await db.rollback()
+     return await db.get_one(User, user_id, populate_existing=True)
+@@ -202,7 +213,7 @@ async def test_a_wrong_password_is_refused_and_nothing_is_deleted(
+         "message": WRONG,
+         "fields": {"password": WRONG},
+     }
+-    assert await every_row(db) == before
++    await unchanged_but_one_try(db, before)
+     assert await signed_in(client, headers)
+ 
+ 
+@@ -655,7 +666,7 @@ async def test_another_account_or_a_visitor_cannot_delete_it(
+     assert elsewhere.status_code == 403
+     no_token = await delete(client, priya_headers | {"X-CSRF-Token": "wrong"})
+     assert no_token.status_code == 403
+-    assert await every_row(db) == before
++    await unchanged_but_one_try(db, before)
+ 
+     # Theo's own password deletes Theo, never Priya.
+     assert (await delete(client, theo_headers)).status_code == 204
+diff --git a/api/tests/accounts/test_deletion_tries.py b/api/tests/accounts/test_deletion_tries.py
+new file mode 100644
+index 0000000..40b418a
+--- /dev/null
++++ b/api/tests/accounts/test_deletion_tries.py
+@@ -0,0 +1,119 @@
++"""A wrong password typed to delete an account counts as a wrong sign-in try for its email, and
++the sign-in pause stops deletion too (BUG-243; REQ-1 AC6, REQ-15 AC2)."""
++
++import pytest
++from httpx import AsyncClient, Response
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import RateLimit
++from tests.accounts.test_deletion import (
++    ORIGIN,
++    PASSWORD,
++    delete,
++    device,
++    person,
++    signed_in,
++    sold,
++    user_row,
++)
++
++pytestmark = pytest.mark.anyio
++
++EMAIL = "priya.raman@example.com"
++PAUSED = {
++    "code": "sign_in_paused",
++    "message": "Too many tries. Sign in again in 15 minutes, or reset your password.",
++}
++
++
++async def attempt_sign_in(
++    client: AsyncClient, password: str, email: str = EMAIL
++) -> Response:
++    client.cookies.clear()
++    return await client.post(
++        "/api/auth/sign-in",
++        json={"email": email, "password": password},
++        headers=ORIGIN,
++    )
++
++
++async def test_five_wrong_deletion_passwords_pause_deletion_even_with_the_right_one(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    priya = await person(db, "Priya Raman")
++    headers = await device(db, priya)
++    for _ in range(5):
++        assert (await delete(client, headers, "a guess")).status_code == 422
++    response = await delete(client, headers)
++    assert (response.status_code, response.json()) == (429, PAUSED)
++    assert (await user_row(db, priya.id)).deleted_at is None
++    assert await signed_in(client, headers)
++
++
++async def test_wrong_deletion_passwords_pause_sign_in_for_that_email(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    # The address is stored with capitals; sign-in's tries are counted in lower case.
++    priya = await person(db, "Priya Raman", "Priya.Raman@Example.com")
++    headers = await device(db, priya)
++    for _ in range(5):
++        assert (await delete(client, headers, "a guess")).status_code == 422
++    response = await attempt_sign_in(client, PASSWORD)
++    assert (response.status_code, response.json()) == (429, PAUSED)
++    # Only that email is paused.
++    await person(db, "Theo Lind")
++    other = await attempt_sign_in(client, PASSWORD, "theo.lind@example.com")
++    assert other.status_code == 204
++
++
++async def test_wrong_sign_in_passwords_pause_deletion(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    priya = await person(db, "Priya Raman")
++    headers = await device(db, priya)
++    for _ in range(5):
++        assert (await attempt_sign_in(client, "a guess")).status_code == 401
++    response = await delete(client, headers)
++    assert (response.status_code, response.json()) == (429, PAUSED)
++    assert (await user_row(db, priya.id)).deleted_at is None
++
++
++async def test_wrong_tries_of_both_kinds_add_up_to_the_pause(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    priya = await person(db, "Priya Raman")
++    headers = await device(db, priya)
++    for _ in range(3):
++        assert (await delete(client, headers, "a guess")).status_code == 422
++    for _ in range(2):
++        assert (await attempt_sign_in(client, "a guess")).status_code == 401
++    response = await delete(client, headers)
++    assert (response.status_code, response.json()) == (429, PAUSED)
++
++
++async def test_the_right_password_refused_as_unsettled_is_not_counted_as_a_wrong_one(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    priya = await person(db, "Priya Raman")
++    theo = await person(db, "Theo Lind")
++    await sold(db, theo, priya, 3040, paid=False)
++    headers = await device(db, priya)
++    for _ in range(4):
++        assert (await delete(client, headers, "a guess")).status_code == 422
++    for _ in range(3):
++        assert (await delete(client, headers)).status_code == 409
++    # Four wrong tries so far, so the fifth sign-in try is still let through.
++    assert (await attempt_sign_in(client, PASSWORD)).status_code == 204
++
++
++async def test_a_wrong_deletion_password_leaves_one_try_under_a_sign_in_key(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    priya = await person(db, "Priya Raman")
++    headers = await device(db, priya)
++    assert (await delete(client, headers, "a guess")).status_code == 422
++    await db.rollback()
++    keys = (await db.scalars(select(RateLimit.key))).all()
++    assert len(keys) == 1 and keys[0].startswith("sign-in:")
++    assert EMAIL not in keys[0]
