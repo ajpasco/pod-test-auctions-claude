@@ -12,7 +12,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.accounts import csrf, deletion
-from app.accounts.errors import AccountUnsettled
+from app.accounts.errors import AccountUnsettled, NotSignedIn
 from app.accounts.passwords import hash_password
 from app.auctions import bidding, scheduling
 from app.auctions.errors import AuctionCancelled
@@ -83,6 +83,7 @@ async def signed_in(client: AsyncClient, headers: dict[str, str]) -> bool:
 
 async def publish_later(db: AsyncSession, seller: User, number: int) -> Auction:
     """A published lot that opens tomorrow."""
+    tomorrow = await db.scalar(select(func.now() + timedelta(days=1)))
     listing = Listing(
         seller_id=seller.id,
         lot_number=number,
@@ -92,7 +93,7 @@ async def publish_later(db: AsyncSession, seller: User, number: int) -> Auction:
         location="Minneapolis, MN",
         starting_price_cents=100_00,
         length_days=3,
-        starts_at=func.now() + timedelta(days=1),
+        starts_at=tomorrow,
         status="published",
         published_at=func.now(),
     )
@@ -497,37 +498,56 @@ async def test_orders_they_won_or_sold_keep_their_amounts_and_point_to_one_share
 ) -> None:
     priya, theo = await person(db, "Priya Raman"), await person(db, "Theo Lind")
     marcus = await person(db, "Marcus Oyelaran")
+    ids = {"priya": priya.id, "theo": theo.id, "marcus": marcus.id}
     bought = await sold(db, theo, priya, 3090)
     sale = await sold(db, priya, theo, 3091)
     other = await sold(db, theo, marcus, 3092)
-    before = {
-        auction.id: await order_of(db, auction) for auction in (bought, sale, other)
-    }
+    auctions = {"bought": bought.id, "sale": sale.id, "other": other.id}
 
-    assert (await delete(client, await device(db, priya))).status_code == 204
-    assert (await delete(client, await device(db, marcus))).status_code == 204
-    after = {auction.id: await order_of(db, auction) for auction in before}
-    for auction_id, was in before.items():
-        now = after[auction_id]
-        assert (now.final_price_cents, now.fee_cents, now.seller_amount_cents) == (
-            was.final_price_cents,
-            was.fee_cents,
-            was.seller_amount_cents,
+    async def orders() -> dict[str, tuple[int, int, int, int, int, int, str]]:
+        await db.rollback()
+        found = await db.execute(
+            select(
+                Order.auction_id,
+                Order.id,
+                Order.buyer_id,
+                Order.seller_id,
+                Order.final_price_cents,
+                Order.fee_cents,
+                Order.seller_amount_cents,
+                Order.status,
+            )
         )
-        assert now.status == was.status
-    shared = after[bought.id].buyer_id
-    assert shared not in (priya.id, marcus.id, theo.id)
-    assert after[sale.id].seller_id == shared
-    assert after[other.id].buyer_id == shared
-    assert after[bought.id].seller_id == theo.id
+        by_auction = {row[0]: tuple(row[1:]) for row in found}
+        return {name: by_auction[id_] for name, id_ in auctions.items()}  # type: ignore[misc]
+
+    before = await orders()
+    headers = {
+        name: await device(db, user)
+        for name, user in (("priya", priya), ("marcus", marcus))
+    }
+    assert (await delete(client, headers["priya"])).status_code == 204
+    assert (await delete(client, headers["marcus"])).status_code == 204
+    after = await orders()
+    for name, was in before.items():
+        # The price, fee, seller amount and status are as they were.
+        assert after[name][3:] == was[3:]
+        assert after[name][0] == was[0]
+    shared = after["bought"][1]
+    assert shared not in ids.values()
+    assert after["sale"][2] == shared
+    assert after["other"][1] == shared
+    assert after["bought"][2] == ids["theo"]
+    assert after["sale"][1] == ids["theo"]
     placeholder = await user_row(db, shared)
     assert placeholder.deleted_at is not None
     assert (placeholder.email, placeholder.display_name) == (None, None)
     # Theo still opens both his orders, and sees who bought and sold as "Deleted user".
-    theo_headers = await device(db, theo)
-    for auction, side in ((bought, "buyer_name"), (sale, "seller_name")):
+    theo_headers = await device(db, await user_row(db, ids["theo"]))
+    # Theo bought nothing from himself: he sold "bought" and bought "sale".
+    for name, side in (("bought", "buyer_name"), ("sale", "seller_name")):
         response = await client.get(
-            f"/api/orders/{after[auction.id].id}", headers=theo_headers
+            f"/api/orders/{after[name][0]}", headers=theo_headers
         )
         assert response.status_code == 200, response.text
         assert response.json()[side] == DELETED
@@ -620,6 +640,7 @@ async def test_another_account_or_a_visitor_cannot_delete_it(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     priya, theo = await person(db, "Priya Raman"), await person(db, "Theo Lind")
+    priya_id = priya.id
     priya_headers = await device(db, priya)
     theo_headers = await device(db, theo)
     before = await every_row(db)
@@ -638,7 +659,7 @@ async def test_another_account_or_a_visitor_cannot_delete_it(
 
     # Theo's own password deletes Theo, never Priya.
     assert (await delete(client, theo_headers)).status_code == 204
-    assert (await user_row(db, priya.id)).deleted_at is None
+    assert (await user_row(db, priya_id)).deleted_at is None
     assert await signed_in(client, priya_headers)
 
 
@@ -673,3 +694,29 @@ async def test_a_deleted_account_cannot_sign_in(
         headers=ORIGIN,
     )
     assert response.status_code == 401
+
+
+async def test_a_bid_of_their_own_that_waited_for_the_deletion_is_refused(
+    db: AsyncSession,
+) -> None:
+    priya, theo = await person(db, "Priya Raman"), await person(db, "Theo Lind")
+    lot = await publish(db, theo, 3130)
+    priya_id = priya.id
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    sessions = make_sessions(engine)
+    try:
+        async with sessions() as deleting:
+            user = await deleting.get_one(User, priya_id)
+            await deletion.delete_account(deleting, user, PASSWORD)
+        async with sessions() as bidding_session:
+            with pytest.raises(NotSignedIn):
+                await bidding.place(bidding_session, lot.id, priya_id, 150_00, uuid4())
+    finally:
+        await engine.dispose()
+    await db.rollback()
+    linked = await db.scalar(
+        select(func.count())
+        .select_from(AuctionBidder)
+        .where(AuctionBidder.auction_id == lot.id, AuctionBidder.bidder_number > 0)
+    )
+    assert linked == 0
