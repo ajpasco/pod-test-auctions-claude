@@ -156,7 +156,12 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
   await expect(paid.locator("svg")).toHaveCount(1);
   await expect(main(page)).toContainText(/You paid \$780 on .+\./);
   await expect(main(page)).not.toContainText("Confirming your payment");
-  await expectHeaderAndPhoto(page);
+  // BUG-3 keeps the photo only while confirming and after a failure; the Paid order, as
+  // docs/mockup.html#b-paid draws it, has the header and no photo (BUG-172).
+  await expect(page.getByRole("banner")).toBeVisible();
+  await expect(
+    main(page).getByRole("img", { name: `Photo of ${technics}` }),
+  ).toHaveCount(0);
   await checkScreens(page, "buyer-paid");
 
   // A reload keeps it Paid, and the address no longer asks again.
