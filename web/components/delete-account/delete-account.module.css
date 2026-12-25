@@ -1,0 +1,28 @@
+/* Below the email choices, set apart by a rule, as the mockup's Settings shows it. */
+.section {
+  max-width: 472px;
+  margin: 40px auto 0;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.heading {
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.sub {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.form {
+  margin-top: 16px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}

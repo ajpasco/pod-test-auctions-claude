@@ -180,3 +180,21 @@ class AlreadyRated(AccountsError):
     status = 409
     code = "already_rated"
     message = "You've rated this order. Ratings can't be changed."
+
+
+class WrongPassword(AccountsError):
+    """The password typed to delete the account is not the account's (REQ-15 AC2)."""
+
+    status = 422
+    code = "wrong_password"
+    message = "That password isn't right."
+    field = "password"
+
+
+class AccountUnsettled(AccountsError):
+    """Something must settle before the account can go: the message names each with its count
+    (REQ-15 AC4)."""
+
+    status = 409
+    code = "account_unsettled"
+    message = "Come back when they're settled."

@@ -51,9 +51,17 @@ class User(Base):
     )
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     deleted_at: Mapped[datetime | None]
+    # The one row that every deleted account's orders point to, so none leads back to its account.
+    stands_for_deleted: Mapped[bool] = mapped_column(server_default=false())
 
 
 Index("users_email_key", func.lower(User.email), unique=True)
+Index(
+    "users_stands_for_deleted_key",
+    User.stands_for_deleted,
+    unique=True,
+    postgresql_where=User.stands_for_deleted,
+)
 Index("users_display_name_key", func.lower(User.display_name), unique=True)
 
 
@@ -356,7 +364,8 @@ class Rating(Base):
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
-    rater_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    # Empty once the writer's account is deleted.
+    rater_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     rated_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     stars: Mapped[int]
     comment: Mapped[str | None]

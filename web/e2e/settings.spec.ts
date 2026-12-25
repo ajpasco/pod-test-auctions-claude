@@ -142,12 +142,13 @@ test.describe('the Settings page', () => {
         }
         const all = (selector: string) => [...document.querySelectorAll(`main ${selector}`)]
         return {
-          words: all('h1, main legend, main p').map(left),
+          words: all('h1, main h2, main legend, main p').map(left),
           boxes: all('input').map((input) => Math.round(input.getBoundingClientRect().left)),
           labels: all('label').map((label) => left(label.lastChild!)),
         }
       })
-      expect(words).toHaveLength(3)
+      // The heading, the legend and the hint, then Delete account's heading and sentence.
+      expect(words).toHaveLength(5)
       expect(new Set([...words, ...boxes]).size).toBe(1)
       expect(labels).toHaveLength(emails.length)
       expect(new Set(labels).size).toBe(1)
