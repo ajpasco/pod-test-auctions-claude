@@ -47,7 +47,9 @@ async def rush(proof: Proof, stack: Stack) -> None:
     started = await stack.now()
     clock = asyncio.get_running_loop().time
     zero = clock()
-    gap = window.total_seconds() / len(plan)
+    # Spread over what is left of the final second, with a little to spare, as the wait for its
+    # start can run a few milliseconds over.
+    gap = (lot.ends_at - started).total_seconds() * 0.95 / len(plan)
     sent_at: dict[int, timedelta] = {}
 
     async def send(n: int) -> tuple[int, Any]:
