@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Iterator
 from datetime import timedelta
 from pathlib import Path
 
+import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import func
@@ -37,6 +38,13 @@ exec docker compose exec -T -e PGPASSWORD db pg_dump \
 exec docker compose exec -T -e PGPASSWORD db pg_restore --username="$PGUSER" "$@"
 """,
 }
+
+
+@pytest.fixture(autouse=True)
+def no_runs(empty_tables: None) -> None:
+    """These tests start with no backup and no restore test, where the others start with both."""
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
+        connection.execute("DELETE FROM ops_runs")
 
 
 @pytest.fixture(scope="module")
