@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { DeleteAccount } from '@/components/delete-account/delete-account'
 import { EmailSettingsForm } from '@/components/email-settings/email-settings-form'
 import { SiteHeader } from '@/components/site-header/site-header'
 import { getEmailSettings } from '@/lib/api/email-settings'
@@ -20,6 +21,7 @@ export default async function SettingsPage() {
       <SiteHeader />
       <main>
         <EmailSettingsForm settings={settings} csrfToken={session.csrf_token} />
+        <DeleteAccount csrfToken={session.csrf_token} />
       </main>
     </>
   )
