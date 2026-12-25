@@ -99,6 +99,7 @@ The founder signs each item before launch (REQ-16 AC11, D-18):
 - [ ] `bin/verify-all` passes against production: the separate verifier passes the saved log of every closed auction.
 - [ ] Staging and production are kept apart: separate databases, settings, `SEAL_KEY`s, buckets and fingerprint repositories, and no production data in staging.
 - [ ] The deployment is set up for 99.5% uptime: two API copies, health checks that count only an exact 200, alerts within 5 minutes, and a tested rollback.
+- [ ] A replaced Stripe key still reads older payment pages (REQ-8 AC10): in the real sandbox, open a payment page, replace `STRIPE_SECRET_KEY` with a new key for the same account, restart, and check that the order still reads that page's session. Until this passes, AC10's part about older payment pages is unproven.
 
 Signed: ____________________  Date: ____________
 

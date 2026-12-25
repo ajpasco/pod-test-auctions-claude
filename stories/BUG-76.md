@@ -23,4 +23,4 @@ Owned by STR-54, by the founder's answer (Opus 5.6, for the founder, msg_0a27749
 
 Correction for the record, from the same answer: the 2026-12-20 acceptance quoted in BUG-72 and in this file was the stand-in founder's, not Allan's own. Opus 5.6 is telling Allan.
 
-In batch 14, the founder (msg_560934ea7999): "BUG-76: STR-54 as planned: worker apart from the API, and the timing probe. It stays critical and open until the probe passes on the real host."
+In batch 14, Opus 5.6, for the founder (msg_560934ea7999): "BUG-76: STR-54 as planned: worker apart from the API, and the timing probe. It stays critical and open until the probe passes on the real host."
