@@ -2,12 +2,19 @@
 sees. Paying sends a signed `checkout.session.completed` event to the API's webhook, as Stripe
 would. It keeps sessions in memory and never keeps or prints a card number.
 
-Cards, as in Stripe's sandbox: 4242 4242 4242 4242 pays, any other is declined."""
+Cards, as in Stripe's sandbox: 4242 4242 4242 4242 pays, any other is declined.
+
+Each key belongs to an account, as Stripe's do: the key's name, without an `sk_test_` or
+`sk_live_` start or a `.2`-style ending. So `made-up-stripe` and `made-up-stripe.2` are two keys
+for one account, and `other-sandbox` is another account. A session is found only with a key for
+the account that made it, as in Stripe, where another account's session is `resource_missing`.
+A call with no key, as only a test looking in from outside makes, sees every account's."""
 
 import asyncio
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from html import escape
@@ -40,6 +47,32 @@ def _expire_if_due(session: dict[str, Any]) -> dict[str, Any]:
     return session
 
 
+def _account(request: Request) -> str | None:
+    """The account of the key the call was made with, or None for a call with no key."""
+    key = request.headers.get("authorization", "").removeprefix("Bearer ")
+    if not key:
+        return None
+    name = re.sub(r"^[sr]k_(test|live)_", "", key).partition(".")[0]
+    return f"acct_local_{name}"
+
+
+def _sees(request: Request, session: dict[str, Any]) -> bool:
+    """The caller's key belongs to the account that made the session, or the call has no key."""
+    account = _account(request)
+    return account is None or session["_account"] == account
+
+
+def _of(request: Request, session_id: str) -> bool:
+    """The session exists, for the caller."""
+    return session_id in sessions and _sees(request, sessions[session_id])
+
+
+@router.get("/v1/account")
+async def account(request: Request) -> dict[str, Any]:
+    """Answers as https://docs.stripe.com/api/accounts/retrieve does, for the key's account."""
+    return {"id": _account(request), "object": "account"}
+
+
 def _find(session_id: str) -> dict[str, Any]:
     if session_id not in sessions:
         raise HTTPException(404, "There is no such payment page.")
@@ -67,7 +100,7 @@ async def create(request: Request) -> dict[str, Any]:
     form = await _form(request)
     key = request.headers.get("idempotency-key")
     for session in sessions.values():
-        if key and session["_key"] == key:
+        if key and session["_key"] == key and session["_account"] == _account(request):
             return session
     session_id = f"cs_test_{secrets.token_hex(12)}"
     session = {
@@ -85,6 +118,7 @@ async def create(request: Request) -> dict[str, Any]:
         "expires_at": int(str(form.get("expires_at"))),
         "url": f"{request.base_url}stripe/pay/{session_id}",
         "_key": key,
+        "_account": _account(request),
         "_name": form.get("line_items[0][price_data][product_data][name]"),
     }
     sessions[session_id] = session
@@ -92,25 +126,29 @@ async def create(request: Request) -> dict[str, Any]:
 
 
 @router.get("/v1/checkout/sessions")
-async def list_sessions() -> dict[str, Any]:
+async def list_sessions(request: Request) -> dict[str, Any]:
     return {
         "object": "list",
-        "data": [_expire_if_due(session) for session in sessions.values()],
+        "data": [
+            _expire_if_due(session)
+            for session in sessions.values()
+            if _sees(request, session)
+        ],
         "has_more": False,
     }
 
 
 @router.get("/v1/checkout/sessions/{session_id}", response_model=None)
-async def retrieve(session_id: str) -> dict[str, Any] | JSONResponse:
-    if session_id not in sessions:
+async def retrieve(session_id: str, request: Request) -> dict[str, Any] | JSONResponse:
+    if not _of(request, session_id):
         return _missing(session_id)
     return _find(session_id)
 
 
 @router.post("/v1/checkout/sessions/{session_id}/expire", response_model=None)
-async def expire(session_id: str) -> dict[str, Any] | JSONResponse:
+async def expire(session_id: str, request: Request) -> dict[str, Any] | JSONResponse:
     """Only an open session can be expired [47]."""
-    if session_id not in sessions:
+    if not _of(request, session_id):
         return _missing(session_id)
     session = _find(session_id)
     if session["status"] != "open":
