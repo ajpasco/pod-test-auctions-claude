@@ -1,0 +1,31 @@
+{
+  "rush": {
+    "accounts": 50,
+    "bids": 200,
+    "window_ms": 1000,
+    "unanswered": 0,
+    "closes": 1,
+    "late_refusal": [409, "auction_ended", "This auction has ended."],
+    "verifier_exit": 0
+  },
+  "restart": {
+    "closes": 1,
+    "emails_to_winner": 1,
+    "emails_to_seller": 1,
+    "emails_to_runner_up": 1,
+    "verifier_exit": 0
+  },
+  "seller": {
+    "refusal": [403, "own_listing", "You can't bid on your own listing."],
+    "entries_added": 0,
+    "bids_added": 0
+  },
+  "tampered": {
+    "verifier_exit_before": 0,
+    "verifier_exit_after": 1,
+    "failed_at": "Check failed at bid 1.",
+    "page": "Check failed",
+    "page_says": "The log and the recorded result disagree. Bid 1 doesn’t match its seal.",
+    "marked": ["Bid 1"]
+  }
+}

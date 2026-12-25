@@ -1,0 +1,1429 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.HaRV4c3p6k/policy/AGENTS.md", Rules for all work)
+
+### 441b98e Reload test objects after every_row's rollback
+Test-change: STR-50 every_row rolls back, which expires the test's own objects
+Why: every_row(db) and is_removed() call db.rollback(), which expires every loaded object, so the
+next read of rating.id, theo.id or a person's id raised MissingGreenlet in the test itself, before
+any request reached the API. The fix reloads those objects (rows_keeping) or reads the ID before the
+rollback. No check is removed or loosened: every assertion, status code, message and row
+comparison is the same.
+To pass as written: no app code can pass it, because the error is raised in the test's own
+session when it reads an expired attribute, before the API is called; only skipping those
+tests would, which breaks the matrix rows they cover.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/admin/test_remove_rating.py b/api/tests/admin/test_remove_rating.py
+index d984e19..a2f9508 100644
+--- a/api/tests/admin/test_remove_rating.py
++++ b/api/tests/admin/test_remove_rating.py
+@@ -89,13 +89,24 @@ async def removals(db: AsyncSession) -> list[AdminAction]:
+ 
+ 
+ async def is_removed(db: AsyncSession, rating: Rating) -> bool:
++    rating_id = rating.id
+     await db.rollback()
+     removed_by = await db.scalar(
+-        select(Rating.removed_by_id).where(Rating.id == rating.id)
++        select(Rating.removed_by_id).where(Rating.id == rating_id)
+     )
+     return removed_by is not None
+ 
+ 
++async def rows_keeping(
++    db: AsyncSession, *kept: object
++) -> dict[str, list[tuple[object, ...]]]:
++    """Every row, read after a rollback, with these objects loaded again so their IDs still read."""
++    rows = await every_row(db)
++    for each in kept:
++        await db.refresh(each)
++    return rows
++
++
+ async def delete_account(db: AsyncSession, user: User) -> None:
+     """What account deletion leaves: no name, no email, and the ratings they wrote lose them."""
+     user.email = None
+@@ -244,13 +255,13 @@ async def test_no_reason_or_one_too_long_is_refused_and_the_rating_stays(
+     reason: object,
+ ) -> None:
+     rating = await rate(db, owen, theo, 2, "Rude.", START)
+-    before = await every_row(db)
++    before = await rows_keeping(db, rating, theo)
+ 
+     response = await removal(client, admin, rating, reason)
+ 
+     assert response.status_code == 422, response.text
+     assert response.json()["fields"] == {"reason": NO_REASON}
+-    assert await every_row(db) == before
++    assert await rows_keeping(db, theo) == before
+     assert (await profile(client, theo))["rating_count"] == 1
+ 
+ 
+@@ -314,7 +325,7 @@ async def test_an_ordinary_account_or_the_rated_person_cannot_remove_a_rating(
+     client: AsyncClient, db: AsyncSession, theo: User, owen: User, priya: User
+ ) -> None:
+     rating = await rate(db, owen, theo, 2, "Rude.", START)
+-    before = await every_row(db)
++    before = await rows_keeping(db, rating, theo, owen, priya)
+ 
+     for person in (priya, theo, owen):
+         response = await removal(client, await browser(db, person), rating)
+@@ -325,7 +336,7 @@ async def test_an_ordinary_account_or_the_rated_person_cannot_remove_a_rating(
+     )
+     assert visitor.status_code in (401, 403), visitor.text
+ 
+-    for table, rows in (await every_row(db)).items():
++    for table, rows in (await rows_keeping(db, rating)).items():
+         if table != "sessions":
+             assert rows == before[table], table
+     assert not await is_removed(db, rating)
+
+### 4d43c4b Count no seller-to-buyer rating on the sample buyer's profile
+Test-change: STR-46 the founder ruled on 2026-12-21 that a profile counts only ratings received as a seller (BUG-248)
+Why: test_a_visitor_reads_the_sample_sellers_profile asserted that Priya, a sample buyer whom
+the sample data's seller rates back, shows rating_count 1. The founder's 2026-12-21 decision
+(docs/prd.md REQ-9 AC2, REQ-15 AC1) says a profile counts only the ratings the account received
+as a seller, and the founder's batch 13 answer puts that count fix (BUG-248) into STR-50. The
+check is kept and now expects 0; every other assertion in the test is unchanged.
+To pass as written: profiles.py would have to keep counting every rating an account received,
+including a seller's rating of the buyer, which breaks REQ-9 AC2 and STR-50's
+test_a_profile_counts_only_the_ratings_received_as_a_seller.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/accounts/test_profiles.py b/api/tests/accounts/test_profiles.py
+index fb57322..536befb 100644
+--- a/api/tests/accounts/test_profiles.py
++++ b/api/tests/accounts/test_profiles.py
+@@ -186,9 +186,10 @@ async def test_a_visitor_reads_the_sample_sellers_profile(
+     )
+     assert [each["status"] for each in answer["listings"]] == ["live", "sold", "sold"]
+     assert answer["listings"][0]["lot_number"] == await lot_number(db, live)
+-    # The sample buyers are rated back.
++    # The sample buyers are rated back, which counts on no profile: a profile counts only the
++    # ratings received as a seller (founder, 2026-12-21; REQ-9 AC2, BUG-248).
+     priya = await profile(client, people["priya@example.com"])
+-    assert priya["rating_count"] == 1
++    assert priya["rating_count"] == 0
+ 
+ 
+ async def test_a_new_account_has_no_ratings_yet(
+
+## All commits and the whole change
+
+b5d1f11 Test an admin removing an abusive rating
+STR-50: an admin sees each rating's writer on a profile and removes one with a reason;
+nobody else sees writers. Also BUG-248: a profile counts only ratings received as a seller.
+
+Tests: STR-50
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+441b98e Reload test objects after every_row's rollback
+Test-change: STR-50 every_row rolls back, which expires the test's own objects
+Why: every_row(db) and is_removed() call db.rollback(), which expires every loaded object, so the
+next read of rating.id, theo.id or a person's id raised MissingGreenlet in the test itself, before
+any request reached the API. The fix reloads those objects (rows_keeping) or reads the ID before the
+rollback. No check is removed or loosened: every assertion, status code, message and row
+comparison is the same.
+To pass as written: no app code can pass it, because the error is raised in the test's own
+session when it reads an expired attribute, before the API is called; only skipping those
+tests would, which breaks the matrix rows they cover.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4d43c4b Count no seller-to-buyer rating on the sample buyer's profile
+Test-change: STR-46 the founder ruled on 2026-12-21 that a profile counts only ratings received as a seller (BUG-248)
+Why: test_a_visitor_reads_the_sample_sellers_profile asserted that Priya, a sample buyer whom
+the sample data's seller rates back, shows rating_count 1. The founder's 2026-12-21 decision
+(docs/prd.md REQ-9 AC2, REQ-15 AC1) says a profile counts only the ratings the account received
+as a seller, and the founder's batch 13 answer puts that count fix (BUG-248) into STR-50. The
+check is kept and now expects 0; every other assertion in the test is unchanged.
+To pass as written: profiles.py would have to keep counting every rating an account received,
+including a seller's rating of the buyer, which breaks REQ-9 AC2 and STR-50's
+test_a_profile_counts_only_the_ratings_received_as_a_seller.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1753b00 Let an admin see rating writers and remove an abusive rating
+STR-50: on a profile, an admin who is not suspended sees each rating with its writer and
+Remove; the dialog takes a reason of up to 500 characters, and the removal leaves the profile,
+its count and its average and goes into the admin log. A deleted writer names no one. Nobody
+else gets writers. BUG-248: a profile counts only the ratings received as a seller.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9039e52 Add the STR-50 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+caef719 Merge remote-tracking branch 'origin/planning/admin-ops' into story/STR-50
+
+
+diff --git a/api/app/accounts/profiles.py b/api/app/accounts/profiles.py
+index 425a87c..161f2cb 100644
+--- a/api/app/accounts/profiles.py
++++ b/api/app/accounts/profiles.py
+@@ -2,7 +2,7 @@
+ 
+ from dataclasses import dataclass
+ 
+-from sqlalchemy import func, select
++from sqlalchemy import ColumnElement, Select, func, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.accounts.errors import AccountNotFound
+@@ -13,6 +13,21 @@ from app.listings import photos
+ COMMENTS_SHOWN = 20
+ 
+ 
++def received_as_seller(account_id: int) -> tuple[ColumnElement[bool], ...]:
++    """The ratings a profile shows and counts: those the account received as a seller and no admin
++    removed (REQ-9 AC2, REQ-15 AC1, BUG-248). Use with `as_seller`."""
++    return (
++        Rating.rated_id == account_id,
++        Order.seller_id == account_id,
++        Rating.removed_by_id.is_(None),
++    )
++
++
++def as_seller[*Ts](query: Select[*Ts]) -> Select[*Ts]:
++    """Joins each rating to its order, for `received_as_seller`."""
++    return query.join(Order, Order.id == Rating.order_id)
++
++
+ @dataclass(frozen=True)
+ class OwnProfile:
+     display_name: str
+@@ -60,14 +75,17 @@ async def public_profile(
+ ) -> Profile:
+     """What everyone can see of an account, and the count of orders it left unpaid when
+     `with_unpaid_count`: only an admin sees that, as a count that rises 48 hours after a close
+-    would name that lot's winner (REQ-8 AC4). A removed rating counts nowhere. Raises
+-    AccountNotFound for an unknown or deleted account."""
++    would name that lot's winner (REQ-8 AC4). Only ratings received as a seller count, and a
++    removed one counts nowhere. Raises AccountNotFound for an unknown or deleted account."""
+     user = await db.get(User, account_id)
+     if user is None or user.deleted_at is not None:
+         raise AccountNotFound
+-    shown = (Rating.rated_id == account_id, Rating.removed_by_id.is_(None))
+     average, rating_count = (
+-        await db.execute(select(func.avg(Rating.stars), func.count()).where(*shown))
++        await db.execute(
++            as_seller(
++                select(func.avg(Rating.stars), func.count()).select_from(Rating)
++            ).where(*received_as_seller(account_id))
++        )
+     ).one()
+     unpaid = None
+     if with_unpaid_count:
+@@ -89,10 +107,9 @@ async def public_profile(
+ 
+ async def _latest_comments(db: AsyncSession, account_id: int) -> list[Comment]:
+     rows = await db.scalars(
+-        select(Rating)
++        as_seller(select(Rating))
+         .where(
+-            Rating.rated_id == account_id,
+-            Rating.removed_by_id.is_(None),
++            *received_as_seller(account_id),
+             Rating.comment.is_not(None),
+             Rating.comment != "",
+         )
+diff --git a/api/app/admin/actions.py b/api/app/admin/actions.py
+index 4f01d9e..08d95a1 100644
+--- a/api/app/admin/actions.py
++++ b/api/app/admin/actions.py
+@@ -12,6 +12,7 @@ async def record(
+     *,
+     listing_id: int | None = None,
+     user_id: int | None = None,
++    rating_id: int | None = None,
+     reason: str | None = None,
+ ) -> int:
+     """Adds one line, in the transaction that does what it records, and returns its ID. The reason
+@@ -21,6 +22,7 @@ async def record(
+         action=action,
+         listing_id=listing_id,
+         user_id=user_id,
++        rating_id=rating_id,
+         reason=reason,
+     )
+     db.add(line)
+diff --git a/api/app/admin/errors.py b/api/app/admin/errors.py
+index 100b1ff..8796e9c 100644
+--- a/api/app/admin/errors.py
++++ b/api/app/admin/errors.py
+@@ -30,3 +30,11 @@ class OwnAccount(AdminError):
+     status = 403
+     code = "own_account"
+     message = "You can't suspend your own account."
++
++
++class RatingNotFound(AdminError):
++    """No rating has this ID."""
++
++    status = 404
++    code = "rating_not_found"
++    message = "That rating isn't there."
+diff --git a/api/app/admin/ratings.py b/api/app/admin/ratings.py
+new file mode 100644
+index 0000000..53c45e3
+--- /dev/null
++++ b/api/app/admin/ratings.py
+@@ -0,0 +1,90 @@
++"""An account's ratings with their writers, for an admin, and removing an abusive one with a reason
++(REQ-9 AC2, AC3, REQ-11 AC1, AC3, D-24; JRN-11)."""
++
++from dataclasses import dataclass
++from datetime import datetime
++
++from sqlalchemy import func, select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.accounts.profiles import as_seller, received_as_seller
++from app.admin import actions
++from app.admin.errors import AccountNotFound, RatingNotFound
++from app.db.models import Rating, User
++
++# As many as the profile shows comments (REQ-9 AC2).
++PAGE_SIZE = 20
++
++
++@dataclass(frozen=True)
++class Row:
++    id: int
++    # None once the writer deleted their account (REQ-15 AC3).
++    writer_name: str | None
++    stars: int
++    comment: str | None
++    created_at: datetime
++
++
++@dataclass(frozen=True)
++class Found:
++    page: int
++    pages: int
++    ratings: list[Row]
++
++
++async def of_account(db: AsyncSession, account_id: int, page: int) -> Found:
++    """Every rating the profile counts, newest first, with or without a comment, each with its
++    writer: only admins see who wrote one, to judge one reported as abusive (D-24). A page past the
++    end is the last one. Raises AccountNotFound for an unknown or deleted account."""
++    account = await db.get(User, account_id)
++    if account is None or account.deleted_at is not None:
++        raise AccountNotFound
++    shown = received_as_seller(account_id)
++    total = await db.scalar(
++        as_seller(select(func.count()).select_from(Rating)).where(*shown)
++    )
++    pages = max(1, -(-(total or 0) // PAGE_SIZE))
++    page = min(page, pages)
++    rows = await db.execute(
++        as_seller(select(Rating, User.display_name))
++        .outerjoin(User, User.id == Rating.rater_id)
++        .where(*shown)
++        .order_by(Rating.created_at.desc(), Rating.id.desc())
++        .limit(PAGE_SIZE)
++        .offset((page - 1) * PAGE_SIZE)
++    )
++    return Found(
++        page,
++        pages,
++        [
++            Row(
++                id=rating.id,
++                writer_name=writer,
++                stars=rating.stars,
++                comment=rating.comment,
++                created_at=rating.created_at,
++            )
++            for rating, writer in rows.tuples()
++        ],
++    )
++
++
++async def remove(db: AsyncSession, admin_id: int, rating_id: int, reason: str) -> None:
++    """Takes the rating off the profile, its count and its average, records the reason in the
++    admin log and commits. The row stays, so its writer still cannot rate that order again
++    (REQ-9 AC3). Removing it again changes nothing. Raises RatingNotFound for an unknown ID."""
++    rating = await db.scalar(
++        select(Rating)
++        .where(Rating.id == rating_id)
++        .with_for_update()
++        .execution_options(populate_existing=True)
++    )
++    if rating is None:
++        raise RatingNotFound
++    if rating.removed_by_id is None:
++        rating.removed_by_id = admin_id
++        await actions.record(
++            db, admin_id, "remove_rating", rating_id=rating_id, reason=reason
++        )
++    await db.commit()
+diff --git a/api/app/routers/admin_ratings.py b/api/app/routers/admin_ratings.py
+index 1e79508..0548f92 100644
+--- a/api/app/routers/admin_ratings.py
++++ b/api/app/routers/admin_ratings.py
+@@ -2,8 +2,8 @@
+ 
+ from fastapi import APIRouter, Depends
+ 
+-from app.dependencies import csrf_check, require_admin
+-from app.ops.errors import NotAvailable
++from app.admin import ratings
++from app.dependencies import AdminUser, DbSession, csrf_check, require_admin
+ from app.schemas.admin_ratings import AdminRatingsOut
+ from app.schemas.fields import Id, ReasonIn
+ from app.schemas.pages import Page
+@@ -14,12 +14,18 @@ router = APIRouter(
+ 
+ 
+ @router.get("/accounts/{account_id}/ratings")
+-async def read_ratings_of_account(account_id: Id, page: Page = 1) -> AdminRatingsOut:
+-    raise NotAvailable
++async def read_ratings_of_account(
++    account_id: Id, db: DbSession, page: Page = 1
++) -> AdminRatingsOut:
++    """Each rating the profile counts, with its writer (D-24)."""
++    found = await ratings.of_account(db, account_id, page)
++    return AdminRatingsOut.model_validate(found, from_attributes=True)
+ 
+ 
+ @router.post(
+     "/ratings/{rating_id}/remove", status_code=204, dependencies=[Depends(csrf_check)]
+ )
+-async def remove_rating(rating_id: Id, form: ReasonIn) -> None:
+-    raise NotAvailable
++async def remove_rating(
++    rating_id: Id, form: ReasonIn, db: DbSession, admin: AdminUser
++) -> None:
++    await ratings.remove(db, admin.id, rating_id, form.reason)
+diff --git a/api/app/schemas/admin_ratings.py b/api/app/schemas/admin_ratings.py
+index eab9697..837b15b 100644
+--- a/api/app/schemas/admin_ratings.py
++++ b/api/app/schemas/admin_ratings.py
+@@ -7,7 +7,8 @@ class AdminRatingOut(BaseModel):
+     """A rating an admin can remove, with or without a comment."""
+ 
+     id: int
+-    writer_name: str
++    # Null once the writer deleted their account: it names no one, to an admin too (REQ-15 AC3).
++    writer_name: str | None
+     stars: int
+     comment: str | None
+     created_at: AwareDatetime
+diff --git a/api/openapi.json b/api/openapi.json
+index 63ea790..3ec62c1 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -458,6 +458,7 @@
+           "admin ratings"
+         ],
+         "summary": "Read Ratings Of Account",
++        "description": "Each rating the profile counts, with its writer (D-24).",
+         "operationId": "read_ratings_of_account",
+         "parameters": [
+           {
+@@ -3395,7 +3396,14 @@
+             "title": "Id"
+           },
+           "writer_name": {
+-            "type": "string",
++            "anyOf": [
++              {
++                "type": "string"
++              },
++              {
++                "type": "null"
++              }
++            ],
+             "title": "Writer Name"
+           },
+           "stars": {
+diff --git a/api/tests/accounts/test_profiles.py b/api/tests/accounts/test_profiles.py
+index fb57322..536befb 100644
+--- a/api/tests/accounts/test_profiles.py
++++ b/api/tests/accounts/test_profiles.py
+@@ -186,9 +186,10 @@ async def test_a_visitor_reads_the_sample_sellers_profile(
+     )
+     assert [each["status"] for each in answer["listings"]] == ["live", "sold", "sold"]
+     assert answer["listings"][0]["lot_number"] == await lot_number(db, live)
+-    # The sample buyers are rated back.
++    # The sample buyers are rated back, which counts on no profile: a profile counts only the
++    # ratings received as a seller (founder, 2026-12-21; REQ-9 AC2, BUG-248).
+     priya = await profile(client, people["priya@example.com"])
+-    assert priya["rating_count"] == 1
++    assert priya["rating_count"] == 0
+ 
+ 
+ async def test_a_new_account_has_no_ratings_yet(
+diff --git a/api/tests/admin/test_remove_rating.py b/api/tests/admin/test_remove_rating.py
+new file mode 100644
+index 0000000..a2f9508
+--- /dev/null
++++ b/api/tests/admin/test_remove_rating.py
+@@ -0,0 +1,425 @@
++"""An admin sees who wrote each rating on a profile, and removes an abusive one with a reason
++(STR-50: REQ-9 AC2, AC3, REQ-11 AC1, AC3, REQ-15 AC1, AC3, D-24; docs/mockup.html#a-rating,
++#a-rating-remove). Also BUG-248: a profile counts only the ratings received as a seller."""
++
++from datetime import timedelta
++from typing import Any
++
++import pytest
++from httpx import AsyncClient, Response
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import AdminAction, Order, Rating, User
++from tests.accounts.test_profiles import START, profile, rate, sale
++from tests.admin.test_invites import add_admin, browser
++from tests.support.accounts import add_user, sign_in
++from tests.support.rows import every_row
++
++pytestmark = pytest.mark.anyio
++
++REASON = "Personal insult."
++NO_REASON = "Give a reason of up to 500 characters."
++
++
++@pytest.fixture
++async def dana(db: AsyncSession) -> User:
++    return await add_admin(db)
++
++
++@pytest.fixture
++async def admin(db: AsyncSession, dana: User) -> dict[str, str]:
++    return await browser(db, dana)
++
++
++@pytest.fixture
++async def theo(db: AsyncSession) -> User:
++    return await add_user(db, "Theo Lindqvist")
++
++
++@pytest.fixture
++async def owen(db: AsyncSession) -> User:
++    return await add_user(db, "Owen Castellano")
++
++
++@pytest.fixture
++async def priya(db: AsyncSession) -> User:
++    return await add_user(db, "Priya Raman")
++
++
++async def ratings_of(
++    client: AsyncClient, headers: dict[str, str] | None, user: User, page: int = 1
++) -> Response:
++    return await client.get(
++        f"/api/admin/accounts/{user.id}/ratings",
++        params={"page": page},
++        headers=headers,
++    )
++
++
++async def listed(
++    client: AsyncClient, headers: dict[str, str], user: User
++) -> list[dict[str, Any]]:
++    response = await ratings_of(client, headers, user)
++    assert response.status_code == 200, response.text
++    rows: list[dict[str, Any]] = response.json()["ratings"]
++    return rows
++
++
++async def removal(
++    client: AsyncClient,
++    headers: dict[str, str],
++    rating: Rating,
++    reason: object = REASON,
++) -> Response:
++    return await client.post(
++        f"/api/admin/ratings/{rating.id}/remove",
++        json={"reason": reason},
++        headers=headers,
++    )
++
++
++async def removals(db: AsyncSession) -> list[AdminAction]:
++    await db.rollback()
++    return list(
++        await db.scalars(
++            select(AdminAction).where(AdminAction.action == "remove_rating")
++        )
++    )
++
++
++async def is_removed(db: AsyncSession, rating: Rating) -> bool:
++    rating_id = rating.id
++    await db.rollback()
++    removed_by = await db.scalar(
++        select(Rating.removed_by_id).where(Rating.id == rating_id)
++    )
++    return removed_by is not None
++
++
++async def rows_keeping(
++    db: AsyncSession, *kept: object
++) -> dict[str, list[tuple[object, ...]]]:
++    """Every row, read after a rollback, with these objects loaded again so their IDs still read."""
++    rows = await every_row(db)
++    for each in kept:
++        await db.refresh(each)
++    return rows
++
++
++async def delete_account(db: AsyncSession, user: User) -> None:
++    """What account deletion leaves: no name, no email, and the ratings they wrote lose them."""
++    user.email = None
++    user.display_name = None
++    user.password_hash = None
++    user.deleted_at = START
++    for rating in await db.scalars(select(Rating).where(Rating.rater_id == user.id)):
++        rating.rater_id = None
++    await db.commit()
++
++
++async def test_removing_the_2_star_of_2_and_5_leaves_5_from_1_rating_and_one_entry(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    dana: User,
++    theo: User,
++    owen: User,
++    priya: User,
++) -> None:
++    abusive = await rate(
++        db, owen, theo, 2, "Comment containing a personal insult.", START
++    )
++    await rate(db, priya, theo, 5, "Keeps perfect time.", START - timedelta(days=30))
++    before = await profile(client, theo)
++    assert (before["average_stars"], before["rating_count"]) == (3.5, 2)
++
++    response = await removal(client, admin, abusive)
++
++    assert response.status_code == 204, response.text
++    after = await profile(client, theo)
++    assert (after["average_stars"], after["rating_count"]) == (5.0, 1)
++    assert [each["comment"] for each in after["comments"]] == ["Keeps perfect time."]
++    assert [row["stars"] for row in await listed(client, admin, theo)] == [5]
++    [line] = await removals(db)
++    assert (line.admin_id, line.rating_id, line.reason) == (dana.id, abusive.id, REASON)
++    assert line.user_id is None and line.listing_id is None
++
++
++async def test_an_admin_sees_each_rating_with_its_writer_newest_first(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    theo: User,
++    owen: User,
++    priya: User,
++) -> None:
++    newer = await rate(
++        db, owen, theo, 2, "Comment containing a personal insult.", START
++    )
++    older = await rate(
++        db, priya, theo, 5, "Keeps perfect time.", START - timedelta(days=30)
++    )
++
++    response = await ratings_of(client, admin, theo)
++
++    assert response.status_code == 200, response.text
++    answer = response.json()
++    assert (answer["page"], answer["pages"]) == (1, 1)
++    assert [
++        (row["id"], row["writer_name"], row["stars"], row["comment"])
++        for row in answer["ratings"]
++    ] == [
++        (newer.id, "Owen Castellano", 2, "Comment containing a personal insult."),
++        (older.id, "Priya Raman", 5, "Keeps perfect time."),
++    ]
++    assert answer["ratings"][0]["created_at"].startswith("2026-10-01T12:00:00")
++
++
++async def test_a_visitor_the_rated_person_and_another_account_get_no_writer(
++    client: AsyncClient, db: AsyncSession, theo: User, owen: User, priya: User
++) -> None:
++    await rate(db, owen, theo, 2, "Comment containing a personal insult.", START)
++    other = await add_user(db, "Ines Moreau")
++
++    for headers in (None, await sign_in(db, theo), await sign_in(db, other)):
++        shown = await client.get(f"/api/profiles/{theo.id}", headers=headers)
++        assert shown.status_code == 200, shown.text
++        for told in ("Owen Castellano", "writer", "rater"):
++            assert told not in shown.text
++        listed = await ratings_of(client, headers, theo)
++        assert listed.status_code in (401, 403), listed.text
++        assert "Owen Castellano" not in listed.text
++
++
++async def test_a_suspended_admin_gets_no_writer(
++    client: AsyncClient, db: AsyncSession, dana: User, theo: User, owen: User
++) -> None:
++    await rate(db, owen, theo, 2, "Rude.", START)
++    headers = await browser(db, dana)
++    dana.suspended_at = START
++    await db.commit()
++
++    listed = await ratings_of(client, headers, theo)
++
++    assert listed.status_code == 403, listed.text
++    assert "Owen Castellano" not in listed.text
++
++
++async def test_a_rating_whose_writer_deleted_their_account_names_no_one_even_to_an_admin(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    theo: User,
++    owen: User,
++) -> None:
++    rating = await rate(
++        db, owen, theo, 2, "Comment containing a personal insult.", START
++    )
++    await delete_account(db, owen)
++
++    response = await ratings_of(client, admin, theo)
++
++    assert response.status_code == 200, response.text
++    [row] = response.json()["ratings"]
++    assert row["id"] == rating.id
++    assert row["writer_name"] is None
++    assert "Owen" not in response.text
++    assert "Deleted user" not in response.text
++    removed = await removal(client, admin, rating)
++    assert removed.status_code == 204, removed.text
++
++
++async def test_removing_the_only_rating_leaves_no_ratings(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str], theo: User, owen: User
++) -> None:
++    rating = await rate(db, owen, theo, 1, "Abusive words.", START)
++
++    response = await removal(client, admin, rating)
++
++    assert response.status_code == 204, response.text
++    after = await profile(client, theo)
++    assert (after["average_stars"], after["rating_count"]) == (None, 0)
++    assert after["comments"] == []
++    listed = await ratings_of(client, admin, theo)
++    assert listed.json() == {"page": 1, "pages": 1, "ratings": []}
++
++
++@pytest.mark.parametrize("reason", ["", "   ", "x" * 501, None])
++async def test_no_reason_or_one_too_long_is_refused_and_the_rating_stays(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    theo: User,
++    owen: User,
++    reason: object,
++) -> None:
++    rating = await rate(db, owen, theo, 2, "Rude.", START)
++    before = await rows_keeping(db, rating, theo)
++
++    response = await removal(client, admin, rating, reason)
++
++    assert response.status_code == 422, response.text
++    assert response.json()["fields"] == {"reason": NO_REASON}
++    assert await rows_keeping(db, theo) == before
++    assert (await profile(client, theo))["rating_count"] == 1
++
++
++async def test_a_reason_of_500_characters_is_enough(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str], theo: User, owen: User
++) -> None:
++    rating = await rate(db, owen, theo, 2, "Rude.", START)
++
++    response = await removal(client, admin, rating, "x" * 500)
++
++    assert response.status_code == 204, response.text
++    [line] = await removals(db)
++    assert line.reason == "x" * 500
++
++
++async def test_removing_twice_makes_one_entry(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    dana: User,
++    theo: User,
++    owen: User,
++) -> None:
++    rating = await rate(db, owen, theo, 2, "Rude.", START)
++    other_admin = await browser(db, await add_admin(db, "Rae Okonkwo"))
++
++    first = await removal(client, admin, rating)
++    second = await removal(client, other_admin, rating, "Said twice.")
++
++    assert first.status_code == 204, first.text
++    assert second.status_code == 204, second.text
++    [line] = await removals(db)
++    assert (line.admin_id, line.reason) == (dana.id, REASON)
++    assert (await profile(client, theo))["rating_count"] == 0
++
++
++async def test_the_writer_cannot_rate_the_same_order_again_after_a_removal(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    theo: User,
++    owen: User,
++) -> None:
++    rating = await rate(db, owen, theo, 2, "Rude.", START)
++    assert (await removal(client, admin, rating)).status_code == 204
++    as_owen = await browser(db, owen)
++
++    again = await client.post(
++        f"/api/orders/{rating.order_id}/rating",
++        json={"stars": 5, "comment": "Fine now."},
++        headers=as_owen,
++    )
++
++    assert again.status_code == 409, again.text
++    assert again.json()["code"] == "already_rated"
++    after = await profile(client, theo)
++    assert (after["average_stars"], after["rating_count"]) == (None, 0)
++
++
++async def test_an_ordinary_account_or_the_rated_person_cannot_remove_a_rating(
++    client: AsyncClient, db: AsyncSession, theo: User, owen: User, priya: User
++) -> None:
++    rating = await rate(db, owen, theo, 2, "Rude.", START)
++    before = await rows_keeping(db, rating, theo, owen, priya)
++
++    for person in (priya, theo, owen):
++        response = await removal(client, await browser(db, person), rating)
++        assert response.status_code == 403, response.text
++        assert response.json()["code"] == "not_admin"
++    visitor = await client.post(
++        f"/api/admin/ratings/{rating.id}/remove", json={"reason": REASON}
++    )
++    assert visitor.status_code in (401, 403), visitor.text
++
++    for table, rows in (await rows_keeping(db, rating)).items():
++        if table != "sessions":
++            assert rows == before[table], table
++    assert not await is_removed(db, rating)
++
++
++async def test_a_rating_without_a_comment_can_still_be_found_and_removed(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str], theo: User, owen: User
++) -> None:
++    rating = await rate(db, owen, theo, 1, None, START)
++    assert (await profile(client, theo))["comments"] == []
++
++    [row] = await listed(client, admin, theo)
++    assert (row["id"], row["stars"], row["comment"]) == (rating.id, 1, None)
++    response = await removal(client, admin, rating)
++
++    assert response.status_code == 204, response.text
++    assert (await profile(client, theo))["rating_count"] == 0
++    assert len(await removals(db)) == 1
++
++
++async def test_an_unknown_rating_or_account_is_not_found(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str], owen: User
++) -> None:
++    missing = Rating(id=2**62, order_id=1, rated_id=1, stars=1)
++    response = await removal(client, admin, missing)
++    assert response.status_code == 404, response.text
++    assert response.json()["code"] == "rating_not_found"
++
++    await delete_account(db, owen)
++    for user_id in (owen.id, 2**62):
++        found = await client.get(
++            f"/api/admin/accounts/{user_id}/ratings", headers=admin
++        )
++        assert found.status_code == 404, found.text
++        assert found.json()["code"] == "account_not_found"
++
++
++async def test_the_admin_list_pages_by_20_and_leaves_out_removed_ratings(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str], dana: User, theo: User
++) -> None:
++    for day in range(21):
++        rater = await add_user(db, f"Buyer {day}")
++        await rate(db, rater, theo, 4, f"Note {day}", START + timedelta(days=day))
++    gone = await add_user(db, "Removed Rater")
++    await rate(db, gone, theo, 1, "Gone.", START + timedelta(days=99), removed_by=dana)
++
++    first = (await ratings_of(client, admin, theo)).json()
++    second = (await ratings_of(client, admin, theo, 2)).json()
++
++    assert (first["page"], first["pages"], len(first["ratings"])) == (1, 2, 20)
++    assert first["ratings"][0]["comment"] == "Note 20"
++    assert (second["page"], [row["comment"] for row in second["ratings"]]) == (
++        2,
++        ["Note 0"],
++    )
++
++
++async def test_a_profile_counts_only_the_ratings_received_as_a_seller(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    theo: User,
++    owen: User,
++) -> None:
++    """BUG-248: the seller rating the buyer back is not a rating of the buyer as a seller."""
++    await rate(db, owen, theo, 5, "Packed beautifully.", START)
++    bought: Order = await sale(db, owen, theo)
++    db.add(
++        Rating(
++            order_id=bought.id,
++            rater_id=owen.id,
++            rated_id=theo.id,
++            stars=1,
++            comment="Paid slowly.",
++            created_at=START,
++        )
++    )
++    await db.commit()
++
++    shown = await profile(client, theo)
++
++    assert (shown["average_stars"], shown["rating_count"]) == (5, 1)
++    assert [each["comment"] for each in shown["comments"]] == ["Packed beautifully."]
++    assert [row["comment"] for row in await listed(client, admin, theo)] == [
++        "Packed beautifully."
++    ]
+diff --git a/web/app/(public)/profiles/[account]/page.tsx b/web/app/(public)/profiles/[account]/page.tsx
+index 9c987df..cafbc78 100644
+--- a/web/app/(public)/profiles/[account]/page.tsx
++++ b/web/app/(public)/profiles/[account]/page.tsx
+@@ -2,19 +2,41 @@ import type { Metadata } from 'next'
+ import { headers } from 'next/headers'
+ import { notFound } from 'next/navigation'
+ import { Profile } from '@/components/profile/profile'
++import { RemoveRating } from '@/components/remove-rating/remove-rating'
++import { getAdminRatings } from '@/lib/api/admin-ratings'
+ import { getProfile } from '@/lib/api/profiles'
++import { getSession } from '@/lib/api/session'
+ import { env } from '@/lib/env'
+ 
+ export const metadata: Metadata = { title: 'Profile · Lotline' }
+ 
+-/** An account's public profile, under the site header (REQ-15 AC1). */
+-export default async function ProfilePage({ params }: { params: Promise<{ account: string }> }) {
++interface Props {
++  params: Promise<{ account: string }>
++  searchParams: Promise<{ page?: string | string[] }>
++}
++
++/**
++ * An account's public profile, under the site header (REQ-15 AC1). An admin who is not suspended
++ * also sees each rating's writer and can remove it (D-24); the API sends writers to nobody else.
++ */
++export default async function ProfilePage({ params, searchParams }: Props) {
+   const cookie = (await headers()).get('cookie') ?? ''
+-  const profile = await getProfile(env().API_INTERNAL_URL, cookie, (await params).account)
++  const { account } = await params
++  const profile = await getProfile(env().API_INTERNAL_URL, cookie, account)
+   if (!profile) notFound()
++  const session = await getSession(env().API_INTERNAL_URL, cookie)
++  let ratings
++  if (session?.is_admin && !session.is_suspended) {
++    // The API reads anything that is not a page number as the first page.
++    const page = Number((await searchParams).page ?? 1)
++    const found = await getAdminRatings(env().API_INTERNAL_URL, cookie, account, page)
++    ratings = (
++      <RemoveRating found={found} path={`/profiles/${account}`} csrfToken={session.csrf_token} />
++    )
++  }
+   return (
+     <main>
+-      <Profile profile={profile} />
++      <Profile profile={profile} ratings={ratings} />
+     </main>
+   )
+ }
+diff --git a/web/components/profile/profile.tsx b/web/components/profile/profile.tsx
+index e42ed1f..b0a87b3 100644
+--- a/web/components/profile/profile.tsx
++++ b/web/components/profile/profile.tsx
+@@ -1,3 +1,4 @@
++import type { ReactNode } from 'react'
+ import { Icon } from '@/components/icon/icon'
+ import { StatusTag } from '@/components/tag/status-tag'
+ import type { ProfileOut } from '@/lib/api/generated/types.gen'
+@@ -8,9 +9,10 @@ const count = (number: number, one: string, many: string) => `${number} ${number
+ 
+ /**
+  * What everyone can see of an account: ratings, comments and listings. The API sends the unpaid
+- * count to an admin only (REQ-8 AC4).
++ * count to an admin only (REQ-8 AC4). An admin's `ratings` list every rating with its writer in
++ * place of the comments (D-24).
+  */
+-export function Profile({ profile }: { profile: ProfileOut }) {
++export function Profile({ profile, ratings }: { profile: ProfileOut; ratings?: ReactNode }) {
+   const unpaid =
+     profile.unpaid_order_count == null
+       ? null
+@@ -44,7 +46,7 @@ export function Profile({ profile }: { profile: ProfileOut }) {
+           )}
+         </div>
+       </div>
+-      {profile.comments.length > 0 && (
++      {ratings ?? (profile.comments.length > 0 && (
+         <>
+           <h2 id="comments">Latest comments</h2>
+           <ul aria-labelledby="comments">
+@@ -62,7 +64,7 @@ export function Profile({ profile }: { profile: ProfileOut }) {
+             ))}
+           </ul>
+         </>
+-      )}
++      ))}
+       <h2 id="listings">Listings</h2>
+       {profile.listings.length === 0 ? (
+         <p className={styles.none}>No listings yet.</p>
+diff --git a/web/components/remove-rating/remove-rating.module.css b/web/components/remove-rating/remove-rating.module.css
+new file mode 100644
+index 0000000..10ba4b8
+--- /dev/null
++++ b/web/components/remove-rating/remove-rating.module.css
+@@ -0,0 +1,54 @@
++.rating {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) auto;
++  gap: 16px;
++  align-items: center;
++  padding: 16px 0;
++  border-bottom: 1px solid var(--line);
++}
++
++.what {
++  overflow-wrap: anywhere;
++}
++
++.what p {
++  margin-top: 4px;
++}
++
++.end {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 12px;
++  align-items: center;
++  justify-content: flex-end;
++}
++
++.rate {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  color: var(--muted);
++}
++
++.rate svg {
++  fill: currentcolor;
++}
++
++.spoken {
++  position: absolute;
++  width: 1px;
++  height: 1px;
++  overflow: hidden;
++  clip-path: inset(50%);
++  white-space: nowrap;
++}
++
++@media (max-width: 740px) {
++  .rating {
++    grid-template-columns: minmax(0, 1fr);
++  }
++
++  .end {
++    justify-content: space-between;
++  }
++}
+diff --git a/web/components/remove-rating/remove-rating.tsx b/web/components/remove-rating/remove-rating.tsx
+new file mode 100644
+index 0000000..c3eee3f
+--- /dev/null
++++ b/web/components/remove-rating/remove-rating.tsx
+@@ -0,0 +1,79 @@
++'use client'
++
++import { useRouter } from 'next/navigation'
++import { useState } from 'react'
++import { Button } from '@/components/button/button'
++import { Icon } from '@/components/icon/icon'
++import { Message } from '@/components/message/message'
++import { Pager } from '@/components/pager/pager'
++import { ReasonDialog } from '@/components/reason-dialog/reason-dialog'
++import { removeRating } from '@/lib/api/admin-ratings'
++import type { AdminRatingOut, AdminRatingsOut } from '@/lib/api/generated/types.gen'
++import { formatMonth } from '@/lib/format'
++import styles from './remove-rating.module.css'
++
++interface Props {
++  /** A page of every rating the profile counts, with its writer. */
++  found: AdminRatingsOut
++  /** The profile's own address, for the other pages. */
++  path: string
++  /** The admin's session's, for the removal. */
++  csrfToken: string
++}
++
++/**
++ * For an admin only: each rating on a profile with its writer, with or without a comment, and
++ * **Remove** beside it (docs/mockup.html#a-rating, #a-rating-remove; REQ-9 AC3, D-24). A rating
++ * whose writer deleted their account names no one (REQ-15 AC3).
++ */
++export function RemoveRating({ found, path, csrfToken }: Props) {
++  const router = useRouter()
++  const [asking, setAsking] = useState<AdminRatingOut>()
++  const [removed, setRemoved] = useState(false)
++  return (
++    <>
++      <h2 id="ratings">Ratings</h2>
++      {removed && <Message kind="good">The rating is removed.</Message>}
++      {found.ratings.length > 0 && (
++        <ul aria-labelledby="ratings">
++          {found.ratings.map((rating) => (
++            <li key={rating.id} className={styles.rating}>
++              <div className={styles.what}>
++                {rating.writer_name && <b>{rating.writer_name}</b>}
++                {rating.comment && <p>{rating.comment}</p>}
++              </div>
++              <div className={styles.end}>
++                <span className={styles.rate}>
++                  <Icon name="star" />
++                  <span className={styles.spoken}>Stars </span>
++                  {rating.stars} · {formatMonth(rating.created_at.slice(0, 7))}
++                </span>
++                <Button kind="danger" onClick={() => setAsking(rating)}>
++                  Remove
++                </Button>
++              </div>
++            </li>
++          ))}
++        </ul>
++      )}
++      <Pager page={found.page} pages={found.pages} href={(page) => `${path}?page=${page}`} />
++      {asking && (
++        <ReasonDialog
++          title="Remove this rating?"
++          hint="The admin log can’t be changed."
++          confirm="Remove rating"
++          keep="Keep rating"
++          send={(reason) => removeRating(asking.id, reason, csrfToken)}
++          onDone={() => {
++            setAsking(undefined)
++            setRemoved(true)
++            router.refresh()
++          }}
++          onClose={() => setAsking(undefined)}
++        >
++          <p>It will leave the profile and the average. The removal is logged.</p>
++        </ReasonDialog>
++      )}
++    </>
++  )
++}
+diff --git a/web/e2e/admin-ratings.spec.ts b/web/e2e/admin-ratings.spec.ts
+new file mode 100644
+index 0000000..0bb8664
+--- /dev/null
++++ b/web/e2e/admin-ratings.spec.ts
+@@ -0,0 +1,224 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-50: an admin sees who wrote each rating on a profile and removes an abusive one with a
++// reason (docs/mockup.html#a-rating, #a-rating-remove; REQ-9 AC2, AC3, REQ-11 AC1, D-24).
++
++const root = new URL('../../', import.meta.url).pathname
++const shots = '../.pod/screenshots/STR-50'
++const NO_REASON = 'Give a reason of up to 500 characters.'
++const INSULT = 'Comment containing a personal insult.'
++const KIND = 'Keeps perfect time.'
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
++}
++
++const idOf = (email: string) => `(SELECT id FROM users WHERE email = '${email}')`
++
++/** Sells one of Theo's sample lots to this buyer, paid, and the buyer rates Theo. */
++function soldAndRated(lot: number, buyer: string, stars: number, comment: string | null, on: string) {
++  sql(
++    `WITH sold AS (UPDATE auctions SET status = 'sold', current_price_cents = 78000, bid_count = 9
++       FROM listings WHERE listings.id = listing_id AND lot_number = ${lot}
++       RETURNING auctions.id, listings.seller_id),
++     sale AS (INSERT INTO orders (auction_id, buyer_id, seller_id, final_price_cents, fee_cents,
++         seller_amount_cents, status, pay_by_at, paid_at)
++       SELECT sold.id, ${idOf(buyer)}, seller_id, 78000, 3900, 74100, 'paid',
++         timestamptz '${on}' + interval '1 day', timestamptz '${on}'
++       FROM sold RETURNING id, buyer_id, seller_id)
++     INSERT INTO ratings (order_id, rater_id, rated_id, stars, comment, created_at)
++       SELECT id, buyer_id, seller_id, ${stars}, ${comment === null ? 'NULL' : `'${comment}'`},
++         timestamptz '${on}'
++       FROM sale`,
++  )
++}
++
++/** The mockup's profile: Theo has a 2-star insult from Owen and Priya's 5 stars. */
++function mockupRatings() {
++  sql(
++    `INSERT INTO users (email, display_name, email_confirmed_at)
++     VALUES ('owen@example.com', 'Owen Castellano', now())`,
++  )
++  soldAndRated(1309, 'owen@example.com', 2, INSULT, '2026-12-10T17:00Z')
++  soldAndRated(1310, 'priya@example.com', 5, KIND, '2026-11-20T17:00Z')
++}
++
++const main = (page: Page) => page.getByRole('main')
++const ratings = (page: Page) => main(page).getByRole('list', { name: 'Ratings' }).getByRole('listitem')
++const dialog = (page: Page) => page.getByRole('dialog', { name: 'Remove this rating?' })
++const reason = (page: Page) => dialog(page).getByLabel('Reason')
++
++/** Screens are checked at each width, in light and dark. */
++async function checkScreens(page: Page, name?: string) {
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    for (const width of [1280, 768, 390]) {
++      await page.setViewportSize({ width, height: 800 })
++      await checkScreen(page)
++      if (name && colorScheme === 'light' && width !== 768) {
++        await page.screenshot({
++          path: `${shots}/${name}-${width === 1280 ? 'desktop' : 'phone'}.png`,
++          fullPage: true,
++        })
++      }
++    }
++  }
++  await page.emulateMedia({ colorScheme: 'light' })
++  await page.setViewportSize({ width: 1280, height: 800 })
++}
++
++async function openTheo(page: Page) {
++  await page.goto('/lots/1268')
++  await page.getByRole('dialog').getByRole('link', { name: 'Theo Lindqvist' }).click()
++  await page.waitForURL(/\/profiles\/\d+$/)
++  await page.waitForLoadState('networkidle')
++}
++
++async function askToRemove(page: Page, comment: string) {
++  await ratings(page).filter({ hasText: comment }).getByRole('button', { name: 'Remove' }).click()
++  await expect(dialog(page)).toBeVisible()
++}
++
++test.use({ timezoneId: 'America/New_York' })
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  execFileSync('bin/sample-admin', { cwd: root })
++})
++
++test('an admin sees each writer and removes the abusive rating', async ({ page, context, baseURL }) => {
++  mockupRatings()
++  await signIn(context, baseURL!, 'admin@example.com')
++  await openTheo(page)
++
++  await expect(main(page)).toContainText('3.5 · 2 ratings')
++  await expect(ratings(page)).toHaveCount(2)
++  await expect(ratings(page).first()).toContainText('Owen Castellano')
++  await expect(ratings(page).first()).toContainText(INSULT)
++  await expect(ratings(page).first()).toContainText('2 · Dec 2026')
++  await expect(ratings(page).last()).toContainText('Priya Raman')
++  await expect(ratings(page).last()).toContainText('5 · Nov 2026')
++  await expect(ratings(page).getByRole('button', { name: 'Remove' })).toHaveCount(2)
++  await checkScreens(page, 'after-profile')
++
++  await askToRemove(page, INSULT)
++  await expect(dialog(page)).toContainText('It will leave the profile and the average. The removal is logged.')
++  await expect(dialog(page)).toContainText('The admin log can’t be changed. Leave out names and emails.')
++  await reason(page).fill('Personal insult.')
++  await checkScreens(page, 'after-dialog')
++  await dialog(page).getByRole('button', { name: 'Remove rating' }).click()
++  await expect(dialog(page)).toBeHidden()
++  await expect(page.getByRole('status')).toHaveText('The rating is removed.')
++  await expect(main(page)).toContainText('5.0 · 1 rating')
++  await expect(ratings(page)).toHaveCount(1)
++  await expect(main(page)).not.toContainText(INSULT)
++  await checkScreens(page, 'after-removed')
++
++  // The admin log has the removal and its reason.
++  await page.goto('/admin/log')
++  await page.waitForLoadState('networkidle')
++  await expect(main(page)).toContainText('Personal insult.')
++
++  // A visitor no longer sees it either.
++  await context.clearCookies()
++  await openTheo(page)
++  await expect(main(page)).toContainText('5.0 · 1 rating')
++  await expect(main(page)).not.toContainText(INSULT)
++})
++
++test('a reason is needed and at most 500 characters, and what was typed stays', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  mockupRatings()
++  await signIn(context, baseURL!, 'admin@example.com')
++  await openTheo(page)
++  await askToRemove(page, INSULT)
++
++  await dialog(page).getByRole('button', { name: 'Remove rating' }).click()
++  await expect(dialog(page).getByText(NO_REASON)).toBeVisible()
++  await expect(reason(page)).toHaveAttribute('aria-invalid', 'true')
++  await checkScreens(page, 'after-reason-missing')
++
++  const long = 'x'.repeat(501)
++  await reason(page).fill(long)
++  await dialog(page).getByRole('button', { name: 'Remove rating' }).click()
++  await expect(dialog(page).getByText(NO_REASON)).toBeVisible()
++  await expect(reason(page)).toHaveValue(long)
++
++  await dialog(page).getByRole('button', { name: 'Keep rating' }).click()
++  await expect(dialog(page)).toBeHidden()
++  await expect(main(page)).toContainText('3.5 · 2 ratings')
++  await expect(ratings(page)).toHaveCount(2)
++})
++
++test('removing the only rating leaves "No ratings yet."', async ({ page, context, baseURL }) => {
++  soldAndRated(1309, 'priya@example.com', 1, null, '2026-12-10T17:00Z')
++  await signIn(context, baseURL!, 'admin@example.com')
++  await openTheo(page)
++
++  // A rating with no comment is listed for an admin all the same.
++  await expect(ratings(page)).toHaveCount(1)
++  await expect(ratings(page)).toContainText('Priya Raman')
++  await ratings(page).getByRole('button', { name: 'Remove' }).click()
++  await reason(page).fill('Abusive.')
++  await dialog(page).getByRole('button', { name: 'Remove rating' }).click()
++  await expect(dialog(page)).toBeHidden()
++
++  await expect(main(page)).toContainText('No ratings yet.')
++  await expect(ratings(page)).toHaveCount(0)
++  await checkScreens(page, 'after-none-left')
++})
++
++test('a rating whose writer deleted their account names no one, to the admin too', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  mockupRatings()
++  sql(
++    `UPDATE ratings SET rater_id = NULL WHERE rater_id = ${idOf('owen@example.com')};
++     UPDATE users SET email = NULL, display_name = NULL, deleted_at = now()
++       WHERE email = 'owen@example.com'`,
++  )
++  await signIn(context, baseURL!, 'admin@example.com')
++  await openTheo(page)
++
++  await expect(ratings(page)).toHaveCount(2)
++  await expect(ratings(page).first()).toContainText(INSULT)
++  await expect(main(page)).not.toContainText('Owen')
++  await expect(main(page)).not.toContainText('Deleted user')
++  await expect(ratings(page).first().getByRole('button', { name: 'Remove' })).toBeVisible()
++})
++
++for (const who of ['a visitor', 'the rated person', 'another account'] as const) {
++  test(`${who} sees no writer and no Remove`, async ({ page, context, baseURL }) => {
++    mockupRatings()
++    if (who === 'the rated person') await signIn(context, baseURL!, 'theo@example.com')
++    if (who === 'another account') await signIn(context, baseURL!, 'garage@example.com')
++    const answers: string[] = []
++    page.on('response', async (response) => {
++      if (response.url().includes('/api/')) answers.push(await response.text().catch(() => ''))
++    })
++    await openTheo(page)
++
++    await expect(main(page)).toContainText('3.5 · 2 ratings')
++    await expect(main(page)).toContainText(INSULT)
++    await expect(main(page).getByRole('button', { name: 'Remove' })).toHaveCount(0)
++    const html = await page.content()
++    for (const name of ['Owen Castellano', 'Priya Raman']) {
++      expect(html).not.toContain(name)
++      for (const answer of answers) expect(answer).not.toContain(name)
++    }
++  })
++}
+diff --git a/web/lib/api/admin-ratings.ts b/web/lib/api/admin-ratings.ts
+new file mode 100644
+index 0000000..a614bc0
+--- /dev/null
++++ b/web/lib/api/admin-ratings.ts
+@@ -0,0 +1,42 @@
++import { type Answer, call } from './client.ts'
++import { createClient } from './generated/client/index.ts'
++import { readRatingsOfAccount, removeRating as callRemoveRating } from './generated/sdk.gen.ts'
++import type { AdminRatingsOut } from './generated/types.gen.ts'
++
++/**
++ * A page of the ratings an account's profile counts, each with its writer, which only admins see
++ * (D-24). For server components, which pass on the admin's cookies.
++ */
++export async function getAdminRatings(
++  apiUrl: string,
++  cookie: string,
++  account: string,
++  page: number,
++): Promise<AdminRatingsOut> {
++  const { data, response, error } = await readRatingsOfAccount({
++    client: createClient({ baseUrl: apiUrl }),
++    headers: { cookie },
++    path: { account_id: Number(account) },
++    query: { page },
++    cache: 'no-store',
++    signal: AbortSignal.timeout(10_000),
++  })
++  if (data) return data
++  throw new Error(`The API did not give the ratings: ${response?.status ?? 'no answer'}`, {
++    cause: error,
++  })
++}
++
++/** Removes a rating, from the browser. The reason goes into the admin log. */
++export function removeRating(id: number, reason: string, csrfToken: string): Promise<Answer<null>> {
++  return call(async (options) => {
++    const { error, response } = await callRemoveRating({
++      ...options,
++      headers: { 'X-CSRF-Token': csrfToken },
++      path: { rating_id: id },
++      body: { reason },
++    })
++    // A 204 has no body, so its data is empty: it is still an answer.
++    return { data: response?.status === 204 ? null : undefined, error, response }
++  })
++}
+diff --git a/web/lib/api/generated/sdk.gen.ts b/web/lib/api/generated/sdk.gen.ts
+index 6b854b4..3bf68fb 100644
+--- a/web/lib/api/generated/sdk.gen.ts
++++ b/web/lib/api/generated/sdk.gen.ts
+@@ -110,6 +110,8 @@ export const readAdminLog = <ThrowOnError extends boolean = false>(options?: Opt
+ 
+ /**
+  * Read Ratings Of Account
++ *
++ * Each rating the profile counts, with its writer (D-24).
+  */
+ export const readRatingsOfAccount = <ThrowOnError extends boolean = false>(options: Options<ReadRatingsOfAccountData, ThrowOnError>): RequestResult<ReadRatingsOfAccountResponses, ReadRatingsOfAccountErrors, ThrowOnError> => (options.client ?? client).get<ReadRatingsOfAccountResponses, ReadRatingsOfAccountErrors, ThrowOnError>({ url: '/api/admin/accounts/{account_id}/ratings', ...options });
+ 
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index 058d54f..86a2f1f 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -189,7 +189,7 @@ export type AdminRatingOut = {
+     /**
+      * Writer Name
+      */
+-    writer_name: string;
++    writer_name: string | null;
+     /**
+      * Stars
+      */

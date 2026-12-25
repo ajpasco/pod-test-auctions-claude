@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Runs published proof tests (REQ-17) in the production-like setup of proof/compose.yaml, then
+# writes the date, the commit and every test's full output, failures included, to proof/results/.
+#   proof/run auctions             every auction proof
+#   proof/run auctions rush seller only those named
+# It builds and starts a fresh setup, and removes it at the end. Exits 0 when every test passes and
+# 1 when any fails. The result file's path prints last.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+usage() { printf "usage: proof/run auctions [test ...]\n" >&2; exit 2; }
+suite=${1:-}
+[[ $suite == auctions ]] || usage
+shift
+all=()
+for script in proof/auctions/*.py; do all+=("$(basename "$script" .py)"); done
+names=("$@")
+if ((${#names[@]} == 0)); then names=("${all[@]}"); fi
+for name in "${names[@]}"; do
+    [[ " ${all[*]} " == *" $name "* ]] || { printf "There is no proof test called %s.\n" "$name" >&2; usage; }
+done
+
+# What the scripts on this computer need: uv, Node.js and both apps' packages. Safe to run twice.
+bin/setup --tools >/dev/null
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+# shellcheck source=proof/support/env.sh
+. proof/support/env.sh
+commit=$(git rev-parse HEAD)
+changed=$(git status --porcelain --untracked-files=no)
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+started=${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z
+work=$(mktemp -d)
+compose=(docker compose --file proof/compose.yaml --project-name "$PROOF_PROJECT")
+
+# shellcheck disable=SC2329 # The trap calls it.
+finish() {
+    "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
+
+printf "Starting the proof setup for %s. The first build takes several minutes.\n" "${commit:0:12}"
+"${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+if "${compose[@]}" up --build --detach --wait --quiet-pull >"$work/setup" 2>&1; then
+    setup=ok
+else
+    setup=failed
+    "${compose[@]}" logs --no-color --tail 80 >>"$work/setup" 2>&1 || true
+    printf "The setup did not start.\n" >&2
+fi
+
+failed=0
+for name in "${names[@]}"; do
+    if [[ $setup != ok ]]; then
+        printf "Fail: the setup did not start, so the test did not run.\n" >"$work/$name"
+        printf Fail >"$work/$name.outcome"
+        failed=$((failed + 1))
+        continue
+    fi
+    printf "\n== %s\n" "$name"
+    if (cd api && PYTHONPATH=.:../proof/support uv run --quiet python "../proof/auctions/$name.py") 2>&1 |
+        tee "$work/$name"; then
+        printf Pass >"$work/$name.outcome"
+    else
+        printf Fail >"$work/$name.outcome"
+        failed=$((failed + 1))
+    fi
+done
+
+mkdir -p proof/results/auctions
+result=proof/results/auctions/$stamp-${commit:0:7}.md
+{
+    printf "# Auction proof tests\n\n"
+    printf "date: %s\n" "$started"
+    printf "finished: %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf "commit: %s\n" "$commit"
+    if [[ -n $changed ]]; then
+        printf "changed since the commit:\n"
+        printf "%s\n" "$changed" | sed 's/^/    /'
+    fi
+    if ((failed)); then
+        printf "result: fail (%s of %s failed)\n" "$failed" "${#names[@]}"
+    else
+        printf "result: pass\n"
+    fi
+    printf "command: proof/run auctions%s\n" "${*:+ $*}"
+    if [[ $setup != ok ]]; then
+        printf "\n## The setup\n\n\`\`\`text\n%s\n\`\`\`\n" "$(tail -n 120 "$work/setup")"
+    fi
+    for name in "${names[@]}"; do
+        printf "\n## %s: %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$name" "$(cat "$work/$name.outcome")" "$(cat "$work/$name")"
+    done
+} >"$result"
+
+printf "\n"
+for name in "${names[@]}"; do printf "%s: %s\n" "$name" "$(cat "$work/$name.outcome")"; done
+printf "Result: %s\n" "$result"
+((failed == 0))

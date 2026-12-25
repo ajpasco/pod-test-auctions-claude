@@ -49,10 +49,9 @@ export default async function BrowsePage({ searchParams }: Props) {
           <Featured found={featured} />
         </Suspense>
       )}
-      {/* Made again for each address, so that it shows what the address holds after Back. The
+      {/* Kept for every address, so that what is typed while one loads stays (BUG-111). The
           heading and Clear filters wait for the lots; the controls beside them do not. */}
       <CatalogControls
-        key={`controls ${address}`}
         view={view}
         heading={
           <Suspense key={`heading ${address}`} fallback={<CatalogTitle view={view} />}>

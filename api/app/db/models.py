@@ -102,6 +102,8 @@ class OpsRun(Base):
     finished_at: Mapped[datetime | None]
     result: Mapped[str | None]
     stored_file: Mapped[str | None]
+    # When the sweep told the team that nothing newer has passed (STR-52).
+    overdue_reported_at: Mapped[datetime | None]
 
 
 class AccountToken(Base):

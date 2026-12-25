@@ -170,6 +170,8 @@ npm --prefix web run test:e2e
 
 `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
 
+The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions` runs the auction ones in a production-like Docker Compose setup and writes the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
+
 After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
 
 ## Deploy, release and roll back
@@ -178,7 +180,7 @@ No host is chosen yet, so nothing deploys by itself. [docs/deploy.md](docs/deplo
 
 - [First deploy](docs/deploy.md#first-deploy) and [later deploys](docs/deploy.md#later-deploys)
 - [Roll back](docs/deploy.md#roll-back)
-- [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore)
+- [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore). The worker backs up the database every 24 hours, keeps the latest 30, tests a restore every 30 days and alerts Sentry when either is overdue.
 - [Upgrade Procrastinate](docs/deploy.md#upgrade-procrastinate)
 
 A release is a pull request from `main` to `release`, opened and merged with `./release`. It runs `bin/backup` first when the release changes the database. Afterwards `bin/deployed-commit` prints the commit both apps run, and `bin/live-check` checks that both apps and the worker are healthy and that the newest closed auction's log verifies. Before launch, `bin/verify-all` and the rest of the [launch checklist](docs/deploy.md#launch-checklist) must pass.

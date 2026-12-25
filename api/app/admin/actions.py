@@ -11,12 +11,19 @@ async def record(
     action: str,
     *,
     listing_id: int | None = None,
+    user_id: int | None = None,
+    rating_id: int | None = None,
     reason: str | None = None,
 ) -> int:
     """Adds one line, in the transaction that does what it records, and returns its ID. The reason
     is kept as typed, and only admins read it (REQ-11 AC3, AC4)."""
     line = AdminAction(
-        admin_id=admin_id, action=action, listing_id=listing_id, reason=reason
+        admin_id=admin_id,
+        action=action,
+        listing_id=listing_id,
+        user_id=user_id,
+        rating_id=rating_id,
+        reason=reason,
     )
     db.add(line)
     await db.flush()

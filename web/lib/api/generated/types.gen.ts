@@ -189,7 +189,7 @@ export type AdminRatingOut = {
     /**
      * Writer Name
      */
-    writer_name: string;
+    writer_name: string | null;
     /**
      * Stars
      */

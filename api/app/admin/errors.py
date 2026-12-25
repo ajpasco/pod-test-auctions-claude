@@ -13,3 +13,28 @@ class ListingNotFound(AdminError):
     status = 404
     code = "listing_not_found"
     message = "That listing isn't there."
+
+
+class AccountNotFound(AdminError):
+    """No account has this ID, or it is deleted."""
+
+    status = 404
+    code = "account_not_found"
+    message = "That account isn't there."
+
+
+class OwnAccount(AdminError):
+    """An admin cannot suspend themselves (PRD: Admins cannot make other admins or suspend
+    themselves)."""
+
+    status = 403
+    code = "own_account"
+    message = "You can't suspend your own account."
+
+
+class RatingNotFound(AdminError):
+    """No rating has this ID."""
+
+    status = 404
+    code = "rating_not_found"
+    message = "That rating isn't there."

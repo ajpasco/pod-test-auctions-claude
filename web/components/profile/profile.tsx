@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Icon } from '@/components/icon/icon'
 import { StatusTag } from '@/components/tag/status-tag'
 import type { ProfileOut } from '@/lib/api/generated/types.gen'
@@ -8,9 +9,10 @@ const count = (number: number, one: string, many: string) => `${number} ${number
 
 /**
  * What everyone can see of an account: ratings, comments and listings. The API sends the unpaid
- * count to an admin only (REQ-8 AC4).
+ * count to an admin only (REQ-8 AC4). An admin's `ratings` list every rating with its writer in
+ * place of the comments (D-24).
  */
-export function Profile({ profile }: { profile: ProfileOut }) {
+export function Profile({ profile, ratings }: { profile: ProfileOut; ratings?: ReactNode }) {
   const unpaid =
     profile.unpaid_order_count == null
       ? null
@@ -44,7 +46,7 @@ export function Profile({ profile }: { profile: ProfileOut }) {
           )}
         </div>
       </div>
-      {profile.comments.length > 0 && (
+      {ratings ?? (profile.comments.length > 0 && (
         <>
           <h2 id="comments">Latest comments</h2>
           <ul aria-labelledby="comments">
@@ -62,7 +64,7 @@ export function Profile({ profile }: { profile: ProfileOut }) {
             ))}
           </ul>
         </>
-      )}
+      ))}
       <h2 id="listings">Listings</h2>
       {profile.listings.length === 0 ? (
         <p className={styles.none}>No listings yet.</p>

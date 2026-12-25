@@ -1,27 +1,29 @@
-'use client'
+"use client";
 
-import { type FormEvent, type ReactNode, useState } from 'react'
-import { Button } from '@/components/button/button'
-import { Dialog } from '@/components/dialog/dialog'
-import { TextArea } from '@/components/field/field'
-import { Message } from '@/components/message/message'
-import type { Answer } from '@/lib/api/client'
-import styles from './reason-dialog.module.css'
+import { type FormEvent, type ReactNode, useState } from "react";
+import { Button } from "@/components/button/button";
+import { Dialog } from "@/components/dialog/dialog";
+import { TextArea } from "@/components/field/field";
+import { Message } from "@/components/message/message";
+import type { Answer } from "@/lib/api/client";
+import styles from "./reason-dialog.module.css";
 
 interface Props<Data> {
-  title: string
+  title: string;
   /** What will happen. */
-  children: ReactNode
+  children: ReactNode;
   /** Where the reason goes, said before the shared words about names and emails. */
-  hint: string
+  hint: string;
   /** The button that does it. */
-  confirm: string
+  confirm: string;
+  /** Danger for what takes something away, primary for what gives it back. */
+  kind?: "primary" | "danger";
   /** The button that keeps things as they are. */
-  keep: string
+  keep: string;
   /** Sends the reason. The dialog stays open, keeping what was typed, until it is done. */
-  send: (reason: string) => Promise<Answer<Data>>
-  onDone: (data: Data) => void
-  onClose: () => void
+  send: (reason: string) => Promise<Answer<Data>>;
+  onDone: (data: Data) => void;
+  onClose: () => void;
 }
 
 /**
@@ -33,24 +35,25 @@ export function ReasonDialog<Data>({
   children,
   hint,
   confirm,
+  kind = "danger",
   keep,
   send,
   onDone,
   onClose,
 }: Props<Data>) {
-  const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [answer, setAnswer] = useState<Answer<Data>>()
-  const fieldError = answer?.ok === false ? answer.fields.reason : undefined
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<Answer<Data>>();
+  const fieldError = answer?.ok === false ? answer.fields.reason : undefined;
 
   async function submit(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setAnswer(undefined)
-    const sent = await send(reason)
-    setBusy(false)
-    if (sent.ok) onDone(sent.data)
-    else setAnswer(sent)
+    event.preventDefault();
+    setBusy(true);
+    setAnswer(undefined);
+    const sent = await send(reason);
+    setBusy(false);
+    if (sent.ok) onDone(sent.data);
+    else setAnswer(sent);
   }
 
   return (
@@ -65,14 +68,16 @@ export function ReasonDialog<Data>({
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         />
-        {answer?.ok === false && !fieldError && <Message kind="bad">{answer.message}</Message>}
+        {answer?.ok === false && !fieldError && (
+          <Message kind="bad">{answer.message}</Message>
+        )}
         <div className={styles.actions}>
-          <Button type="submit" kind="danger" busy={busy}>
+          <Button type="submit" kind={kind} busy={busy}>
             {confirm}
           </Button>
           <Button onClick={onClose}>{keep}</Button>
         </div>
       </form>
     </Dialog>
-  )
+  );
 }

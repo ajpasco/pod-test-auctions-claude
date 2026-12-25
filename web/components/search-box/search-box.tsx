@@ -16,18 +16,33 @@ export function SearchBox() {
   const pathname = usePathname()
   const params = useSearchParams()
   const view = pathname === '/' ? readView(Object.fromEntries(params)) : firstView
-  // Made again for each search in the address, so that the box shows it after Back or Clear filters.
-  return <Box key={view.search} view={view} />
+  return <Box view={view} />
 }
 
 function Box({ view }: { view: View }) {
   const router = useRouter()
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
+  const [text, setText] = useState(view.search)
+  // The search last sent from the box or shown from the address, and the address's search.
+  const [sent, setSent] = useState(view.search)
+  const [arrived, setArrived] = useState(view.search)
   // Open on a narrow screen while there is a search to show, so that it stays in sight.
   const [isOpen, setOpen] = useState(view.search !== '')
   const [isOpened, setOpened] = useState(false)
   const { label, hint } = searchHint(view)
+
+  // A search arriving in the address, after Back or Clear filters too, shows in the box. What was
+  // typed since the last search was sent stays, though an earlier search arrives late (BUG-111).
+  if (view.search !== arrived) {
+    setArrived(view.search)
+    setSent(view.search)
+    if (text === sent) {
+      setText(view.search)
+      setOpen(view.search !== '')
+      setOpened(false)
+    }
+  }
 
   useEffect(() => {
     if (isOpened) input.current?.focus()
@@ -40,8 +55,8 @@ function Box({ view }: { view: View }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const search = new FormData(event.currentTarget).get('q')
-    router.push(viewHref({ ...view, search: typeof search === 'string' ? search : '', page: 1 }))
+    setSent(text)
+    router.push(viewHref({ ...view, search: text, page: 1 }))
   }
 
   return (
@@ -67,7 +82,8 @@ function Box({ view }: { view: View }) {
           aria-label={label}
           placeholder={hint}
           enterKeyHint="search"
-          defaultValue={view.search}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
         />
       </form>
     </>

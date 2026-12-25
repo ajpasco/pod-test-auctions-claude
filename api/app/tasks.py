@@ -153,13 +153,13 @@ async def close_unpaid_order(context: JobContext, order_id: int) -> None:
 @app.task(name="back_up", pass_context=True)
 async def back_up(context: JobContext) -> None:
     async with _sessions(context)() as db:
-        await backup.back_up(db, get_settings())
+        await backup.back_up_when_due(db, get_settings())
 
 
 @app.task(name="test_restore", pass_context=True)
 async def test_restore(context: JobContext) -> None:
     async with _sessions(context)() as db:
-        await restore_test.run(db)
+        await restore_test.run(db, get_settings(), only_if_due=True)
 
 
 @app.periodic(cron="* * * * *")

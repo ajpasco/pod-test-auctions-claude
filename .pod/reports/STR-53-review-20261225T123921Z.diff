@@ -1,0 +1,3263 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.Euz04jaXTi/policy/AGENTS.md", Rules for all work)
+
+### 8c5490d Test the auction proofs, proof/run and BUG-241's listed lot check
+The four published auction proofs of REQ-17 (rush, restart, seller, tampered) with their expected
+results; proof/run on a fresh clone and with an expected result broken on purpose; and
+bin/verify-all failing when a file's lot number or status differs from the list's.
+
+Tests: STR-53
+Test-change: STR-35 add BUG-241's cases to bin/verify-all's tests
+Why: Only adds test_verify_all_fails_when_a_file_differs_from_its_listed_lot, four cases in which the list gives a lot number or status the file does not (BUG-241). No line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/log/test_log_scripts.py b/api/tests/log/test_log_scripts.py
+index c1d1c75..a68289c 100644
+--- a/api/tests/log/test_log_scripts.py
++++ b/api/tests/log/test_log_scripts.py
+@@ -117,6 +117,58 @@ def test_verify_all_fails_naming_the_tampered_auction(
+     assert "Traceback" not in done.stderr
+ 
+ 
++@pytest.mark.parametrize(
++    ("listed", "log", "named"),
++    [
++        # Listed as sold, the file says it never closed and has no entries (BUG-241).
++        (
++            card(4, 1255, "sold", "2026-12-20T21:00:00Z"),
++            {
++                **shared("auctions/extensions-ties-raise"),
++                "status": "live",
++                "entries": [],
++            },
++            "live",
++        ),
++        (
++            card(4, 1255, "sold", "2026-12-20T21:00:00Z"),
++            {
++                **shared("auctions/extensions-ties-raise"),
++                "status": "scheduled",
++                "entries": [],
++            },
++            "scheduled",
++        ),
++        # A good unsold log, listed as sold.
++        (
++            card(4, 1249, "sold", "2026-12-20T21:00:00Z"),
++            shared("auctions/no-bids"),
++            "unsold",
++        ),
++        # A good sold log of another lot.
++        (
++            card(4, 1299, "sold", "2026-12-20T21:00:00Z"),
++            shared("auctions/extensions-ties-raise"),
++            "1255",
++        ),
++    ],
++)
++def test_verify_all_fails_when_a_file_differs_from_its_listed_lot(
++    recorder: Recorder, listed: dict[str, Any], log: dict[str, Any], named: str
++) -> None:
++    pages = [list(page) for page in GOOD]
++    pages[1][1] = (listed, log)
++    serve(recorder, pages)
++    done = run("bin/verify-all", env=hosts(recorder))
++    assert done.returncode == 1
++    lot, status = listed["lot_number"], listed["status"]
++    assert f"Pass: lot {lot} ({status})" not in done.stdout
++    assert "Pass: lot 1254 (sold)" in done.stdout
++    assert f"Fail: lot {lot} ({status})" in done.stderr
++    assert named in done.stderr
++    assert "Traceback" not in done.stderr
++
++
+ def test_verify_all_with_none_closed_passes(recorder: Recorder) -> None:
+     serve(recorder, [[]])
+     done = run("bin/verify-all", env=hosts(recorder))
+diff --git a/proof/auctions/expected.json b/proof/auctions/expected.json
+new file mode 100644
+index 0000000..1515ef7
+--- /dev/null
++++ b/proof/auctions/expected.json
+@@ -0,0 +1,31 @@
++{
++  "rush": {
++    "accounts": 50,
++    "bids": 200,
++    "window_ms": 1000,
++    "unanswered": 0,
++    "closes": 1,
++    "late_refusal": [409, "auction_ended", "This auction has ended."],
++    "verifier_exit": 0
++  },
++  "restart": {
++    "closes": 1,
++    "emails_to_winner": 1,
++    "emails_to_seller": 1,
++    "emails_to_runner_up": 1,
++    "verifier_exit": 0
++  },
++  "seller": {
++    "refusal": [403, "own_listing", "You can't bid on your own listing."],
++    "entries_added": 0,
++    "bids_added": 0
++  },
++  "tampered": {
++    "verifier_exit_before": 0,
++    "verifier_exit_after": 1,
++    "failed_at": "Check failed at bid 1.",
++    "page": "Check failed",
++    "page_says": "The log and the recorded result disagree. Bid 1 doesn’t match its seal.",
++    "marked": ["Bid 1"]
++  }
++}
+diff --git a/proof/auctions/restart.py b/proof/auctions/restart.py
+new file mode 100644
+index 0000000..525ef14
+--- /dev/null
++++ b/proof/auctions/restart.py
+@@ -0,0 +1,96 @@
++"""Restart at the close (REQ-17 AC2, REQ-4 AC4, REQ-7).
++
++Two bidders bid, then the app (both API copies, both front ends and the worker) is stopped just
++before the auction's end time and started again after it. PostgreSQL and the stand-ins keep
++running, as a host's database and Postmark would. Expected: the auction closes once, as soon as the
++app is back, and the winner, the seller and the other bidder each get one email.
++"""
++
++import asyncio
++from datetime import timedelta
++
++from stage import Proof, Stack, expected, proof
++
++# The worker's sweep starts any email still waiting within a minute; this leaves room for it.
++MAIL_WAIT = timedelta(seconds=90)
++
++
++async def restart(proof: Proof, stack: Stack) -> None:
++    want = expected("restart")
++    seller = await stack.account("Restart Seller")
++    first = await stack.account("Restart Bidder One")
++    second = await stack.account("Restart Bidder Two")
++    # Over 2 minutes away, so the bids do not move the end.
++    lot = await stack.lot(seller, "Restart proof lot", ends_in=timedelta(seconds=150))
++    for who, cents in ((first, 150_00), (second, 210_00)):
++        answer = await stack.bid(who, lot.auction_id, cents)
++        proof.check(f"{who.name}'s bid", 201, answer.status_code if answer else None)
++    end = (await stack.row(lot.auction_id))["ends_at"]
++    proof.check("the end is as published", lot.ends_at, end)
++    proof.note(f"Lot {lot.number} ends at {end.isoformat()} by the database clock.")
++
++    await stack.sleep_until(end - timedelta(seconds=5))
++    stack.stop_app()
++    stopped = await stack.now()
++    proof.note(f"The app was stopped by {stopped.isoformat()}.")
++    proof.check("the app was down at the end time", True, stopped <= end)
++    await stack.sleep_until(end + timedelta(seconds=10))
++    row = await stack.row(lot.auction_id)
++    proof.check(
++        "the status while the app is down, after the end", "live", row["status"]
++    )
++
++    starting = await stack.now()
++    stack.start_app()
++    proof.note(f"The app was started again from {starting.isoformat()}.")
++    status = await stack.wait_closed(lot.auction_id, timedelta(seconds=60))
++    proof.check("the auction's status after the restart", "sold", status)
++    row = await stack.row(lot.auction_id)
++    if row["closed_at"] is not None:
++        proof.note(f"Closed at {row['closed_at'].isoformat()}.")
++        proof.check(
++            "it closed once the app was starting again",
++            True,
++            row["closed_at"] >= starting,
++        )
++
++    entries = await stack.entries(lot.auction_id)
++    proof.check(
++        "closed entries in the log",
++        want["closes"],
++        sum(e.kind == "closed" for e in entries),
++    )
++    proof.check("orders for the auction", 1, await stack.orders(lot.auction_id))
++
++    # Wait for the emails, then a while longer, so a repeat would show.
++    deadline = await stack.now() + MAIL_WAIT
++    while await stack.now() < deadline:
++        mail = stack.mail_for(seller, first, second)
++        if all(mail.values()):
++            break
++        await asyncio.sleep(1)
++    await asyncio.sleep(15)
++    mail = stack.mail_for(seller, first, second)
++    for who, messages in mail.items():
++        proof.note(f"Emails to {who.name}: {[m['Subject'] for m in messages]}")
++    # Each subject names the auction (REQ-7, STR-42).
++    won = [m for m in mail[second] if m["Subject"] == f"You won {lot.title}"]
++    sold = [
++        m for m in mail[seller] if m["Subject"].startswith(f"{lot.title} sold for ")
++    ]
++    lost = [m for m in mail[first] if m["Subject"] == f"{lot.title} has ended"]
++    proof.check("'You won' emails to the winner", want["emails_to_winner"], len(won))
++    proof.check("'sold' emails to the seller", want["emails_to_seller"], len(sold))
++    proof.check(
++        "'didn't win' emails to the other bidder",
++        want["emails_to_runner_up"],
++        len(lost),
++    )
++
++    code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("The separate verifier says:\n" + output)
++    proof.check("the separate verifier's exit code", want["verifier_exit"], code)
++
++
++if __name__ == "__main__":
++    proof("restart", restart)
+diff --git a/proof/auctions/rush.py b/proof/auctions/rush.py
+new file mode 100644
+index 0000000..cda7337
+--- /dev/null
++++ b/proof/auctions/rush.py
+@@ -0,0 +1,148 @@
++"""Last-second rush (REQ-17 AC1, REQ-4 AC1 to AC3 and AC5).
++
++50 accounts send 200 bids, four each, spread over the auction's final second, through the address
++the browsers use, which shares them between the two API copies. Expected: exactly one winner, the
++bidder with the highest accepted maximum (the earlier on a tie), an extension for each accepted bid
++in the last 2 minutes, nothing accepted after the final end, and a log the separate verifier passes.
++"""
++
++import asyncio
++import random
++from datetime import timedelta
++from typing import Any
++
++from stage import Proof, Stack, expected, in_ms, proof
++
++EXTENSION_MS = 2 * 60 * 1000
++
++
++async def rush(proof: Proof, stack: Stack) -> None:
++    want = expected("rush")
++    seller = await stack.account("Rush Seller")
++    bidders = [
++        await stack.account(f"Rush Bidder {n}") for n in range(1, want["accounts"] + 1)
++    ]
++    lot = await stack.lot(seller, "Rush proof lot", ends_in=timedelta(seconds=30))
++    proof.note(
++        f"Lot {lot.number} ends at {lot.ends_at.isoformat()} by the database clock."
++    )
++
++    # Four bids an account, in a shuffled order, with distinct maximums from $100 to $5,000. They
++    # rise as the price does, shuffled within each ten, so most are valid and some arrive below
++    # the price and are refused.
++    chooser = random.Random(53)
++    each = want["bids"] // len(bidders)
++    maximums = sorted(chooser.sample(range(100_00, 5_000_00, 25), want["bids"]))
++    for start in range(0, len(maximums), 10):
++        tens = maximums[start : start + 10]
++        chooser.shuffle(tens)
++        maximums[start : start + 10] = tens
++    plan = [bidders[n // each] for n in range(want["bids"])]
++    chooser.shuffle(plan)
++
++    window = timedelta(milliseconds=want["window_ms"])
++    first = lot.ends_at - window
++    await stack.sleep_until(first)
++    gap = window.total_seconds() / len(plan)
++
++    async def send(n: int) -> tuple[int, Any]:
++        await asyncio.sleep(n * gap)
++        return n, await stack.bid(plan[n], lot.auction_id, maximums[n])
++
++    answers = dict(await asyncio.gather(*(send(n) for n in range(len(plan)))))
++    sent_by = await stack.now()
++    proof.note(f"All {len(plan)} bids were sent by {sent_by.isoformat()}.")
++    proof.check(
++        "every bid was sent within the final second",
++        True,
++        sent_by - first < window + timedelta(milliseconds=250),
++    )
++
++    accepted = {
++        n: a for n, a in answers.items() if a is not None and a.status_code == 201
++    }
++    refused = {
++        n: a for n, a in answers.items() if a is not None and 400 <= a.status_code < 500
++    }
++    unanswered = len(plan) - len(accepted) - len(refused)
++    proof.note(f"Accepted: {len(accepted)}. Refused: {len(refused)}.")
++    reasons: dict[str, int] = {}
++    for answer in refused.values():
++        code = str(answer.json().get("code"))
++        reasons[code] = reasons.get(code, 0) + 1
++    proof.note(f"Refusals by code: {dict(sorted(reasons.items()))}.")
++    proof.check("bids with no answer or a server error", want["unanswered"], unanswered)
++    proof.check("at least one bid was accepted", True, bool(accepted))
++
++    status = await stack.wait_closed(lot.auction_id, timedelta(minutes=4))
++    proof.check("the auction's status after the close", "sold", status)
++
++    # Bids after the close are refused and add nothing.
++    before = await stack.entries(lot.auction_id)
++    late = [await stack.bid(bidders[n], lot.auction_id, 9_000_00 + n) for n in range(5)]
++    for n, answer in enumerate(late, 1):
++        proof.check(
++            f"late bid {n} after the close",
++            want["late_refusal"],
++            stack.refusal(answer),
++        )
++    proof.check(
++        "log entries added by the late bids",
++        0,
++        len(await stack.entries(lot.auction_id)) - len(before),
++    )
++
++    entries = before
++    bids = {e.data["bid"]: e for e in entries if e.kind == "bid"}
++    receipts = {a.json()["bid_number"]: (n, a.json()) for n, a in accepted.items()}
++    proof.check(
++        "the log's bids are exactly the accepted ones",
++        sorted(receipts),
++        sorted(bids),
++    )
++
++    # The winner: the highest accepted maximum, the earlier bid on a tie (REQ-4 AC5).
++    top = max(receipts, key=lambda b: (receipts[b][1]["maximum_cents"], -b))
++    winner = bids[top].data["bidder"] if top in bids else None
++    closes = [e for e in entries if e.kind == "closed"]
++    proof.check("closed entries in the log", want["closes"], len(closes))
++    proof.check("orders for the auction", 1, await stack.orders(lot.auction_id))
++    if closes:
++        proof.check(
++            f"the winner is the bidder of bid {top}, the highest maximum",
++            winner,
++            closes[0].data["winner"],
++        )
++
++    # Each accepted bid in the last 2 minutes moves the end to 2 minutes after it (REQ-4 AC1).
++    (opened,) = [e for e in entries if e.kind == "opened"]
++    end = opened.data["ends"]
++    wanted = []
++    for entry in sorted(bids.values(), key=lambda e: e.sequence):
++        proof.check(
++            f"bid {entry.data['bid']} was accepted before the end as it stood",
++            True,
++            entry.data["time"] < end,
++        )
++        if entry.data["time"] + EXTENSION_MS > end:
++            end = entry.data["time"] + EXTENSION_MS
++            wanted.append({"bid": entry.data["bid"], "ends": end})
++    got = [e.data for e in entries if e.kind == "extended"]
++    proof.check("the extensions in the log", wanted, got)
++    row = await stack.row(lot.auction_id)
++    proof.check("the auction's final end", end, in_ms(row["ends_at"]))
++    if closes:
++        proof.check(
++            "the close came at or after the final end",
++            True,
++            closes[0].data["time"] >= end,
++        )
++        proof.note(f"Closed {closes[0].data['time'] - end} ms after the final end.")
++
++    exit_code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("The separate verifier says:\n" + output)
++    proof.check("the separate verifier's exit code", want["verifier_exit"], exit_code)
++
++
++if __name__ == "__main__":
++    proof("rush", rush)
+diff --git a/proof/auctions/seller.py b/proof/auctions/seller.py
+new file mode 100644
+index 0000000..67541ff
+--- /dev/null
++++ b/proof/auctions/seller.py
+@@ -0,0 +1,57 @@
++"""Seller bids on their own item (REQ-17 AC3, REQ-16 AC1).
++
++The seller sends bids straight to the API, with a valid session and CSRF token, as a script would,
++not through a page. Expected: each is refused, and nothing is added to the log.
++"""
++
++from datetime import timedelta
++
++from stage import Proof, Stack, expected, proof
++
++
++async def seller(proof: Proof, stack: Stack) -> None:
++    want = expected("seller")
++    owner = await stack.account("Proof Seller")
++    other = await stack.account("Proof Bidder")
++    lot = await stack.lot(owner, "Seller proof lot", ends_in=timedelta(hours=1))
++    # One honest bid first, so the log has a bid as well as its opening.
++    answer = await stack.bid(other, lot.auction_id, 150_00)
++    proof.check("the other bidder's bid", 201, answer.status_code if answer else None)
++
++    before = await stack.entries(lot.auction_id)
++    file_before = await stack.log_file(lot.auction_id)
++    row_before = await stack.row(lot.auction_id)
++    for n, cents in enumerate((150_00, 200_00, 1_000_000_00), 1):
++        for copy, address in enumerate(stack.api_copies, 1):
++            answer = await stack.bid(owner, lot.auction_id, cents, api=address)
++            proof.check(
++                f"the seller's bid {n} of ${cents // 100:,} sent to API copy {copy}",
++                want["refusal"],
++                stack.refusal(answer),
++            )
++    after = await stack.entries(lot.auction_id)
++    proof.check("log entries added", want["entries_added"], len(after) - len(before))
++    row_after = await stack.row(lot.auction_id)
++    proof.check(
++        "bids added to the auction",
++        want["bids_added"],
++        row_after["bid_count"] - row_before["bid_count"],
++    )
++    proof.check(
++        "the price is unchanged",
++        row_before["current_price_cents"],
++        row_after["current_price_cents"],
++    )
++    file_after = await stack.log_file(lot.auction_id)
++    proof.check(
++        "the public log file's entries are unchanged",
++        file_before["entries"],
++        file_after["entries"],
++    )
++    code, output = stack.verify(file_after)
++    proof.note("The separate verifier says:\n" + output)
++    proof.check("the separate verifier's exit code on the live log", 0, code)
++
++
++if __name__ == "__main__":
++    proof("seller", seller)
+diff --git a/proof/auctions/tampered.py b/proof/auctions/tampered.py
+new file mode 100644
+index 0000000..67a3c24
+--- /dev/null
++++ b/proof/auctions/tampered.py
+@@ -0,0 +1,61 @@
++"""Tampered log (REQ-17 AC5, REQ-10).
++
++An auction closes with two bids, and its log verifies. Then the first bid's revealed maximum is
++changed directly in the database, with the local-only tamper command. Expected: the lot page's
++**Verify result**, in a real browser through a front end, and the separate verifier, on the file the
++API serves, both fail and name that bid.
++"""
++
++import json
++from datetime import timedelta
++
++from stage import Proof, Stack, expected, proof
++
++
++async def tampered(proof: Proof, stack: Stack) -> None:
++    want = expected("tampered")
++    seller = await stack.account("Tamper Seller")
++    first = await stack.account("Tamper Bidder One")
++    second = await stack.account("Tamper Bidder Two")
++    lot = await stack.lot(seller, "Tampered proof lot", ends_in=timedelta(seconds=15))
++    for who, cents in ((first, 150_00), (second, 210_00)):
++        answer = await stack.bid(who, lot.auction_id, cents)
++        proof.check(f"{who.name}'s bid", 201, answer.status_code if answer else None)
++    # Bids in the last 2 minutes extend it, so it closes about 2 minutes after the second.
++    status = await stack.wait_closed(lot.auction_id, timedelta(minutes=3))
++    proof.check("the auction's status after the close", "sold", status)
++
++    code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("Before the change, the separate verifier says:\n" + output)
++    proof.check(
++        "the verifier's exit code before the change", want["verifier_exit_before"], code
++    )
++
++    changed = stack.tamper(lot.number, "maximum", "1", "205")
++    proof.note(changed)
++
++    code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("After the change, the separate verifier says:\n" + output)
++    proof.check(
++        "the verifier's exit code after the change", want["verifier_exit_after"], code
++    )
++    proof.check("the verifier names the entry", True, want["failed_at"] in output)
++
++    page = stack.page_check(lot.number, lot.title)
++    proof.note(
++        "After the change, the lot page shows:\n"
++        + json.dumps(page, indent=2, ensure_ascii=False)
++    )
++    proof.check("the page's result", want["page"], page.get("name"))
++    proof.check("the page's explanation", want["page_says"], page.get("alert"))
++    proof.check(
++        "the page's bid log names the entry", want["failed_at"], page.get("logAlert")
++    )
++    marked = [entry.split(" ")[:2] for entry in page.get("marked", [])]
++    proof.check(
++        "the entries the bid log marks", want["marked"], [" ".join(m) for m in marked]
++    )
++
++
++if __name__ == "__main__":
++    proof("tampered", tampered)
+diff --git a/proof/support/test_run.py b/proof/support/test_run.py
+new file mode 100644
+index 0000000..b01a2a9
+--- /dev/null
++++ b/proof/support/test_run.py
+@@ -0,0 +1,87 @@
++"""`proof/run` on a fresh clone (STR-53): one command, a result file and exit 0; and an expected
++result broken on purpose makes the run exit 1, with the result file naming the test that failed.
++
++Each starts the whole Docker Compose setup, so this takes many minutes. It runs before launch, not
++on every pull request:
++
++    uv run --directory api pytest ../proof/support/test_run.py
++"""
++
++import json
++import re
++import subprocess
++from collections.abc import Iterator
++from pathlib import Path
++
++import pytest
++
++ROOT = Path(__file__).parents[2]
++NAMES = ("rush", "restart", "seller", "tampered")
++# A run takes minutes; the image builds of a fresh clone take longer.
++HOUR = 3600
++
++
++def commit() -> str:
++    return subprocess.run(
++        ["git", "rev-parse", "HEAD"],
++        cwd=ROOT,
++        capture_output=True,
++        text=True,
++        check=True,
++    ).stdout.strip()
++
++
++@pytest.fixture(scope="module")
++def clone(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
++    """A fresh clone of the commit under test, with nothing but what git holds."""
++    target = tmp_path_factory.mktemp("fresh") / "lotline"
++    subprocess.run(["git", "clone", "--quiet", str(ROOT), str(target)], check=True)
++    subprocess.run(["git", "checkout", "--quiet", commit()], cwd=target, check=True)
++    yield target
++
++
++def run(clone: Path, *names: str) -> tuple[subprocess.CompletedProcess[str], str]:
++    """Runs `proof/run auctions [names]` and returns its result file's text."""
++    done = subprocess.run(
++        [str(clone / "proof" / "run"), "auctions", *names],
++        cwd=clone,
++        capture_output=True,
++        check=False,
++        text=True,
++        timeout=HOUR,
++    )
++    lines = done.stdout.strip().splitlines()
++    assert lines, done.stderr[-4000:]
++    # The result file's path prints last.
++    found = re.fullmatch(r"Result: (proof/results/auctions/\S+\.md)", lines[-1])
++    assert found, done.stdout[-4000:] + done.stderr[-4000:]
++    return done, (clone / found[1]).read_text("utf-8")
++
++
++def test_every_auction_proof_passes_on_a_fresh_clone(clone: Path) -> None:
++    done, result = run(clone)
++    assert done.returncode == 0, result[-8000:]
++    assert f"commit: {commit()}\n" in result
++    assert re.search(r"^date: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", result, re.MULTILINE)
++    assert "result: pass\n" in result
++    for name in NAMES:
++        assert f"## {name}: Pass\n" in result
++    assert not re.search(r"^Fail", result, re.MULTILINE)
++
++
++def test_a_broken_expected_result_fails_and_names_the_test(clone: Path) -> None:
++    path = clone / "proof" / "auctions" / "expected.json"
++    expected = json.loads(path.read_text("utf-8"))
++    # A refusal the server never gives the seller.
++    expected["seller"]["refusal"][0] = 409
++    path.write_text(json.dumps(expected, indent=2), "utf-8")
++    try:
++        done, result = run(clone, "seller")
++    finally:
++        subprocess.run(["git", "checkout", "--", str(path)], cwd=clone, check=True)
++    assert done.returncode == 1
++    assert "result: fail (1 of 1 failed)\n" in result
++    assert "## seller: Fail\n" in result
++    assert "Fail: the seller's bid 1" in result
++    assert "expected [409," in result
++    assert "Pass" not in result.split("## seller: Fail", 1)[0]
+
+### 0849c34 Time when the rush's bids are sent, not when they are answered
+Test-change: STR-53 measure when the rush's bids are sent, not answered
+Why: The check "every bid was sent within the final second" read the clock after every answer had come back, so it timed the API's answers, not the sending. It failed at 327 ms past the end in proof/results/auctions/20261225T111847Z-f6d08bf.md, though every bid had been sent in time. Removed: the implicit limit that all 200 answers arrive within 1.25 s of the final second's start. That is safe because REQ-17 AC1 asks for 200 bids in the final second, not answers in it; answer times are REQ-17 AC7's load test, and the time the last answer arrived is still printed. The new check is stricter about the sending itself: the first bid at or after the final second starts and the last before the end, by the database clock.
+To pass as written: an API that answers 200 simultaneous bids within 250 ms of the auction's end on whatever computer runs the proof. That is no requirement of REQ-17 AC1, it is tighter than REQ-16 AC4's 500 ms for 95% of bids, and the same app code passes or fails it with the computer's load, so no correct code can be relied on to pass it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/proof/auctions/rush.py b/proof/auctions/rush.py
+index cda7337..3c85439 100644
+--- a/proof/auctions/rush.py
++++ b/proof/auctions/rush.py
+@@ -43,19 +43,29 @@ async def rush(proof: Proof, stack: Stack) -> None:
+     window = timedelta(milliseconds=want["window_ms"])
+     first = lot.ends_at - window
+     await stack.sleep_until(first)
++    # The database clock as the first bid goes, and this computer's clock from then on.
++    started = await stack.now()
++    clock = asyncio.get_running_loop().time
++    zero = clock()
+     gap = window.total_seconds() / len(plan)
++    sent_at: dict[int, timedelta] = {}
+ 
+     async def send(n: int) -> tuple[int, Any]:
+         await asyncio.sleep(n * gap)
++        sent_at[n] = timedelta(seconds=clock() - zero)
+         return n, await stack.bid(plan[n], lot.auction_id, maximums[n])
+ 
+     answers = dict(await asyncio.gather(*(send(n) for n in range(len(plan)))))
+-    sent_by = await stack.now()
+-    proof.note(f"All {len(plan)} bids were sent by {sent_by.isoformat()}.")
++    last_sent = started + max(sent_at.values())
++    answered = await stack.now()
++    proof.note(
++        f"The first bid was sent at {started.isoformat()} and the last at"
++        f" {last_sent.isoformat()}. Every answer was in by {answered.isoformat()}."
++    )
+     proof.check(
+         "every bid was sent within the final second",
+         True,
+-        sent_by - first < window + timedelta(milliseconds=250),
++        first <= started and last_sent < lot.ends_at,
+     )
+ 
+     accepted = {
+
+### 0f321eb Spread the rush's bids over what is left of the final second
+The second run, published here, sent the last bid 3 ms after the end: the wait for the final
+second's start ran 7 ms over, and the bids were spread over a fixed 995 ms after it.
+
+Test-change: STR-53 spread the rush's bids over the time left, not a fixed second
+Why: Only how the proof schedules its own bids changes: they are now spread over 95% of the time left between the first bid and the end, instead of over 995 ms whatever time is left. No check is removed or loosened; "every bid was sent within the final second" is unchanged, and it is what caught this. The run in proof/results/auctions/20261225T112934Z-78b0d43.md failed it because the proof sent its last bid at 11:33:47.240 for an end of 11:33:47.237.
+To pass as written: the check fails on the proof's own timing, before the app is involved, so no app code changes the outcome; the app would have to accept bids it was sent after the end, which REQ-4 AC3 forbids, and even that would not change when the proof sends them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/proof/auctions/rush.py b/proof/auctions/rush.py
+index 3c85439..8e8986d 100644
+--- a/proof/auctions/rush.py
++++ b/proof/auctions/rush.py
+@@ -47,7 +47,9 @@ async def rush(proof: Proof, stack: Stack) -> None:
+     started = await stack.now()
+     clock = asyncio.get_running_loop().time
+     zero = clock()
+-    gap = window.total_seconds() / len(plan)
++    # Spread over what is left of the final second, with a little to spare, as the wait for its
++    # start can run a few milliseconds over.
++    gap = (lot.ends_at - started).total_seconds() * 0.95 / len(plan)
+     sent_at: dict[int, timedelta] = {}
+ 
+     async def send(n: int) -> tuple[int, Any]:
+diff --git a/proof/results/auctions/20261225T112934Z-78b0d43.md b/proof/results/auctions/20261225T112934Z-78b0d43.md
+new file mode 100644
+index 0000000..053fd4f
+--- /dev/null
++++ b/proof/results/auctions/20261225T112934Z-78b0d43.md
+@@ -0,0 +1,240 @@
++# Auction proof tests
++
++date: 2026-12-25T11:29:34Z
++finished: 2026-12-25T11:37:51Z
++commit: 78b0d43321dae102b6a29d997789e325374aedfc
++result: fail (1 of 4 failed)
++command: proof/run auctions
++
++## restart: Pass
++
++```text
++Pass: Restart Bidder One's bid
++Pass: Restart Bidder Two's bid
++Pass: the end is as published
++      Lot 2001 ends at 2026-12-25T11:32:26.394000+00:00 by the database clock.
++      The app was stopped by 2026-12-25T11:32:22.775000+00:00.
++Pass: the app was down at the end time
++Pass: the status while the app is down, after the end
++      The app was started again from 2026-12-25T11:32:36.401000+00:00.
++Pass: the auction's status after the restart
++      Closed at 2026-12-25T11:32:38.507000+00:00.
++Pass: it closed once the app was starting again
++Pass: closed entries in the log
++Pass: orders for the auction
++      Emails to Restart Seller: ['Restart proof lot sold for $155']
++      Emails to Restart Bidder One: ['You’ve been outbid on Restart proof lot', 'Restart proof lot ends within 1 hour', 'Restart proof lot has ended']
++      Emails to Restart Bidder Two: ['Restart proof lot ends within 1 hour', 'You won Restart proof lot']
++Pass: 'You won' emails to the winner
++Pass: 'sold' emails to the seller
++Pass: 'didn't win' emails to the other bidder
++      The separate verifier says:
++      Lot 2001 · Restart proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: 9ea1c47323a5df948851cb971754282e4ec54df914aad0e960956b24f3208bf5
++Pass: the separate verifier's exit code
++restart: 13 passed, 0 failed.
++```
++
++## rush: Fail
++
++```text
++      Lot 2002 ends at 2026-12-25T11:33:47.237000+00:00 by the database clock.
++      The first bid was sent at 2026-12-25T11:33:46.244000+00:00 and the last at 2026-12-25T11:33:47.239991+00:00. Every answer was in by 2026-12-25T11:33:47.968000+00:00.
++Fail: every bid was sent within the final second: expected true, got false
++      Accepted: 64. Refused: 136.
++      Refusals by code: {'maximum_out_of_range': 136}.
++Pass: bids with no answer or a server error
++Pass: at least one bid was accepted
++Pass: the auction's status after the close
++Pass: late bid 1 after the close
++Pass: late bid 2 after the close
++Pass: late bid 3 after the close
++Pass: late bid 4 after the close
++Pass: late bid 5 after the close
++Pass: log entries added by the late bids
++Pass: the log's bids are exactly the accepted ones
++Pass: closed entries in the log
++Pass: orders for the auction
++Pass: the winner is the bidder of bid 63, the highest maximum
++Pass: bid 1 was accepted before the end as it stood
++Pass: bid 2 was accepted before the end as it stood
++Pass: bid 3 was accepted before the end as it stood
++Pass: bid 4 was accepted before the end as it stood
++Pass: bid 5 was accepted before the end as it stood
++Pass: bid 6 was accepted before the end as it stood
++Pass: bid 7 was accepted before the end as it stood
++Pass: bid 8 was accepted before the end as it stood
++Pass: bid 9 was accepted before the end as it stood
++Pass: bid 10 was accepted before the end as it stood
++Pass: bid 11 was accepted before the end as it stood
++Pass: bid 12 was accepted before the end as it stood
++Pass: bid 13 was accepted before the end as it stood
++Pass: bid 14 was accepted before the end as it stood
++Pass: bid 15 was accepted before the end as it stood
++Pass: bid 16 was accepted before the end as it stood
++Pass: bid 17 was accepted before the end as it stood
++Pass: bid 18 was accepted before the end as it stood
++Pass: bid 19 was accepted before the end as it stood
++Pass: bid 20 was accepted before the end as it stood
++Pass: bid 21 was accepted before the end as it stood
++Pass: bid 22 was accepted before the end as it stood
++Pass: bid 23 was accepted before the end as it stood
++Pass: bid 24 was accepted before the end as it stood
++Pass: bid 25 was accepted before the end as it stood
++Pass: bid 26 was accepted before the end as it stood
++Pass: bid 27 was accepted before the end as it stood
++Pass: bid 28 was accepted before the end as it stood
++Pass: bid 29 was accepted before the end as it stood
++Pass: bid 30 was accepted before the end as it stood
++Pass: bid 31 was accepted before the end as it stood
++Pass: bid 32 was accepted before the end as it stood
++Pass: bid 33 was accepted before the end as it stood
++Pass: bid 34 was accepted before the end as it stood
++Pass: bid 35 was accepted before the end as it stood
++Pass: bid 36 was accepted before the end as it stood
++Pass: bid 37 was accepted before the end as it stood
++Pass: bid 38 was accepted before the end as it stood
++Pass: bid 39 was accepted before the end as it stood
++Pass: bid 40 was accepted before the end as it stood
++Pass: bid 41 was accepted before the end as it stood
++Pass: bid 42 was accepted before the end as it stood
++Pass: bid 43 was accepted before the end as it stood
++Pass: bid 44 was accepted before the end as it stood
++Pass: bid 45 was accepted before the end as it stood
++Pass: bid 46 was accepted before the end as it stood
++Pass: bid 47 was accepted before the end as it stood
++Pass: bid 48 was accepted before the end as it stood
++Pass: bid 49 was accepted before the end as it stood
++Pass: bid 50 was accepted before the end as it stood
++Pass: bid 51 was accepted before the end as it stood
++Pass: bid 52 was accepted before the end as it stood
++Pass: bid 53 was accepted before the end as it stood
++Pass: bid 54 was accepted before the end as it stood
++Pass: bid 55 was accepted before the end as it stood
++Pass: bid 56 was accepted before the end as it stood
++Pass: bid 57 was accepted before the end as it stood
++Pass: bid 58 was accepted before the end as it stood
++Pass: bid 59 was accepted before the end as it stood
++Pass: bid 60 was accepted before the end as it stood
++Pass: bid 61 was accepted before the end as it stood
++Pass: bid 62 was accepted before the end as it stood
++Pass: bid 63 was accepted before the end as it stood
++Pass: bid 64 was accepted before the end as it stood
++Pass: the extensions in the log
++Pass: the auction's final end
++Pass: the close came at or after the final end
++      Closed 94 ms after the final end.
++      The separate verifier says:
++      Lot 2002 · Rush proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 64 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 33
++      Final price: $4,976
++      Winning maximum: $4,998.25
++      Runner-up’s maximum: $4,951
++      Increment: $25
++      Final fingerprint: 94437060d6e68b194328b3f5bfefa595a09ec23f1fa261c5d47609eafa523fd1
++Pass: the separate verifier's exit code
++rush: 81 passed, 1 failed.
++```
++
++## seller: Pass
++
++```text
++Pass: the other bidder's bid
++Pass: the seller's bid 1 of $150 sent to API copy 1
++Pass: the seller's bid 1 of $150 sent to API copy 2
++Pass: the seller's bid 2 of $200 sent to API copy 1
++Pass: the seller's bid 2 of $200 sent to API copy 2
++Pass: the seller's bid 3 of $1,000,000 sent to API copy 1
++Pass: the seller's bid 3 of $1,000,000 sent to API copy 2
++Pass: log entries added
++Pass: bids added to the auction
++Pass: the price is unchanged
++Pass: the public log file's entries are unchanged
++      The separate verifier says:
++      Lot 2003 · Seller proof lot · live
++      
++      Pass  Entries are unbroken and in order
++      
++      Entries verified.
++      The auction has not closed, so the maximums are still sealed and there is no result to check.
++      Latest fingerprint: 087b989a719451cf3ba55910afbe426f0b02fc477321512a39e91482dc4cdc55
++Pass: the separate verifier's exit code on the live log
++seller: 12 passed, 0 failed.
++```
++
++## tampered: Pass
++
++```text
++Pass: Tamper Bidder One's bid
++Pass: Tamper Bidder Two's bid
++Pass: the auction's status after the close
++      Before the change, the separate verifier says:
++      Lot 2004 · Tampered proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: a439efe0b273f5677b75d7c8ade535d38c7f4e67824c51797c47fab5b907dffb
++Pass: the verifier's exit code before the change
++      Lot 2004: bid 1's maximum is now $205. Select Verify result on the lot to see the check fail.
++      After the change, the separate verifier says:
++      Lot 2004 · Tampered proof lot · sold
++      
++      Fail  Entries are unbroken and in order
++      Fail  All 2 maximums match their seals
++      Fail  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Check failed.
++      The log and the recorded result disagree. Bid 1 doesn’t match its seal.
++      Check failed at bid 1.
++      Final fingerprint: a439efe0b273f5677b75d7c8ade535d38c7f4e67824c51797c47fab5b907dffb
++Pass: the verifier's exit code after the change
++Pass: the verifier names the entry
++      After the change, the lot page shows:
++      {
++        "name": "Check failed",
++        "alert": "The log and the recorded result disagree. Bid 1 doesn’t match its seal.",
++        "text": "Check failed\n\nTampered proof lot · Lot 2004\n\nThe log and the recorded result disagree. Bid 1 doesn’t match its seal.\nEntries are unbroken and in order\nFail\nAll 2 maximums match their seals\nFail\nThe rules give the same winner and price\nFail\nNo bids after the end\nPass\nNo bids from the seller\nPass\n\nFinal fingerprint\nNot published yet.\n\nView bid log\nSave log",
++        "logAlert": "Check failed at bid 1.",
++        "marked": [
++          "Bid 1 · Bidder 1 $205 No match 1-eef899c45f0d Dec 25, 6:35 AM EST"
++        ]
++      }
++Pass: the page's result
++Pass: the page's explanation
++Pass: the page's bid log names the entry
++Pass: the entries the bid log marks
++tampered: 10 passed, 0 failed.
++```
+
+## All commits and the whole change
+
+8c5490d Test the auction proofs, proof/run and BUG-241's listed lot check
+The four published auction proofs of REQ-17 (rush, restart, seller, tampered) with their expected
+results; proof/run on a fresh clone and with an expected result broken on purpose; and
+bin/verify-all failing when a file's lot number or status differs from the list's.
+
+Tests: STR-53
+Test-change: STR-35 add BUG-241's cases to bin/verify-all's tests
+Why: Only adds test_verify_all_fails_when_a_file_differs_from_its_listed_lot, four cases in which the list gives a lot number or status the file does not (BUG-241). No line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f6d08bf Run the auction proofs in a production-like setup, and fix BUG-241
+proof/compose.yaml runs two API copies and two front ends behind nginx, a worker, PostgreSQL 19
+and the stand-ins; proof/run auctions builds it from the commit, runs each proof and writes the
+date, commit and full output, failures included, to proof/results/auctions/. bin/verify-all now
+fails a lot whose file gives another lot number or status than the list, naming both (BUG-241).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0849c34 Time when the rush's bids are sent, not when they are answered
+Test-change: STR-53 measure when the rush's bids are sent, not answered
+Why: The check "every bid was sent within the final second" read the clock after every answer had come back, so it timed the API's answers, not the sending. It failed at 327 ms past the end in proof/results/auctions/20261225T111847Z-f6d08bf.md, though every bid had been sent in time. Removed: the implicit limit that all 200 answers arrive within 1.25 s of the final second's start. That is safe because REQ-17 AC1 asks for 200 bids in the final second, not answers in it; answer times are REQ-17 AC7's load test, and the time the last answer arrived is still printed. The new check is stricter about the sending itself: the first bid at or after the final second starts and the last before the end, by the database clock.
+To pass as written: an API that answers 200 simultaneous bids within 250 ms of the auction's end on whatever computer runs the proof. That is no requirement of REQ-17 AC1, it is tighter than REQ-16 AC4's 500 ms for 95% of bids, and the same app code passes or fails it with the computer's load, so no correct code can be relied on to pass it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+78b0d43 Publish the first auction proof run, which failed the rush's timing check
+The rush's own check timed the answers instead of the sending; the previous commit fixes the
+check. sleep_until now looks at the database clock again after each wait.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0f321eb Spread the rush's bids over what is left of the final second
+The second run, published here, sent the last bid 3 ms after the end: the wait for the final
+second's start ran 7 ms over, and the bids were spread over a fixed 995 ms after it.
+
+Test-change: STR-53 spread the rush's bids over the time left, not a fixed second
+Why: Only how the proof schedules its own bids changes: they are now spread over 95% of the time left between the first bid and the end, instead of over 995 ms whatever time is left. No check is removed or loosened; "every bid was sent within the final second" is unchanged, and it is what caught this. The run in proof/results/auctions/20261225T112934Z-78b0d43.md failed it because the proof sent its last bid at 11:33:47.240 for an end of 11:33:47.237.
+To pass as written: the check fails on the proof's own timing, before the app is involved, so no app code changes the outcome; the app would have to accept bids it was sent after the end, which REQ-4 AC3 forbids, and even that would not change when the proof sends them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+d2f5103 Publish the auction proof run that passes all four tests
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+77a18e4 Install the tools in proof/run first, so it runs on a fresh clone
+A fresh clone has no web/node_modules, which the page check's Playwright needs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+829e5a2 Add the STR-53 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5f3c965 Merge remote-tracking branch 'origin/planning/admin-ops' into story/STR-53
+
+
+diff --git a/README.md b/README.md
+index f0edc3f..283d3c2 100644
+--- a/README.md
++++ b/README.md
+@@ -170,6 +170,8 @@ npm --prefix web run test:e2e
+ 
+ `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
+ 
++The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions` runs the auction ones in a production-like Docker Compose setup and writes the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
++
+ After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
+ 
+ ## Deploy, release and roll back
+diff --git a/api/tests/log/test_log_scripts.py b/api/tests/log/test_log_scripts.py
+index c1d1c75..a68289c 100644
+--- a/api/tests/log/test_log_scripts.py
++++ b/api/tests/log/test_log_scripts.py
+@@ -117,6 +117,58 @@ def test_verify_all_fails_naming_the_tampered_auction(
+     assert "Traceback" not in done.stderr
+ 
+ 
++@pytest.mark.parametrize(
++    ("listed", "log", "named"),
++    [
++        # Listed as sold, the file says it never closed and has no entries (BUG-241).
++        (
++            card(4, 1255, "sold", "2026-12-20T21:00:00Z"),
++            {
++                **shared("auctions/extensions-ties-raise"),
++                "status": "live",
++                "entries": [],
++            },
++            "live",
++        ),
++        (
++            card(4, 1255, "sold", "2026-12-20T21:00:00Z"),
++            {
++                **shared("auctions/extensions-ties-raise"),
++                "status": "scheduled",
++                "entries": [],
++            },
++            "scheduled",
++        ),
++        # A good unsold log, listed as sold.
++        (
++            card(4, 1249, "sold", "2026-12-20T21:00:00Z"),
++            shared("auctions/no-bids"),
++            "unsold",
++        ),
++        # A good sold log of another lot.
++        (
++            card(4, 1299, "sold", "2026-12-20T21:00:00Z"),
++            shared("auctions/extensions-ties-raise"),
++            "1255",
++        ),
++    ],
++)
++def test_verify_all_fails_when_a_file_differs_from_its_listed_lot(
++    recorder: Recorder, listed: dict[str, Any], log: dict[str, Any], named: str
++) -> None:
++    pages = [list(page) for page in GOOD]
++    pages[1][1] = (listed, log)
++    serve(recorder, pages)
++    done = run("bin/verify-all", env=hosts(recorder))
++    assert done.returncode == 1
++    lot, status = listed["lot_number"], listed["status"]
++    assert f"Pass: lot {lot} ({status})" not in done.stdout
++    assert "Pass: lot 1254 (sold)" in done.stdout
++    assert f"Fail: lot {lot} ({status})" in done.stderr
++    assert named in done.stderr
++    assert "Traceback" not in done.stderr
++
++
+ def test_verify_all_with_none_closed_passes(recorder: Recorder) -> None:
+     serve(recorder, [[]])
+     done = run("bin/verify-all", env=hosts(recorder))
+diff --git a/bin/verify-all b/bin/verify-all
+index 6c6562d..19039ff 100755
+--- a/bin/verify-all
++++ b/bin/verify-all
+@@ -57,10 +57,21 @@ failed=0
+ while read -r auction lot status _; do
+     file=$work/lot-$lot.json
+     fetch "/api/auctions/$auction/log/file" "$file"
+-    if node tools/verifier/verify.mjs "$file" >"$work/out" 2>&1; then
++    # The file must be the listed lot's, with its status, as the Verify page requires (BUG-241).
++    differs=$(node -e '
++        const [path, lot, status] = process.argv.slice(1)
++        let file
++        try { file = JSON.parse(require("fs").readFileSync(path, "utf8")) } catch { file = {} }
++        const theirs = `lot ${file?.lot} (${file?.status})`
++        if (theirs !== `lot ${lot} (${status})`) console.log(`The file is for ${theirs}.`)
++    ' "$file" "$lot" "$status")
++    verified=yes
++    node tools/verifier/verify.mjs "$file" >"$work/out" 2>&1 || verified=""
++    if [[ -z $differs && -n $verified ]]; then
+         printf "Pass: lot %s (%s)\n" "$lot" "$status"
+     else
+         printf "Fail: lot %s (%s)\n" "$lot" "$status" >&2
++        if [[ -n $differs ]]; then printf "    %s\n" "$differs" >&2; fi
+         sed 's/^/    /' "$work/out" >&2
+         failed=1
+     fi
+diff --git a/proof/README.md b/proof/README.md
+new file mode 100644
+index 0000000..c022ef7
+--- /dev/null
++++ b/proof/README.md
+@@ -0,0 +1,46 @@
++# Proof tests
++
++The published proof tests of REQ-17. Each one's script and results are published, failures included, and none may fail at launch (the launch checklist in [docs/deploy.md](../docs/deploy.md#launch-checklist)). They run before launch, not on every pull request.
++
++## Run them
++
++```
++proof/run auctions              # every auction proof
++proof/run auctions rush seller  # only those named
++```
++
++It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; a run takes about ten.
++
++## The setup
++
++[compose.yaml](compose.yaml) is a production-like setup for tests only, not a deploy setting:
++
++- two API copies and two front ends (`next build`, then `next start`), behind one load balancer (nginx) that shares requests and WebSocket connections between the copies;
++- one worker, with its closer loop and Procrastinate tasks;
++- PostgreSQL 19, migrated with `alembic upgrade heads` as at a first deploy;
++- the stand-ins of `api/local/` for Postmark, R2, Stripe and Sentry, so no real service is called.
++
++The apps run with `APP_ENV=local`, because the stand-ins and the made-up settings of [support/env.sh](support/env.sh) are only accepted in local mode. Every other part runs as `docs/deploy.md` describes. The setup publishes six ports on 127.0.0.1: `PROOF_PORT` and the next five, or this worktree's `POD_PORT`+3 to +8, or 3103 to 3108.
++
++The tests write their accounts and lots straight to the database, as the sample data does, because signing up needs an invite and an email. Every bid, log, page and email goes through the running apps.
++
++## The auction proofs
++
++| Test | REQ-17 | What it does | Expected |
++| --- | --- | --- | --- |
++| [rush](auctions/rush.py) | AC1 | 50 accounts send 200 bids, four each, in an auction's final second, through the load balancer | One winner with the highest accepted maximum, an extension for each accepted bid in the last 2 minutes, nothing accepted after the final end, late bids refused and a log that verifies |
++| [restart](auctions/restart.py) | AC2 | Stops both API copies, both front ends and the worker 5 seconds before an auction's end, and starts them 10 seconds after it | One close, as soon as the app is back, and one email each to the winner, the seller and the other bidder |
++| [seller](auctions/seller.py) | AC3 | The seller sends bids on their own lot straight to each API copy, with a valid session and CSRF token | Each is refused with "You can't bid on your own listing.", and nothing is added to the log |
++| [tampered](auctions/tampered.py) | AC5 | Changes one bid's revealed maximum in the database of a closed auction, with the local-only `bin/tamper` command | The lot page's **Verify result**, in Chromium, and the separate verifier both fail, and both name bid 1 |
++
++The expected values are in [auctions/expected.json](auctions/expected.json). Changing one on purpose makes its test fail, and the run exit 1 with the result file naming it. [support/test_run.py](support/test_run.py) does exactly that, and runs every proof on a fresh clone:
++
++```
++uv run --directory api pytest ../proof/support/test_run.py
++```
++
++## Results
++
++Each run writes `results/auctions/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
++
++The other REQ-17 tests (payment events, cross-account probes, load, search, backup restore, rollback and the security scans) are not here yet.
+diff --git a/proof/auctions/expected.json b/proof/auctions/expected.json
+new file mode 100644
+index 0000000..1515ef7
+--- /dev/null
++++ b/proof/auctions/expected.json
+@@ -0,0 +1,31 @@
++{
++  "rush": {
++    "accounts": 50,
++    "bids": 200,
++    "window_ms": 1000,
++    "unanswered": 0,
++    "closes": 1,
++    "late_refusal": [409, "auction_ended", "This auction has ended."],
++    "verifier_exit": 0
++  },
++  "restart": {
++    "closes": 1,
++    "emails_to_winner": 1,
++    "emails_to_seller": 1,
++    "emails_to_runner_up": 1,
++    "verifier_exit": 0
++  },
++  "seller": {
++    "refusal": [403, "own_listing", "You can't bid on your own listing."],
++    "entries_added": 0,
++    "bids_added": 0
++  },
++  "tampered": {
++    "verifier_exit_before": 0,
++    "verifier_exit_after": 1,
++    "failed_at": "Check failed at bid 1.",
++    "page": "Check failed",
++    "page_says": "The log and the recorded result disagree. Bid 1 doesn’t match its seal.",
++    "marked": ["Bid 1"]
++  }
++}
+diff --git a/proof/auctions/restart.py b/proof/auctions/restart.py
+new file mode 100644
+index 0000000..525ef14
+--- /dev/null
++++ b/proof/auctions/restart.py
+@@ -0,0 +1,96 @@
++"""Restart at the close (REQ-17 AC2, REQ-4 AC4, REQ-7).
++
++Two bidders bid, then the app (both API copies, both front ends and the worker) is stopped just
++before the auction's end time and started again after it. PostgreSQL and the stand-ins keep
++running, as a host's database and Postmark would. Expected: the auction closes once, as soon as the
++app is back, and the winner, the seller and the other bidder each get one email.
++"""
++
++import asyncio
++from datetime import timedelta
++
++from stage import Proof, Stack, expected, proof
++
++# The worker's sweep starts any email still waiting within a minute; this leaves room for it.
++MAIL_WAIT = timedelta(seconds=90)
++
++
++async def restart(proof: Proof, stack: Stack) -> None:
++    want = expected("restart")
++    seller = await stack.account("Restart Seller")
++    first = await stack.account("Restart Bidder One")
++    second = await stack.account("Restart Bidder Two")
++    # Over 2 minutes away, so the bids do not move the end.
++    lot = await stack.lot(seller, "Restart proof lot", ends_in=timedelta(seconds=150))
++    for who, cents in ((first, 150_00), (second, 210_00)):
++        answer = await stack.bid(who, lot.auction_id, cents)
++        proof.check(f"{who.name}'s bid", 201, answer.status_code if answer else None)
++    end = (await stack.row(lot.auction_id))["ends_at"]
++    proof.check("the end is as published", lot.ends_at, end)
++    proof.note(f"Lot {lot.number} ends at {end.isoformat()} by the database clock.")
++
++    await stack.sleep_until(end - timedelta(seconds=5))
++    stack.stop_app()
++    stopped = await stack.now()
++    proof.note(f"The app was stopped by {stopped.isoformat()}.")
++    proof.check("the app was down at the end time", True, stopped <= end)
++    await stack.sleep_until(end + timedelta(seconds=10))
++    row = await stack.row(lot.auction_id)
++    proof.check(
++        "the status while the app is down, after the end", "live", row["status"]
++    )
++
++    starting = await stack.now()
++    stack.start_app()
++    proof.note(f"The app was started again from {starting.isoformat()}.")
++    status = await stack.wait_closed(lot.auction_id, timedelta(seconds=60))
++    proof.check("the auction's status after the restart", "sold", status)
++    row = await stack.row(lot.auction_id)
++    if row["closed_at"] is not None:
++        proof.note(f"Closed at {row['closed_at'].isoformat()}.")
++        proof.check(
++            "it closed once the app was starting again",
++            True,
++            row["closed_at"] >= starting,
++        )
++
++    entries = await stack.entries(lot.auction_id)
++    proof.check(
++        "closed entries in the log",
++        want["closes"],
++        sum(e.kind == "closed" for e in entries),
++    )
++    proof.check("orders for the auction", 1, await stack.orders(lot.auction_id))
++
++    # Wait for the emails, then a while longer, so a repeat would show.
++    deadline = await stack.now() + MAIL_WAIT
++    while await stack.now() < deadline:
++        mail = stack.mail_for(seller, first, second)
++        if all(mail.values()):
++            break
++        await asyncio.sleep(1)
++    await asyncio.sleep(15)
++    mail = stack.mail_for(seller, first, second)
++    for who, messages in mail.items():
++        proof.note(f"Emails to {who.name}: {[m['Subject'] for m in messages]}")
++    # Each subject names the auction (REQ-7, STR-42).
++    won = [m for m in mail[second] if m["Subject"] == f"You won {lot.title}"]
++    sold = [
++        m for m in mail[seller] if m["Subject"].startswith(f"{lot.title} sold for ")
++    ]
++    lost = [m for m in mail[first] if m["Subject"] == f"{lot.title} has ended"]
++    proof.check("'You won' emails to the winner", want["emails_to_winner"], len(won))
++    proof.check("'sold' emails to the seller", want["emails_to_seller"], len(sold))
++    proof.check(
++        "'didn't win' emails to the other bidder",
++        want["emails_to_runner_up"],
++        len(lost),
++    )
++
++    code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("The separate verifier says:\n" + output)
++    proof.check("the separate verifier's exit code", want["verifier_exit"], code)
++
++
++if __name__ == "__main__":
++    proof("restart", restart)
+diff --git a/proof/auctions/rush.py b/proof/auctions/rush.py
+new file mode 100644
+index 0000000..8e8986d
+--- /dev/null
++++ b/proof/auctions/rush.py
+@@ -0,0 +1,160 @@
++"""Last-second rush (REQ-17 AC1, REQ-4 AC1 to AC3 and AC5).
++
++50 accounts send 200 bids, four each, spread over the auction's final second, through the address
++the browsers use, which shares them between the two API copies. Expected: exactly one winner, the
++bidder with the highest accepted maximum (the earlier on a tie), an extension for each accepted bid
++in the last 2 minutes, nothing accepted after the final end, and a log the separate verifier passes.
++"""
++
++import asyncio
++import random
++from datetime import timedelta
++from typing import Any
++
++from stage import Proof, Stack, expected, in_ms, proof
++
++EXTENSION_MS = 2 * 60 * 1000
++
++
++async def rush(proof: Proof, stack: Stack) -> None:
++    want = expected("rush")
++    seller = await stack.account("Rush Seller")
++    bidders = [
++        await stack.account(f"Rush Bidder {n}") for n in range(1, want["accounts"] + 1)
++    ]
++    lot = await stack.lot(seller, "Rush proof lot", ends_in=timedelta(seconds=30))
++    proof.note(
++        f"Lot {lot.number} ends at {lot.ends_at.isoformat()} by the database clock."
++    )
++
++    # Four bids an account, in a shuffled order, with distinct maximums from $100 to $5,000. They
++    # rise as the price does, shuffled within each ten, so most are valid and some arrive below
++    # the price and are refused.
++    chooser = random.Random(53)
++    each = want["bids"] // len(bidders)
++    maximums = sorted(chooser.sample(range(100_00, 5_000_00, 25), want["bids"]))
++    for start in range(0, len(maximums), 10):
++        tens = maximums[start : start + 10]
++        chooser.shuffle(tens)
++        maximums[start : start + 10] = tens
++    plan = [bidders[n // each] for n in range(want["bids"])]
++    chooser.shuffle(plan)
++
++    window = timedelta(milliseconds=want["window_ms"])
++    first = lot.ends_at - window
++    await stack.sleep_until(first)
++    # The database clock as the first bid goes, and this computer's clock from then on.
++    started = await stack.now()
++    clock = asyncio.get_running_loop().time
++    zero = clock()
++    # Spread over what is left of the final second, with a little to spare, as the wait for its
++    # start can run a few milliseconds over.
++    gap = (lot.ends_at - started).total_seconds() * 0.95 / len(plan)
++    sent_at: dict[int, timedelta] = {}
++
++    async def send(n: int) -> tuple[int, Any]:
++        await asyncio.sleep(n * gap)
++        sent_at[n] = timedelta(seconds=clock() - zero)
++        return n, await stack.bid(plan[n], lot.auction_id, maximums[n])
++
++    answers = dict(await asyncio.gather(*(send(n) for n in range(len(plan)))))
++    last_sent = started + max(sent_at.values())
++    answered = await stack.now()
++    proof.note(
++        f"The first bid was sent at {started.isoformat()} and the last at"
++        f" {last_sent.isoformat()}. Every answer was in by {answered.isoformat()}."
++    )
++    proof.check(
++        "every bid was sent within the final second",
++        True,
++        first <= started and last_sent < lot.ends_at,
++    )
++
++    accepted = {
++        n: a for n, a in answers.items() if a is not None and a.status_code == 201
++    }
++    refused = {
++        n: a for n, a in answers.items() if a is not None and 400 <= a.status_code < 500
++    }
++    unanswered = len(plan) - len(accepted) - len(refused)
++    proof.note(f"Accepted: {len(accepted)}. Refused: {len(refused)}.")
++    reasons: dict[str, int] = {}
++    for answer in refused.values():
++        code = str(answer.json().get("code"))
++        reasons[code] = reasons.get(code, 0) + 1
++    proof.note(f"Refusals by code: {dict(sorted(reasons.items()))}.")
++    proof.check("bids with no answer or a server error", want["unanswered"], unanswered)
++    proof.check("at least one bid was accepted", True, bool(accepted))
++
++    status = await stack.wait_closed(lot.auction_id, timedelta(minutes=4))
++    proof.check("the auction's status after the close", "sold", status)
++
++    # Bids after the close are refused and add nothing.
++    before = await stack.entries(lot.auction_id)
++    late = [await stack.bid(bidders[n], lot.auction_id, 9_000_00 + n) for n in range(5)]
++    for n, answer in enumerate(late, 1):
++        proof.check(
++            f"late bid {n} after the close",
++            want["late_refusal"],
++            stack.refusal(answer),
++        )
++    proof.check(
++        "log entries added by the late bids",
++        0,
++        len(await stack.entries(lot.auction_id)) - len(before),
++    )
++
++    entries = before
++    bids = {e.data["bid"]: e for e in entries if e.kind == "bid"}
++    receipts = {a.json()["bid_number"]: (n, a.json()) for n, a in accepted.items()}
++    proof.check(
++        "the log's bids are exactly the accepted ones",
++        sorted(receipts),
++        sorted(bids),
++    )
++
++    # The winner: the highest accepted maximum, the earlier bid on a tie (REQ-4 AC5).
++    top = max(receipts, key=lambda b: (receipts[b][1]["maximum_cents"], -b))
++    winner = bids[top].data["bidder"] if top in bids else None
++    closes = [e for e in entries if e.kind == "closed"]
++    proof.check("closed entries in the log", want["closes"], len(closes))
++    proof.check("orders for the auction", 1, await stack.orders(lot.auction_id))
++    if closes:
++        proof.check(
++            f"the winner is the bidder of bid {top}, the highest maximum",
++            winner,
++            closes[0].data["winner"],
++        )
++
++    # Each accepted bid in the last 2 minutes moves the end to 2 minutes after it (REQ-4 AC1).
++    (opened,) = [e for e in entries if e.kind == "opened"]
++    end = opened.data["ends"]
++    wanted = []
++    for entry in sorted(bids.values(), key=lambda e: e.sequence):
++        proof.check(
++            f"bid {entry.data['bid']} was accepted before the end as it stood",
++            True,
++            entry.data["time"] < end,
++        )
++        if entry.data["time"] + EXTENSION_MS > end:
++            end = entry.data["time"] + EXTENSION_MS
++            wanted.append({"bid": entry.data["bid"], "ends": end})
++    got = [e.data for e in entries if e.kind == "extended"]
++    proof.check("the extensions in the log", wanted, got)
++    row = await stack.row(lot.auction_id)
++    proof.check("the auction's final end", end, in_ms(row["ends_at"]))
++    if closes:
++        proof.check(
++            "the close came at or after the final end",
++            True,
++            closes[0].data["time"] >= end,
++        )
++        proof.note(f"Closed {closes[0].data['time'] - end} ms after the final end.")
++
++    exit_code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("The separate verifier says:\n" + output)
++    proof.check("the separate verifier's exit code", want["verifier_exit"], exit_code)
++
++
++if __name__ == "__main__":
++    proof("rush", rush)
+diff --git a/proof/auctions/seller.py b/proof/auctions/seller.py
+new file mode 100644
+index 0000000..67541ff
+--- /dev/null
++++ b/proof/auctions/seller.py
+@@ -0,0 +1,57 @@
++"""Seller bids on their own item (REQ-17 AC3, REQ-16 AC1).
++
++The seller sends bids straight to the API, with a valid session and CSRF token, as a script would,
++not through a page. Expected: each is refused, and nothing is added to the log.
++"""
++
++from datetime import timedelta
++
++from stage import Proof, Stack, expected, proof
++
++
++async def seller(proof: Proof, stack: Stack) -> None:
++    want = expected("seller")
++    owner = await stack.account("Proof Seller")
++    other = await stack.account("Proof Bidder")
++    lot = await stack.lot(owner, "Seller proof lot", ends_in=timedelta(hours=1))
++    # One honest bid first, so the log has a bid as well as its opening.
++    answer = await stack.bid(other, lot.auction_id, 150_00)
++    proof.check("the other bidder's bid", 201, answer.status_code if answer else None)
++
++    before = await stack.entries(lot.auction_id)
++    file_before = await stack.log_file(lot.auction_id)
++    row_before = await stack.row(lot.auction_id)
++    for n, cents in enumerate((150_00, 200_00, 1_000_000_00), 1):
++        for copy, address in enumerate(stack.api_copies, 1):
++            answer = await stack.bid(owner, lot.auction_id, cents, api=address)
++            proof.check(
++                f"the seller's bid {n} of ${cents // 100:,} sent to API copy {copy}",
++                want["refusal"],
++                stack.refusal(answer),
++            )
++    after = await stack.entries(lot.auction_id)
++    proof.check("log entries added", want["entries_added"], len(after) - len(before))
++    row_after = await stack.row(lot.auction_id)
++    proof.check(
++        "bids added to the auction",
++        want["bids_added"],
++        row_after["bid_count"] - row_before["bid_count"],
++    )
++    proof.check(
++        "the price is unchanged",
++        row_before["current_price_cents"],
++        row_after["current_price_cents"],
++    )
++    file_after = await stack.log_file(lot.auction_id)
++    proof.check(
++        "the public log file's entries are unchanged",
++        file_before["entries"],
++        file_after["entries"],
++    )
++    code, output = stack.verify(file_after)
++    proof.note("The separate verifier says:\n" + output)
++    proof.check("the separate verifier's exit code on the live log", 0, code)
++
++
++if __name__ == "__main__":
++    proof("seller", seller)
+diff --git a/proof/auctions/tampered.py b/proof/auctions/tampered.py
+new file mode 100644
+index 0000000..67a3c24
+--- /dev/null
++++ b/proof/auctions/tampered.py
+@@ -0,0 +1,61 @@
++"""Tampered log (REQ-17 AC5, REQ-10).
++
++An auction closes with two bids, and its log verifies. Then the first bid's revealed maximum is
++changed directly in the database, with the local-only tamper command. Expected: the lot page's
++**Verify result**, in a real browser through a front end, and the separate verifier, on the file the
++API serves, both fail and name that bid.
++"""
++
++import json
++from datetime import timedelta
++
++from stage import Proof, Stack, expected, proof
++
++
++async def tampered(proof: Proof, stack: Stack) -> None:
++    want = expected("tampered")
++    seller = await stack.account("Tamper Seller")
++    first = await stack.account("Tamper Bidder One")
++    second = await stack.account("Tamper Bidder Two")
++    lot = await stack.lot(seller, "Tampered proof lot", ends_in=timedelta(seconds=15))
++    for who, cents in ((first, 150_00), (second, 210_00)):
++        answer = await stack.bid(who, lot.auction_id, cents)
++        proof.check(f"{who.name}'s bid", 201, answer.status_code if answer else None)
++    # Bids in the last 2 minutes extend it, so it closes about 2 minutes after the second.
++    status = await stack.wait_closed(lot.auction_id, timedelta(minutes=3))
++    proof.check("the auction's status after the close", "sold", status)
++
++    code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("Before the change, the separate verifier says:\n" + output)
++    proof.check(
++        "the verifier's exit code before the change", want["verifier_exit_before"], code
++    )
++
++    changed = stack.tamper(lot.number, "maximum", "1", "205")
++    proof.note(changed)
++
++    code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("After the change, the separate verifier says:\n" + output)
++    proof.check(
++        "the verifier's exit code after the change", want["verifier_exit_after"], code
++    )
++    proof.check("the verifier names the entry", True, want["failed_at"] in output)
++
++    page = stack.page_check(lot.number, lot.title)
++    proof.note(
++        "After the change, the lot page shows:\n"
++        + json.dumps(page, indent=2, ensure_ascii=False)
++    )
++    proof.check("the page's result", want["page"], page.get("name"))
++    proof.check("the page's explanation", want["page_says"], page.get("alert"))
++    proof.check(
++        "the page's bid log names the entry", want["failed_at"], page.get("logAlert")
++    )
++    marked = [entry.split(" ")[:2] for entry in page.get("marked", [])]
++    proof.check(
++        "the entries the bid log marks", want["marked"], [" ".join(m) for m in marked]
++    )
++
++
++if __name__ == "__main__":
++    proof("tampered", tampered)
+diff --git a/proof/compose.yaml b/proof/compose.yaml
+new file mode 100644
+index 0000000..9e5be60
+--- /dev/null
++++ b/proof/compose.yaml
+@@ -0,0 +1,136 @@
++# A production-like setup for the proof tests (REQ-17): two API copies and two front ends behind a
++# load balancer, one worker, PostgreSQL and the stand-ins for the outside services. It is for tests
++# only and is not a deploy setting. proof/run starts it with the settings of proof/support/env.sh.
++
++x-settings: &settings
++  APP_ENV: local
++  APP_HOST: ${APP_HOST}
++  API_HOST: ${API_HOST}
++  API_INTERNAL_URL: http://balancer:8001
++  LOCAL_SERVICES_URL: http://local:8000
++  DATABASE_URL: postgresql://lotline:lotline@db:5432/lotline_proof
++  RELEASE_COMMIT: ${PROOF_COMMIT}
++  SEAL_KEY: ${SEAL_KEY}
++  CSRF_SECRET: ${CSRF_SECRET}
++  MAIL_FROM: ${MAIL_FROM}
++  SUPPORT_EMAIL: ${SUPPORT_EMAIL}
++  ADMIN_EMAIL: ${ADMIN_EMAIL}
++  POSTMARK_API_TOKEN: ${POSTMARK_API_TOKEN}
++  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
++  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
++  R2_ACCOUNT_ID: ${R2_ACCOUNT_ID}
++  R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID}
++  R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY}
++  R2_BUCKET: ${R2_BUCKET}
++  R2_PUBLIC_BUCKET: ${R2_PUBLIC_BUCKET}
++  R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL}
++  SENTRY_DSN_API: http://api@local:8000/sentry/1
++  SENTRY_DSN_WEB: ${SENTRY_DSN_WEB}
++  FINGERPRINT_REPO: ${FINGERPRINT_REPO}
++  FINGERPRINT_REPO_TOKEN: ${FINGERPRINT_REPO_TOKEN}
++  NEXT_TELEMETRY_DISABLED: "1"
++  SENTRY_AGENT_HINTS: "0"
++
++x-api: &api
++  image: lotline-proof-api:${PROOF_COMMIT}
++  build:
++    context: ..
++    dockerfile: proof/support/api.Dockerfile
++  environment: *settings
++  restart: "no"
++
++x-web: &web
++  image: lotline-proof-web:${PROOF_COMMIT}
++  build:
++    context: ..
++    dockerfile: proof/support/web.Dockerfile
++    args:
++      RELEASE_COMMIT: ${PROOF_COMMIT}
++  environment: *settings
++  depends_on:
++    api1: { condition: service_healthy }
++    api2: { condition: service_healthy }
++  healthcheck:
++    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))"]
++    interval: 2s
++    timeout: 5s
++    retries: 60
++
++x-api-health: &api-health
++  test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).status != 200)"]
++  interval: 2s
++  timeout: 6s
++  retries: 60
++
++services:
++  db:
++    image: postgres:19
++    environment:
++      POSTGRES_USER: lotline
++      POSTGRES_PASSWORD: lotline
++      POSTGRES_DB: lotline_proof
++    ports:
++      - "127.0.0.1:${PROOF_DB_PORT}:5432"
++    healthcheck:
++      test: ["CMD", "pg_isready", "--username=lotline", "--dbname=lotline_proof", "--host=127.0.0.1"]
++      interval: 1s
++      timeout: 3s
++      retries: 60
++
++  # The first deploy's migration step (docs/deploy.md).
++  migrate:
++    <<: *api
++    command: ["alembic", "upgrade", "heads"]
++    depends_on:
++      db: { condition: service_healthy }
++
++  local:
++    <<: *api
++    command: ["uvicorn", "local.__main__:make_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning"]
++    ports:
++      - "127.0.0.1:${PROOF_LOCAL_PORT}:8000"
++    healthcheck:
++      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).status != 200)"]
++      interval: 1s
++      timeout: 5s
++      retries: 60
++
++  api1:
++    <<: *api
++    command: ["fastapi", "run", "app/main.py", "--host", "0.0.0.0", "--port", "8000"]
++    ports:
++      - "127.0.0.1:${PROOF_API1_PORT}:8000"
++    depends_on: &api-needs
++      migrate: { condition: service_completed_successfully }
++      local: { condition: service_healthy }
++    healthcheck: *api-health
++
++  api2:
++    <<: *api
++    command: ["fastapi", "run", "app/main.py", "--host", "0.0.0.0", "--port", "8000"]
++    ports:
++      - "127.0.0.1:${PROOF_API2_PORT}:8000"
++    depends_on: *api-needs
++    healthcheck: *api-health
++
++  worker:
++    <<: *api
++    command: ["python", "-m", "app.worker"]
++    depends_on: *api-needs
++
++  web1:
++    <<: *web
++
++  web2:
++    <<: *web
++
++  balancer:
++    image: nginx:1.29
++    volumes:
++      - ./support/nginx.conf:/etc/nginx/nginx.conf:ro
++    ports:
++      - "127.0.0.1:${PROOF_WEB_PORT}:8000"
++      - "127.0.0.1:${PROOF_API_PORT}:8001"
++    depends_on:
++      web1: { condition: service_healthy }
++      web2: { condition: service_healthy }
+diff --git a/proof/results/auctions/20261225T111847Z-f6d08bf.md b/proof/results/auctions/20261225T111847Z-f6d08bf.md
+new file mode 100644
+index 0000000..b7e70d4
+--- /dev/null
++++ b/proof/results/auctions/20261225T111847Z-f6d08bf.md
+@@ -0,0 +1,228 @@
++# Auction proof tests
++
++date: 2026-12-25T11:18:47Z
++finished: 2026-12-25T11:26:51Z
++commit: f6d08bfbb020d692730ddd86c81b797624917c1e
++result: fail (1 of 4 failed)
++command: proof/run auctions
++
++## restart: Pass
++
++```text
++Pass: Restart Bidder One's bid
++Pass: Restart Bidder Two's bid
++Pass: the end is as published
++      Lot 2001 ends at 2026-12-25T11:21:39.367000+00:00 by the database clock.
++      The app was stopped by 2026-12-25T11:21:35.297000+00:00.
++Pass: the app was down at the end time
++Pass: the status while the app is down, after the end
++      The app was started again from 2026-12-25T11:21:49.373000+00:00.
++Pass: the auction's status after the restart
++      Closed at 2026-12-25T11:21:50.722000+00:00.
++Pass: it closed once the app was starting again
++Pass: closed entries in the log
++Pass: orders for the auction
++      Emails to Restart Seller: ['Restart proof lot sold for $155']
++      Emails to Restart Bidder One: ['You’ve been outbid on Restart proof lot', 'Restart proof lot ends within 1 hour', 'Restart proof lot has ended']
++      Emails to Restart Bidder Two: ['Restart proof lot ends within 1 hour', 'You won Restart proof lot']
++Pass: 'You won' emails to the winner
++Pass: 'sold' emails to the seller
++Pass: 'didn't win' emails to the other bidder
++      The separate verifier says:
++      Lot 2001 · Restart proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: 268fda26a7513da278a0307f5da33c7c8f37f7d4cf8ea463ef5adcf16af599cd
++Pass: the separate verifier's exit code
++restart: 13 passed, 0 failed.
++```
++
++## rush: Fail
++
++```text
++      Lot 2002 ends at 2026-12-25T11:22:46.678000+00:00 by the database clock.
++      All 200 bids were sent by 2026-12-25T11:22:47.005000+00:00.
++Fail: every bid was sent within the final second: expected true, got false
++      Accepted: 52. Refused: 148.
++      Refusals by code: {'maximum_out_of_range': 148}.
++Pass: bids with no answer or a server error
++Pass: at least one bid was accepted
++Pass: the auction's status after the close
++Pass: late bid 1 after the close
++Pass: late bid 2 after the close
++Pass: late bid 3 after the close
++Pass: late bid 4 after the close
++Pass: late bid 5 after the close
++Pass: log entries added by the late bids
++Pass: the log's bids are exactly the accepted ones
++Pass: closed entries in the log
++Pass: orders for the auction
++Pass: the winner is the bidder of bid 51, the highest maximum
++Pass: bid 1 was accepted before the end as it stood
++Pass: bid 2 was accepted before the end as it stood
++Pass: bid 3 was accepted before the end as it stood
++Pass: bid 4 was accepted before the end as it stood
++Pass: bid 5 was accepted before the end as it stood
++Pass: bid 6 was accepted before the end as it stood
++Pass: bid 7 was accepted before the end as it stood
++Pass: bid 8 was accepted before the end as it stood
++Pass: bid 9 was accepted before the end as it stood
++Pass: bid 10 was accepted before the end as it stood
++Pass: bid 11 was accepted before the end as it stood
++Pass: bid 12 was accepted before the end as it stood
++Pass: bid 13 was accepted before the end as it stood
++Pass: bid 14 was accepted before the end as it stood
++Pass: bid 15 was accepted before the end as it stood
++Pass: bid 16 was accepted before the end as it stood
++Pass: bid 17 was accepted before the end as it stood
++Pass: bid 18 was accepted before the end as it stood
++Pass: bid 19 was accepted before the end as it stood
++Pass: bid 20 was accepted before the end as it stood
++Pass: bid 21 was accepted before the end as it stood
++Pass: bid 22 was accepted before the end as it stood
++Pass: bid 23 was accepted before the end as it stood
++Pass: bid 24 was accepted before the end as it stood
++Pass: bid 25 was accepted before the end as it stood
++Pass: bid 26 was accepted before the end as it stood
++Pass: bid 27 was accepted before the end as it stood
++Pass: bid 28 was accepted before the end as it stood
++Pass: bid 29 was accepted before the end as it stood
++Pass: bid 30 was accepted before the end as it stood
++Pass: bid 31 was accepted before the end as it stood
++Pass: bid 32 was accepted before the end as it stood
++Pass: bid 33 was accepted before the end as it stood
++Pass: bid 34 was accepted before the end as it stood
++Pass: bid 35 was accepted before the end as it stood
++Pass: bid 36 was accepted before the end as it stood
++Pass: bid 37 was accepted before the end as it stood
++Pass: bid 38 was accepted before the end as it stood
++Pass: bid 39 was accepted before the end as it stood
++Pass: bid 40 was accepted before the end as it stood
++Pass: bid 41 was accepted before the end as it stood
++Pass: bid 42 was accepted before the end as it stood
++Pass: bid 43 was accepted before the end as it stood
++Pass: bid 44 was accepted before the end as it stood
++Pass: bid 45 was accepted before the end as it stood
++Pass: bid 46 was accepted before the end as it stood
++Pass: bid 47 was accepted before the end as it stood
++Pass: bid 48 was accepted before the end as it stood
++Pass: bid 49 was accepted before the end as it stood
++Pass: bid 50 was accepted before the end as it stood
++Pass: bid 51 was accepted before the end as it stood
++Pass: bid 52 was accepted before the end as it stood
++Pass: the extensions in the log
++Pass: the auction's final end
++Pass: the close came at or after the final end
++      Closed 167 ms after the final end.
++      The separate verifier says:
++      Lot 2002 · Rush proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 52 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 24
++      Final price: $4,976
++      Winning maximum: $4,998.25
++      Runner-up’s maximum: $4,951
++      Increment: $25
++      Final fingerprint: 63979493466e85be4a48ffdcf6f390ff84052129dccb77cf2f365ff2777b15d8
++Pass: the separate verifier's exit code
++rush: 69 passed, 1 failed.
++```
++
++## seller: Pass
++
++```text
++Pass: the other bidder's bid
++Pass: the seller's bid 1 of $150 sent to API copy 1
++Pass: the seller's bid 1 of $150 sent to API copy 2
++Pass: the seller's bid 2 of $200 sent to API copy 1
++Pass: the seller's bid 2 of $200 sent to API copy 2
++Pass: the seller's bid 3 of $1,000,000 sent to API copy 1
++Pass: the seller's bid 3 of $1,000,000 sent to API copy 2
++Pass: log entries added
++Pass: bids added to the auction
++Pass: the price is unchanged
++Pass: the public log file's entries are unchanged
++      The separate verifier says:
++      Lot 2003 · Seller proof lot · live
++      
++      Pass  Entries are unbroken and in order
++      
++      Entries verified.
++      The auction has not closed, so the maximums are still sealed and there is no result to check.
++      Latest fingerprint: 160a66561f78410c9a6e3ab5d50973459650bb8aa7e8688f953dbed43866edbd
++Pass: the separate verifier's exit code on the live log
++seller: 12 passed, 0 failed.
++```
++
++## tampered: Pass
++
++```text
++Pass: Tamper Bidder One's bid
++Pass: Tamper Bidder Two's bid
++Pass: the auction's status after the close
++      Before the change, the separate verifier says:
++      Lot 2004 · Tampered proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: 7bfc36ccba6067c550caa3a7396b2a108697a2cfc4c35067a1ba1498873f8e24
++Pass: the verifier's exit code before the change
++      Lot 2004: bid 1's maximum is now $205. Select Verify result on the lot to see the check fail.
++      After the change, the separate verifier says:
++      Lot 2004 · Tampered proof lot · sold
++      
++      Fail  Entries are unbroken and in order
++      Fail  All 2 maximums match their seals
++      Fail  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Check failed.
++      The log and the recorded result disagree. Bid 1 doesn’t match its seal.
++      Check failed at bid 1.
++      Final fingerprint: 7bfc36ccba6067c550caa3a7396b2a108697a2cfc4c35067a1ba1498873f8e24
++Pass: the verifier's exit code after the change
++Pass: the verifier names the entry
++      After the change, the lot page shows:
++      {
++        "name": "Check failed",
++        "alert": "The log and the recorded result disagree. Bid 1 doesn’t match its seal.",
++        "text": "Check failed\n\nTampered proof lot · Lot 2004\n\nThe log and the recorded result disagree. Bid 1 doesn’t match its seal.\nEntries are unbroken and in order\nFail\nAll 2 maximums match their seals\nFail\nThe rules give the same winner and price\nFail\nNo bids after the end\nPass\nNo bids from the seller\nPass\n\nFinal fingerprint\nNot published yet.\n\nView bid log\nSave log",
++        "logAlert": "Check failed at bid 1.",
++        "marked": [
++          "Bid 1 · Bidder 1 $205 No match 1-fc18b4f8b117 Dec 25, 6:24 AM EST"
++        ]
++      }
++Pass: the page's result
++Pass: the page's explanation
++Pass: the page's bid log names the entry
++Pass: the entries the bid log marks
++tampered: 10 passed, 0 failed.
++```
+diff --git a/proof/results/auctions/20261225T112934Z-78b0d43.md b/proof/results/auctions/20261225T112934Z-78b0d43.md
+new file mode 100644
+index 0000000..053fd4f
+--- /dev/null
++++ b/proof/results/auctions/20261225T112934Z-78b0d43.md
+@@ -0,0 +1,240 @@
++# Auction proof tests
++
++date: 2026-12-25T11:29:34Z
++finished: 2026-12-25T11:37:51Z
++commit: 78b0d43321dae102b6a29d997789e325374aedfc
++result: fail (1 of 4 failed)
++command: proof/run auctions
++
++## restart: Pass
++
++```text
++Pass: Restart Bidder One's bid
++Pass: Restart Bidder Two's bid
++Pass: the end is as published
++      Lot 2001 ends at 2026-12-25T11:32:26.394000+00:00 by the database clock.
++      The app was stopped by 2026-12-25T11:32:22.775000+00:00.
++Pass: the app was down at the end time
++Pass: the status while the app is down, after the end
++      The app was started again from 2026-12-25T11:32:36.401000+00:00.
++Pass: the auction's status after the restart
++      Closed at 2026-12-25T11:32:38.507000+00:00.
++Pass: it closed once the app was starting again
++Pass: closed entries in the log
++Pass: orders for the auction
++      Emails to Restart Seller: ['Restart proof lot sold for $155']
++      Emails to Restart Bidder One: ['You’ve been outbid on Restart proof lot', 'Restart proof lot ends within 1 hour', 'Restart proof lot has ended']
++      Emails to Restart Bidder Two: ['Restart proof lot ends within 1 hour', 'You won Restart proof lot']
++Pass: 'You won' emails to the winner
++Pass: 'sold' emails to the seller
++Pass: 'didn't win' emails to the other bidder
++      The separate verifier says:
++      Lot 2001 · Restart proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: 9ea1c47323a5df948851cb971754282e4ec54df914aad0e960956b24f3208bf5
++Pass: the separate verifier's exit code
++restart: 13 passed, 0 failed.
++```
++
++## rush: Fail
++
++```text
++      Lot 2002 ends at 2026-12-25T11:33:47.237000+00:00 by the database clock.
++      The first bid was sent at 2026-12-25T11:33:46.244000+00:00 and the last at 2026-12-25T11:33:47.239991+00:00. Every answer was in by 2026-12-25T11:33:47.968000+00:00.
++Fail: every bid was sent within the final second: expected true, got false
++      Accepted: 64. Refused: 136.
++      Refusals by code: {'maximum_out_of_range': 136}.
++Pass: bids with no answer or a server error
++Pass: at least one bid was accepted
++Pass: the auction's status after the close
++Pass: late bid 1 after the close
++Pass: late bid 2 after the close
++Pass: late bid 3 after the close
++Pass: late bid 4 after the close
++Pass: late bid 5 after the close
++Pass: log entries added by the late bids
++Pass: the log's bids are exactly the accepted ones
++Pass: closed entries in the log
++Pass: orders for the auction
++Pass: the winner is the bidder of bid 63, the highest maximum
++Pass: bid 1 was accepted before the end as it stood
++Pass: bid 2 was accepted before the end as it stood
++Pass: bid 3 was accepted before the end as it stood
++Pass: bid 4 was accepted before the end as it stood
++Pass: bid 5 was accepted before the end as it stood
++Pass: bid 6 was accepted before the end as it stood
++Pass: bid 7 was accepted before the end as it stood
++Pass: bid 8 was accepted before the end as it stood
++Pass: bid 9 was accepted before the end as it stood
++Pass: bid 10 was accepted before the end as it stood
++Pass: bid 11 was accepted before the end as it stood
++Pass: bid 12 was accepted before the end as it stood
++Pass: bid 13 was accepted before the end as it stood
++Pass: bid 14 was accepted before the end as it stood
++Pass: bid 15 was accepted before the end as it stood
++Pass: bid 16 was accepted before the end as it stood
++Pass: bid 17 was accepted before the end as it stood
++Pass: bid 18 was accepted before the end as it stood
++Pass: bid 19 was accepted before the end as it stood
++Pass: bid 20 was accepted before the end as it stood
++Pass: bid 21 was accepted before the end as it stood
++Pass: bid 22 was accepted before the end as it stood
++Pass: bid 23 was accepted before the end as it stood
++Pass: bid 24 was accepted before the end as it stood
++Pass: bid 25 was accepted before the end as it stood
++Pass: bid 26 was accepted before the end as it stood
++Pass: bid 27 was accepted before the end as it stood
++Pass: bid 28 was accepted before the end as it stood
++Pass: bid 29 was accepted before the end as it stood
++Pass: bid 30 was accepted before the end as it stood
++Pass: bid 31 was accepted before the end as it stood
++Pass: bid 32 was accepted before the end as it stood
++Pass: bid 33 was accepted before the end as it stood
++Pass: bid 34 was accepted before the end as it stood
++Pass: bid 35 was accepted before the end as it stood
++Pass: bid 36 was accepted before the end as it stood
++Pass: bid 37 was accepted before the end as it stood
++Pass: bid 38 was accepted before the end as it stood
++Pass: bid 39 was accepted before the end as it stood
++Pass: bid 40 was accepted before the end as it stood
++Pass: bid 41 was accepted before the end as it stood
++Pass: bid 42 was accepted before the end as it stood
++Pass: bid 43 was accepted before the end as it stood
++Pass: bid 44 was accepted before the end as it stood
++Pass: bid 45 was accepted before the end as it stood
++Pass: bid 46 was accepted before the end as it stood
++Pass: bid 47 was accepted before the end as it stood
++Pass: bid 48 was accepted before the end as it stood
++Pass: bid 49 was accepted before the end as it stood
++Pass: bid 50 was accepted before the end as it stood
++Pass: bid 51 was accepted before the end as it stood
++Pass: bid 52 was accepted before the end as it stood
++Pass: bid 53 was accepted before the end as it stood
++Pass: bid 54 was accepted before the end as it stood
++Pass: bid 55 was accepted before the end as it stood
++Pass: bid 56 was accepted before the end as it stood
++Pass: bid 57 was accepted before the end as it stood
++Pass: bid 58 was accepted before the end as it stood
++Pass: bid 59 was accepted before the end as it stood
++Pass: bid 60 was accepted before the end as it stood
++Pass: bid 61 was accepted before the end as it stood
++Pass: bid 62 was accepted before the end as it stood
++Pass: bid 63 was accepted before the end as it stood
++Pass: bid 64 was accepted before the end as it stood
++Pass: the extensions in the log
++Pass: the auction's final end
++Pass: the close came at or after the final end
++      Closed 94 ms after the final end.
++      The separate verifier says:
++      Lot 2002 · Rush proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 64 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 33
++      Final price: $4,976
++      Winning maximum: $4,998.25
++      Runner-up’s maximum: $4,951
++      Increment: $25
++      Final fingerprint: 94437060d6e68b194328b3f5bfefa595a09ec23f1fa261c5d47609eafa523fd1
++Pass: the separate verifier's exit code
++rush: 81 passed, 1 failed.
++```
++
++## seller: Pass
++
++```text
++Pass: the other bidder's bid
++Pass: the seller's bid 1 of $150 sent to API copy 1
++Pass: the seller's bid 1 of $150 sent to API copy 2
++Pass: the seller's bid 2 of $200 sent to API copy 1
++Pass: the seller's bid 2 of $200 sent to API copy 2
++Pass: the seller's bid 3 of $1,000,000 sent to API copy 1
++Pass: the seller's bid 3 of $1,000,000 sent to API copy 2
++Pass: log entries added
++Pass: bids added to the auction
++Pass: the price is unchanged
++Pass: the public log file's entries are unchanged
++      The separate verifier says:
++      Lot 2003 · Seller proof lot · live
++      
++      Pass  Entries are unbroken and in order
++      
++      Entries verified.
++      The auction has not closed, so the maximums are still sealed and there is no result to check.
++      Latest fingerprint: 087b989a719451cf3ba55910afbe426f0b02fc477321512a39e91482dc4cdc55
++Pass: the separate verifier's exit code on the live log
++seller: 12 passed, 0 failed.
++```
++
++## tampered: Pass
++
++```text
++Pass: Tamper Bidder One's bid
++Pass: Tamper Bidder Two's bid
++Pass: the auction's status after the close
++      Before the change, the separate verifier says:
++      Lot 2004 · Tampered proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: a439efe0b273f5677b75d7c8ade535d38c7f4e67824c51797c47fab5b907dffb
++Pass: the verifier's exit code before the change
++      Lot 2004: bid 1's maximum is now $205. Select Verify result on the lot to see the check fail.
++      After the change, the separate verifier says:
++      Lot 2004 · Tampered proof lot · sold
++      
++      Fail  Entries are unbroken and in order
++      Fail  All 2 maximums match their seals
++      Fail  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Check failed.
++      The log and the recorded result disagree. Bid 1 doesn’t match its seal.
++      Check failed at bid 1.
++      Final fingerprint: a439efe0b273f5677b75d7c8ade535d38c7f4e67824c51797c47fab5b907dffb
++Pass: the verifier's exit code after the change
++Pass: the verifier names the entry
++      After the change, the lot page shows:
++      {
++        "name": "Check failed",
++        "alert": "The log and the recorded result disagree. Bid 1 doesn’t match its seal.",
++        "text": "Check failed\n\nTampered proof lot · Lot 2004\n\nThe log and the recorded result disagree. Bid 1 doesn’t match its seal.\nEntries are unbroken and in order\nFail\nAll 2 maximums match their seals\nFail\nThe rules give the same winner and price\nFail\nNo bids after the end\nPass\nNo bids from the seller\nPass\n\nFinal fingerprint\nNot published yet.\n\nView bid log\nSave log",
++        "logAlert": "Check failed at bid 1.",
++        "marked": [
++          "Bid 1 · Bidder 1 $205 No match 1-eef899c45f0d Dec 25, 6:35 AM EST"
++        ]
++      }
++Pass: the page's result
++Pass: the page's explanation
++Pass: the page's bid log names the entry
++Pass: the entries the bid log marks
++tampered: 10 passed, 0 failed.
++```
+diff --git a/proof/results/auctions/20261225T113906Z-0f321eb.md b/proof/results/auctions/20261225T113906Z-0f321eb.md
+new file mode 100644
+index 0000000..b1ca55b
+--- /dev/null
++++ b/proof/results/auctions/20261225T113906Z-0f321eb.md
+@@ -0,0 +1,236 @@
++# Auction proof tests
++
++date: 2026-12-25T11:39:06Z
++finished: 2026-12-25T11:47:04Z
++commit: 0f321eb89d2e04461080fd4b9d44eae89fbccee9
++result: pass
++command: proof/run auctions
++
++## restart: Pass
++
++```text
++Pass: Restart Bidder One's bid
++Pass: Restart Bidder Two's bid
++Pass: the end is as published
++      Lot 2001 ends at 2026-12-25T11:41:58.195000+00:00 by the database clock.
++      The app was stopped by 2026-12-25T11:41:54.158000+00:00.
++Pass: the app was down at the end time
++Pass: the status while the app is down, after the end
++      The app was started again from 2026-12-25T11:42:08.200000+00:00.
++Pass: the auction's status after the restart
++      Closed at 2026-12-25T11:42:09.493000+00:00.
++Pass: it closed once the app was starting again
++Pass: closed entries in the log
++Pass: orders for the auction
++      Emails to Restart Seller: ['Restart proof lot sold for $155']
++      Emails to Restart Bidder One: ['You’ve been outbid on Restart proof lot', 'Restart proof lot ends within 1 hour', 'Restart proof lot has ended']
++      Emails to Restart Bidder Two: ['Restart proof lot ends within 1 hour', 'You won Restart proof lot']
++Pass: 'You won' emails to the winner
++Pass: 'sold' emails to the seller
++Pass: 'didn't win' emails to the other bidder
++      The separate verifier says:
++      Lot 2001 · Restart proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: 050f627fde9522042a411c99339470cd67cf596f7bad15ec23272092163fc3be
++Pass: the separate verifier's exit code
++restart: 13 passed, 0 failed.
++```
++
++## rush: Pass
++
++```text
++      Lot 2002 ends at 2026-12-25T11:43:00.420000+00:00 by the database clock.
++      The first bid was sent at 2026-12-25T11:42:59.430000+00:00 and the last at 2026-12-25T11:43:00.367016+00:00. Every answer was in by 2026-12-25T11:43:00.809000+00:00.
++Pass: every bid was sent within the final second
++      Accepted: 60. Refused: 140.
++      Refusals by code: {'maximum_out_of_range': 140}.
++Pass: bids with no answer or a server error
++Pass: at least one bid was accepted
++Pass: the auction's status after the close
++Pass: late bid 1 after the close
++Pass: late bid 2 after the close
++Pass: late bid 3 after the close
++Pass: late bid 4 after the close
++Pass: late bid 5 after the close
++Pass: log entries added by the late bids
++Pass: the log's bids are exactly the accepted ones
++Pass: closed entries in the log
++Pass: orders for the auction
++Pass: the winner is the bidder of bid 59, the highest maximum
++Pass: bid 1 was accepted before the end as it stood
++Pass: bid 2 was accepted before the end as it stood
++Pass: bid 3 was accepted before the end as it stood
++Pass: bid 4 was accepted before the end as it stood
++Pass: bid 5 was accepted before the end as it stood
++Pass: bid 6 was accepted before the end as it stood
++Pass: bid 7 was accepted before the end as it stood
++Pass: bid 8 was accepted before the end as it stood
++Pass: bid 9 was accepted before the end as it stood
++Pass: bid 10 was accepted before the end as it stood
++Pass: bid 11 was accepted before the end as it stood
++Pass: bid 12 was accepted before the end as it stood
++Pass: bid 13 was accepted before the end as it stood
++Pass: bid 14 was accepted before the end as it stood
++Pass: bid 15 was accepted before the end as it stood
++Pass: bid 16 was accepted before the end as it stood
++Pass: bid 17 was accepted before the end as it stood
++Pass: bid 18 was accepted before the end as it stood
++Pass: bid 19 was accepted before the end as it stood
++Pass: bid 20 was accepted before the end as it stood
++Pass: bid 21 was accepted before the end as it stood
++Pass: bid 22 was accepted before the end as it stood
++Pass: bid 23 was accepted before the end as it stood
++Pass: bid 24 was accepted before the end as it stood
++Pass: bid 25 was accepted before the end as it stood
++Pass: bid 26 was accepted before the end as it stood
++Pass: bid 27 was accepted before the end as it stood
++Pass: bid 28 was accepted before the end as it stood
++Pass: bid 29 was accepted before the end as it stood
++Pass: bid 30 was accepted before the end as it stood
++Pass: bid 31 was accepted before the end as it stood
++Pass: bid 32 was accepted before the end as it stood
++Pass: bid 33 was accepted before the end as it stood
++Pass: bid 34 was accepted before the end as it stood
++Pass: bid 35 was accepted before the end as it stood
++Pass: bid 36 was accepted before the end as it stood
++Pass: bid 37 was accepted before the end as it stood
++Pass: bid 38 was accepted before the end as it stood
++Pass: bid 39 was accepted before the end as it stood
++Pass: bid 40 was accepted before the end as it stood
++Pass: bid 41 was accepted before the end as it stood
++Pass: bid 42 was accepted before the end as it stood
++Pass: bid 43 was accepted before the end as it stood
++Pass: bid 44 was accepted before the end as it stood
++Pass: bid 45 was accepted before the end as it stood
++Pass: bid 46 was accepted before the end as it stood
++Pass: bid 47 was accepted before the end as it stood
++Pass: bid 48 was accepted before the end as it stood
++Pass: bid 49 was accepted before the end as it stood
++Pass: bid 50 was accepted before the end as it stood
++Pass: bid 51 was accepted before the end as it stood
++Pass: bid 52 was accepted before the end as it stood
++Pass: bid 53 was accepted before the end as it stood
++Pass: bid 54 was accepted before the end as it stood
++Pass: bid 55 was accepted before the end as it stood
++Pass: bid 56 was accepted before the end as it stood
++Pass: bid 57 was accepted before the end as it stood
++Pass: bid 58 was accepted before the end as it stood
++Pass: bid 59 was accepted before the end as it stood
++Pass: bid 60 was accepted before the end as it stood
++Pass: the extensions in the log
++Pass: the auction's final end
++Pass: the close came at or after the final end
++      Closed 99 ms after the final end.
++      The separate verifier says:
++      Lot 2002 · Rush proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 60 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 30
++      Final price: $4,976
++      Winning maximum: $4,998.25
++      Runner-up’s maximum: $4,951
++      Increment: $25
++      Final fingerprint: 12e48e89841510ac4005521687eb3e1dbb2c5bb2f67937ee0509dcb0b4c77818
++Pass: the separate verifier's exit code
++rush: 78 passed, 0 failed.
++```
++
++## seller: Pass
++
++```text
++Pass: the other bidder's bid
++Pass: the seller's bid 1 of $150 sent to API copy 1
++Pass: the seller's bid 1 of $150 sent to API copy 2
++Pass: the seller's bid 2 of $200 sent to API copy 1
++Pass: the seller's bid 2 of $200 sent to API copy 2
++Pass: the seller's bid 3 of $1,000,000 sent to API copy 1
++Pass: the seller's bid 3 of $1,000,000 sent to API copy 2
++Pass: log entries added
++Pass: bids added to the auction
++Pass: the price is unchanged
++Pass: the public log file's entries are unchanged
++      The separate verifier says:
++      Lot 2003 · Seller proof lot · live
++      
++      Pass  Entries are unbroken and in order
++      
++      Entries verified.
++      The auction has not closed, so the maximums are still sealed and there is no result to check.
++      Latest fingerprint: 4d9836aef277c644ec10e047421babe01c03ecdab4811ca729b40c984acde4eb
++Pass: the separate verifier's exit code on the live log
++seller: 12 passed, 0 failed.
++```
++
++## tampered: Pass
++
++```text
++Pass: Tamper Bidder One's bid
++Pass: Tamper Bidder Two's bid
++Pass: the auction's status after the close
++      Before the change, the separate verifier says:
++      Lot 2004 · Tampered proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: b08e0b6339debc71e80cd84e7dbf82437e266e8281b5ff8c0d24e69ccd873cc3
++Pass: the verifier's exit code before the change
++      Lot 2004: bid 1's maximum is now $205. Select Verify result on the lot to see the check fail.
++      After the change, the separate verifier says:
++      Lot 2004 · Tampered proof lot · sold
++      
++      Fail  Entries are unbroken and in order
++      Fail  All 2 maximums match their seals
++      Fail  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Check failed.
++      The log and the recorded result disagree. Bid 1 doesn’t match its seal.
++      Check failed at bid 1.
++      Final fingerprint: b08e0b6339debc71e80cd84e7dbf82437e266e8281b5ff8c0d24e69ccd873cc3
++Pass: the verifier's exit code after the change
++Pass: the verifier names the entry
++      After the change, the lot page shows:
++      {
++        "name": "Check failed",
++        "alert": "The log and the recorded result disagree. Bid 1 doesn’t match its seal.",
++        "text": "Check failed\n\nTampered proof lot · Lot 2004\n\nThe log and the recorded result disagree. Bid 1 doesn’t match its seal.\nEntries are unbroken and in order\nFail\nAll 2 maximums match their seals\nFail\nThe rules give the same winner and price\nFail\nNo bids after the end\nPass\nNo bids from the seller\nPass\n\nFinal fingerprint\nNot published yet.\n\nView bid log\nSave log",
++        "logAlert": "Check failed at bid 1.",
++        "marked": [
++          "Bid 1 · Bidder 1 $205 No match 1-1709f7cad9b9 Dec 25, 6:45 AM EST"
++        ]
++      }
++Pass: the page's result
++Pass: the page's explanation
++Pass: the page's bid log names the entry
++Pass: the entries the bid log marks
++tampered: 10 passed, 0 failed.
++```
+diff --git a/proof/run b/proof/run
+new file mode 100755
+index 0000000..54be6d0
+--- /dev/null
++++ b/proof/run
+@@ -0,0 +1,100 @@
++#!/usr/bin/env bash
++# Runs published proof tests (REQ-17) in the production-like setup of proof/compose.yaml, then
++# writes the date, the commit and every test's full output, failures included, to proof/results/.
++#   proof/run auctions             every auction proof
++#   proof/run auctions rush seller only those named
++# It builds and starts a fresh setup, and removes it at the end. Exits 0 when every test passes and
++# 1 when any fails. The result file's path prints last.
++set -euo pipefail
++cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
++
++usage() { printf "usage: proof/run auctions [test ...]\n" >&2; exit 2; }
++suite=${1:-}
++[[ $suite == auctions ]] || usage
++shift
++all=()
++for script in proof/auctions/*.py; do all+=("$(basename "$script" .py)"); done
++names=("$@")
++if ((${#names[@]} == 0)); then names=("${all[@]}"); fi
++for name in "${names[@]}"; do
++    [[ " ${all[*]} " == *" $name "* ]] || { printf "There is no proof test called %s.\n" "$name" >&2; usage; }
++done
++
++# What the scripts on this computer need: uv, Node.js and both apps' packages. Safe to run twice.
++bin/setup --tools >/dev/null
++# shellcheck source=bin/tools.sh
++. bin/tools.sh
++# shellcheck source=proof/support/env.sh
++. proof/support/env.sh
++commit=$(git rev-parse HEAD)
++changed=$(git status --porcelain --untracked-files=no)
++stamp=$(date -u +%Y%m%dT%H%M%SZ)
++started=${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z
++work=$(mktemp -d)
++compose=(docker compose --file proof/compose.yaml --project-name "$PROOF_PROJECT")
++
++# shellcheck disable=SC2329 # The trap calls it.
++finish() {
++    "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
++    rm -rf "$work"
++}
++trap finish EXIT
++trap 'exit 130' INT TERM
++
++printf "Starting the proof setup for %s. The first build takes several minutes.\n" "${commit:0:12}"
++"${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
++if "${compose[@]}" up --build --detach --wait --quiet-pull >"$work/setup" 2>&1; then
++    setup=ok
++else
++    setup=failed
++    "${compose[@]}" logs --no-color --tail 80 >>"$work/setup" 2>&1 || true
++    printf "The setup did not start.\n" >&2
++fi
++
++failed=0
++for name in "${names[@]}"; do
++    if [[ $setup != ok ]]; then
++        printf "Fail: the setup did not start, so the test did not run.\n" >"$work/$name"
++        printf Fail >"$work/$name.outcome"
++        failed=$((failed + 1))
++        continue
++    fi
++    printf "\n== %s\n" "$name"
++    if (cd api && PYTHONPATH=.:../proof/support uv run --quiet python "../proof/auctions/$name.py") 2>&1 |
++        tee "$work/$name"; then
++        printf Pass >"$work/$name.outcome"
++    else
++        printf Fail >"$work/$name.outcome"
++        failed=$((failed + 1))
++    fi
++done
++
++mkdir -p proof/results/auctions
++result=proof/results/auctions/$stamp-${commit:0:7}.md
++{
++    printf "# Auction proof tests\n\n"
++    printf "date: %s\n" "$started"
++    printf "finished: %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
++    printf "commit: %s\n" "$commit"
++    if [[ -n $changed ]]; then
++        printf "changed since the commit:\n"
++        printf "%s\n" "$changed" | sed 's/^/    /'
++    fi
++    if ((failed)); then
++        printf "result: fail (%s of %s failed)\n" "$failed" "${#names[@]}"
++    else
++        printf "result: pass\n"
++    fi
++    printf "command: proof/run auctions%s\n" "${*:+ $*}"
++    if [[ $setup != ok ]]; then
++        printf "\n## The setup\n\n\`\`\`text\n%s\n\`\`\`\n" "$(tail -n 120 "$work/setup")"
++    fi
++    for name in "${names[@]}"; do
++        printf "\n## %s: %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$name" "$(cat "$work/$name.outcome")" "$(cat "$work/$name")"
++    done
++} >"$result"
++
++printf "\n"
++for name in "${names[@]}"; do printf "%s: %s\n" "$name" "$(cat "$work/$name.outcome")"; done
++printf "Result: %s\n" "$result"
++((failed == 0))
+diff --git a/proof/support/api.Dockerfile b/proof/support/api.Dockerfile
+new file mode 100644
+index 0000000..7e78258
+--- /dev/null
++++ b/proof/support/api.Dockerfile
+@@ -0,0 +1,9 @@
++# The API, the worker and the stand-ins, from api/. For the proof setup only, not a deploy setting.
++FROM python:3.14-slim
++COPY --from=ghcr.io/astral-sh/uv:0.13.8 /uv /usr/local/bin/uv
++ENV UV_PROJECT_ENVIRONMENT=/venv UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
++    PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1
++WORKDIR /lotline/api
++COPY api/pyproject.toml api/uv.lock ./
++RUN uv sync --frozen --no-dev --no-install-project
++COPY api/ ./
+diff --git a/proof/support/api.Dockerfile.dockerignore b/proof/support/api.Dockerfile.dockerignore
+new file mode 100644
+index 0000000..83a4e58
+--- /dev/null
++++ b/proof/support/api.Dockerfile.dockerignore
+@@ -0,0 +1,8 @@
++*
++!api/pyproject.toml
++!api/uv.lock
++!api/alembic.ini
++!api/alembic/
++!api/app/
++!api/local/
++**/__pycache__
+diff --git a/proof/support/env.sh b/proof/support/env.sh
+new file mode 100644
+index 0000000..55cff4e
+--- /dev/null
++++ b/proof/support/env.sh
+@@ -0,0 +1,49 @@
++#!/usr/bin/env bash
++# Settings for the proof setup in proof/compose.yaml, and for the proof scripts that reach it from
++# this computer. Every value is made up, as in checks/env.sh; none is a secret. The setup runs the
++# app in local mode, so the outside services are api/local/'s stand-ins and nothing real is called.
++#
++# Ports: PROOF_PORT and the next five, or this worktree's POD_PORT+3 to +8, which the app's own
++# checks leave free.
++
++proof_port=${PROOF_PORT:-$((${POD_PORT:-3100} + 3))}
++export PROOF_WEB_PORT=$proof_port
++export PROOF_API_PORT=$((proof_port + 1))
++export PROOF_LOCAL_PORT=$((proof_port + 2))
++export PROOF_DB_PORT=$((proof_port + 3))
++export PROOF_API1_PORT=$((proof_port + 4))
++export PROOF_API2_PORT=$((proof_port + 5))
++export PROOF_PROJECT=lotline-proof-$proof_port
++PROOF_COMMIT=$(git rev-parse --short=12 HEAD 2>/dev/null || printf unknown)
++export PROOF_COMMIT
++
++export APP_ENV=local
++export APP_HOST=localhost:$PROOF_WEB_PORT
++export API_HOST=localhost:$PROOF_API_PORT
++export API_INTERNAL_URL=http://127.0.0.1:$PROOF_API_PORT
++export LOCAL_SERVICES_URL=http://127.0.0.1:$PROOF_LOCAL_PORT
++export DATABASE_URL=postgresql://lotline:lotline@127.0.0.1:$PROOF_DB_PORT/lotline_proof
++export RELEASE_COMMIT=$PROOF_COMMIT
++
++export SEAL_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
++export CSRF_SECRET=made-up-made-up-made-up-made-up-made-up
++
++export MAIL_FROM=lotline@example.com
++export SUPPORT_EMAIL=support@example.com
++export ADMIN_EMAIL=admin@example.com
++export POSTMARK_API_TOKEN=made-up-postmark
++export STRIPE_SECRET_KEY=made-up-stripe
++export STRIPE_WEBHOOK_SECRET=made-up-webhook
++export R2_ACCOUNT_ID=made-up-account
++export R2_ACCESS_KEY_ID=made-up-access
++export R2_SECRET_ACCESS_KEY=made-up-storage
++export R2_BUCKET=made-up-private
++export R2_PUBLIC_BUCKET=made-up-public
++export R2_PUBLIC_BASE_URL=http://localhost:$PROOF_LOCAL_PORT/photos
++export SENTRY_DSN_API=http://api@127.0.0.1:$PROOF_LOCAL_PORT/sentry/1
++export SENTRY_DSN_WEB=http://web@localhost:$PROOF_LOCAL_PORT/sentry/2
++export FINGERPRINT_REPO=example/made-up-fingerprints
++export FINGERPRINT_REPO_TOKEN=made-up-github
++
++export NEXT_TELEMETRY_DISABLED=1
++export SENTRY_AGENT_HINTS=0
+diff --git a/proof/support/nginx.conf b/proof/support/nginx.conf
+new file mode 100644
+index 0000000..9b26d01
+--- /dev/null
++++ b/proof/support/nginx.conf
+@@ -0,0 +1,41 @@
++# The load balancer in front of both copies of each app, as a host's would be. It looks the copies
++# up again every few seconds, so a copy that restarts with a new address is found.
++events {}
++
++http {
++    resolver 127.0.0.11 valid=2s ipv6=off;
++
++    map $http_upgrade $connection_upgrade {
++        default upgrade;
++        "" close;
++    }
++
++    upstream web {
++        zone web 64k;
++        server web1:3000 resolve;
++        server web2:3000 resolve;
++    }
++
++    upstream api {
++        zone api 64k;
++        server api1:8000 resolve;
++        server api2:8000 resolve;
++    }
++
++    proxy_http_version 1.1;
++    proxy_set_header Host $http_host;
++    proxy_set_header Upgrade $http_upgrade;
++    proxy_set_header Connection $connection_upgrade;
++    proxy_set_header X-Forwarded-For $remote_addr;
++    proxy_read_timeout 1h;
++
++    server {
++        listen 8000;
++        location / { proxy_pass http://web; }
++    }
++
++    server {
++        listen 8001;
++        location / { proxy_pass http://api; }
++    }
++}
+diff --git a/proof/support/page-check.mjs b/proof/support/page-check.mjs
+new file mode 100755
+index 0000000..9442fe4
+--- /dev/null
++++ b/proof/support/page-check.mjs
+@@ -0,0 +1,57 @@
++#!/usr/bin/env node
++// Opens a lot page in headless Chromium, chooses **Verify result**, then **View bid log**, and
++// prints as JSON what they show: the result's name, alert and text, and the bid log's alert and
++// marked entries. Uses web/'s Playwright and the Chromium that bin/setup installs.
++//
++//   node proof/support/page-check.mjs <front end address> <lot number> <title>
++
++import { createRequire } from 'node:module'
++
++const [web, lot, title] = process.argv.slice(2)
++if (!web || !lot || !title) {
++  console.error('usage: node proof/support/page-check.mjs <front end address> <lot> <title>')
++  process.exit(2)
++}
++
++const require = createRequire(new URL('../../web/package.json', import.meta.url))
++const { chromium } = require('@playwright/test')
++
++const browser = await chromium.launch()
++try {
++  const page = await browser.newPage()
++  await page.goto(`${web}/lots/${lot}`)
++  await page.waitForLoadState('networkidle')
++  await page.getByRole('dialog', { name: title }).getByRole('button', { name: 'Verify result' }).click()
++  const dialog = page.getByRole('dialog', { name: /Result verified|Check failed/ })
++  await dialog.waitFor({ timeout: 30_000 })
++  const alert = dialog.getByRole('alert')
++  const shown = {
++    name: (await dialog.getAttribute('aria-label')) ?? (await dialog.getByRole('heading').first().innerText()),
++    alert: (await alert.count()) ? (await alert.first().innerText()).trim() : null,
++    text: (await dialog.innerText()).trim(),
++  }
++  await dialog.getByRole('button', { name: 'View bid log' }).click()
++  const log = page.getByRole('dialog', { name: 'Bid log' })
++  await log.waitFor({ timeout: 30_000 })
++  const entries = log.getByRole('list', { name: 'Bid log' }).getByRole('listitem')
++  await entries.first().waitFor({ timeout: 30_000 })
++  // Every page of entries, so a mark on an earlier one shows too.
++  const more = log.getByRole('button', { name: 'Show earlier bids' })
++  while (await more.isVisible()) {
++    const count = await entries.count()
++    await more.click()
++    // The button goes once the last page is here, so look again only after a page arrives.
++    for (let waited = 0; (await entries.count()) === count; waited += 100) {
++      if (waited > 30_000) throw new Error('The earlier bids did not arrive.')
++      await page.waitForTimeout(100)
++    }
++  }
++  const logAlert = log.getByRole('alert')
++  shown.logAlert = (await logAlert.count()) ? (await logAlert.first().innerText()).trim() : null
++  shown.marked = (await entries.and(log.locator('[data-marked]')).allInnerTexts()).map((t) =>
++    t.replace(/\s+/g, ' ').trim(),
++  )
++  console.log(JSON.stringify(shown, null, 2))
++} finally {
++  await browser.close()
++}
+diff --git a/proof/support/ruff.toml b/proof/support/ruff.toml
+new file mode 100644
+index 0000000..582a5e4
+--- /dev/null
++++ b/proof/support/ruff.toml
+@@ -0,0 +1,7 @@
++# The API's Ruff settings for proof/, which is test code: it asserts, starts processes of its own
++# and draws made-up bids at random, as api/tests/ does.
++#   uv run --directory api ruff check --config ../proof/support/ruff.toml ../proof
++extend = "../../api/pyproject.toml"
++
++[lint]
++extend-ignore = ["S101", "S311", "S603", "S607"]
+diff --git a/proof/support/stage.py b/proof/support/stage.py
+new file mode 100644
+index 0000000..0429969
+--- /dev/null
++++ b/proof/support/stage.py
+@@ -0,0 +1,398 @@
++"""What the proof scripts share: the setup in proof/compose.yaml as this computer reaches it, and a
++record of each check. A proof script calls `proof(name, body)`; `body` gets a `Proof` and a `Stack`.
++
++Accounts and lots are written straight to the database, as the sample data does, because signing
++up needs an invite and an email. Bids, logs and pages go through the apps, as a person's would.
++proof/run sets the settings from proof/support/env.sh and runs each script from api/.
++"""
++
++import asyncio
++import json
++import os
++import secrets
++import subprocess
++import sys
++import tempfile
++import traceback
++from collections.abc import Awaitable, Callable
++from dataclasses import dataclass
++from datetime import datetime, timedelta
++from pathlib import Path
++from typing import Any, NoReturn
++from uuid import uuid4
++
++import httpx
++from sqlalchemy import func, text
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.accounts import csrf
++from app.accounts.sessions import hash_token
++from app.auctions import scheduling
++from app.auctions.clock import db_now, in_ms, sample_time
++from app.db.engine import make_engine, make_sessions
++from app.db.models import LOT_NUMBERS, Listing, ListingPhoto, Session, User
++
++__all__ = ["Proof", "Stack", "expected", "in_ms", "proof"]
++
++ROOT = Path(__file__).parents[2]
++API = ROOT / "api"
++# The app's processes. PostgreSQL, the stand-ins and the load balancer stay up, as a host's would.
++APP = ("api1", "api2", "worker", "web1", "web2")
++# What one run adds to each name and email, as both are unique, so a second run against the same
++# setup meets no old account.
++RUN = secrets.token_hex(3)
++
++
++def expected(name: str) -> dict[str, Any]:
++    """The proof's expected results, from proof/auctions/expected.json."""
++    found: dict[str, Any] = json.loads(
++        (ROOT / "proof" / "auctions" / "expected.json").read_text("utf-8")
++    )[name]
++    return found
++
++
++def shown(value: object) -> str:
++    return json.dumps(value, default=str, ensure_ascii=False)
++
++
++class Proof:
++    """Prints each check as it runs, with Pass or Fail, and what was expected when it fails."""
++
++    def __init__(self, name: str) -> None:
++        self.name = name
++        self.passed = 0
++        self.failed = 0
++
++    def check(self, what: str, expected: object, got: object) -> bool:
++        if expected == got:
++            self.passed += 1
++            print(f"Pass: {what}", flush=True)
++            return True
++        self.failed += 1
++        print(f"Fail: {what}: expected {shown(expected)}, got {shown(got)}", flush=True)
++        return False
++
++    def note(self, line: str) -> None:
++        print(f"      {line}".replace("\n", "\n      "), flush=True)
++
++
++# Compared by identity, so an account can key a dict.
++@dataclass(eq=False)
++class Account:
++    user_id: int
++    name: str
++    email: str
++    headers: dict[str, str]
++
++
++@dataclass
++class Lot:
++    auction_id: int
++    number: int
++    title: str
++    ends_at: datetime
++
++
++@dataclass
++class Entry:
++    sequence: int
++    kind: str
++    data: dict[str, Any]
++
++
++class Stack:
++    """The running setup, reached from this computer through the ports proof/compose.yaml publishes."""
++
++    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
++        self.sessions = sessions
++        self.api = f"http://{os.environ['API_HOST']}"
++        self.web = f"http://{os.environ['APP_HOST']}"
++        self.local = os.environ["LOCAL_SERVICES_URL"]
++        # Each API copy on its own, past the load balancer.
++        self.api_copies = tuple(
++            f"http://127.0.0.1:{os.environ[name]}"
++            for name in ("PROOF_API1_PORT", "PROOF_API2_PORT")
++        )
++        self.http = httpx.AsyncClient(
++            timeout=30, limits=httpx.Limits(max_connections=400)
++        )
++
++    # Accounts and lots
++
++    async def account(self, name: str) -> Account:
++        """A signed-in account with a confirmed email, and the headers its browser would send."""
++        token = secrets.token_urlsafe(32)
++        email = f"{name.lower().replace(' ', '.')}.{RUN}@example.com"
++        async with self.sessions() as db:
++            user = User(
++                email=email, display_name=f"{name} {RUN}", email_confirmed_at=func.now()
++            )
++            db.add(user)
++            await db.flush()
++            db.add(
++                Session(
++                    token_hash=hash_token(token),
++                    user_id=user.id,
++                    expires_at=func.now() + timedelta(days=1),
++                )
++            )
++            await db.commit()
++            user_id = user.id
++        headers = {
++            "Origin": f"http://{os.environ['APP_HOST']}",
++            "Cookie": f"lotline_session={token}",
++            "X-CSRF-Token": csrf.token_for(token),
++        }
++        return Account(user_id, name, email, headers)
++
++    async def lot(
++        self,
++        seller: Account,
++        title: str,
++        ends_in: timedelta,
++        starting_price_cents: int = 100_00,
++    ) -> Lot:
++        """A live one-day auction, published a day before `ends_in` from now, so its log's first
++        entry gives the end it really has. The sample data's closed lots are made the same way."""
++        async with self.sessions() as db:
++            starts_at = await db_now(db) + ends_in - timedelta(days=1)
++            listing = Listing(
++                seller_id=seller.user_id,
++                lot_number=await db.scalar(LOT_NUMBERS.next_value()),
++                title=title,
++                description="Made by the proof tests in proof/.",
++                category="Other",
++                location="Portland, OR",
++                starting_price_cents=starting_price_cents,
++                length_days=1,
++                status="published",
++                published_at=starts_at,
++            )
++            db.add(listing)
++            await db.flush()
++            # Every published listing has a checked photo. The stand-in for R2 holds none, so the
++            # page shows an empty frame, which no check here reads.
++            keys = [
++                f"proof/{listing.id}/{size}.webp"
++                for size in ("small", "medium", "large")
++            ]
++            db.add(
++                ListingPhoto(
++                    listing_id=listing.id,
++                    position=1,
++                    upload_key=f"uploads/proof-{listing.id}",
++                    small_key=keys[0],
++                    medium_key=keys[1],
++                    large_key=keys[2],
++                    checked_at=starts_at,
++                )
++            )
++            with sample_time(starts_at):
++                auction = await scheduling.schedule(db, listing)
++            await db.commit()
++            assert listing.lot_number is not None
++            return Lot(auction.id, listing.lot_number, title, auction.ends_at)
++
++    # Through the apps
++
++    async def bid(
++        self, who: Account, auction_id: int, maximum_cents: int, api: str | None = None
++    ) -> httpx.Response | None:
++        """Sends a bid as the bid form does. None when no answer came."""
++        try:
++            return await self.http.post(
++                f"{api or self.api}/api/auctions/{auction_id}/bids",
++                json={"maximum_cents": maximum_cents, "client_token": str(uuid4())},
++                headers=who.headers,
++            )
++        except httpx.HTTPError:
++            return None
++
++    @staticmethod
++    def refusal(answer: httpx.Response | None) -> list[object] | None:
++        """A refusal as [status, code, message]."""
++        if answer is None:
++            return None
++        try:
++            body = answer.json()
++        except ValueError:
++            body = {}
++        return [answer.status_code, body.get("code"), body.get("message")]
++
++    async def log_file(self, auction_id: int) -> dict[str, Any]:
++        """The saved log, as **Save log** gives it."""
++        answer = await self.http.get(f"{self.api}/api/auctions/{auction_id}/log/file")
++        answer.raise_for_status()
++        log: dict[str, Any] = answer.json()
++        return log
++
++    def verify(self, log: dict[str, Any]) -> tuple[int, str]:
++        """Runs the separate verifier, `node tools/verifier/verify.mjs`, on a saved log."""
++        with tempfile.TemporaryDirectory() as folder:
++            path = Path(folder) / "auction-log.json"
++            path.write_text(json.dumps(log), "utf-8")
++            done = subprocess.run(
++                ["node", str(ROOT / "tools" / "verifier" / "verify.mjs"), str(path)],
++                capture_output=True,
++                check=False,
++                text=True,
++                timeout=60,
++            )
++        return done.returncode, (done.stdout + done.stderr).strip()
++
++    def page_check(self, lot: int, title: str) -> dict[str, Any]:
++        """What the lot page's **Verify result** and its bid log show, read in Chromium through
++        the front ends: `name`, `alert` and `text` of the result, `logAlert` and `marked` entries
++        of the log. `error` when the page could not be read."""
++        done = subprocess.run(
++            [
++                "node",
++                str(ROOT / "proof" / "support" / "page-check.mjs"),
++                self.web,
++                str(lot),
++                title,
++            ],
++            capture_output=True,
++            check=False,
++            text=True,
++            timeout=180,
++        )
++        if done.returncode:
++            return {"error": f"{done.stdout}{done.stderr}".strip()}
++        shown: dict[str, Any] = json.loads(done.stdout)
++        return shown
++
++    def tamper(self, lot: int, *change: str) -> str:
++        """Changes the log in the database with the local-only command bin/tamper runs."""
++        done = subprocess.run(
++            [sys.executable, "-m", "local.tamper", str(lot), *change],
++            cwd=API,
++            capture_output=True,
++            check=False,
++            text=True,
++            timeout=60,
++        )
++        if done.returncode:
++            raise RuntimeError(f"bin/tamper failed: {done.stdout}{done.stderr}")
++        return (
++            done.stdout + done.stderr
++        ).strip() or f"Changed lot {lot}: {' '.join(change)}."
++
++    def sent_mail(self) -> list[dict[str, Any]]:
++        """Every message the Postmark stand-in has been sent."""
++        messages: list[dict[str, Any]] = httpx.get(f"{self.local}/sent-mail").json()
++        return messages
++
++    def mail_for(self, *people: Account) -> dict[Account, list[dict[str, Any]]]:
++        sent = self.sent_mail()
++        return {
++            who: [m for m in sent if who.email in str(m.get("To", ""))]
++            for who in people
++        }
++
++    # The database, read directly
++
++    async def now(self) -> datetime:
++        async with self.sessions() as db:
++            return await db_now(db)
++
++    async def sleep_until(self, when: datetime) -> None:
++        """Waits until `when` by the database clock, which decides every time in an auction."""
++        # Again after each wait, in case this computer's clock ran a little fast.
++        for _ in range(10):
++            left = (when - await self.now()).total_seconds()
++            if left <= 0:
++                return
++            await asyncio.sleep(left)
++
++    async def row(self, auction_id: int) -> dict[str, Any]:
++        async with self.sessions() as db:
++            found = (
++                await db.execute(
++                    text(
++                        "SELECT status, ends_at, closed_at, bid_count, current_price_cents"
++                        " FROM auctions WHERE id = :id"
++                    ),
++                    {"id": auction_id},
++                )
++            ).one()
++        return dict(found._mapping)
++
++    async def entries(self, auction_id: int) -> list[Entry]:
++        async with self.sessions() as db:
++            found = await db.execute(
++                text(
++                    "SELECT sequence, kind, data FROM log_entries"
++                    " WHERE auction_id = :id ORDER BY sequence"
++                ),
++                {"id": auction_id},
++            )
++        return [Entry(*each) for each in found]
++
++    async def orders(self, auction_id: int) -> int:
++        async with self.sessions() as db:
++            count = await db.scalar(
++                text("SELECT count(*) FROM orders WHERE auction_id = :id"),
++                {"id": auction_id},
++            )
++        return int(count or 0)
++
++    async def wait_closed(self, auction_id: int, longest: timedelta) -> str:
++        """The auction's status once it is no longer live, or as it is after `longest`."""
++        deadline = await self.now() + longest
++        while True:
++            status = str((await self.row(auction_id))["status"])
++            if status not in ("scheduled", "live") or await self.now() > deadline:
++                return status
++            await asyncio.sleep(0.25)
++
++    # The app's processes
++
++    def compose(self, *args: str) -> None:
++        subprocess.run(
++            [
++                "docker",
++                "compose",
++                "--file",
++                str(ROOT / "proof" / "compose.yaml"),
++                "--project-name",
++                os.environ["PROOF_PROJECT"],
++                *args,
++            ],
++            check=True,
++            capture_output=True,
++            timeout=600,
++        )
++
++    def stop_app(self) -> None:
++        self.compose("stop", "--timeout", "10", *APP)
++
++    def start_app(self) -> None:
++        self.compose("start", *APP)
++
++
++def proof(name: str, body: Callable[[Proof, Stack], Awaitable[None]]) -> NoReturn:
++    """Runs one proof and exits 0 when every check passed, 1 when any failed or it stopped."""
++    record = Proof(name)
++
++    async def main() -> None:
++        engine = make_engine(os.environ["DATABASE_URL"])
++        stack = Stack(make_sessions(engine))
++        try:
++            await body(record, stack)
++        finally:
++            await stack.http.aclose()
++            await engine.dispose()
++
++    try:
++        asyncio.run(main())
++    except Exception:  # noqa: BLE001 - whatever stops a proof is its failure, and is printed.
++        record.check(
++            "the proof ran to its end",
++            "no error",
++            traceback.format_exc(limit=-3, chain=False),
++        )
++    if not record.passed and not record.failed:
++        record.check("the proof made a check", True, False)
++    print(f"{name}: {record.passed} passed, {record.failed} failed.", flush=True)
++    sys.exit(1 if record.failed else 0)
+diff --git a/proof/support/test_run.py b/proof/support/test_run.py
+new file mode 100644
+index 0000000..b01a2a9
+--- /dev/null
++++ b/proof/support/test_run.py
+@@ -0,0 +1,87 @@
++"""`proof/run` on a fresh clone (STR-53): one command, a result file and exit 0; and an expected
++result broken on purpose makes the run exit 1, with the result file naming the test that failed.
++
++Each starts the whole Docker Compose setup, so this takes many minutes. It runs before launch, not
++on every pull request:
++
++    uv run --directory api pytest ../proof/support/test_run.py
++"""
++
++import json
++import re
++import subprocess
++from collections.abc import Iterator
++from pathlib import Path
++
++import pytest
++
++ROOT = Path(__file__).parents[2]
++NAMES = ("rush", "restart", "seller", "tampered")
++# A run takes minutes; the image builds of a fresh clone take longer.
++HOUR = 3600
++
++
++def commit() -> str:
++    return subprocess.run(
++        ["git", "rev-parse", "HEAD"],
++        cwd=ROOT,
++        capture_output=True,
++        text=True,
++        check=True,
++    ).stdout.strip()
++
++
++@pytest.fixture(scope="module")
++def clone(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
++    """A fresh clone of the commit under test, with nothing but what git holds."""
++    target = tmp_path_factory.mktemp("fresh") / "lotline"
++    subprocess.run(["git", "clone", "--quiet", str(ROOT), str(target)], check=True)
++    subprocess.run(["git", "checkout", "--quiet", commit()], cwd=target, check=True)
++    yield target
++
++
++def run(clone: Path, *names: str) -> tuple[subprocess.CompletedProcess[str], str]:
++    """Runs `proof/run auctions [names]` and returns its result file's text."""
++    done = subprocess.run(
++        [str(clone / "proof" / "run"), "auctions", *names],
++        cwd=clone,
++        capture_output=True,
++        check=False,
++        text=True,
++        timeout=HOUR,
++    )
++    lines = done.stdout.strip().splitlines()
++    assert lines, done.stderr[-4000:]
++    # The result file's path prints last.
++    found = re.fullmatch(r"Result: (proof/results/auctions/\S+\.md)", lines[-1])
++    assert found, done.stdout[-4000:] + done.stderr[-4000:]
++    return done, (clone / found[1]).read_text("utf-8")
++
++
++def test_every_auction_proof_passes_on_a_fresh_clone(clone: Path) -> None:
++    done, result = run(clone)
++    assert done.returncode == 0, result[-8000:]
++    assert f"commit: {commit()}\n" in result
++    assert re.search(r"^date: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", result, re.MULTILINE)
++    assert "result: pass\n" in result
++    for name in NAMES:
++        assert f"## {name}: Pass\n" in result
++    assert not re.search(r"^Fail", result, re.MULTILINE)
++
++
++def test_a_broken_expected_result_fails_and_names_the_test(clone: Path) -> None:
++    path = clone / "proof" / "auctions" / "expected.json"
++    expected = json.loads(path.read_text("utf-8"))
++    # A refusal the server never gives the seller.
++    expected["seller"]["refusal"][0] = 409
++    path.write_text(json.dumps(expected, indent=2), "utf-8")
++    try:
++        done, result = run(clone, "seller")
++    finally:
++        subprocess.run(["git", "checkout", "--", str(path)], cwd=clone, check=True)
++    assert done.returncode == 1
++    assert "result: fail (1 of 1 failed)\n" in result
++    assert "## seller: Fail\n" in result
++    assert "Fail: the seller's bid 1" in result
++    assert "expected [409," in result
++    assert "Pass" not in result.split("## seller: Fail", 1)[0]
+diff --git a/proof/support/web.Dockerfile b/proof/support/web.Dockerfile
+new file mode 100644
+index 0000000..b6ccbef
+--- /dev/null
++++ b/proof/support/web.Dockerfile
+@@ -0,0 +1,12 @@
++# The front end, built with `next build` and run with `next start`, from web/. For the proof setup
++# only, not a deploy setting.
++FROM node:26-slim
++ENV NEXT_TELEMETRY_DISABLED=1
++WORKDIR /lotline/web
++COPY web/package.json web/package-lock.json ./
++RUN npm ci --no-audit --no-fund
++COPY web/ ./
++ARG RELEASE_COMMIT=unknown
++ENV RELEASE_COMMIT=$RELEASE_COMMIT
++RUN node_modules/.bin/next build
++CMD ["node_modules/.bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
+diff --git a/proof/support/web.Dockerfile.dockerignore b/proof/support/web.Dockerfile.dockerignore
+new file mode 100644
+index 0000000..74ac11f
+--- /dev/null
++++ b/proof/support/web.Dockerfile.dockerignore
+@@ -0,0 +1,6 @@
++*
++!web/
++web/node_modules/
++web/.next/
++web/test-results/
++web/playwright-report/
