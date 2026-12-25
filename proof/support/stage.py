@@ -298,8 +298,11 @@ class Stack:
 
     async def sleep_until(self, when: datetime) -> None:
         """Waits until `when` by the database clock, which decides every time in an auction."""
-        left = (when - await self.now()).total_seconds()
-        if left > 0:
+        # Again after each wait, in case this computer's clock ran a little fast.
+        for _ in range(10):
+            left = (when - await self.now()).total_seconds()
+            if left <= 0:
+                return
             await asyncio.sleep(left)
 
     async def row(self, auction_id: int) -> dict[str, Any]:
