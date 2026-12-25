@@ -109,7 +109,15 @@ Stored fingerprints are never rewritten, so a change to the formula only verifie
 
 ## Later deploys
 
-`./release` takes a backup first when a release changes anything under `api/alembic/`. Then:
+`./release` takes a backup first when a release changes anything under `api/alembic/`. It runs `bin/backup` from the checkout it starts in, while the database still has the deployed release's tables. The new commit's backup can need a column its migrations have not added yet, so start it from the deployed commit, with `APP_HOST` and `API_HOST` set (BUG-267):
+
+```
+git fetch origin
+git checkout --detach "$(bin/deployed-commit)"
+./release merge
+```
+
+Then:
 
 1. Build both apps from the new commit, as above.
 2. Run the app's migrations. They only add to what the running release uses, so it keeps working:
