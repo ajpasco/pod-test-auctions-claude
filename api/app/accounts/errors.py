@@ -158,6 +158,30 @@ class AccountNotFound(AccountsError):
     message = "There's no such account."
 
 
+class OnlyTheBuyerRates(AccountsError):
+    """The seller rates no one (founder, 2026-12-21)."""
+
+    status = 403
+    code = "only_the_buyer_rates"
+    message = "Only the buyer can rate this order."
+
+
+class OrderNotPaid(AccountsError):
+    """A rating waits for the payment (REQ-9 AC1)."""
+
+    status = 409
+    code = "order_not_paid"
+    message = "You can rate the seller once the order is paid."
+
+
+class AlreadyRated(AccountsError):
+    """The buyer has rated this order, and a rating can't be changed (REQ-9 AC3)."""
+
+    status = 409
+    code = "already_rated"
+    message = "You've rated this order. Ratings can't be changed."
+
+
 class WrongPassword(AccountsError):
     """The password typed to delete the account is not the account's (REQ-15 AC2)."""
 
