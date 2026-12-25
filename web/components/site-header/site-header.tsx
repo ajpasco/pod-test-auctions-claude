@@ -12,6 +12,9 @@ import { menu } from '@/lib/features/menu'
 import { NavLinks } from './nav-links'
 import styles from './site-header.module.css'
 
+/** A visitor's menu ends with the way in, as the header's button is (BUG-25). */
+const signIn = { label: 'Sign in', href: '/sign-in' }
+
 /**
  * The top of every page: the Lotline name, the features that are ready, the search and who is signed
  * in.
@@ -40,7 +43,7 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
       <div className={styles.end}>
         {all.length > 0 && (
           <div className={styles.menu}>
-            <SiteMenu items={all} csrfToken={session?.csrf_token} />
+            <SiteMenu items={session ? all : [...all, signIn]} csrfToken={session?.csrf_token} />
           </div>
         )}
         {session ? (
