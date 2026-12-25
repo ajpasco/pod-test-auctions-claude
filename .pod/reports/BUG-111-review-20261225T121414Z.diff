@@ -1,0 +1,254 @@
+d0d2912 Test that typing during an earlier search or filter load is kept (BUG-111)
+Tests: BUG-111
+
+052d47c Keep what is typed in search and Filters when an earlier choice arrives (BUG-111)
+The search box and the catalog controls were made again for each address, so an earlier
+search or filter arriving late replaced what had been typed since. Both now stay mounted
+and take the address's values only when their fields still hold what was last sent.
+
+351e878 Add the BUG-111 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/web/app/(public)/page.tsx b/web/app/(public)/page.tsx
+index 12f018a..dacf7fa 100644
+--- a/web/app/(public)/page.tsx
++++ b/web/app/(public)/page.tsx
+@@ -49,10 +49,9 @@ export default async function BrowsePage({ searchParams }: Props) {
+           <Featured found={featured} />
+         </Suspense>
+       )}
+-      {/* Made again for each address, so that it shows what the address holds after Back. The
++      {/* Kept for every address, so that what is typed while one loads stays (BUG-111). The
+           heading and Clear filters wait for the lots; the controls beside them do not. */}
+       <CatalogControls
+-        key={`controls ${address}`}
+         view={view}
+         heading={
+           <Suspense key={`heading ${address}`} fallback={<CatalogTitle view={view} />}>
+diff --git a/web/components/catalog-controls/catalog-controls.tsx b/web/components/catalog-controls/catalog-controls.tsx
+index 6250424..df89773 100644
+--- a/web/components/catalog-controls/catalog-controls.tsx
++++ b/web/components/catalog-controls/catalog-controls.tsx
+@@ -15,6 +15,11 @@ import { cents, firstView, lotsQuery, panelFilters, shows, sorts, type View, vie
+ 
+ const typedFrom = (price: number | null) => (price === null ? '' : formatPrice(price))
+ 
++/** The panel's fields: Show, whether it was chosen, and the prices as typed. */
++type Fields = [View['show'], boolean, string, string]
++const fieldsOf = (view: View): Fields => [view.show, view.showChosen, typedFrom(view.lowest), typedFrom(view.highest)]
++const same = (one: Fields, other: Fields) => one.every((field, at) => field === other[at])
++
+ /** At 740 pixels and below the fields open in the shared dialog, above that in the hung panel. */
+ const narrow = '(max-width: 740px)'
+ function subscribe(changed: () => void) {
+@@ -34,8 +39,9 @@ interface Props {
+ 
+ /**
+  * The heading's line, with Filters and the sort menu, then the category row: the same for everyone
+- * on every view (REQ-28). Each choice goes to the address of its view. Give it a `key` of that
+- * address, so that Back and Forward show what the address holds, and the panel starts closed.
++ * on every view (REQ-28). Each choice goes to the address of its view. A new address, after Back
++ * and Forward too, fills the panel's fields and closes it, unless something was typed there since
++ * the fields were last sent: an earlier choice arriving late then keeps what was typed (BUG-111).
+  */
+ export function CatalogControls({ view, heading, after }: Props) {
+   const router = useRouter()
+@@ -47,6 +53,23 @@ export function CatalogControls({ view, heading, after }: Props) {
+   const [lowest, setLowest] = useState(typedFrom(view.lowest))
+   const [highest, setHighest] = useState(typedFrom(view.highest))
+   const [error, setError] = useState<string>()
++  // The fields last sent or shown from the address, and the address they were shown from.
++  const [sent, setSent] = useState(fieldsOf(view))
++  const address = viewHref(view)
++  const [arrived, setArrived] = useState(address)
++  if (address !== arrived) {
++    const next = fieldsOf(view)
++    setArrived(address)
++    setSent(next)
++    if (same([show, isShowChosen, lowest, highest], sent)) {
++      setShow(next[0])
++      setIsShowChosen(next[1])
++      setLowest(next[2])
++      setHighest(next[3])
++      setIsOpen(false)
++      setError(undefined)
++    }
++  }
+   const isNarrow = useNarrow()
+   // Each choice is numbered, so that one still being checked never undoes a later one (BUG-205).
+   const latest = useRef(0)
+@@ -71,10 +94,13 @@ export function CatalogControls({ view, heading, after }: Props) {
+     }
+     // Even when the address stays the same, the message goes (BUG-204).
+     setError(undefined)
++    setSent([show, isShowChosen, lowest, highest])
+     go(next)
+   }
+ 
+   function clear() {
++    // What was typed goes too.
++    setSent([show, isShowChosen, lowest, highest])
+     go({ ...view, show: firstView.show, showChosen: false, lowest: null, highest: null })
+   }
+ 
+diff --git a/web/components/search-box/search-box.tsx b/web/components/search-box/search-box.tsx
+index 85ac6a5..697744d 100644
+--- a/web/components/search-box/search-box.tsx
++++ b/web/components/search-box/search-box.tsx
+@@ -16,19 +16,34 @@ export function SearchBox() {
+   const pathname = usePathname()
+   const params = useSearchParams()
+   const view = pathname === '/' ? readView(Object.fromEntries(params)) : firstView
+-  // Made again for each search in the address, so that the box shows it after Back or Clear filters.
+-  return <Box key={view.search} view={view} />
++  return <Box view={view} />
+ }
+ 
+ function Box({ view }: { view: View }) {
+   const router = useRouter()
+   const id = useId()
+   const input = useRef<HTMLInputElement>(null)
++  const [text, setText] = useState(view.search)
++  // The search last sent from the box or shown from the address, and the address's search.
++  const [sent, setSent] = useState(view.search)
++  const [arrived, setArrived] = useState(view.search)
+   // Open on a narrow screen while there is a search to show, so that it stays in sight.
+   const [isOpen, setOpen] = useState(view.search !== '')
+   const [isOpened, setOpened] = useState(false)
+   const { label, hint } = searchHint(view)
+ 
++  // A search arriving in the address, after Back or Clear filters too, shows in the box. What was
++  // typed since the last search was sent stays, though an earlier search arrives late (BUG-111).
++  if (view.search !== arrived) {
++    setArrived(view.search)
++    setSent(view.search)
++    if (text === sent) {
++      setText(view.search)
++      setOpen(view.search !== '')
++      setOpened(false)
++    }
++  }
++
+   useEffect(() => {
+     if (isOpened) input.current?.focus()
+   }, [isOpened])
+@@ -40,8 +55,8 @@ function Box({ view }: { view: View }) {
+ 
+   function submit(event: FormEvent<HTMLFormElement>) {
+     event.preventDefault()
+-    const search = new FormData(event.currentTarget).get('q')
+-    router.push(viewHref({ ...view, search: typeof search === 'string' ? search : '', page: 1 }))
++    setSent(text)
++    router.push(viewHref({ ...view, search: text, page: 1 }))
+   }
+ 
+   return (
+@@ -67,7 +82,8 @@ function Box({ view }: { view: View }) {
+           aria-label={label}
+           placeholder={hint}
+           enterKeyHint="search"
+-          defaultValue={view.search}
++          value={text}
++          onChange={(event) => setText(event.target.value)}
+         />
+       </form>
+     </>
+diff --git a/web/e2e/typing-while-loading.spec.ts b/web/e2e/typing-while-loading.spec.ts
+new file mode 100644
+index 0000000..04d3b6c
+--- /dev/null
++++ b/web/e2e/typing-while-loading.spec.ts
+@@ -0,0 +1,92 @@
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++// BUG-111: what is typed while an earlier search or filter is loading stays when that one arrives.
++
++const main = (page: Page) => page.getByRole('main')
++const titles = (page: Page) => main(page).getByRole('article').getByRole('heading')
++const searchBox = (page: Page) => page.getByRole('banner').getByRole('searchbox')
++const chip = (page: Page, name: string) =>
++  page.getByRole('group', { name: 'Category' }).getByRole('button', { name, exact: true })
++const filters = (page: Page) => main(page).getByRole('button', { name: /^Filters/ })
++const panel = (page: Page) => page.getByRole('dialog', { name: 'Filters' })
++const highest = (page: Page) => page.getByLabel('Highest price')
++
++/**
++ * Holds back the page data for addresses that `matches` accepts until `release` is called, so that
++ * an earlier choice arrives only after the user has typed again.
++ */
++async function holdBack(page: Page, matches: (url: URL) => boolean) {
++  let release = () => {}
++  const released = new Promise<void>((resolve) => (release = resolve))
++  await page.route(
++    (url) => url.pathname === '/' && matches(url),
++    async (route) => {
++      if (route.request().headers()['rsc'] !== '1') return route.continue()
++      await released
++      await route.continue()
++    },
++  )
++  return release
++}
++
++test('text typed while a search loads stays when that search arrives', async ({ page }) => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  await page.goto('/')
++  await expect(titles(page).first()).toBeVisible()
++  const release = await holdBack(page, (url) => url.searchParams.get('q') === 'leica')
++  await searchBox(page).fill('leica')
++  await searchBox(page).press('Enter')
++  await searchBox(page).fill('hassel')
++  release()
++  await expect(page).toHaveURL(/q=leica/)
++  await expect(titles(page)).toHaveText(['Leica M6 Classic'])
++  await expect(searchBox(page)).toHaveValue('hassel')
++
++  // Sent while the earlier search still loads, the later one is the one that ends in the box.
++  const second = await holdBack(page, (url) => url.searchParams.get('q') === '%')
++  await searchBox(page).fill('%')
++  await searchBox(page).press('Enter')
++  await searchBox(page).fill('hasselblad')
++  await searchBox(page).press('Enter')
++  second()
++  await expect(page).toHaveURL(/q=hasselblad/)
++  await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
++  await expect(searchBox(page)).toHaveValue('hasselblad')
++
++  // With nothing typed since, the address still sets the box, as after Back.
++  await page.goBack()
++  await expect(page).toHaveURL(/q=leica/)
++  await expect(searchBox(page)).toHaveValue('leica')
++})
++
++test('a price typed while a chip loads stays when the chip arrives', async ({ page }) => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  await page.goto('/')
++  await expect(titles(page).first()).toBeVisible()
++  const release = await holdBack(page, (url) => url.searchParams.get('category') === 'Cameras')
++  await chip(page, 'Cameras').click()
++  await filters(page).click()
++  await highest(page).fill('$2,600')
++  release()
++  await expect(page).toHaveURL(/category=Cameras/)
++  await expect(titles(page)).toHaveText(['Leica M6 Classic', 'Hasselblad 500C/M'])
++  await expect(panel(page)).toBeVisible()
++  await expect(highest(page)).toHaveValue('$2,600')
++  await highest(page).press('Enter')
++  await expect(page).toHaveURL(/highest=2600/)
++  await expect(titles(page)).toHaveText(['Hasselblad 500C/M'])
++  // Applied, the panel closes as before, and shows the price when opened again.
++  await expect(panel(page)).toHaveCount(0)
++  await filters(page).click()
++  await expect(highest(page)).toHaveValue('$2,600')
++
++  // With nothing typed since, Back puts the fields back to what the address holds.
++  await page.goBack()
++  await expect(page).not.toHaveURL(/highest=/)
++  await filters(page).click()
++  await expect(highest(page)).toHaveValue('')
++})
