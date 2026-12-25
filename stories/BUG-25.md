@@ -2,6 +2,7 @@
 
 Severity: high
 Category: visual
+Status: fixed
 
 Found by: .pod/reports/STR-3-review-20261219T204008Z.md, finding 4
 
