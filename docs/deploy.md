@@ -150,6 +150,12 @@ A line counts only while its tag is the newest. After the next release the check
 
 ## Back up
 
+The worker backs up the database by itself. Once the newest backup is 24 hours old, its minute sweep dumps the database to `backups/` in the private bucket and records the run in `ops_runs`. It keeps the latest 30 and deletes older ones; nothing else in the bucket is touched. A worker that was down catches up on its first sweep. A failed backup is tried again at the next sweep. Sentry gets the first failure since the last backup that passed.
+
+The worker's computer needs `pg_dump` and `pg_restore` of the database's major version, 19.
+
+To take one now, from any computer:
+
 ```
 bin/backup
 ```
@@ -160,19 +166,37 @@ It dumps the database to the private bucket, waits until it is there and prints 
 - `pg_dump` of the database's major version, 19;
 - uv. `bin/setup --tools` installs it.
 
-Nightly backups are not built yet. Until they are, run this every day.
+### The monthly restore test
+
+Once the last restore test that passed is 30 days old, the worker restores the newest backup into a temporary database on the same server, named after yours with `_restore_test` on the end. It checks every closed auction's log there, as the verify page does, and then drops that database. The result is recorded in `ops_runs`. A failed test alerts Sentry and is tried again a day later. The database user in `DATABASE_URL` must be allowed to create and drop databases.
+
+### Alerts
+
+The sweep tells Sentry once, with an error, when:
+
+- no backup has passed for over 26 hours: "no backup has passed for over 26 hours";
+- no restore test has passed for over 35 days: "no restore test has passed for over 35 days".
+
+The Sentry alert of "Set up the outside services once" emails these to the team. Each one is sent once for each time it happens, however many sweeps see it. To check by hand, in `psql`:
+
+```
+SELECT kind, started_at, finished_at, result, stored_file FROM ops_runs ORDER BY started_at DESC LIMIT 5;
+```
 
 ## Restore
 
+Restore by hand after the database is lost or damaged. The restore test does steps 2 and 3 into a temporary database each month, so they are known to work.
+
 1. Stop the front end, the API and the worker.
-2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard.
+2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard. `ops_runs` names it: the newest `backup` row with `passed` and a `stored_file`.
 3. Make an empty database and restore into it. Never restore over the old one:
 
    ```
    createdb --maintenance-db="<server address>" lotline_restored
-   pg_restore --exit-on-error --no-owner --dbname="<address of lotline_restored>" <file>
+   pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --dbname="<address of lotline_restored>" <file>
    ```
 
+   If `pg_restore` stops with an error, nothing was restored. Try the backup before it.
 4. Set `DATABASE_URL` to the new database. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
 5. Start the API, the worker and the front end, then run `bin/live-check`.
 
