@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.auctions.bidding import dollars
 from app.settings import get_settings
@@ -42,8 +42,22 @@ def _expire_if_due(session: dict[str, Any]) -> dict[str, Any]:
 
 def _find(session_id: str) -> dict[str, Any]:
     if session_id not in sessions:
-        raise HTTPException(404, {"error": {"type": "invalid_request_error"}})
+        raise HTTPException(404, "There is no such payment page.")
     return _expire_if_due(sessions[session_id])
+
+
+def _refused(status: int, code: str, message: str) -> JSONResponse:
+    """An error as Stripe's API answers one, which its library reads [46]."""
+    return JSONResponse(
+        {"error": {"type": "invalid_request_error", "code": code, "message": message}},
+        status_code=status,
+    )
+
+
+def _missing(session_id: str) -> JSONResponse:
+    return _refused(
+        404, "resource_missing", f"No such checkout.session: '{session_id}'"
+    )
 
 
 @router.post("/v1/checkout/sessions")
@@ -86,17 +100,25 @@ async def list_sessions() -> dict[str, Any]:
     }
 
 
-@router.get("/v1/checkout/sessions/{session_id}")
-async def retrieve(session_id: str) -> dict[str, Any]:
+@router.get("/v1/checkout/sessions/{session_id}", response_model=None)
+async def retrieve(session_id: str) -> dict[str, Any] | JSONResponse:
+    if session_id not in sessions:
+        return _missing(session_id)
     return _find(session_id)
 
 
-@router.post("/v1/checkout/sessions/{session_id}/expire")
-async def expire(session_id: str) -> dict[str, Any]:
+@router.post("/v1/checkout/sessions/{session_id}/expire", response_model=None)
+async def expire(session_id: str) -> dict[str, Any] | JSONResponse:
     """Only an open session can be expired [47]."""
+    if session_id not in sessions:
+        return _missing(session_id)
     session = _find(session_id)
     if session["status"] != "open":
-        raise HTTPException(400, {"error": {"type": "invalid_request_error"}})
+        return _refused(
+            400,
+            "checkout_session_not_open",
+            "Only Checkout Sessions with a status of open can be expired.",
+        )
     session["status"] = "expired"
     _send_event("checkout.session.expired", session_id)
     return session

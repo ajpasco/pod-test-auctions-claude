@@ -23,7 +23,9 @@ TECHNICS = Lot(
     # The drawings have no turntable, and the radio is the nearest.
     ("radio",),
     "Serviced in 2025 with a new stylus. Small scuff on the dust cover.",
-    ends_in=-timedelta(days=3),
+    # A day ago, so its order has about a day left to pay when loaded, and it closed after the
+    # lamp (BUG-236).
+    ends_in=-timedelta(days=1),
 )
 # The live lot whose photo each one shows: the radio and the floor lamp.
 SAME_DRAWING = {1254: 1309, 1249: 1310}
