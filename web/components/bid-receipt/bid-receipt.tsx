@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import { Button } from '@/components/button/button'
+import { Button, ButtonLink } from '@/components/button/button'
 import { CopyCode } from '@/components/copy-code/copy-code'
 import { Dialog } from '@/components/dialog/dialog'
 import { useOwnStanding } from '@/components/live-provider/live-provider'
@@ -99,6 +99,8 @@ export function BidReceipt({ lot: given, receipt, onDone }: Props) {
         <Button kind="primary" onClick={onDone}>
           {standing === 'outbid' ? 'Raise bid' : 'View lot'}
         </Button>
+        {/* Opens Verify a bid with this code, checked at once (REQ-3 AC12, REQ-10 AC6). */}
+        <ButtonLink href={`/verify?code=${encodeURIComponent(receipt.receipt_code)}`}>Check receipt</ButtonLink>
       </div>
     </Dialog>
   )

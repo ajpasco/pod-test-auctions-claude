@@ -5,5 +5,5 @@ export const verify: Feature = {
   href: '/verify',
   place: 'main',
   audience: 'everyone',
-  ready: false,
+  ready: true,
 }
