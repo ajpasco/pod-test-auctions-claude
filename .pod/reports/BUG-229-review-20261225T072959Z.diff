@@ -1,0 +1,526 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.Z9qrYsNImD/policy/AGENTS.md", Rules for all work)
+
+### 75410bb Leave the price field inside the Filters dialog at 390 (BUG-229)
+Test-change: STR-67 BUG-229: at 390 the page behind the modal Filters dialog takes no clicks
+
+Why: at 390 the test left the price field by clicking the page's h1 behind the open Filters panel. BUG-229 makes that panel the shared modal Dialog at 740 and below (docs/spec.md: "Filters opens the existing fields in components/dialog/ at 740 pixels and below"), and showModal makes the page behind it inert, so that click can never land. At 390 the field is now left by clicking the dialog's own "Filters" heading, which blurs the field the same way. No check is removed or loosened: both URL checks after each blur stay, the 1280 pass still clicks the h1, and the blur still happens with nothing typed.
+To pass as written: the Filters panel at 390 would have to stay a non-modal element the page can be clicked through, the plain div that BUG-229 removes. That breaks the spec line above and the new BUG-229 tests (web/e2e/filters-dialog.spec.ts), which require dialog:modal, held focus, a Close button and Escape at 740 and 390.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/categories.spec.ts b/web/e2e/categories.spec.ts
+index 78cc79a..ea9f344 100644
+--- a/web/e2e/categories.spec.ts
++++ b/web/e2e/categories.spec.ts
+@@ -123,16 +123,21 @@ test('leaving an untouched price field keeps the page and the sort', async ({ pa
+   for (const width of [1280, 390]) {
+     await page.setViewportSize({ width, height: 800 })
+     await page.goto('/?sort=most_bids&page=2')
++    // At 390 the panel is the modal dialog and the page behind it takes no clicks (BUG-229), so
++    // the field is left for the dialog's own heading.
++    const away = width === 390
++      ? page.getByRole('dialog', { name: 'Filters' }).getByRole('heading', { name: 'Filters' })
++      : page.getByRole('heading', { level: 1 })
+     await expect(titles(page).first()).toBeVisible()
+     await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
+     await page.getByLabel('Lowest price').click()
+-    await page.getByRole('heading', { level: 1 }).click()
++    await away.click()
+     // Give a navigation the time it would take.
+     await page.waitForTimeout(1000)
+     await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
+     // Leaving the other one does nothing either.
+     await page.getByLabel('Highest price').click()
+-    await page.getByRole('heading', { level: 1 }).click()
++    await away.click()
+     await page.waitForTimeout(1000)
+     await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
+   }
+
+## All commits and the whole change
+
+b7ce807 Test that Filters opens the shared dialog at 740 pixels and below (BUG-229)
+Tests: BUG-229
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+03a6fff Open Filters in the shared Dialog, modal at 740 pixels and below (BUG-229)
+At 740 pixels and below Filters opened the same plain div as above, so on
+phones it had no showModal, held focus, Close button or Escape through
+cancel. Filters now renders components/dialog/ at every width: modal at 740
+and below, opened in place as the hung panel above that. One element, placed
+by the stylesheet, so the fields and what was typed stay when the width
+crosses 740. Dialog gains modal, id and className.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+75410bb Leave the price field inside the Filters dialog at 390 (BUG-229)
+Test-change: STR-67 BUG-229: at 390 the page behind the modal Filters dialog takes no clicks
+
+Why: at 390 the test left the price field by clicking the page's h1 behind the open Filters panel. BUG-229 makes that panel the shared modal Dialog at 740 and below (docs/spec.md: "Filters opens the existing fields in components/dialog/ at 740 pixels and below"), and showModal makes the page behind it inert, so that click can never land. At 390 the field is now left by clicking the dialog's own "Filters" heading, which blurs the field the same way. No check is removed or loosened: both URL checks after each blur stay, the 1280 pass still clicks the h1, and the blur still happens with nothing typed.
+To pass as written: the Filters panel at 390 would have to stay a non-modal element the page can be clicked through, the plain div that BUG-229 removes. That breaks the spec line above and the new BUG-229 tests (web/e2e/filters-dialog.spec.ts), which require dialog:modal, held focus, a Close button and Escape at 740 and 390.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+8a514cb Add the BUG-229 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+568f0b7 Merge remote-tracking branch 'origin/planning/unpaid-bugs' into story/BUG-229
+
+
+diff --git a/web/components/catalog-controls/catalog-controls.module.css b/web/components/catalog-controls/catalog-controls.module.css
+index 7b8c5b5..3ae3e10 100644
+--- a/web/components/catalog-controls/catalog-controls.module.css
++++ b/web/components/catalog-controls/catalog-controls.module.css
+@@ -102,22 +102,43 @@
+   outline-offset: 2px;
+ }
+ 
+-/* Below the Filters button, at the right; full width at 740 pixels and below (REQ-28 AC7). */
+-.panel {
+-  position: absolute;
+-  top: calc(100% + 8px);
+-  right: 0;
+-  z-index: 20;
+-  width: var(--width-filters);
+-  padding: 20px;
+-  border: 1px solid var(--line);
+-  border-radius: var(--radius-medium);
+-  background: var(--bg);
+-  box-shadow: var(--lift);
++/* The Filters dialog. Above 740 pixels it opens in place, below the Filters button at the right,
++   with the mockup's spacing (REQ-28 AC7). */
++@media (min-width: 741px) {
++  .tools > .panel {
++    --inset: 20px;
++    position: absolute;
++    top: calc(100% + 8px);
++    right: 0;
++    left: auto;
++    z-index: 20;
++    width: var(--width-filters);
++    max-width: none;
++    margin: 0;
++    border: 1px solid var(--line);
++    border-radius: var(--radius-medium);
++  }
++
++  .tools > .panel > h2 {
++    padding: var(--inset) var(--inset) 0;
++    font-size: var(--size-lead);
++  }
++
++  .tools > .panel > h2 + div {
++    padding-top: 0;
++  }
+ }
+ 
+-.panelTitle {
+-  font-size: var(--size-lead);
++/* At 740 and below it opens over the page, as wide as the page's content, as the mockup draws it.
++   Placed here and not by its being modal, it is already in place when the width changes. */
++@media (max-width: 740px) {
++  .tools > .panel {
++    position: fixed;
++    inset: 0;
++    width: calc(100% - 2 * var(--gutter));
++    max-width: none;
++    margin: auto;
++  }
+ }
+ 
+ /* The two prices stay side by side, with or without an error (BUG-5). */
+@@ -145,14 +166,8 @@
+     width: 100%;
+   }
+ 
+-  .tools > * {
++  .tools > :not(dialog) {
+     flex: 1;
+     justify-content: center;
+   }
+-
+-  .panel {
+-    right: 0;
+-    left: 0;
+-    width: auto;
+-  }
+ }
+diff --git a/web/components/catalog-controls/catalog-controls.tsx b/web/components/catalog-controls/catalog-controls.tsx
+index 61bab32..6250424 100644
+--- a/web/components/catalog-controls/catalog-controls.tsx
++++ b/web/components/catalog-controls/catalog-controls.tsx
+@@ -1,8 +1,10 @@
+ 'use client'
+ 
+ import { useRouter } from 'next/navigation'
+-import { type FormEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react'
++import { flushSync } from 'react-dom'
++import { type FormEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState, useSyncExternalStore } from 'react'
+ import { Button } from '@/components/button/button'
++import { Dialog } from '@/components/dialog/dialog'
+ import { SelectField, TextField } from '@/components/field/field'
+ import { Icon } from '@/components/icon/icon'
+ import { tryLots } from '@/lib/api/lots'
+@@ -13,6 +15,15 @@ import { cents, firstView, lotsQuery, panelFilters, shows, sorts, type View, vie
+ 
+ const typedFrom = (price: number | null) => (price === null ? '' : formatPrice(price))
+ 
++/** At 740 pixels and below the fields open in the shared dialog, above that in the hung panel. */
++const narrow = '(max-width: 740px)'
++function subscribe(changed: () => void) {
++  const query = window.matchMedia(narrow)
++  query.addEventListener('change', changed)
++  return () => query.removeEventListener('change', changed)
++}
++const useNarrow = () => useSyncExternalStore(subscribe, () => window.matchMedia(narrow).matches, () => false)
++
+ interface Props {
+   view: View
+   /** The view's heading, at the start of the line that holds Filters and the sort menu. */
+@@ -36,6 +47,7 @@ export function CatalogControls({ view, heading, after }: Props) {
+   const [lowest, setLowest] = useState(typedFrom(view.lowest))
+   const [highest, setHighest] = useState(typedFrom(view.highest))
+   const [error, setError] = useState<string>()
++  const isNarrow = useNarrow()
+   // Each choice is numbered, so that one still being checked never undoes a later one (BUG-205).
+   const latest = useRef(0)
+ 
+@@ -66,19 +78,69 @@ export function CatalogControls({ view, heading, after }: Props) {
+     go({ ...view, show: firstView.show, showChosen: false, lowest: null, highest: null })
+   }
+ 
+-  function close(event: KeyboardEvent) {
++  function close() {
++    // Closed first, as the page behind a modal dialog takes no focus.
++    flushSync(() => setIsOpen(false))
++    button.current?.focus()
++  }
++
++  function escape(event: KeyboardEvent) {
+     if (event.key !== 'Escape' || !isOpen) return
+     event.preventDefault()
+-    setIsOpen(false)
+-    button.current?.focus()
++    close()
+   }
+ 
++  // The same fields in the panel and in the dialog. Enter in a price takes them, as Apply does.
++  const fields = (
++    <form onSubmit={apply} noValidate>
++      <SelectField
++        label="Show"
++        value={show}
++        onChange={(event) => {
++          setShow(event.target.value as View['show'])
++          setIsShowChosen(true)
++        }}
++      >
++        {Object.entries(shows).map(([value, label]) => (
++          <option key={value} value={value}>
++            {label}
++          </option>
++        ))}
++      </SelectField>
++      <div className={styles.prices}>
++        <TextField
++          label="Lowest price"
++          inputMode="decimal"
++          enterKeyHint="search"
++          placeholder="Any"
++          value={lowest}
++          error={error}
++          onChange={(event) => setLowest(event.target.value)}
++        />
++        <TextField
++          label="Highest price"
++          inputMode="decimal"
++          enterKeyHint="search"
++          placeholder="Any"
++          value={highest}
++          onChange={(event) => setHighest(event.target.value)}
++        />
++      </div>
++      <div className={styles.actions}>
++        <Button kind="primary" type="submit">
++          Apply
++        </Button>
++        <Button onClick={clear}>Clear filters</Button>
++      </div>
++    </form>
++  )
++
+   const count = panelFilters(view)
+   return (
+     <>
+       <div className={styles.line}>
+         {heading}
+-        <div className={styles.tools} onKeyDown={close}>
++        <div className={styles.tools} onKeyDown={escape}>
+           <button
+             ref={button}
+             type="button"
+@@ -105,52 +167,12 @@ export function CatalogControls({ view, heading, after }: Props) {
+             </select>
+             <Icon name="chev" />
+           </div>
++          {/* One element at every width, placed by the stylesheet, so that the fields, what was typed
++              and the place stay as the width crosses 740. */}
+           {isOpen && (
+-            <div id={panelId} className={styles.panel} role="dialog" aria-label="Filters">
+-              <h2 className={styles.panelTitle}>Filters</h2>
+-              {/* Enter in a price takes the filters, as Apply does. */}
+-              <form onSubmit={apply} noValidate>
+-                <SelectField
+-                  label="Show"
+-                  value={show}
+-                  onChange={(event) => {
+-                    setShow(event.target.value as View['show'])
+-                    setIsShowChosen(true)
+-                  }}
+-                >
+-                  {Object.entries(shows).map(([value, label]) => (
+-                    <option key={value} value={value}>
+-                      {label}
+-                    </option>
+-                  ))}
+-                </SelectField>
+-                <div className={styles.prices}>
+-                  <TextField
+-                    label="Lowest price"
+-                    inputMode="decimal"
+-                    enterKeyHint="search"
+-                    placeholder="Any"
+-                    value={lowest}
+-                    error={error}
+-                    onChange={(event) => setLowest(event.target.value)}
+-                  />
+-                  <TextField
+-                    label="Highest price"
+-                    inputMode="decimal"
+-                    enterKeyHint="search"
+-                    placeholder="Any"
+-                    value={highest}
+-                    onChange={(event) => setHighest(event.target.value)}
+-                  />
+-                </div>
+-                <div className={styles.actions}>
+-                  <Button kind="primary" type="submit">
+-                    Apply
+-                  </Button>
+-                  <Button onClick={clear}>Clear filters</Button>
+-                </div>
+-              </form>
+-            </div>
++            <Dialog title="Filters" id={panelId} modal={isNarrow} className={styles.panel} onClose={close}>
++              {fields}
++            </Dialog>
+           )}
+         </div>
+         {after}
+diff --git a/web/components/dialog/dialog.tsx b/web/components/dialog/dialog.tsx
+index ebeef50..fb3a02b 100644
+--- a/web/components/dialog/dialog.tsx
++++ b/web/components/dialog/dialog.tsx
+@@ -14,22 +14,36 @@ interface Props {
+   above?: ReactNode
+   /** Small is at most 472 pixels wide, a lot 970. */
+   size?: 'small' | 'lot'
++  /**
++   * False opens it in place, as a panel hung from a control: no backdrop, Close button or held
++   * focus, and Escape is for the caller to handle. It can change while open, keeping its fields.
++   */
++  modal?: boolean
++  id?: string
++  /** Places and sizes it, for a panel opened in place. */
++  className?: string
+   /** Asked for with Escape or the close button. Stop rendering the dialog to close it. */
+   onClose: () => void
+   children: ReactNode
+ }
+ 
+ /** A dialog over the page, open for as long as it is rendered. Focus returns when it goes. */
+-export function Dialog({ title, label, above, size = 'small', onClose, children }: Props) {
++export function Dialog({ title, label, above, size = 'small', modal = true, id, className, onClose, children }: Props) {
+   const dialog = useRef<HTMLDialogElement>(null)
+   const titleId = useId()
+ 
+   // A layout effect, because focus returns only if the dialog closes while still on the page.
+   useLayoutEffect(() => {
+     const element = dialog.current
+-    element?.showModal()
++    if (modal) element?.showModal()
++    else {
++      // In place, focus stays where it was, as on the control it hangs from.
++      const from = document.activeElement
++      element?.show()
++      if (from instanceof HTMLElement) from.focus()
++    }
+     return () => element?.close()
+-  }, [])
++  }, [modal])
+ 
+   function cancel(event: SyntheticEvent) {
+     // A file field inside the dialog sends this event too, when no file is chosen.
+@@ -46,16 +60,19 @@ export function Dialog({ title, label, above, size = 'small', onClose, children
+   return (
+     <dialog
+       ref={dialog}
+-      className={`${styles.dialog} ${styles[size]}`}
++      id={id}
++      className={[styles.dialog, styles[size], className].filter(Boolean).join(' ')}
+       aria-labelledby={label ? undefined : titleId}
+       aria-label={label}
+       onCancel={cancel}
+       onClose={closed}
+-      onKeyDown={holdFocus}
++      onKeyDown={modal ? holdFocus : undefined}
+     >
+-      <div className={styles.close}>
+-        <IconButton icon="x" label="Close" onClick={onClose} />
+-      </div>
++      {modal && (
++        <div className={styles.close}>
++          <IconButton icon="x" label="Close" onClick={onClose} />
++        </div>
++      )}
+       {above && <div className={styles.above}>{above}</div>}
+       <h2 id={titleId} className={styles.title} hidden={size === 'lot'}>
+         {title}
+diff --git a/web/e2e/categories.spec.ts b/web/e2e/categories.spec.ts
+index 78cc79a..ea9f344 100644
+--- a/web/e2e/categories.spec.ts
++++ b/web/e2e/categories.spec.ts
+@@ -123,16 +123,21 @@ test('leaving an untouched price field keeps the page and the sort', async ({ pa
+   for (const width of [1280, 390]) {
+     await page.setViewportSize({ width, height: 800 })
+     await page.goto('/?sort=most_bids&page=2')
++    // At 390 the panel is the modal dialog and the page behind it takes no clicks (BUG-229), so
++    // the field is left for the dialog's own heading.
++    const away = width === 390
++      ? page.getByRole('dialog', { name: 'Filters' }).getByRole('heading', { name: 'Filters' })
++      : page.getByRole('heading', { level: 1 })
+     await expect(titles(page).first()).toBeVisible()
+     await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
+     await page.getByLabel('Lowest price').click()
+-    await page.getByRole('heading', { level: 1 }).click()
++    await away.click()
+     // Give a navigation the time it would take.
+     await page.waitForTimeout(1000)
+     await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
+     // Leaving the other one does nothing either.
+     await page.getByLabel('Highest price').click()
+-    await page.getByRole('heading', { level: 1 }).click()
++    await away.click()
+     await page.waitForTimeout(1000)
+     await expect(page).toHaveURL(/\/\?sort=most_bids&page=2$/)
+   }
+diff --git a/web/e2e/filters-dialog.spec.ts b/web/e2e/filters-dialog.spec.ts
+new file mode 100644
+index 0000000..e3489d7
+--- /dev/null
++++ b/web/e2e/filters-dialog.spec.ts
+@@ -0,0 +1,104 @@
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData } from './support/session.ts'
++
++// BUG-229: at 740 pixels and below, Filters opens its fields in the shared dialog of
++// components/dialog/, as wide as the page's content as the mockup draws it, and above that in the
++// panel hung from the button (docs/spec.md, REQ-28 AC7).
++
++const main = (page: Page) => page.getByRole('main')
++const titles = (page: Page) => main(page).getByRole('article').getByRole('heading')
++const filters = (page: Page) => main(page).getByRole('button', { name: /^Filters/ })
++const panel = (page: Page) => page.getByRole('dialog', { name: 'Filters' })
++const lowest = (page: Page) => page.getByLabel('Lowest price')
++const highest = (page: Page) => page.getByLabel('Highest price')
++
++const isModal = (page: Page) => panel(page).evaluate((element) => element.matches('dialog:modal'))
++const holdsFocus = (page: Page) => panel(page).evaluate((element) => element.contains(document.activeElement))
++
++/** The box inside the page's margins, where the catalog's content sits. */
++const content = (page: Page) =>
++  main(page).evaluate((element) => {
++    const box = element.getBoundingClientRect()
++    const style = getComputedStyle(element)
++    const [left, right] = [parseFloat(style.paddingLeft), parseFloat(style.paddingRight)]
++    return { x: box.x + left, width: box.width - left - right }
++  })
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++for (const width of [740, 390]) {
++  test(`at ${width} wide Filters opens the shared dialog, as wide as the page's content`, async ({ page }) => {
++    await page.setViewportSize({ width, height: 800 })
++    await page.goto('/')
++    await filters(page).click()
++    await expect(panel(page)).toBeVisible()
++    expect(await isModal(page), 'a modal dialog').toBe(true)
++    expect(await holdsFocus(page), 'focus moves in').toBe(true)
++    const [box, inside] = [(await panel(page).boundingBox())!, await content(page)]
++    expect(Math.abs(box.x - inside.x)).toBeLessThan(2)
++    expect(Math.abs(box.width - inside.width)).toBeLessThan(2)
++    await checkScreen(page)
++
++    // Tab and Shift+Tab stay inside.
++    for (let step = 0; step < 8; step++) await page.keyboard.press('Tab')
++    expect(await holdsFocus(page), 'Tab stays inside').toBe(true)
++    for (let step = 0; step < 8; step++) await page.keyboard.press('Shift+Tab')
++    expect(await holdsFocus(page), 'Shift+Tab stays inside').toBe(true)
++
++    // The Close button closes it, and focus goes back to Filters.
++    await panel(page).getByRole('button', { name: 'Close' }).click()
++    await expect(panel(page)).toHaveCount(0)
++    await expect(filters(page)).toBeFocused()
++    await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++
++    // So does Escape, from inside a field.
++    await filters(page).click()
++    await lowest(page).focus()
++    await page.keyboard.press('Escape')
++    await expect(panel(page)).toHaveCount(0)
++    await expect(filters(page)).toBeFocused()
++    await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++
++    // Enter in a price still takes the filters.
++    await filters(page).click()
++    await highest(page).fill('$2,600')
++    await highest(page).press('Enter')
++    await expect(page).toHaveURL(/highest=2600/)
++    await expect(titles(page).first()).toBeVisible()
++    await expect(panel(page)).toHaveCount(0)
++  })
++}
++
++for (const width of [741, 1280]) {
++  test(`at ${width} wide Filters opens the panel hung from the button, not a modal`, async ({ page }) => {
++    await page.setViewportSize({ width, height: 800 })
++    await page.goto('/')
++    await filters(page).click()
++    await expect(panel(page)).toBeVisible()
++    expect(await isModal(page), 'not a modal dialog').toBe(false)
++    const [box, button] = [(await panel(page).boundingBox())!, (await filters(page).boundingBox())!]
++    expect(box.y).toBeGreaterThan(button.y + button.height - 1)
++    await expect(panel(page).getByRole('button', { name: 'Close' })).toHaveCount(0)
++  })
++}
++
++test('the panel turns into the dialog as the window narrows, and back, keeping what was typed', async ({ page }) => {
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await page.goto('/')
++  await filters(page).click()
++  await lowest(page).fill('$100')
++  expect(await isModal(page)).toBe(false)
++
++  await page.setViewportSize({ width: 390, height: 800 })
++  await expect.poll(() => isModal(page)).toBe(true)
++  await expect(lowest(page)).toHaveValue('$100')
++
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await expect.poll(() => isModal(page)).toBe(false)
++  await expect(lowest(page)).toHaveValue('$100')
++})
