@@ -54,7 +54,7 @@ test('the Technics sale: every check passes, Bidder 4 at $780, exit 0', async ()
 test('a lot with no bids passes with no winner', async () => {
   const { code, stdout } = await run(shared('no-bids').log)
   assert.equal(code, 0)
-  assert.match(stdout, /No bids, so there is no winner\./)
+  assert.match(stdout, /No bids, so there is no winner or price\./)
 })
 
 const spoiled = readdirSync(join(vectors, 'auctions'))
