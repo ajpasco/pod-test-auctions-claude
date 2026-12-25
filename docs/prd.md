@@ -342,11 +342,11 @@ Known departure: the "/" search shortcut of REQ-29 AC6 cannot be turned off or c
 
 Asked again, through the architect session and Opus 5.6 (msg_87e53d24d420), with REQ-8 AC10 word for word as it stands and the deadline options; A was that the 48-hour deadline "moves by the length of the stop. Ten hours stopped means ten more hours to pay." AC10's wording is approved as written. How the 24 hours works waits for Allan's confirmation before it is written as a rule.
 
-> Allan (about 16:13 EST): i approve of the stripe rule with deadline A.  Make the deadline 24 hours instead of 10.
+> Allan (16:12 EST): i approve of the stripe rule with deadline A.  Make the deadline 24 hours instead of 10.
 
 2026-12-25, the visual bugs for batch 14. Asked, through the architect session and Opus 5.6 (msg_e64a36a38ad4), "Should I have the Claude team re-rate its 40 open visual bugs by the kit's rules and fix every difference from the mockup, right after the three bugs you already approved (256, 267 and 76)?" "Your ruling" is the two rating lines a stand-in wrote into the stories (the visual line from 2026-12-24 11:17 and the chance line from 19:54), both withdrawn; they still stand in stories already built, where they are ignored.
 
-> Allan (shortly before 16:10 EST): yes have the claude team fix the stuff because of your ruling changed it
+> Allan (16:09 EST): yes have the claude team fix the stuff because of your ruling changed it
 
 ## Summary
 
