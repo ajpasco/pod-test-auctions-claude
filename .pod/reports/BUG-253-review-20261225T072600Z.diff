@@ -1,0 +1,238 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.pWSQGiMgci/policy/AGENTS.md", Rules for all work)
+
+### 1159b49 Test that a refused close of an open payment page leaves the order waiting
+When Stripe refuses to expire a session that is still open, the deadline sweep must not mark
+the order Unpaid: it fails and the next sweep tries again, and a payment made meanwhile counts.
+
+Why: adds two BUG-253 tests and their two imports to STR-45's deadline tests; no line is removed or changed.
+
+Tests: BUG-253
+Test-change: STR-45 adds the BUG-253 tests for a refused expire
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/payments/test_deadline.py b/api/tests/payments/test_deadline.py
+index d8ccd59..1a8cf53 100644
+--- a/api/tests/payments/test_deadline.py
++++ b/api/tests/payments/test_deadline.py
+@@ -14,9 +14,11 @@ from pathlib import Path
+ from typing import Any
+ 
+ import pytest
++import stripe
+ from httpx import AsyncClient
+ from sqlalchemy import func, inspect, select, update
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++from stripe.checkout import SessionService
+ 
+ from app.db.engine import make_engine, make_sessions
+ from app.db.models import Auction, Listing, Notification, Order, PaymentEvent, User
+@@ -531,3 +533,67 @@ def test_the_readme_catalog_walk_opens_filters_and_applies_them() -> None:
+         "Open **Filters**, choose **Closed** under **Show** and choose **Apply**"
+         in (search)
+     )
++
++
++# BUG-253: Stripe refuses to expire a page that is still open.
++
++
++async def test_a_refused_close_of_an_open_page_leaves_it_waiting_until_the_next_sweep(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    url = await start(client, await headers_for(db, priya), order)
++    # Sends the emails already waiting, so the refused sweep has nothing else to do.
++    await sweep(sessions)
++    await deadline_in(db, order, -1)
++
++    async def refuse(*_args: object, **_kwargs: object) -> None:
++        raise stripe.InvalidRequestError(
++            "This Checkout Session cannot be expired right now.", None
++        )
++
++    with monkeypatch.context() as patched:
++        patched.setattr(SessionService, "expire_async", refuse)
++        before = await every_row(db)
++        assert ("close_unpaid_order", "failed") in await sweep(sessions)
++        assert await every_row(db) == before
++    # The page is still open, so the buyer can still pay on it, and that payment counts.
++    assert (await stripe_session(stripe_url, session_id(url)))["status"] == "open"
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    await sweep(sessions)
++    order = await reread(db, order)
++    assert order.status == "paid"
++    assert await unpaid_emails(db, order) == []
++
++
++async def test_a_refused_close_of_an_open_page_is_then_closed_and_unpaid(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    url = await start(client, await headers_for(db, priya), order)
++    await deadline_in(db, order, -1)
++
++    async def refuse(*_args: object, **_kwargs: object) -> None:
++        raise stripe.InvalidRequestError(
++            "This Checkout Session cannot be expired right now.", None
++        )
++
++    with monkeypatch.context() as patched:
++        patched.setattr(SessionService, "expire_async", refuse)
++        await sweep(sessions)
++    assert (await reread(db, order)).status == "awaiting_payment"
++    # Stripe accepts the next sweep's close.
++    await sweep(sessions)
++    assert (await stripe_session(stripe_url, session_id(url)))["status"] == "expired"
++    assert (await reread(db, order)).status == "unpaid"
++    assert len(await unpaid_emails(db, order)) == 1
+
+## All commits and the whole change
+
+1159b49 Test that a refused close of an open payment page leaves the order waiting
+When Stripe refuses to expire a session that is still open, the deadline sweep must not mark
+the order Unpaid: it fails and the next sweep tries again, and a payment made meanwhile counts.
+
+Why: adds two BUG-253 tests and their two imports to STR-45's deadline tests; no line is removed or changed.
+
+Tests: BUG-253
+Test-change: STR-45 adds the BUG-253 tests for a refused expire
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7a56f0c Mark an order Unpaid only once its payment page is closed
+When Stripe refuses to expire a session, close_session read it again and returned it even if
+it was still open, so the deadline sweep marked the order Unpaid while the buyer could still
+pay. It now raises PaymentsUnavailable in that case, so nothing changes and the next sweep
+tries again (REQ-8 AC9, BUG-253).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a75b90f Add the BUG-253 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1a80e00 Merge remote-tracking branch 'origin/planning/unpaid-bugs' into story/BUG-253
+
+
+diff --git a/api/app/payments/settle.py b/api/app/payments/settle.py
+index b7256e0..0b32072 100644
+--- a/api/app/payments/settle.py
++++ b/api/app/payments/settle.py
+@@ -103,15 +103,19 @@ async def read_session(session_id: str) -> stripe.checkout.Session | None:
+ async def close_session(session_id: str) -> stripe.checkout.Session | None:
+     """Closes the session's payment page, so nobody can pay on it [47], and gives the session as
+     it then stands: expired, or complete if it was paid first. None when Stripe no longer has
+-    it."""
++    it. If Stripe refuses the close and the page is still open, nothing is decided, and the
++    next sweep tries again (BUG-253)."""
+     session = await read_session(session_id)
+     if session is None or session.status != "open":
+         return session
+     try:
+         return await call(stripe_client().v1.checkout.sessions.expire_async(session_id))
+-    except stripe.InvalidRequestError:
+-        # It stopped being open in the meantime: paid, or expired by Stripe.
+-        return await read_session(session_id)
++    except stripe.InvalidRequestError as error:
++        # Usually it stopped being open in the meantime: paid, or expired by Stripe.
++        session = await read_session(session_id)
++        if session is not None and session.status == "open":
++            raise PaymentsUnavailable from error
++        return session
+ 
+ 
+ async def record(
+diff --git a/api/tests/payments/test_deadline.py b/api/tests/payments/test_deadline.py
+index d8ccd59..1a8cf53 100644
+--- a/api/tests/payments/test_deadline.py
++++ b/api/tests/payments/test_deadline.py
+@@ -14,9 +14,11 @@ from pathlib import Path
+ from typing import Any
+ 
+ import pytest
++import stripe
+ from httpx import AsyncClient
+ from sqlalchemy import func, inspect, select, update
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++from stripe.checkout import SessionService
+ 
+ from app.db.engine import make_engine, make_sessions
+ from app.db.models import Auction, Listing, Notification, Order, PaymentEvent, User
+@@ -531,3 +533,67 @@ def test_the_readme_catalog_walk_opens_filters_and_applies_them() -> None:
+         "Open **Filters**, choose **Closed** under **Show** and choose **Apply**"
+         in (search)
+     )
++
++
++# BUG-253: Stripe refuses to expire a page that is still open.
++
++
++async def test_a_refused_close_of_an_open_page_leaves_it_waiting_until_the_next_sweep(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    url = await start(client, await headers_for(db, priya), order)
++    # Sends the emails already waiting, so the refused sweep has nothing else to do.
++    await sweep(sessions)
++    await deadline_in(db, order, -1)
++
++    async def refuse(*_args: object, **_kwargs: object) -> None:
++        raise stripe.InvalidRequestError(
++            "This Checkout Session cannot be expired right now.", None
++        )
++
++    with monkeypatch.context() as patched:
++        patched.setattr(SessionService, "expire_async", refuse)
++        before = await every_row(db)
++        assert ("close_unpaid_order", "failed") in await sweep(sessions)
++        assert await every_row(db) == before
++    # The page is still open, so the buyer can still pay on it, and that payment counts.
++    assert (await stripe_session(stripe_url, session_id(url)))["status"] == "open"
++    assert (await pay(url, GOOD_CARD)).status_code == 303
++    await sweep(sessions)
++    order = await reread(db, order)
++    assert order.status == "paid"
++    assert await unpaid_emails(db, order) == []
++
++
++async def test_a_refused_close_of_an_open_page_is_then_closed_and_unpaid(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    stripe_url: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    url = await start(client, await headers_for(db, priya), order)
++    await deadline_in(db, order, -1)
++
++    async def refuse(*_args: object, **_kwargs: object) -> None:
++        raise stripe.InvalidRequestError(
++            "This Checkout Session cannot be expired right now.", None
++        )
++
++    with monkeypatch.context() as patched:
++        patched.setattr(SessionService, "expire_async", refuse)
++        await sweep(sessions)
++    assert (await reread(db, order)).status == "awaiting_payment"
++    # Stripe accepts the next sweep's close.
++    await sweep(sessions)
++    assert (await stripe_session(stripe_url, session_id(url)))["status"] == "expired"
++    assert (await reread(db, order)).status == "unpaid"
++    assert len(await unpaid_emails(db, order)) == 1
