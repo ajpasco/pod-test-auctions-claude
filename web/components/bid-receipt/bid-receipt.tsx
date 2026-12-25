@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { Button } from '@/components/button/button'
 import { CopyCode } from '@/components/copy-code/copy-code'
 import { Dialog } from '@/components/dialog/dialog'
+import { useOwnStanding } from '@/components/live-provider/live-provider'
 import { Reconnecting } from '@/components/live-provider/reconnecting'
 import { Message } from '@/components/message/message'
 import { Tag } from '@/components/tag/tag'
@@ -25,15 +26,21 @@ interface Props {
 
 /**
  * An accepted bid: its number and code, the bidder's maximum and the public price (REQ-3 AC12),
- * and the new end when it came in the last two minutes (REQ-4 AC1). The lot's price, bid count
- * and time left go on changing while it is open, as on the lot (REQ-5, STR-61).
+ * and the new end when it came in the last two minutes (REQ-4 AC1). The lot's price, bid count,
+ * time left and the bidder's standing go on changing while it is open, as on the lot (REQ-5,
+ * STR-61, BUG-214).
  */
 export function BidReceipt({ lot: given, receipt, onDone }: Props) {
   // Until the page loads the lot again, the answer to the bid is the newer of the two.
   const atBid = useMemo(() => withBid(given, receipt), [given, receipt])
   const { lot, lastKnown } = useLiveLot(atBid)
-  const leading = receipt.is_leading
+  const own = useOwnStanding(lot.lot_number)
   const live = lot.status === 'live'
+  // Only a later bid than this one can change where the bidder stands, and the live connection
+  // says so with that bid. Until then the receipt's own answer is the newer.
+  const later = lot.bid_count > receipt.bid_count ? (own ?? lot.viewer?.standing) : undefined
+  const standing = live ? (later ?? (receipt.is_leading ? 'leading' : 'outbid')) : null
+  const won = lot.status === 'sold' && lot.viewer?.standing === 'won'
   const maximum = formatPrice(receipt.maximum_cents)
   // An extension ends 2 minutes after its bid, so that is the server's time at the bid.
   const timeLeft = (className?: string) => (
@@ -48,16 +55,12 @@ export function BidReceipt({ lot: given, receipt, onDone }: Props) {
     <Dialog
       title="Bid accepted"
       label={receipt.extended ? 'Bid accepted, auction extended' : undefined}
-      above={
-        <Tag kind={leading ? 'good' : 'warning'} icon={leading ? 'check' : 'warn'}>
-          {leading ? "You're winning" : "You've been outbid"}
-        </Tag>
-      }
+      above={standingTag(won ? 'won' : standing)}
       onClose={onDone}
     >
       <p className={styles.quiet}>
         {lot.title} · Bid {receipt.bid_number}
-        {leading ? '' : '. Another bidder is still ahead.'}
+        {standing === 'outbid' ? '. Another bidder is still ahead.' : ''}
       </p>
       {lastKnown && <Reconnecting />}
       <dl className={styles.terms}>
@@ -94,9 +97,28 @@ export function BidReceipt({ lot: given, receipt, onDone }: Props) {
       <CopyCode label="Receipt code" code={receipt.receipt_code} />
       <div className={styles.actions}>
         <Button kind="primary" onClick={onDone}>
-          {leading || !live ? 'View lot' : 'Raise bid'}
+          {standing === 'outbid' ? 'Raise bid' : 'View lot'}
         </Button>
       </div>
     </Dialog>
   )
+}
+
+/** Where the bidder stands, as the lot says it: winning or outbid while live, won once sold. */
+function standingTag(standing: 'leading' | 'outbid' | 'won' | 'lost' | null) {
+  if (standing === 'leading' || standing === 'won') {
+    return (
+      <Tag kind="good" icon="check">
+        {standing === 'won' ? 'You won' : "You're winning"}
+      </Tag>
+    )
+  }
+  if (standing === 'outbid') {
+    return (
+      <Tag kind="warning" icon="warn">
+        You&apos;ve been outbid
+      </Tag>
+    )
+  }
+  return null
 }

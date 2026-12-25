@@ -1,0 +1,314 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.FovaFZqCxC/policy/AGENTS.md", Rules for all work)
+
+### c863c2c Count the lot's and the receipt's outbid words in BUG-214's test
+Test-change: BUG-214 the receipt sits inside the lot's dialog, so the words match twice
+Why: the last check of "a rival outbids a leading receipt" looked for exactly one "You've been outbid" in the lot's dialog with toBeVisible, which fails Playwright's strict mode because the receipt dialog is nested inside the lot's dialog and shows the same words. It now expects two: the lot's standing and the receipt's tag. No check is removed or loosened; it is stricter, since both must show.
+To pass as written: the receipt would have to stop showing "You've been outbid" or move out of the lot's dialog. Hiding the receipt's tag breaks the test's own earlier check and REQ-21 AC4; moving the receipt out of the lot's dialog changes STR-61's layout, which is unrelated to this bug.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/receipt-standing.spec.ts b/web/e2e/receipt-standing.spec.ts
+index b788ff7..a161bed 100644
+--- a/web/e2e/receipt-standing.spec.ts
++++ b/web/e2e/receipt-standing.spec.ts
+@@ -119,8 +119,8 @@ test('a rival outbids a leading receipt: it says outbid and offers Raise bid wit
+   await expect(done).toContainText(`1989 Porsche 911 Turbo · Bid 48. ${stillAhead}`)
+   await expect(done.getByRole('button', { name: 'Raise bid' })).toBeVisible()
+   await expect(done.getByRole('button', { name: 'View lot' })).toHaveCount(0)
+-  // The lot under it says the same.
+-  await expect(words(lotDialog(page), "You've been outbid")).toBeVisible()
++  // The lot under it says the same. The receipt sits inside the lot's dialog: one each.
++  await expect(words(lotDialog(page), "You've been outbid")).toHaveCount(2)
+ })
+ 
+ test('a leading receipt on a lot that closes says "You won", as the lot does', async ({
+
+## All commits and the whole change
+
+3db56ce Test that an open receipt follows the bidder's standing live
+An open receipt keeps saying "You're winning" after a rival outbids, and keeps its standing once
+the lot closes. These tests cover a rival's bid on a leading receipt, and the close on a leading
+and an outbid receipt.
+
+Tests: BUG-214
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+c863c2c Count the lot's and the receipt's outbid words in BUG-214's test
+Test-change: BUG-214 the receipt sits inside the lot's dialog, so the words match twice
+Why: the last check of "a rival outbids a leading receipt" looked for exactly one "You've been outbid" in the lot's dialog with toBeVisible, which fails Playwright's strict mode because the receipt dialog is nested inside the lot's dialog and shows the same words. It now expects two: the lot's standing and the receipt's tag. No check is removed or loosened; it is stricter, since both must show.
+To pass as written: the receipt would have to stop showing "You've been outbid" or move out of the lot's dialog. Hiding the receipt's tag breaks the test's own earlier check and REQ-21 AC4; moving the receipt out of the lot's dialog changes STR-61's layout, which is unrelated to this bug.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1081a3e Show an open receipt's standing live, as the lot does
+The receipt's tag, sentence and button read the frozen is_leading from the bid's answer, so a
+rival's bid or the close never changed them. Once a later bid arrives, the receipt reads the live
+standing (useOwnStanding), as BidStanding does. Once the lot closes it says "You won" for the
+winner and nothing about standing otherwise, and offers View lot.
+
+Fixes BUG-214.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+177b6f2 Add the BUG-214 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+c1e93dd Merge remote-tracking branch 'origin/planning/unpaid-bugs' into story/BUG-214
+
+
+diff --git a/web/components/bid-receipt/bid-receipt.tsx b/web/components/bid-receipt/bid-receipt.tsx
+index 6677c9d..a35eb4f 100644
+--- a/web/components/bid-receipt/bid-receipt.tsx
++++ b/web/components/bid-receipt/bid-receipt.tsx
+@@ -4,6 +4,7 @@ import { useMemo } from 'react'
+ import { Button } from '@/components/button/button'
+ import { CopyCode } from '@/components/copy-code/copy-code'
+ import { Dialog } from '@/components/dialog/dialog'
++import { useOwnStanding } from '@/components/live-provider/live-provider'
+ import { Reconnecting } from '@/components/live-provider/reconnecting'
+ import { Message } from '@/components/message/message'
+ import { Tag } from '@/components/tag/tag'
+@@ -25,15 +26,21 @@ interface Props {
+ 
+ /**
+  * An accepted bid: its number and code, the bidder's maximum and the public price (REQ-3 AC12),
+- * and the new end when it came in the last two minutes (REQ-4 AC1). The lot's price, bid count
+- * and time left go on changing while it is open, as on the lot (REQ-5, STR-61).
++ * and the new end when it came in the last two minutes (REQ-4 AC1). The lot's price, bid count,
++ * time left and the bidder's standing go on changing while it is open, as on the lot (REQ-5,
++ * STR-61, BUG-214).
+  */
+ export function BidReceipt({ lot: given, receipt, onDone }: Props) {
+   // Until the page loads the lot again, the answer to the bid is the newer of the two.
+   const atBid = useMemo(() => withBid(given, receipt), [given, receipt])
+   const { lot, lastKnown } = useLiveLot(atBid)
+-  const leading = receipt.is_leading
++  const own = useOwnStanding(lot.lot_number)
+   const live = lot.status === 'live'
++  // Only a later bid than this one can change where the bidder stands, and the live connection
++  // says so with that bid. Until then the receipt's own answer is the newer.
++  const later = lot.bid_count > receipt.bid_count ? (own ?? lot.viewer?.standing) : undefined
++  const standing = live ? (later ?? (receipt.is_leading ? 'leading' : 'outbid')) : null
++  const won = lot.status === 'sold' && lot.viewer?.standing === 'won'
+   const maximum = formatPrice(receipt.maximum_cents)
+   // An extension ends 2 minutes after its bid, so that is the server's time at the bid.
+   const timeLeft = (className?: string) => (
+@@ -48,16 +55,12 @@ export function BidReceipt({ lot: given, receipt, onDone }: Props) {
+     <Dialog
+       title="Bid accepted"
+       label={receipt.extended ? 'Bid accepted, auction extended' : undefined}
+-      above={
+-        <Tag kind={leading ? 'good' : 'warning'} icon={leading ? 'check' : 'warn'}>
+-          {leading ? "You're winning" : "You've been outbid"}
+-        </Tag>
+-      }
++      above={standingTag(won ? 'won' : standing)}
+       onClose={onDone}
+     >
+       <p className={styles.quiet}>
+         {lot.title} · Bid {receipt.bid_number}
+-        {leading ? '' : '. Another bidder is still ahead.'}
++        {standing === 'outbid' ? '. Another bidder is still ahead.' : ''}
+       </p>
+       {lastKnown && <Reconnecting />}
+       <dl className={styles.terms}>
+@@ -94,9 +97,28 @@ export function BidReceipt({ lot: given, receipt, onDone }: Props) {
+       <CopyCode label="Receipt code" code={receipt.receipt_code} />
+       <div className={styles.actions}>
+         <Button kind="primary" onClick={onDone}>
+-          {leading || !live ? 'View lot' : 'Raise bid'}
++          {standing === 'outbid' ? 'Raise bid' : 'View lot'}
+         </Button>
+       </div>
+     </Dialog>
+   )
+ }
++
++/** Where the bidder stands, as the lot says it: winning or outbid while live, won once sold. */
++function standingTag(standing: 'leading' | 'outbid' | 'won' | 'lost' | null) {
++  if (standing === 'leading' || standing === 'won') {
++    return (
++      <Tag kind="good" icon="check">
++        {standing === 'won' ? 'You won' : "You're winning"}
++      </Tag>
++    )
++  }
++  if (standing === 'outbid') {
++    return (
++      <Tag kind="warning" icon="warn">
++        You&apos;ve been outbid
++      </Tag>
++    )
++  }
++  return null
++}
+diff --git a/web/e2e/receipt-standing.spec.ts b/web/e2e/receipt-standing.spec.ts
+new file mode 100644
+index 0000000..a161bed
+--- /dev/null
++++ b/web/e2e/receipt-standing.spec.ts
+@@ -0,0 +1,163 @@
++import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
++import { type BrowserContext, expect, type Locator, type Page, request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// BUG-214: an open receipt follows the bidder's standing live, as the lot does (REQ-5 AC1,
++// REQ-21 AC4, REQ-3 AC12). Lot 1308 has 47 bids, a price of $128,500 and a leader, Theo, whose
++// hidden maximum is $129,000.
++
++const receipt = (page: Page) => page.getByRole('dialog', { name: /^Bid accepted/ })
++const lotDialog = (page: Page) => page.getByRole('dialog', { name: '1989 Porsche 911 Turbo' })
++const stillAhead = 'Another bidder is still ahead.'
++const root = new URL('../../', import.meta.url).pathname
++const second = { timeout: 1000 }
++// The outbid notice sits inside the top dialog, so the receipt's own words are matched whole.
++const words = (dialog: Locator, text: string) => dialog.getByText(text, { exact: true })
++
++test.use({ timezoneId: 'America/New_York' })
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
++}
++
++/** A bid through the API, as `email`'s own browser would send it. */
++async function bidAs(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++/** Ends lot 1308 in two seconds and runs the worker's closing loop until it has closed. */
++function closeSoon() {
++  sql(
++    `UPDATE auctions SET ends_at = now() + interval '2 seconds'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1308`,
++  )
++  execFileSync('uv', [
++    'run',
++    '--quiet',
++    '--directory',
++    '../api',
++    'python',
++    '-c',
++    `
++import asyncio
++from sqlalchemy import select
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await closing.close_due(sessions)
++        async with sessions() as db:
++            status = await db.scalar(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == 1308)
++            )
++        if status != "live":
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++  ])
++}
++
++/** Priya bids `amount` on lot 1308 in the browser and her receipt opens. */
++async function priyaBids(page: Page, context: BrowserContext, baseURL: string, amount: string) {
++  await signIn(context, baseURL, 'priya@example.com')
++  await page.goto('/lots/1308')
++  await page.waitForLoadState('networkidle')
++  await page.getByRole('textbox', { name: /maximum/ }).fill(amount)
++  await page.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('dialog', { name: 'Review bid' }).getByRole('button', { name: 'Confirm bid' }).click()
++  const done = receipt(page)
++  await expect(done).toBeVisible()
++  return done
++}
++
++test('a rival outbids a leading receipt: it says outbid and offers Raise bid within a second', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  // Priya's $140,000 leads at $129,500. Maximiliana's $150,000 then leads at $140,500.
++  const done = await priyaBids(page, context, baseURL!, '$140,000')
++  await expect(done).toContainText("You're winning")
++  await expect(done.getByRole('button', { name: 'View lot' })).toBeVisible()
++
++  await bidAs(baseURL!, 'maximiliana.f@example.com', 1308, 150_000)
++  await expect(done).toContainText('$140,500', second)
++  await expect(words(done, "You've been outbid")).toBeVisible(second)
++  await expect(words(done, "You're winning")).toHaveCount(0)
++  await expect(done).toContainText(`1989 Porsche 911 Turbo · Bid 48. ${stillAhead}`)
++  await expect(done.getByRole('button', { name: 'Raise bid' })).toBeVisible()
++  await expect(done.getByRole('button', { name: 'View lot' })).toHaveCount(0)
++  // The lot under it says the same. The receipt sits inside the lot's dialog: one each.
++  await expect(words(lotDialog(page), "You've been outbid")).toHaveCount(2)
++})
++
++test('a leading receipt on a lot that closes says "You won", as the lot does', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const done = await priyaBids(page, context, baseURL!, '$140,000')
++  await expect(done).toContainText("You're winning")
++  closeSoon()
++
++  await expect(done.getByText('Sold', { exact: true })).toBeVisible(second)
++  await expect(done).not.toContainText("You're winning")
++  // Once the lot behind it has loaded its result.
++  await expect(lotDialog(page)).toContainText('You won')
++  await expect(done).toContainText('You won')
++  await expect(done).not.toContainText("You're winning")
++  await expect(done.getByRole('button', { name: 'View lot' })).toBeVisible()
++})
++
++test('an outbid receipt on a lot that closes no longer says another bidder is still ahead', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  // Priya's $129,000 ties Theo's earlier maximum, so Theo still leads.
++  const done = await priyaBids(page, context, baseURL!, '$129,000')
++  await expect(done).toContainText(stillAhead)
++  closeSoon()
++
++  await expect(done.getByText('Sold', { exact: true })).toBeVisible(second)
++  await expect(done).not.toContainText(stillAhead)
++  await expect(words(done, "You've been outbid")).toHaveCount(0)
++  await expect(words(done, "You're winning")).toHaveCount(0)
++  await expect(lotDialog(page)).toContainText(/Winner\s*Bidder/)
++  await expect(done).not.toContainText(stillAhead)
++  await expect(done).not.toContainText('You won')
++  await expect(done.getByRole('button', { name: 'View lot' })).toBeVisible()
++  await expect(done.getByRole('button', { name: 'Raise bid' })).toHaveCount(0)
++})

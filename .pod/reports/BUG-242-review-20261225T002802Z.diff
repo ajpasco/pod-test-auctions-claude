@@ -1,0 +1,109 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.kmS17GITXG/policy/AGENTS.md", Rules for all work)
+
+### 9d50702 Keep agent session variables out of the test environment (BUG-242)
+Stripe's package prints a <claude-code-hint> line to stderr on import when CLAUDECODE or
+CLAUDE_CODE_CHILD_SESSION is set. The servers the tests start inherit os.environ, so the line
+landed among the JSON log lines that test_an_error_carries_no_private_value parses. conftest.py
+now removes both variables before any test runs, so the app is tested as production runs it.
+
+Test-change: STR-0 BUG-242 removes agent session variables from the test environment
+Why: Only adds five lines (a comment and a loop that pops two variables) to conftest.py; no line is removed or changed, and no check is removed or loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/conftest.py b/api/tests/conftest.py
+index b2b7863..de7c12b 100644
+--- a/api/tests/conftest.py
++++ b/api/tests/conftest.py
+@@ -16,6 +16,11 @@ from tests.support.servers import Recorder
+ if os.environ.get("APP_ENV") != "local":
+     pytest.exit("The tests empty the database. Load checks/env.sh first.", returncode=1)
+ 
++# A coding agent's session sets these, and Stripe's package then prints a hint to stderr among
++# the JSON log lines. Production never has them, so the tests and the servers they start don't.
++for name in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"):
++    os.environ.pop(name, None)
++
+ 
+ @pytest.fixture
+ def anyio_backend() -> str:
+
+## All commits and the whole change
+
+d3e530c Add the tests for BUG-242: no agent session variable reaches the tests
+Tests: BUG-242
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9d50702 Keep agent session variables out of the test environment (BUG-242)
+Stripe's package prints a <claude-code-hint> line to stderr on import when CLAUDECODE or
+CLAUDE_CODE_CHILD_SESSION is set. The servers the tests start inherit os.environ, so the line
+landed among the JSON log lines that test_an_error_carries_no_private_value parses. conftest.py
+now removes both variables before any test runs, so the app is tested as production runs it.
+
+Test-change: STR-0 BUG-242 removes agent session variables from the test environment
+Why: Only adds five lines (a comment and a loop that pops two variables) to conftest.py; no line is removed or changed, and no check is removed or loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9f85509 Add the BUG-242 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+75977cd Merge remote-tracking branch 'origin/planning/unpaid-bugs' into story/BUG-242
+
+
+diff --git a/api/tests/conftest.py b/api/tests/conftest.py
+index b2b7863..de7c12b 100644
+--- a/api/tests/conftest.py
++++ b/api/tests/conftest.py
+@@ -16,6 +16,11 @@ from tests.support.servers import Recorder
+ if os.environ.get("APP_ENV") != "local":
+     pytest.exit("The tests empty the database. Load checks/env.sh first.", returncode=1)
+ 
++# A coding agent's session sets these, and Stripe's package then prints a hint to stderr among
++# the JSON log lines. Production never has them, so the tests and the servers they start don't.
++for name in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"):
++    os.environ.pop(name, None)
++
+ 
+ @pytest.fixture
+ def anyio_backend() -> str:
+diff --git a/api/tests/test_test_environment.py b/api/tests/test_test_environment.py
+new file mode 100644
+index 0000000..b340afc
+--- /dev/null
++++ b/api/tests/test_test_environment.py
+@@ -0,0 +1,32 @@
++"""The tests run the app as production does, whoever starts them (BUG-242).
++
++A coding agent's session sets variables that some packages answer by printing a hint to stderr,
++which breaks the tests that read a server's log as JSON lines.
++"""
++
++import os
++import subprocess
++import sys
++
++import pytest
++
++from tests.support.servers import API
++
++AGENT_VARIABLES = ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"]
++
++
++@pytest.mark.parametrize("name", AGENT_VARIABLES)
++def test_no_agent_session_variable_reaches_the_tests(name: str) -> None:
++    assert name not in os.environ
++
++
++def test_a_server_the_tests_start_prints_nothing_on_importing_stripe() -> None:
++    started = subprocess.run(
++        [sys.executable, "-c", "import stripe"],
++        cwd=API,
++        env=os.environ,
++        capture_output=True,
++        check=True,
++    )
++    assert started.stdout == b""
++    assert started.stderr == b""
