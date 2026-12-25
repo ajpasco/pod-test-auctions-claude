@@ -1,0 +1,1367 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.HE3zh4YCoj/policy/AGENTS.md", Rules for all work)
+
+### 84ba7ca Count only the backup and restore alerts, and only their tasks, in the restore tests
+Test-change: STR-52 the restore tests counted other stories' lines and tasks
+
+Why: `alerts` counted every `app.` line at the error level, so the sale that `sold()` sets up,
+whose close logs "a job was not queued" when no queue is open, counted as restore alerts; it now
+counts `app.ops` lines only, which still catches every backup and restore alert. The sweep test
+compared every task the sweep ran, so the sale's due emails broke it; it now compares the sweep,
+`back_up` and `test_restore` only, with their statuses, which is still what the row checks. No
+check of a backup or restore result is removed.
+To pass as written: closing an auction would have to stop reporting a job it could not queue, and
+the sweep would have to stop sending the sale's due emails. Both break other stories (REQ-7 and the
+closer's report to Sentry), so that code would be wrong.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/ops/conftest.py b/api/tests/ops/conftest.py
+index f5eb2a9..b4f2b1a 100644
+--- a/api/tests/ops/conftest.py
++++ b/api/tests/ops/conftest.py
+@@ -64,12 +64,12 @@ async def sessions() -> AsyncIterator[Sessions]:
+ 
+ 
+ def alerts(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+-    """The app's lines at the error level so far, which are what reach Sentry and the team. Call
+-    `caplog.set_level(logging.INFO)` first."""
++    """The backup and restore lines at the error level so far, which are what reach Sentry and the
++    team. Call `caplog.set_level(logging.INFO)` first."""
+     return [
+         record
+         for record in caplog.records
+-        if record.name.startswith("app.") and record.levelno >= logging.ERROR
++        if record.name.startswith("app.ops") and record.levelno >= logging.ERROR
+     ]
+ 
+ 
+diff --git a/api/tests/ops/test_restore_test.py b/api/tests/ops/test_restore_test.py
+index c25f01a..6eac813 100644
+--- a/api/tests/ops/test_restore_test.py
++++ b/api/tests/ops/test_restore_test.py
+@@ -26,6 +26,7 @@ pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("storage", "tools")]
+ 
+ DAY = timedelta(days=1)
+ MINUTE = timedelta(minutes=1)
++OURS = {"sweep", "back_up", "test_restore"}
+ 
+ 
+ async def temporary_database_exists(db: AsyncSession) -> bool:
+@@ -159,11 +160,14 @@ async def test_the_sweep_runs_a_due_restore_test_once(
+     await sold(people, db, lot, sessions)
+     assert await backup.back_up(db, get_settings())
+ 
++    def ours(done: list[tuple[str, dict[str, object], str]]) -> list[tuple[str, str]]:
++        """The sale's emails are due too, and are another story's."""
++        return sorted((task, status) for task, _, status in done if task in OURS)
++
+     first = await run_tasks(sessions, sweep=True)
+-    assert sorted(task for task, _, _ in first) == ["sweep", "test_restore"]
+-    assert {status for _, _, status in first} == {"succeeded"}
++    assert ours(first) == [("sweep", "succeeded"), ("test_restore", "succeeded")]
+     second = await run_tasks(sessions, sweep=True)
+-    assert [task for task, _, _ in second] == ["sweep"]
++    assert ours(second) == [("sweep", "succeeded")]
+     assert [run.result for run in await restore_tests(db)] == ["passed"]
+     assert not await temporary_database_exists(db)
+ 
+
+### 818311c Start each test with a backup and a restore test made just now
+Test-change: STR-0 the sweep now starts a backup on a database that has none
+
+Why: STR-52 makes the sweep start a backup once the newest is 24 hours old, so on the empty
+database every test starts with, any sweep a test runs (or that starts by itself in run_tasks)
+tried a backup. Eight sweep tests of STR-1, STR-4, STR-10 and STR-45 then saw an extra
+`ops_runs` row or an extra error line and failed. `empty_tables` now also inserts one passed
+backup and one passed restore test, started now, as a running app has. No check is removed or
+loosened: the tests that compare every row before and after see the same two rows on both sides,
+and the alert counts still count every alert their own code raises.
+To pass as written: the sweep would have to start no backup on a database that has none. A fresh
+deploy would then never back up until someone ran `bin/backup`, which breaks REQ-16 AC7 and
+STR-52's first line ("writes a database dump ... when the newest is 24 hours old").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/conftest.py b/api/tests/conftest.py
+index de7c12b..ca95227 100644
+--- a/api/tests/conftest.py
++++ b/api/tests/conftest.py
+@@ -34,6 +34,13 @@ def empty_tables() -> None:
+     names = ", ".join(table.name for table in Base.metadata.sorted_tables)
+     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
+         connection.execute(f"TRUNCATE {names} RESTART IDENTITY CASCADE".encode())
++        # Backed up and restore-tested just now, as a running app is, so that no test's sweep
++        # starts either (STR-52). The tests in tests/ops/ empty ops_runs again.
++        connection.execute(
++            "INSERT INTO ops_runs (kind, started_at, finished_at, result, stored_file)"
++            " VALUES ('backup', now(), now(), 'passed', 'backups/seed.dump'),"
++            " ('restore_test', now(), now(), 'passed', 'backups/seed.dump')"
++        )
+ 
+ 
+ @pytest.fixture
+
+### fc952b5 Start the backup and restore tests with no runs
+Test-change: STR-52 the shared fixture now starts each test with a backup and a restore test
+
+Why: only adds the autouse `no_runs` fixture, which empties `ops_runs` after `empty_tables`, so
+these tests start, as written, from a database with no backup and no restore test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/ops/conftest.py b/api/tests/ops/conftest.py
+index b4f2b1a..d335337 100644
+--- a/api/tests/ops/conftest.py
++++ b/api/tests/ops/conftest.py
+@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Iterator
+ from datetime import timedelta
+ from pathlib import Path
+ 
++import psycopg
+ import pytest
+ from psycopg.conninfo import conninfo_to_dict
+ from sqlalchemy import func
+@@ -39,6 +40,13 @@ exec docker compose exec -T -e PGPASSWORD db pg_restore --username="$PGUSER" "$@
+ }
+ 
+ 
++@pytest.fixture(autouse=True)
++def no_runs(empty_tables: None) -> None:
++    """These tests start with no backup and no restore test, where the others start with both."""
++    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
++        connection.execute("DELETE FROM ops_runs")
++
++
+ @pytest.fixture(scope="module")
+ def storage() -> Iterator[None]:
+     """The stand-in for R2 that `bin/dev` runs too."""
+
+## All commits and the whole change
+
+7dbf59e Add the tests for daily backups and the monthly restore test
+Tests: STR-52
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+84ba7ca Count only the backup and restore alerts, and only their tasks, in the restore tests
+Test-change: STR-52 the restore tests counted other stories' lines and tasks
+
+Why: `alerts` counted every `app.` line at the error level, so the sale that `sold()` sets up,
+whose close logs "a job was not queued" when no queue is open, counted as restore alerts; it now
+counts `app.ops` lines only, which still catches every backup and restore alert. The sweep test
+compared every task the sweep ran, so the sale's due emails broke it; it now compares the sweep,
+`back_up` and `test_restore` only, with their statuses, which is still what the row checks. No
+check of a backup or restore result is removed.
+To pass as written: closing an auction would have to stop reporting a job it could not queue, and
+the sweep would have to stop sending the sale's due emails. Both break other stories (REQ-7 and the
+closer's report to Sentry), so that code would be wrong.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+bb26b0e Back up daily, keep 30, test a restore monthly and alert when either is overdue
+The sweep starts a backup once the newest is 24 hours old and a restore test once the last passed
+is 30 days old. An advisory lock lets one worker at a time start either. The restore test restores
+the newest dump into a temporary database, checks every closed auction's log there and drops it.
+The sweep alerts once when no backup has passed for 26 hours or no restore test for 35 days, by
+marking the run it alerted about in the new `ops_runs.overdue_reported_at`.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+818311c Start each test with a backup and a restore test made just now
+Test-change: STR-0 the sweep now starts a backup on a database that has none
+
+Why: STR-52 makes the sweep start a backup once the newest is 24 hours old, so on the empty
+database every test starts with, any sweep a test runs (or that starts by itself in run_tasks)
+tried a backup. Eight sweep tests of STR-1, STR-4, STR-10 and STR-45 then saw an extra
+`ops_runs` row or an extra error line and failed. `empty_tables` now also inserts one passed
+backup and one passed restore test, started now, as a running app has. No check is removed or
+loosened: the tests that compare every row before and after see the same two rows on both sides,
+and the alert counts still count every alert their own code raises.
+To pass as written: the sweep would have to start no backup on a database that has none. A fresh
+deploy would then never back up until someone ran `bin/backup`, which breaks REQ-16 AC7 and
+STR-52's first line ("writes a database dump ... when the newest is 24 hours old").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+fc952b5 Start the backup and restore tests with no runs
+Test-change: STR-52 the shared fixture now starts each test with a backup and a restore test
+
+Why: only adds the autouse `no_runs` fixture, which empties `ops_runs` after `empty_tables`, so
+these tests start, as written, from a database with no backup and no restore test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+41a2917 Add the STR-52 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index f0edc3f..93875b1 100644
+--- a/README.md
++++ b/README.md
+@@ -178,7 +178,7 @@ No host is chosen yet, so nothing deploys by itself. [docs/deploy.md](docs/deplo
+ 
+ - [First deploy](docs/deploy.md#first-deploy) and [later deploys](docs/deploy.md#later-deploys)
+ - [Roll back](docs/deploy.md#roll-back)
+-- [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore)
++- [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore). The worker backs up the database every 24 hours, keeps the latest 30, tests a restore every 30 days and alerts Sentry when either is overdue.
+ - [Upgrade Procrastinate](docs/deploy.md#upgrade-procrastinate)
+ 
+ A release is a pull request from `main` to `release`, opened and merged with `./release`. It runs `bin/backup` first when the release changes the database. Afterwards `bin/deployed-commit` prints the commit both apps run, and `bin/live-check` checks that both apps and the worker are healthy and that the newest closed auction's log verifies. Before launch, `bin/verify-all` and the rest of the [launch checklist](docs/deploy.md#launch-checklist) must pass.
+diff --git a/api/alembic/versions/0006_ops_runs_overdue_reported.py b/api/alembic/versions/0006_ops_runs_overdue_reported.py
+new file mode 100644
+index 0000000..fbec133
+--- /dev/null
++++ b/api/alembic/versions/0006_ops_runs_overdue_reported.py
+@@ -0,0 +1,20 @@
++"""When the team was told a backup or restore test is overdue (REQ-16 AC7). The sweep marks the
++newest run it alerted about, so each overdue spell is one alert, however many sweeps see it."""
++
++import sqlalchemy as sa
++from alembic import op
++
++revision = "0006"
++down_revision = "0005"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.add_column(
++        "ops_runs", sa.Column("overdue_reported_at", sa.DateTime(timezone=True))
++    )
++
++
++def downgrade() -> None:
++    op.drop_column("ops_runs", "overdue_reported_at")
+diff --git a/api/app/db/models.py b/api/app/db/models.py
+index be81b00..2e38dbc 100644
+--- a/api/app/db/models.py
++++ b/api/app/db/models.py
+@@ -102,6 +102,8 @@ class OpsRun(Base):
+     finished_at: Mapped[datetime | None]
+     result: Mapped[str | None]
+     stored_file: Mapped[str | None]
++    # When the sweep told the team that nothing newer has passed (STR-52).
++    overdue_reported_at: Mapped[datetime | None]
+ 
+ 
+ class AccountToken(Base):
+diff --git a/api/app/ops/backup.py b/api/app/ops/backup.py
+index b268aaa..2064adc 100644
+--- a/api/app/ops/backup.py
++++ b/api/app/ops/backup.py
+@@ -1,18 +1,20 @@
+-"""Backups. `bin/backup` runs this module."""
++"""Backups. The worker makes one once the newest is 24 hours old, and `bin/backup` runs this module
++for one now. The latest 30 are kept."""
+ 
+ import asyncio
++import logging
+ import tempfile
+-from datetime import UTC, datetime
++from datetime import UTC, datetime, timedelta
+ from pathlib import Path
+ 
+ from psycopg.conninfo import conninfo_to_dict
+-from sqlalchemy import func
++from sqlalchemy import and_, func, or_, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.db.engine import make_engine, make_sessions
+ from app.db.models import OpsRun
+ from app.settings import StorageSettings, inherited_environment, load
+-from app.storage import StorageError, store_file
++from app.storage import StorageError, delete_upload, store_file
+ 
+ # The names pg_dump reads a connection from. Given this way, the password is in no command line.
+ _PG_NAMES = {
+@@ -27,15 +29,47 @@ _PG_NAMES = {
+     "options": "PGOPTIONS",
+ }
+ 
++KEEP = 30
++DUE_AFTER = timedelta(hours=24)
++# A run with no result after this long has stopped with its worker, and another may start.
++STOPPED_AFTER = timedelta(hours=1)
++# The advisory lock that lets one worker at a time decide to start a backup.
++_ONE_AT_A_TIME = 5201
++
++log = logging.getLogger(__name__)
++
+ 
+ class BackupFailed(Exception):
+     """The dump was not made or not stored."""
+ 
+ 
+-async def back_up(db: AsyncSession, settings: StorageSettings) -> str:
+-    """Stores a dump of the database in the private bucket and returns its name there."""
++async def is_due(db: AsyncSession) -> bool:
++    """No backup passed in the last 24 hours, and none is running."""
++    recent = select(OpsRun.id).where(
++        OpsRun.kind == "backup",
++        or_(
++            and_(OpsRun.result == "passed", OpsRun.started_at > func.now() - DUE_AFTER),
++            and_(
++                OpsRun.result.is_(None),
++                OpsRun.started_at > func.now() - STOPPED_AFTER,
++            ),
++        ),
++    )
++    return not await db.scalar(select(recent.exists()))
++
++
++async def back_up(
++    db: AsyncSession, settings: StorageSettings, *, only_if_due: bool = False
++) -> str | None:
++    """Stores a dump of the database in the private bucket and returns its name there. With
++    `only_if_due`, does nothing and returns None unless a backup is due."""
++    await db.execute(select(func.pg_advisory_xact_lock(_ONE_AT_A_TIME)))
++    if only_if_due and not await is_due(db):
++        await db.rollback()
++        return None
+     run = OpsRun(kind="backup", started_at=func.clock_timestamp())
+     db.add(run)
++    # Committing lets go of the lock. Another worker then sees this run and starts none.
+     await db.commit()
+ 
+     name = f"backups/{datetime.now(UTC):%Y-%m-%dT%H-%M-%SZ}.dump"
+@@ -51,21 +85,78 @@ async def back_up(db: AsyncSession, settings: StorageSettings) -> str:
+     run.finished_at, run.result = func.clock_timestamp(), "passed"
+     run.stored_file = name
+     await db.commit()
++    await _keep_newest(db, settings)
+     return name
+ 
+ 
+-async def _dump(database_url: str, target: Path) -> None:
++async def back_up_when_due(db: AsyncSession, settings: StorageSettings) -> str | None:
++    """The worker's backup. A failure is recorded, and the next sweep tries again. Only the first
++    failure since the last backup that passed goes to Sentry, so a long outage is one report."""
++    try:
++        return await back_up(db, settings, only_if_due=True)
++    except BackupFailed, StorageError:
++        level = logging.ERROR if await _first_failure(db) else logging.WARNING
++        log.log(level, "a backup failed, and the next sweep tries again", exc_info=True)
++        return None
++
++
++async def _first_failure(db: AsyncSession) -> bool:
++    passed = (
++        select(func.max(OpsRun.started_at))
++        .where(OpsRun.kind == "backup", OpsRun.result == "passed")
++        .scalar_subquery()
++    )
++    failures = await db.scalar(
++        select(func.count()).where(
++            OpsRun.kind == "backup",
++            OpsRun.result == "failed",
++            or_(passed.is_(None), OpsRun.started_at > passed),
++        )
++    )
++    return failures == 1
++
++
++async def _keep_newest(db: AsyncSession, settings: StorageSettings) -> None:
++    """Deletes the files of the backups older than the newest 30. Each one's run is kept, with no
++    file. One that cannot be deleted now is deleted after the next backup."""
++    old = await db.scalars(
++        select(OpsRun)
++        .where(
++            OpsRun.kind == "backup",
++            OpsRun.result == "passed",
++            OpsRun.stored_file.is_not(None),
++        )
++        .order_by(OpsRun.started_at.desc(), OpsRun.id.desc())
++        .offset(KEEP)
++    )
++    for run, key in [(run, run.stored_file) for run in old if run.stored_file]:
++        try:
++            await asyncio.to_thread(delete_upload, settings, key)
++        except StorageError:
++            log.exception("an old backup could not be deleted")
++            return
++        run.stored_file = None
++        await db.commit()
++
++
++def pg_environment(database_url: str) -> dict[str, str]:
++    """The environment that connects pg_dump or pg_restore to the database."""
+     parts = conninfo_to_dict(database_url)
+     if unknown := parts.keys() - _PG_NAMES.keys():
+         raise BackupFailed(
+             f"DATABASE_URL has options pg_dump is not given: {sorted(unknown)}"
+         )
+     connection = {_PG_NAMES[part]: str(value) for part, value in parts.items()}
++    return {**inherited_environment(), **connection}
++
++
++async def _dump(database_url: str, target: Path) -> None:
++    env = pg_environment(database_url)
+     with target.open("wb") as output:
+         try:
+             process = await asyncio.create_subprocess_exec(
+                 *("pg_dump", "--format=custom", "--no-owner", "--no-privileges"),
+-                env={**inherited_environment(), **connection},
++                env=env,
+                 stdout=output,
+             )
+         except FileNotFoundError as error:
+@@ -74,7 +165,7 @@ async def _dump(database_url: str, target: Path) -> None:
+             raise BackupFailed("pg_dump failed")
+ 
+ 
+-async def main() -> str:
++async def main() -> str | None:
+     settings = load(StorageSettings)
+     engine = make_engine(settings.database_url.get_secret_value())
+     try:
+diff --git a/api/app/ops/due.py b/api/app/ops/due.py
+index 0f51b2f..438221a 100644
+--- a/api/app/ops/due.py
++++ b/api/app/ops/due.py
+@@ -1,10 +1,61 @@
+ """What is due for the running of the app. The minute sweep calls `due`."""
+ 
++import logging
++from datetime import timedelta
++
++from sqlalchemy import func, select, update
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
++from app.db.models import OpsRun
+ from app.jobs import Job
++from app.ops import backup, restore_test
++
++# The team is told when nothing has passed for this long (REQ-16 AC7).
++OVERDUE = {"backup": timedelta(hours=26), "restore_test": timedelta(days=35)}
++_ALERTS = {
++    "backup": "no backup has passed for over 26 hours",
++    "restore_test": "no restore test has passed for over 35 days",
++}
++
++log = logging.getLogger(__name__)
++
++
++async def due(db: AsyncSession) -> list[Job]:
++    """A backup once the newest is 24 hours old, and a restore test once the last passed is 30
++    days old. Alerts the team, once, when either is overdue."""
++    for kind, after in OVERDUE.items():
++        if await _first_to_see_overdue(db, kind, after):
++            log.error(_ALERTS[kind])
++    jobs = []
++    if await backup.is_due(db):
++        jobs.append(Job("back_up"))
++    if await restore_test.is_due(db):
++        jobs.append(Job("test_restore"))
++    return jobs
+ 
+ 
+-async def due(_db: AsyncSession) -> list[Job]:
+-    """A backup or a restore test, when the newest is too old (STR-52)."""
+-    return []
++async def _first_to_see_overdue(db: AsyncSession, kind: str, after: timedelta) -> bool:
++    """Marks the newest run that passed, or the first run if none passed, once it is `after` old.
++    Only the one sweep that marks it alerts, so each overdue spell is one alert."""
++    runs = select(OpsRun.id).where(OpsRun.kind == kind)
++    newest_passed = runs.where(OpsRun.result == "passed").order_by(
++        OpsRun.started_at.desc(), OpsRun.id.desc()
++    )
++    first = runs.order_by(OpsRun.started_at, OpsRun.id)
++    marked_run = await db.scalar(newest_passed.limit(1)) or await db.scalar(
++        first.limit(1)
++    )
++    if marked_run is None:
++        return False
++    marked = await db.scalar(
++        update(OpsRun)
++        .where(
++            OpsRun.id == marked_run,
++            OpsRun.overdue_reported_at.is_(None),
++            OpsRun.started_at < func.now() - after,
++        )
++        .values(overdue_reported_at=func.clock_timestamp())
++        .returning(OpsRun.id)
++    )
++    await db.commit()
++    return marked is not None
+diff --git a/api/app/ops/restore_test.py b/api/app/ops/restore_test.py
+index d354a66..3fc9a63 100644
+--- a/api/app/ops/restore_test.py
++++ b/api/app/ops/restore_test.py
+@@ -1,10 +1,195 @@
+-"""The monthly proof that a backup can be restored."""
++"""The monthly proof that a backup can be restored: the newest dump goes into a temporary database
++on the same server, every closed auction's log is checked there as the verify page checks it, and
++the database is dropped."""
+ 
++import asyncio
++import logging
++import subprocess
++import tempfile
++from dataclasses import dataclass, field
++from datetime import timedelta
++from pathlib import Path
++
++import psycopg
++from psycopg import sql
++from sqlalchemy import func, make_url, select
++from sqlalchemy.exc import DBAPIError
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+-from app.ops.errors import NotAvailable
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, OpsRun
++from app.log import checks, public_log
++from app.log.errors import LogNotFound
++from app.ops.backup import BackupFailed, pg_environment
++from app.schemas.bid_logs import SavedLogOut
++from app.settings import StorageSettings
++from app.storage import StorageError, fetch_file
++
++DUE_AFTER = timedelta(days=30)
++# A test that failed, or stopped with its worker, is tried again after this long, with that day's
++# backup. Not each minute: each failure alerts the team.
++TRY_AGAIN_AFTER = timedelta(days=1)
++CLOSED = ("sold", "unsold")
++# The advisory lock that lets one worker at a time decide to start a test.
++_ONE_AT_A_TIME = 5202
++
++log = logging.getLogger(__name__)
++
++
++class RestoreFailed(Exception):
++    """pg_restore could not restore the dump."""
++
++
++@dataclass(frozen=True)
++class Outcome:
++    """The closed auctions checked and the ones that failed, by ID. Not restored: none checked."""
++
++    restored: bool = True
++    checked: list[int] = field(default_factory=list)
++    failed: list[int] = field(default_factory=list)
++
++    @property
++    def passed(self) -> bool:
++        return self.restored and not self.failed
++
++
++def temporary_database(settings: StorageSettings) -> str:
++    name = make_url(settings.database_url.get_secret_value()).database
++    return f"{name}_restore_test"
++
++
++# The file of the newest backup that passed and is still stored.
++_NEWEST_BACKUP = (
++    select(OpsRun.stored_file)
++    .where(
++        OpsRun.kind == "backup",
++        OpsRun.result == "passed",
++        OpsRun.stored_file.is_not(None),
++    )
++    .order_by(OpsRun.started_at.desc(), OpsRun.id.desc())
++    .limit(1)
++)
++
++
++async def is_due(db: AsyncSession) -> bool:
++    """A backup is stored, none passed in 30 days and none was tried in the last day."""
++    tests = select(OpsRun.id).where(OpsRun.kind == "restore_test")
++    passed_lately = tests.where(
++        OpsRun.result == "passed", OpsRun.started_at > func.now() - DUE_AFTER
++    )
++    tried_lately = tests.where(OpsRun.started_at > func.now() - TRY_AGAIN_AFTER)
++    if await db.scalar(_NEWEST_BACKUP) is None:
++        return False
++    return not await db.scalar(select(passed_lately.exists() | tried_lately.exists()))
++
++
++async def run(
++    db: AsyncSession, settings: StorageSettings, *, only_if_due: bool = False
++) -> Outcome | None:
++    """Tests the newest backup and records the result. A failure alerts the team. None when no
++    backup is stored or, with `only_if_due`, when no test is due."""
++    await db.execute(select(func.pg_advisory_xact_lock(_ONE_AT_A_TIME)))
++    key = await db.scalar(_NEWEST_BACKUP)
++    if key is None or (only_if_due and not await is_due(db)):
++        await db.rollback()
++        return None
++    test = OpsRun(kind="restore_test", started_at=func.clock_timestamp())
++    db.add(test)
++    # Committing lets go of the lock. Another worker then sees this test and starts none.
++    await db.commit()
++
++    try:
++        outcome = await _restore_and_check(settings, key)
++    except StorageError, BackupFailed, RestoreFailed, psycopg.Error, DBAPIError:
++        log.exception("the restore test failed: the newest backup was not restored")
++        outcome = Outcome(restored=False)
++    else:
++        if outcome.failed:
++            log.error(
++                "the restore test failed: closed auctions %s did not verify",
++                outcome.failed,
++            )
++    test.finished_at = func.clock_timestamp()
++    test.result = "passed" if outcome.passed else "failed"
++    test.stored_file = key
++    await db.commit()
++    return outcome
++
++
++async def _restore_and_check(settings: StorageSettings, key: str) -> Outcome:
++    url = settings.database_url.get_secret_value()
++    temporary = temporary_database(settings)
++    with tempfile.TemporaryDirectory() as folder:
++        dump = Path(folder, "lotline.dump")
++        await asyncio.to_thread(fetch_file, settings, key, dump)
++        # One left by a test that stopped half way goes first.
++        await _drop(url, temporary)
++        await _create(url, temporary)
++        try:
++            await _restore(url, temporary, dump)
++            return await _check_every_closed_auction(url, temporary)
++        finally:
++            await _drop(url, temporary)
++
++
++async def _create(url: str, name: str) -> None:
++    async with await psycopg.AsyncConnection.connect(url, autocommit=True) as server:
++        await server.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
++
++
++async def _drop(url: str, name: str) -> None:
++    async with await psycopg.AsyncConnection.connect(url, autocommit=True) as server:
++        await server.execute(
++            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
++                sql.Identifier(name)
++            )
++        )
++
++
++async def _restore(url: str, name: str, dump: Path) -> None:
++    env = {**pg_environment(url), "PGDATABASE": name}
++    with dump.open("rb") as given:
++        try:
++            process = await asyncio.create_subprocess_exec(
++                *("pg_restore", "--exit-on-error", "--single-transaction"),
++                *("--no-owner", "--no-privileges", f"--dbname={name}"),
++                env=env,
++                stdin=given,
++                # Its messages can quote the dump's rows, which hold email addresses.
++                stdout=subprocess.DEVNULL,
++                stderr=subprocess.DEVNULL,
++            )
++        except FileNotFoundError as error:
++            raise RestoreFailed(
++                "pg_restore is not installed on this computer"
++            ) from error
++        if code := await process.wait():
++            raise RestoreFailed(f"pg_restore failed with exit code {code}")
++
++
++async def _check_every_closed_auction(url: str, name: str) -> Outcome:
++    engine = make_engine(
++        make_url(url).set(database=name).render_as_string(hide_password=False)
++    )
++    try:
++        async with make_sessions(engine)() as db:
++            closed = list(
++                await db.scalars(
++                    select(Auction.id)
++                    .where(Auction.status.in_(CLOSED))
++                    .order_by(Auction.id)
++                )
++            )
++            failed = [each for each in closed if not await _verifies(db, each)]
++    finally:
++        await engine.dispose()
++    return Outcome(checked=closed, failed=failed)
+ 
+ 
+-async def run(_db: AsyncSession) -> None:
+-    """Restores the newest backup into a temporary database and checks every log (STR-52)."""
+-    raise NotAvailable
++async def _verifies(db: AsyncSession, auction_id: int) -> bool:
++    try:
++        saved = await public_log.read_whole(db, auction_id)
++    except LogNotFound:
++        return False
++    file = SavedLogOut.model_validate(saved, from_attributes=True)
++    return checks.check(file.model_dump(mode="json")).passed
+diff --git a/api/app/storage.py b/api/app/storage.py
+index bbbc271..1408bb3 100644
+--- a/api/app/storage.py
++++ b/api/app/storage.py
+@@ -1,6 +1,7 @@
+ """Cloudflare R2, through its S3-compatible API. The only module that talks to it. Every call
+ blocks, so run it in a thread."""
+ 
++import shutil
+ from collections.abc import Iterator, Mapping
+ from contextlib import contextmanager
+ from datetime import timedelta
+@@ -57,6 +58,14 @@ def store_file(settings: StorageSettings, key: str, path: Path) -> None:
+         _connect(settings).upload_file(str(path), settings.r2_bucket, key)
+ 
+ 
++def fetch_file(settings: StorageSettings, key: str, path: Path) -> None:
++    """Copies a file of the private bucket to `path`. Raises FileMissing."""
++    with _failing_as(f"could not read {key}"):
++        answer = _connect(settings).get_object(Bucket=settings.r2_bucket, Key=key)
++        with path.open("wb") as file:
++            shutil.copyfileobj(answer["Body"], file)
++
++
+ def upload_address(
+     settings: StorageSettings, key: str, content_type: str, lasts: timedelta
+ ) -> str:
+@@ -83,7 +92,7 @@ def read_upload(settings: StorageSettings, key: str, most: int) -> bytes:
+ 
+ 
+ def delete_upload(settings: StorageSettings, key: str) -> None:
+-    """Deletes a file from the private bucket, if it is there."""
++    """Deletes a file from the private bucket, if it is there: an upload or an old backup."""
+     with _failing_as(f"could not delete {key}"):
+         _connect(settings).delete_object(Bucket=settings.r2_bucket, Key=key)
+ 
+diff --git a/api/app/tasks.py b/api/app/tasks.py
+index 8f2c99b..1998414 100644
+--- a/api/app/tasks.py
++++ b/api/app/tasks.py
+@@ -153,13 +153,13 @@ async def close_unpaid_order(context: JobContext, order_id: int) -> None:
+ @app.task(name="back_up", pass_context=True)
+ async def back_up(context: JobContext) -> None:
+     async with _sessions(context)() as db:
+-        await backup.back_up(db, get_settings())
++        await backup.back_up_when_due(db, get_settings())
+ 
+ 
+ @app.task(name="test_restore", pass_context=True)
+ async def test_restore(context: JobContext) -> None:
+     async with _sessions(context)() as db:
+-        await restore_test.run(db)
++        await restore_test.run(db, get_settings(), only_if_due=True)
+ 
+ 
+ @app.periodic(cron="* * * * *")
+diff --git a/api/tests/conftest.py b/api/tests/conftest.py
+index de7c12b..ca95227 100644
+--- a/api/tests/conftest.py
++++ b/api/tests/conftest.py
+@@ -34,6 +34,13 @@ def empty_tables() -> None:
+     names = ", ".join(table.name for table in Base.metadata.sorted_tables)
+     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
+         connection.execute(f"TRUNCATE {names} RESTART IDENTITY CASCADE".encode())
++        # Backed up and restore-tested just now, as a running app is, so that no test's sweep
++        # starts either (STR-52). The tests in tests/ops/ empty ops_runs again.
++        connection.execute(
++            "INSERT INTO ops_runs (kind, started_at, finished_at, result, stored_file)"
++            " VALUES ('backup', now(), now(), 'passed', 'backups/seed.dump'),"
++            " ('restore_test', now(), now(), 'passed', 'backups/seed.dump')"
++        )
+ 
+ 
+ @pytest.fixture
+diff --git a/api/tests/ops/conftest.py b/api/tests/ops/conftest.py
+new file mode 100644
+index 0000000..d335337
+--- /dev/null
++++ b/api/tests/ops/conftest.py
+@@ -0,0 +1,107 @@
++"""What the backup and restore tests share: the stand-in for R2, and pg_dump and pg_restore."""
++
++import logging
++import os
++import stat
++from collections.abc import AsyncIterator, Iterator
++from datetime import timedelta
++from pathlib import Path
++
++import psycopg
++import pytest
++from psycopg.conninfo import conninfo_to_dict
++from sqlalchemy import func
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.db.engine import make_engine, make_sessions
++from app.db.models import OpsRun
++from app.settings import get_settings
++from local import storage as stand_in
++from tests.support.servers import port, running, status, wait_until
++
++Sessions = async_sessionmaker[AsyncSession]
++
++STORAGE = f"http://127.0.0.1:{port(2)}"
++BUCKET = os.environ["R2_BUCKET"]
++PASSWORD = str(conninfo_to_dict(os.environ["DATABASE_URL"])["password"])
++
++# The computer running the tests may have no pg_dump or pg_restore 19, so the database's own are
++# used. Each refuses to run unless the password came in its environment.
++TOOLS = {
++    "pg_dump": """#!/usr/bin/env bash
++[[ $PGPASSWORD == lotline ]] || { echo "no password was passed" >&2; exit 1; }
++exec docker compose exec -T -e PGPASSWORD db pg_dump \
++    --username="$PGUSER" --dbname="$PGDATABASE" "$@"
++""",
++    "pg_restore": """#!/usr/bin/env bash
++[[ $PGPASSWORD == lotline ]] || { echo "no password was passed" >&2; exit 1; }
++exec docker compose exec -T -e PGPASSWORD db pg_restore --username="$PGUSER" "$@"
++""",
++}
++
++
++@pytest.fixture(autouse=True)
++def no_runs(empty_tables: None) -> None:
++    """These tests start with no backup and no restore test, where the others start with both."""
++    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
++        connection.execute("DELETE FROM ops_runs")
++
++
++@pytest.fixture(scope="module")
++def storage() -> Iterator[None]:
++    """The stand-in for R2 that `bin/dev` runs too."""
++    with running("local"):
++        wait_until(lambda: status(f"{STORAGE}/healthz") == 200)
++        yield
++
++
++@pytest.fixture
++def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
++    for name, script in TOOLS.items():
++        tool = tmp_path / name
++        tool.write_text(script)
++        tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
++    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
++
++
++@pytest.fixture
++async def sessions() -> AsyncIterator[Sessions]:
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    yield make_sessions(engine)
++    await engine.dispose()
++
++
++def alerts(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
++    """The backup and restore lines at the error level so far, which are what reach Sentry and the
++    team. Call `caplog.set_level(logging.INFO)` first."""
++    return [
++        record
++        for record in caplog.records
++        if record.name.startswith("app.ops") and record.levelno >= logging.ERROR
++    ]
++
++
++def stored(key: str) -> Path:
++    """Where the stand-in keeps a file of the private bucket."""
++    return stand_in.file_of(BUCKET, key)
++
++
++async def add_run(
++    db: AsyncSession,
++    kind: str,
++    ago: timedelta,
++    result: str | None = "passed",
++    stored_file: str | None = None,
++) -> OpsRun:
++    """A backup or restore test that started `ago` before now, by the database's clock."""
++    run = OpsRun(
++        kind=kind,
++        started_at=func.now() - ago,
++        finished_at=None if result is None else func.now() - ago,
++        result=result,
++        stored_file=stored_file,
++    )
++    db.add(run)
++    await db.commit()
++    await db.refresh(run)
++    return run
+diff --git a/api/tests/ops/test_daily_backups.py b/api/tests/ops/test_daily_backups.py
+new file mode 100644
+index 0000000..2d67462
+--- /dev/null
++++ b/api/tests/ops/test_daily_backups.py
+@@ -0,0 +1,219 @@
++"""The worker's daily backup, the 30 it keeps and the alert when none is new (REQ-16 AC7)."""
++
++import asyncio
++import logging
++import re
++from datetime import timedelta
++
++import pytest
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import OpsRun
++from app.jobs import Job
++from app.ops import backup
++from app.ops import due as ops
++from app.settings import get_settings
++from tests.ops.conftest import PASSWORD, Sessions, add_run, alerts, stored
++from tests.support.servers import port
++from tests.support.tasks import run_tasks
++
++pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("storage", "tools")]
++
++DAY = timedelta(days=1)
++MINUTE = timedelta(minutes=1)
++
++
++async def backups(db: AsyncSession) -> list[OpsRun]:
++    """Every backup, newest first."""
++    db.expire_all()
++    found = await db.scalars(
++        select(OpsRun)
++        .where(OpsRun.kind == "backup")
++        .order_by(OpsRun.started_at.desc(), OpsRun.id.desc())
++    )
++    return list(found)
++
++
++async def restore_tested_lately(db: AsyncSession) -> None:
++    """A passed restore test yesterday, so that only the backup is due."""
++    await add_run(db, "restore_test", DAY)
++
++
++@pytest.mark.parametrize(
++    ("ago", "expected"), [(DAY - MINUTE, False), (DAY + MINUTE, True)]
++)
++async def test_a_backup_is_due_once_the_newest_is_24_hours_old(
++    db: AsyncSession, ago: timedelta, expected: bool
++) -> None:
++    await restore_tested_lately(db)
++    await add_run(db, "backup", ago, stored_file="backups/old.dump")
++    assert (Job("back_up") in await ops.due(db)) is expected
++
++
++async def test_the_sweep_writes_one_dump_and_records_it(
++    db: AsyncSession, sessions: Sessions
++) -> None:
++    await restore_tested_lately(db)
++    old = await add_run(db, "backup", DAY + MINUTE, stored_file="backups/old.dump")
++
++    first = await run_tasks(sessions, sweep=True)
++    assert sorted(task for task, _, _ in first) == ["back_up", "sweep"]
++    assert {status for _, _, status in first} == {"succeeded"}
++    # Run twice, as every task is: the second sweep finds nothing due.
++    second = await run_tasks(sessions, sweep=True)
++    assert [task for task, _, _ in second] == ["sweep"]
++
++    newest, *rest = await backups(db)
++    assert [run.id for run in rest] == [old.id]
++    assert (newest.result, newest.finished_at is not None) == ("passed", True)
++    assert newest.stored_file is not None
++    assert stored(newest.stored_file).read_bytes().startswith(b"PGDMP")
++
++
++async def test_a_31st_backup_deletes_the_oldest_and_no_other_file(
++    db: AsyncSession,
++) -> None:
++    older = [
++        await add_run(db, "backup", (n + 1) * DAY, stored_file=f"backups/old-{n}.dump")
++        for n in range(backup.KEEP)
++    ]
++    for run in older:
++        assert run.stored_file
++        stored(run.stored_file).write_bytes(b"PGDMP old")
++    photo = stored("uploads/a-photo.jpg")
++    photo.write_bytes(b"a photo")
++
++    name = await backup.back_up(db, get_settings())
++
++    assert name is not None and stored(name).exists()
++    oldest, kept = older[-1], older[:-1]
++    assert not stored(f"backups/old-{backup.KEEP - 1}.dump").exists()
++    assert all(stored(f"backups/old-{n}.dump").exists() for n in range(len(kept)))
++    assert photo.exists()
++    runs = await backups(db)
++    assert len(runs) == backup.KEEP + 1
++    assert len([run for run in runs if run.stored_file]) == backup.KEEP
++    assert oldest.id not in [run.id for run in runs if run.stored_file]
++
++
++async def test_storage_that_is_down_fails_the_run_keeps_the_old_dumps_and_is_tried_again(
++    db: AsyncSession,
++) -> None:
++    await restore_tested_lately(db)
++    older = [
++        await add_run(db, "backup", (n + 1) * DAY, stored_file=f"backups/old-{n}.dump")
++        for n in range(backup.KEEP)
++    ]
++    for run in older:
++        assert run.stored_file
++        stored(run.stored_file).write_bytes(b"PGDMP old")
++    # Nothing answers on this port.
++    down = get_settings().model_copy(
++        update={"local_services_url": f"http://127.0.0.1:{port(9)}"}
++    )
++
++    with pytest.raises(backup.StorageError):
++        await backup.back_up(db, down)
++
++    newest, *rest = await backups(db)
++    assert (newest.result, newest.stored_file) == ("failed", None)
++    assert newest.finished_at is not None
++    assert [run.stored_file for run in rest] == [run.stored_file for run in older]
++    assert all(stored(f"backups/old-{n}.dump").exists() for n in range(backup.KEEP))
++    assert Job("back_up") in await ops.due(db)
++
++
++async def test_two_workers_sweeping_together_make_one_backup(
++    db: AsyncSession, sessions: Sessions
++) -> None:
++    await add_run(db, "backup", DAY + MINUTE, stored_file="backups/old.dump")
++
++    async def worker() -> str | None:
++        async with sessions() as own:
++            return await backup.back_up(own, get_settings(), only_if_due=True)
++
++    names = await asyncio.gather(worker(), worker())
++    assert len([name for name in names if name]) == 1
++    assert len(await backups(db)) == 2
++
++
++async def test_a_backup_still_running_is_not_started_again(
++    db: AsyncSession,
++) -> None:
++    await restore_tested_lately(db)
++    await add_run(db, "backup", DAY + MINUTE, stored_file="backups/old.dump")
++    await add_run(db, "backup", MINUTE, result=None)
++    assert Job("back_up") not in await ops.due(db)
++    assert await backup.back_up(db, get_settings(), only_if_due=True) is None
++
++
++@pytest.mark.parametrize(
++    ("ago", "expected"),
++    [(timedelta(hours=26) - MINUTE, 0), (timedelta(hours=26) + MINUTE, 1)],
++)
++async def test_26_hours_with_no_backup_alerts_the_team_once(
++    db: AsyncSession,
++    sessions: Sessions,
++    caplog: pytest.LogCaptureFixture,
++    ago: timedelta,
++    expected: int,
++) -> None:
++    caplog.set_level(logging.INFO)
++    await restore_tested_lately(db)
++    await add_run(db, "backup", ago, stored_file="backups/old.dump")
++    await add_run(db, "backup", MINUTE * 5, result="failed")
++
++    for _ in range(3):
++        async with sessions() as own:
++            await ops.due(own)
++
++    found = alerts(caplog)
++    assert len(found) == expected
++    assert all("backup" in record.getMessage() for record in found)
++
++
++async def test_a_failed_backup_is_reported_once_until_one_passes(
++    db: AsyncSession, sessions: Sessions, caplog: pytest.LogCaptureFixture
++) -> None:
++    caplog.set_level(logging.INFO)
++    await restore_tested_lately(db)
++    await add_run(db, "backup", DAY + MINUTE, stored_file="backups/old.dump")
++    down = get_settings().model_copy(
++        update={"local_services_url": f"http://127.0.0.1:{port(9)}"}
++    )
++
++    for _ in range(3):
++        async with sessions() as own:
++            assert await backup.back_up_when_due(own, down) is None
++
++    assert len(alerts(caplog)) == 1
++    assert [run.result for run in await backups(db)][:3] == ["failed"] * 3
++
++
++async def test_no_dump_name_log_or_alert_holds_the_database_password(
++    db: AsyncSession, caplog: pytest.LogCaptureFixture
++) -> None:
++    caplog.set_level(logging.DEBUG)
++    await restore_tested_lately(db)
++    await add_run(db, "backup", timedelta(hours=27), stored_file="backups/old.dump")
++    down = get_settings().model_copy(
++        update={"local_services_url": f"http://127.0.0.1:{port(9)}"}
++    )
++    # A failed backup and the alert that none is new.
++    await backup.back_up_when_due(db, down)
++    await ops.due(db)
++    assert len(alerts(caplog)) == 2
++
++    name = await backup.back_up(db, get_settings())
++    assert name is not None
++    assert re.fullmatch(r"backups/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ\.dump", name)
++
++    formatter = logging.Formatter()
++    lines = [
++        formatter.format(record)
++        for record in caplog.records
++        if record.name.startswith("app.")
++    ]
++    assert lines
++    assert all(PASSWORD not in line for line in lines)
+diff --git a/api/tests/ops/test_restore_test.py b/api/tests/ops/test_restore_test.py
+new file mode 100644
+index 0000000..6eac813
+--- /dev/null
++++ b/api/tests/ops/test_restore_test.py
+@@ -0,0 +1,197 @@
++"""The monthly restore test: the newest dump restored into a temporary database, every closed
++auction's log checked there, and the database dropped (REQ-16 AC7)."""
++
++import logging
++from datetime import timedelta
++
++import pytest
++from sqlalchemy import select, text
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, OpsRun
++from app.jobs import Job
++from app.ops import backup, restore_test
++from app.ops import due as ops
++from app.settings import get_settings
++from local import tamper
++from tests.auctions.test_bidding import People, people
++from tests.log.test_checks import lot
++from tests.log.test_tampered import LOT, sold
++from tests.ops.conftest import PASSWORD, Sessions, add_run, alerts, stored
++from tests.support.tasks import run_tasks
++
++__all__ = ["lot", "people"]
++
++pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("storage", "tools")]
++
++DAY = timedelta(days=1)
++MINUTE = timedelta(minutes=1)
++OURS = {"sweep", "back_up", "test_restore"}
++
++
++async def temporary_database_exists(db: AsyncSession) -> bool:
++    name = restore_test.temporary_database(get_settings())
++    found = await db.scalar(
++        text("SELECT count(*) FROM pg_database WHERE datname = :name"), {"name": name}
++    )
++    return bool(found)
++
++
++async def restore_tests(db: AsyncSession) -> list[OpsRun]:
++    db.expire_all()
++    found = await db.scalars(
++        select(OpsRun)
++        .where(OpsRun.kind == "restore_test")
++        .order_by(OpsRun.started_at.desc(), OpsRun.id.desc())
++    )
++    return list(found)
++
++
++async def closed_auctions(db: AsyncSession) -> list[int]:
++    found = await db.scalars(
++        select(Auction.id).where(Auction.status.in_(("sold", "unsold")))
++    )
++    return sorted(found)
++
++
++async def test_a_good_dump_passes_every_auction_and_leaves_no_database(
++    people: People, db: AsyncSession, lot: int, sessions: Sessions
++) -> None:
++    await sold(people, db, lot, sessions)
++    assert await backup.back_up(db, get_settings())
++
++    outcome = await restore_test.run(db, get_settings())
++
++    assert outcome is not None
++    assert outcome.passed
++    assert outcome.checked == await closed_auctions(db) == [lot]
++    assert outcome.failed == []
++    run = (await restore_tests(db))[0]
++    assert (run.result, run.finished_at is not None) == ("passed", True)
++    assert not await temporary_database_exists(db)
++
++
++async def test_a_dump_with_a_tampered_auction_fails_alerts_and_leaves_no_database(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    caplog: pytest.LogCaptureFixture,
++) -> None:
++    caplog.set_level(logging.INFO)
++    await sold(people, db, lot, sessions)
++    await tamper.change_maximum(db, LOT, 1, 11_500_00)
++    await db.commit()
++    assert await backup.back_up(db, get_settings())
++
++    outcome = await restore_test.run(db, get_settings())
++
++    assert outcome is not None
++    assert not outcome.passed
++    assert outcome.failed == [lot]
++    assert (await restore_tests(db))[0].result == "failed"
++    assert len(alerts(caplog)) == 1
++    assert all(PASSWORD not in record.getMessage() for record in alerts(caplog))
++    assert not await temporary_database_exists(db)
++
++
++async def test_a_cut_off_dump_fails_alerts_and_leaves_no_database(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    caplog: pytest.LogCaptureFixture,
++) -> None:
++    caplog.set_level(logging.INFO)
++    await sold(people, db, lot, sessions)
++    name = await backup.back_up(db, get_settings())
++    assert name
++    whole = stored(name).read_bytes()
++    stored(name).write_bytes(whole[: len(whole) // 2])
++
++    outcome = await restore_test.run(db, get_settings())
++
++    assert outcome is not None
++    assert not outcome.passed
++    assert (await restore_tests(db))[0].result == "failed"
++    assert len(alerts(caplog)) == 1
++    formatter = logging.Formatter()
++    assert all(PASSWORD not in formatter.format(r) for r in alerts(caplog))
++    assert not await temporary_database_exists(db)
++
++
++@pytest.mark.parametrize(
++    ("ago", "expected"), [(30 * DAY - MINUTE, False), (30 * DAY + MINUTE, True)]
++)
++async def test_a_restore_test_is_due_once_the_last_passed_is_30_days_old(
++    db: AsyncSession, ago: timedelta, expected: bool
++) -> None:
++    await add_run(db, "backup", MINUTE, stored_file="backups/new.dump")
++    await add_run(db, "restore_test", ago)
++    assert (Job("test_restore") in await ops.due(db)) is expected
++
++
++async def test_no_restore_test_is_due_without_a_stored_backup(
++    db: AsyncSession,
++) -> None:
++    await add_run(db, "backup", MINUTE, result="failed")
++    assert Job("test_restore") not in await ops.due(db)
++
++
++async def test_a_failed_restore_test_is_tried_again_the_next_day_not_each_minute(
++    db: AsyncSession,
++) -> None:
++    await add_run(db, "backup", MINUTE, stored_file="backups/new.dump")
++    await add_run(db, "restore_test", 40 * DAY)
++    failed = await add_run(db, "restore_test", DAY - MINUTE, result="failed")
++    assert Job("test_restore") not in await ops.due(db)
++    await db.execute(
++        OpsRun.__table__.update()
++        .where(OpsRun.id == failed.id)
++        .values(started_at=OpsRun.started_at - 2 * MINUTE)
++    )
++    await db.commit()
++    assert Job("test_restore") in await ops.due(db)
++
++
++async def test_the_sweep_runs_a_due_restore_test_once(
++    people: People, db: AsyncSession, lot: int, sessions: Sessions
++) -> None:
++    await sold(people, db, lot, sessions)
++    assert await backup.back_up(db, get_settings())
++
++    def ours(done: list[tuple[str, dict[str, object], str]]) -> list[tuple[str, str]]:
++        """The sale's emails are due too, and are another story's."""
++        return sorted((task, status) for task, _, status in done if task in OURS)
++
++    first = await run_tasks(sessions, sweep=True)
++    assert ours(first) == [("sweep", "succeeded"), ("test_restore", "succeeded")]
++    second = await run_tasks(sessions, sweep=True)
++    assert ours(second) == [("sweep", "succeeded")]
++    assert [run.result for run in await restore_tests(db)] == ["passed"]
++    assert not await temporary_database_exists(db)
++
++
++@pytest.mark.parametrize(
++    ("ago", "expected"), [(35 * DAY - MINUTE, 0), (35 * DAY + MINUTE, 1)]
++)
++async def test_35_days_with_no_passed_restore_test_alerts_the_team_once(
++    db: AsyncSession,
++    sessions: Sessions,
++    caplog: pytest.LogCaptureFixture,
++    ago: timedelta,
++    expected: int,
++) -> None:
++    caplog.set_level(logging.INFO)
++    await add_run(db, "backup", MINUTE, stored_file="backups/new.dump")
++    await add_run(db, "restore_test", ago)
++    # Tried lately, so none is due now.
++    await add_run(db, "restore_test", MINUTE, result="failed")
++
++    for _ in range(3):
++        async with sessions() as own:
++            await ops.due(own)
++
++    found = alerts(caplog)
++    assert len(found) == expected
++    assert all("restore" in record.getMessage() for record in found)
+diff --git a/docs/deploy.md b/docs/deploy.md
+index af4e335..a8b7f6d 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -150,6 +150,12 @@ A line counts only while its tag is the newest. After the next release the check
+ 
+ ## Back up
+ 
++The worker backs up the database by itself. Once the newest backup is 24 hours old, its minute sweep dumps the database to `backups/` in the private bucket and records the run in `ops_runs`. It keeps the latest 30 and deletes older ones; nothing else in the bucket is touched. A worker that was down catches up on its first sweep. A failed backup is tried again at the next sweep. Sentry gets the first failure since the last backup that passed.
++
++The worker's computer needs `pg_dump` and `pg_restore` of the database's major version, 19.
++
++To take one now, from any computer:
++
+ ```
+ bin/backup
+ ```
+@@ -160,19 +166,37 @@ It dumps the database to the private bucket, waits until it is there and prints
+ - `pg_dump` of the database's major version, 19;
+ - uv. `bin/setup --tools` installs it.
+ 
+-Nightly backups are not built yet. Until they are, run this every day.
++### The monthly restore test
++
++Once the last restore test that passed is 30 days old, the worker restores the newest backup into a temporary database on the same server, named after yours with `_restore_test` on the end. It checks every closed auction's log there, as the verify page does, and then drops that database. The result is recorded in `ops_runs`. A failed test alerts Sentry and is tried again a day later. The database user in `DATABASE_URL` must be allowed to create and drop databases.
++
++### Alerts
++
++The sweep tells Sentry once, with an error, when:
++
++- no backup has passed for over 26 hours: "no backup has passed for over 26 hours";
++- no restore test has passed for over 35 days: "no restore test has passed for over 35 days".
++
++The Sentry alert of "Set up the outside services once" emails these to the team. Each one is sent once for each time it happens, however many sweeps see it. To check by hand, in `psql`:
++
++```
++SELECT kind, started_at, finished_at, result, stored_file FROM ops_runs ORDER BY started_at DESC LIMIT 5;
++```
+ 
+ ## Restore
+ 
++Restore by hand after the database is lost or damaged. The restore test does steps 2 and 3 into a temporary database each month, so they are known to work.
++
+ 1. Stop the front end, the API and the worker.
+-2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard.
++2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard. `ops_runs` names it: the newest `backup` row with `passed` and a `stored_file`.
+ 3. Make an empty database and restore into it. Never restore over the old one:
+ 
+    ```
+    createdb --maintenance-db="<server address>" lotline_restored
+-   pg_restore --exit-on-error --no-owner --dbname="<address of lotline_restored>" <file>
++   pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --dbname="<address of lotline_restored>" <file>
+    ```
+ 
++   If `pg_restore` stops with an error, nothing was restored. Try the backup before it.
+ 4. Set `DATABASE_URL` to the new database. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
+ 5. Start the API, the worker and the front end, then run `bin/live-check`.
+ 
