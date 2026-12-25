@@ -119,7 +119,13 @@ git checkout --detach "$(bin/deployed-commit)"
 
 Then:
 
-1. Build both apps from the new commit, as above.
+1. Check out the new commit, the one `./release` merged into `release`, and build both apps from it, as above. The migrations in step 2 also run from this checkout:
+
+   ```
+   git fetch origin
+   git checkout --detach origin/release
+   ```
+
 2. Run the app's migrations. They only add to what the running release uses, so it keeps working:
 
    ```
