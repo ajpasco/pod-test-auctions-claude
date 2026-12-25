@@ -89,11 +89,22 @@ async def removals(db: AsyncSession) -> list[AdminAction]:
 
 
 async def is_removed(db: AsyncSession, rating: Rating) -> bool:
+    rating_id = rating.id
     await db.rollback()
     removed_by = await db.scalar(
-        select(Rating.removed_by_id).where(Rating.id == rating.id)
+        select(Rating.removed_by_id).where(Rating.id == rating_id)
     )
     return removed_by is not None
+
+
+async def rows_keeping(
+    db: AsyncSession, *kept: object
+) -> dict[str, list[tuple[object, ...]]]:
+    """Every row, read after a rollback, with these objects loaded again so their IDs still read."""
+    rows = await every_row(db)
+    for each in kept:
+        await db.refresh(each)
+    return rows
 
 
 async def delete_account(db: AsyncSession, user: User) -> None:
@@ -244,13 +255,13 @@ async def test_no_reason_or_one_too_long_is_refused_and_the_rating_stays(
     reason: object,
 ) -> None:
     rating = await rate(db, owen, theo, 2, "Rude.", START)
-    before = await every_row(db)
+    before = await rows_keeping(db, rating, theo)
 
     response = await removal(client, admin, rating, reason)
 
     assert response.status_code == 422, response.text
     assert response.json()["fields"] == {"reason": NO_REASON}
-    assert await every_row(db) == before
+    assert await rows_keeping(db, theo) == before
     assert (await profile(client, theo))["rating_count"] == 1
 
 
@@ -314,7 +325,7 @@ async def test_an_ordinary_account_or_the_rated_person_cannot_remove_a_rating(
     client: AsyncClient, db: AsyncSession, theo: User, owen: User, priya: User
 ) -> None:
     rating = await rate(db, owen, theo, 2, "Rude.", START)
-    before = await every_row(db)
+    before = await rows_keeping(db, rating, theo, owen, priya)
 
     for person in (priya, theo, owen):
         response = await removal(client, await browser(db, person), rating)
@@ -325,7 +336,7 @@ async def test_an_ordinary_account_or_the_rated_person_cannot_remove_a_rating(
     )
     assert visitor.status_code in (401, 403), visitor.text
 
-    for table, rows in (await every_row(db)).items():
+    for table, rows in (await rows_keeping(db, rating)).items():
         if table != "sessions":
             assert rows == before[table], table
     assert not await is_removed(db, rating)
