@@ -1,0 +1,1151 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.7jmagmOPO9/policy/AGENTS.md", Rules for all work)
+
+### ef45793 Run the rating tests' UPDATE statements, which the helper skipped
+Test-change: STR-47 the sql helper never ran an UPDATE
+
+Why: In Python, `x = a.execute(s).fetchone() if cond else None` parses as
+`x = (a.execute(s).fetchone()) if cond else None`, so for an UPDATE the statement was never
+executed and every test that marks the order Paid or Unpaid ran against an order still awaiting
+payment. The helper now always executes the statement and reads a row only when there is one.
+No check is removed or loosened: every assertion is unchanged.
+To pass as written: the page would have to show the rating form and the Paid look on an order
+the database holds as awaiting payment, which breaks REQ-9 AC1 (rating only after payment) and
+this story's "Order awaiting payment" row, which wants no form.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/rate.spec.ts b/web/e2e/rate.spec.ts
+index 6caeb75..36c155b 100644
+--- a/web/e2e/rate.spec.ts
++++ b/web/e2e/rate.spec.ts
+@@ -24,8 +24,8 @@ function python(code: string, ...args: string[]) {
+ function sql(statement: string) {
+   return python(
+     "import os, psycopg, sys\n" +
+-      'row = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])' +
+-      ".fetchone() if sys.argv[1].lstrip().upper().startswith('SELECT') else None\n" +
++      'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++      "row = done.fetchone() if done.description else None\n" +
+       "print(row[0] if row else '')",
+     statement,
+   );
+
+### 2fc495a Expect no photo on the Paid order in the payment browser test
+Test-change: STR-44 the Paid order shows no photo, as BUG-172 and the mockup say
+
+Why: after a good card, the test called expectHeaderAndPhoto on the Paid order, asking for the
+item's photo there. Its source, BUG-3 and stories/STR-44.md:30, keeps the header and photo only
+"while confirming and after a failure", both still awaiting payment, and those three calls are
+unchanged. The Paid step now checks the header is visible and the photo is absent, which is
+what docs/mockup.html#b-paid draws and what BUG-172 (fixed by STR-47) asks. The one check
+removed is "photo visible on the Paid order"; it is safe because no story or PRD line asks for
+it and the mockup leaves it out.
+To pass as written: OrderView would have to keep the photo on the buyer's Paid order. That breaks
+BUG-172's fix, the mockup's Paid order, and STR-47's locked test in web/e2e/rate.spec.ts, which
+expects no image on the buyer's Paid order.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/pay.spec.ts b/web/e2e/pay.spec.ts
+index 453a6e3..e3bf295 100644
+--- a/web/e2e/pay.spec.ts
++++ b/web/e2e/pay.spec.ts
+@@ -156,7 +156,12 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
+   await expect(paid.locator("svg")).toHaveCount(1);
+   await expect(main(page)).toContainText(/You paid \$780 on .+\./);
+   await expect(main(page)).not.toContainText("Confirming your payment");
+-  await expectHeaderAndPhoto(page);
++  // BUG-3 keeps the photo only while confirming and after a failure; the Paid order, as
++  // docs/mockup.html#b-paid draws it, has the header and no photo (BUG-172).
++  await expect(page.getByRole("banner")).toBeVisible();
++  await expect(
++    main(page).getByRole("img", { name: `Photo of ${technics}` }),
++  ).toHaveCount(0);
+   await checkScreens(page, "buyer-paid");
+ 
+   // A reload keeps it Paid, and the address no longer asks again.
+
+## All commits and the whole change
+
+d9fb409 Add the tests for rating the seller, and for no photo on Paid and Unpaid orders
+API tests for every row of STR-47's matrix, and browser tests for the form, its messages,
+the posted rating and the seller's profile. The browser tests also check that the buyer's
+Paid and Unpaid orders show no photo, as the mockup draws them (BUG-172).
+
+Tests: STR-47
+Tests: BUG-172
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ef45793 Run the rating tests' UPDATE statements, which the helper skipped
+Test-change: STR-47 the sql helper never ran an UPDATE
+
+Why: In Python, `x = a.execute(s).fetchone() if cond else None` parses as
+`x = (a.execute(s).fetchone()) if cond else None`, so for an UPDATE the statement was never
+executed and every test that marks the order Paid or Unpaid ran against an order still awaiting
+payment. The helper now always executes the statement and reads a row only when there is one.
+No check is removed or loosened: every assertion is unchanged.
+To pass as written: the page would have to show the rating form and the Paid look on an order
+the database holds as awaiting payment, which breaks REQ-9 AC1 (rating only after payment) and
+this story's "Order awaiting payment" row, which wants no form.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+cbc5d4b Let the buyer rate the seller of a paid order once
+The API records one rating per order from its buyer: the seller, a third account, an order
+not yet paid and a second try are each refused, and a double click makes one rating. The
+buyer's Paid order shows the form with stars, its messages beside each field, and then the
+rating given. The buyer's Paid and Unpaid orders no longer show the photo (BUG-172).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+13a7166 Say in the README how to rate the seller of the sample order
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a47fce2 Format the rating form and order view in the components' own style
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2fc495a Expect no photo on the Paid order in the payment browser test
+Test-change: STR-44 the Paid order shows no photo, as BUG-172 and the mockup say
+
+Why: after a good card, the test called expectHeaderAndPhoto on the Paid order, asking for the
+item's photo there. Its source, BUG-3 and stories/STR-44.md:30, keeps the header and photo only
+"while confirming and after a failure", both still awaiting payment, and those three calls are
+unchanged. The Paid step now checks the header is visible and the photo is absent, which is
+what docs/mockup.html#b-paid draws and what BUG-172 (fixed by STR-47) asks. The one check
+removed is "photo visible on the Paid order"; it is safe because no story or PRD line asks for
+it and the mockup leaves it out.
+To pass as written: OrderView would have to keep the photo on the buyer's Paid order. That breaks
+BUG-172's fix, the mockup's Paid order, and STR-47's locked test in web/e2e/rate.spec.ts, which
+expects no image on the buyer's Paid order.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7f87629 Add the STR-47 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6c98b6b Merge remote-tracking branch 'origin/planning/unpaid-bugs' into story/STR-47
+
+
+diff --git a/README.md b/README.md
+index 84929e0..142d725 100644
+--- a/README.md
++++ b/README.md
+@@ -80,6 +80,8 @@ To see an order, sign in as Priya and open lot 1254, the Technics sale she won:
+ 
+ To pay, sign in as Priya and choose **Pay $780** on the Technics order. The sample sale closed a day before loading, so about a day is left to pay. **Pay $780** opens the payment page, which `bin/dev` serves from `api/local/stripe.py` in place of Stripe's, so no keys are needed and no money moves. Enter `4242 4242 4242 4242` and choose **Pay $780**: back in the app the order says "Confirming your payment" until the API has asked for the result, then "Paid" with when. `bin/sent-mail` then prints "Payment received" to Priya and to Theo, within a minute. Any other card, such as `4000 0000 0000 0002`, is declined on that page; **Back to Lotline**, then or without paying, shows "The payment didn’t go through. Try again." and the order still waits. **Pay** in a second tab opens the same page. The page sends the API a signed event at `/api/stripe/webhook`, which is stored once by its ID; the buyer's return settles the order even if no event arrives. The database keeps only Stripe's session reference, never card details. To use a real Stripe sandbox, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` from it, leave `LOCAL_SERVICES_URL` unset and point a webhook for `checkout.session.completed` and `checkout.session.expired` at `https://<API_HOST>/api/stripe/webhook`, with cards as the only payment method.
+ 
++To rate the seller, pay for the Technics order as Priya (see "To pay" above), or mark it paid in the database with `status = 'paid'` and a `paid_at`. Priya's Paid order then shows **Rate Theo Lindqvist** with five stars, an optional comment and "Up to 500 characters. Ratings are public and can’t be changed." **Post rating** with no stars says "Choose 1 to 5 stars." and keeps the comment, and a comment over 500 characters says "Keep the comment to 500 characters." Choose 5 stars and **Post rating**: the order says "You rated Theo Lindqvist 5 stars." in place of the form, and Theo's profile shows the rating, its comment and the new average. A rating can't be changed, and a second one is refused. Theo's side of the order has no form, because sellers rate no one, and a suspended buyer is told "Your account is suspended." The buyer's Paid and Unpaid orders show no photo. Loading the sample data again keeps the rating, but on a paid sample order it also adds the sample ratings of both sides, so name a new database in `POD_DATABASE` for a fresh one.
++
+ After 48 hours, an order nobody paid becomes Unpaid, for good. To see it, with `bin/dev` running, end the Technics order's time: `UPDATE orders SET pay_by_at = now() - interval '1 minute'`. **Pay $780** is then refused with "The 48 hours to pay have ended, so this order can't be paid now." and no payment page is made. Within a minute the worker's sweep closes any payment page still open, asks Stripe for its result and only then marks the order Unpaid, so a payment completed before that close counts as Paid even if its event never arrived. A page made in the order's last half hour stays open past the deadline, as Stripe's are, until the sweep closes it. Priya's order then says "The 48 hours to pay ended on …" and that it can't be paid now, and Theo's says "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again." with **Sell an item** and no price rows. `bin/sent-mail` prints one "Technics SL-1200 MK2 wasn’t paid for" email to Theo, unless Theo turned off "A buyer doesn't pay" in Settings; the order changes either way. If Stripe can't be reached, the order keeps waiting and the next sweep settles it; a worker that was down settles it on its first sweep. Loading the sample data again does not change it back, so name a new database in `POD_DATABASE` for a fresh one.
+ 
+ To verify a result, open lot 1254 and choose **Verify result**. The page fetches the saved log once and runs every check in the browser: entries unbroken and in order, all 9 maximums match their seals, the rules give the same winner and price, no bids after the end and no bids from the seller. "Result verified" shows Bidder 4, the $780 price, the $790 winning maximum, the runner-up's $770 and the $10 increment, with a pass for each check. The final fingerprint says "Not published yet." until STR-37 publishes it. **View bid log** now shows each bid's revealed maximum and whether it matches its seal, and **Save log** on a closed lot includes every maximum and salt and the recorded winner and price. On lot 1249, the lamp, the checks pass and say "No bids, so there is no winner." Live and cancelled lots have no **Verify result**, and their maximums stay sealed. `api/app/log/checks.py` runs the same checks in Python. Both copies are tested against the shared logs in `tests/vectors/auctions/`; after changing `make.py` there, write them again from `api/` with `PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py`.
+diff --git a/api/app/accounts/errors.py b/api/app/accounts/errors.py
+index 206eb33..b267157 100644
+--- a/api/app/accounts/errors.py
++++ b/api/app/accounts/errors.py
+@@ -156,3 +156,27 @@ class AccountNotFound(AccountsError):
+     status = 404
+     code = "account_not_found"
+     message = "There's no such account."
++
++
++class OnlyTheBuyerRates(AccountsError):
++    """The seller rates no one (founder, 2026-12-21)."""
++
++    status = 403
++    code = "only_the_buyer_rates"
++    message = "Only the buyer can rate this order."
++
++
++class OrderNotPaid(AccountsError):
++    """A rating waits for the payment (REQ-9 AC1)."""
++
++    status = 409
++    code = "order_not_paid"
++    message = "You can rate the seller once the order is paid."
++
++
++class AlreadyRated(AccountsError):
++    """The buyer has rated this order, and a rating can't be changed (REQ-9 AC3)."""
++
++    status = 409
++    code = "already_rated"
++    message = "You've rated this order. Ratings can't be changed."
+diff --git a/api/app/accounts/ratings.py b/api/app/accounts/ratings.py
+new file mode 100644
+index 0000000..d1d1b39
+--- /dev/null
++++ b/api/app/accounts/ratings.py
+@@ -0,0 +1,40 @@
++"""The buyer rating the seller of a paid order, once (REQ-9 AC1, AC3)."""
++
++from sqlalchemy.dialects.postgresql import insert
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.accounts.errors import AlreadyRated, OnlyTheBuyerRates, OrderNotPaid
++from app.db.models import Order, Rating, User
++from app.payments.errors import OrderNotFound
++from app.payments.orders import GivenRating
++
++
++async def rate(
++    db: AsyncSession, order_id: int, rater: User, stars: int, comment: str
++) -> GivenRating:
++    """Records the buyer's rating of the seller. Raises OrderNotFound for anyone but the order's
++    two sides, OnlyTheBuyerRates for its seller, OrderNotPaid before payment and AlreadyRated
++    for a second try. The order and rater's unique key keeps a double click to one rating."""
++    order = await db.get(Order, order_id)
++    if order is None or rater.id not in (order.buyer_id, order.seller_id):
++        raise OrderNotFound
++    if rater.id != order.buyer_id:
++        raise OnlyTheBuyerRates
++    if order.status != "paid":
++        raise OrderNotPaid
++    added = await db.scalar(
++        insert(Rating)
++        .values(
++            order_id=order.id,
++            rater_id=rater.id,
++            rated_id=order.seller_id,
++            stars=stars,
++            comment=comment or None,
++        )
++        .on_conflict_do_nothing(index_elements=["order_id", "rater_id"])
++        .returning(Rating.id)
++    )
++    if added is None:
++        raise AlreadyRated
++    await db.commit()
++    return GivenRating(stars, comment or None)
+diff --git a/api/app/routers/ratings.py b/api/app/routers/ratings.py
+index 20be9ce..1343b0c 100644
+--- a/api/app/routers/ratings.py
++++ b/api/app/routers/ratings.py
+@@ -1,9 +1,15 @@
+-"""Rating the other side of a paid order."""
++"""Rating the seller of a paid order. Only its buyer can (founder, 2026-12-21)."""
+ 
+ from fastapi import APIRouter, Depends
+ 
+-from app.dependencies import csrf_check, current_user, require_not_suspended
+-from app.ops.errors import NotAvailable
++from app.accounts import ratings
++from app.dependencies import (
++    CurrentUser,
++    DbSession,
++    csrf_check,
++    current_user,
++    require_not_suspended,
++)
+ from app.schemas.fields import Id
+ from app.schemas.ratings import RatingIn, RatingOut
+ 
+@@ -19,5 +25,10 @@ router = APIRouter(
+     status_code=201,
+     dependencies=[Depends(require_not_suspended), Depends(csrf_check)],
+ )
+-async def rate(order_id: Id, rating: RatingIn) -> RatingOut:
+-    raise NotAvailable
++async def rate(
++    order_id: Id, rating: RatingIn, db: DbSession, user: CurrentUser
++) -> RatingOut:
++    # The buyer's rating of the seller, once the order is paid. It can't be changed after. A
++    # comment rather than a docstring, which would change api/openapi.json.
++    given = await ratings.rate(db, order_id, user, rating.stars, rating.comment)
++    return RatingOut(stars=given.stars, comment=given.comment)
+diff --git a/api/tests/accounts/test_ratings.py b/api/tests/accounts/test_ratings.py
+new file mode 100644
+index 0000000..1fb3a72
+--- /dev/null
++++ b/api/tests/accounts/test_ratings.py
+@@ -0,0 +1,268 @@
++"""The buyer rates the seller of a paid order, once (REQ-9 AC1, AC3, REQ-11 AC6;
++docs/mockup.html#b-paid, #b-rate-error, #b-rated). The seller rates no one (founder, 2026-12-21)."""
++
++import asyncio
++from typing import Any
++
++import pytest
++from httpx import AsyncClient, Response
++from sqlalchemy import func, select, update
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.accounts import csrf
++from app.db.models import Order, Rating, User
++from app.settings import get_settings
++from tests.accounts.test_profiles import profile, sale
++from tests.support.accounts import add_user, sign_in
++
++pytestmark = pytest.mark.anyio
++
++ORIGIN = get_settings().app_origin
++
++
++@pytest.fixture
++async def theo(db: AsyncSession) -> User:
++    return await add_user(db, "Theo Lindqvist")
++
++
++@pytest.fixture
++async def priya(db: AsyncSession) -> User:
++    return await add_user(db, "Priya Raman")
++
++
++@pytest.fixture
++async def paid(db: AsyncSession, theo: User, priya: User) -> Order:
++    """Theo's Technics, sold to Priya and paid."""
++    return await sale(db, theo, priya, "paid")
++
++
++async def headers_for(db: AsyncSession, user: User) -> dict[str, str]:
++    """The headers a signed-in browser sends with a change."""
++    session = await sign_in(db, user)
++    token = csrf.token_for(session["Cookie"].partition("=")[2])
++    return {**session, "Origin": ORIGIN, "X-CSRF-Token": token}
++
++
++async def post(
++    client: AsyncClient, headers: dict[str, str], order: Order, body: dict[str, Any]
++) -> Response:
++    return await client.post(
++        f"/api/orders/{order.id}/rating", headers=headers, json=body
++    )
++
++
++async def ratings_of(db: AsyncSession, order: Order) -> int:
++    count = await db.scalar(
++        select(func.count()).select_from(Rating).where(Rating.order_id == order.id)
++    )
++    return count or 0
++
++
++def refused(response: Response, status: int, code: str) -> dict[str, Any]:
++    assert response.status_code == status, response.text
++    answer: dict[str, Any] = response.json()
++    assert answer["code"] == code
++    return answer
++
++
++async def test_the_buyer_posts_5_stars_and_a_comment_and_the_order_and_profile_show_it(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, paid: Order
++) -> None:
++    before = await profile(client, theo)
++    assert before["rating_count"] == 0
++    assert before["average_stars"] is None
++
++    as_priya = await headers_for(db, priya)
++    comment = "Well packed, and it runs at perfect speed."
++    response = await post(client, as_priya, paid, {"stars": 5, "comment": comment})
++    assert response.status_code == 201, response.text
++    assert response.json() == {"stars": 5, "comment": comment}
++
++    order = await client.get(f"/api/orders/{paid.id}", headers=as_priya)
++    assert order.json()["rating"] == {"stars": 5, "comment": comment}
++
++    after = await profile(client, theo)
++    assert after["rating_count"] == 1
++    assert after["average_stars"] == 5
++    assert [shown["comment"] for shown in after["comments"]] == [comment]
++    assert after["comments"][0]["stars"] == 5
++
++    rating = await db.scalar(select(Rating).where(Rating.order_id == paid.id))
++    assert rating is not None
++    assert (rating.rater_id, rating.rated_id) == (priya.id, theo.id)
++
++
++async def test_a_second_rating_moves_the_average(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, paid: Order
++) -> None:
++    ines = await add_user(db, "Ines Okafor")
++    other = await sale(db, theo, ines, "paid")
++    response = await post(client, await headers_for(db, priya), paid, {"stars": 5})
++    assert response.status_code == 201, response.text
++    response = await post(client, await headers_for(db, ines), other, {"stars": 2})
++    assert response.status_code == 201, response.text
++    shown = await profile(client, theo)
++    assert shown["rating_count"] == 2
++    assert shown["average_stars"] == 3.5
++
++
++async def test_a_rating_with_no_comment_counts_but_adds_no_comment(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, paid: Order
++) -> None:
++    response = await post(
++        client, await headers_for(db, priya), paid, {"stars": 4, "comment": ""}
++    )
++    assert response.status_code == 201, response.text
++    assert response.json() == {"stars": 4, "comment": None}
++    shown = await profile(client, theo)
++    assert shown["rating_count"] == 1
++    assert shown["comments"] == []
++
++
++async def test_the_seller_cannot_rate_the_buyer(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, paid: Order
++) -> None:
++    response = await post(
++        client, await headers_for(db, theo), paid, {"stars": 1, "comment": "Hm."}
++    )
++    answer = refused(response, 403, "only_the_buyer_rates")
++    assert answer["message"] == "Only the buyer can rate this order."
++    assert await ratings_of(db, paid) == 0
++    assert (await profile(client, priya))["rating_count"] == 0
++
++
++@pytest.mark.parametrize("stars", [None, 0, 6, -1])
++async def test_no_stars_is_refused_with_the_message_beside_the_stars(
++    stars: int | None,
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    paid: Order,
++) -> None:
++    response = await post(
++        client,
++        await headers_for(db, priya),
++        paid,
++        {"stars": stars, "comment": "Well packed."},
++    )
++    answer = refused(response, 422, "invalid_fields")
++    assert answer["message"] == "Choose 1 to 5 stars."
++    assert answer["fields"] == {"stars": "Choose 1 to 5 stars."}
++    assert await ratings_of(db, paid) == 0
++
++
++async def test_a_comment_of_500_characters_is_taken(
++    client: AsyncClient, db: AsyncSession, priya: User, paid: Order
++) -> None:
++    comment = "é" * 500
++    response = await post(
++        client, await headers_for(db, priya), paid, {"stars": 3, "comment": comment}
++    )
++    assert response.status_code == 201, response.text
++    assert response.json()["comment"] == comment
++
++
++async def test_a_comment_of_501_characters_is_refused(
++    client: AsyncClient, db: AsyncSession, priya: User, paid: Order
++) -> None:
++    response = await post(
++        client, await headers_for(db, priya), paid, {"stars": 3, "comment": "é" * 501}
++    )
++    answer = refused(response, 422, "invalid_fields")
++    assert answer["fields"] == {"comment": "Keep the comment to 500 characters."}
++    assert await ratings_of(db, paid) == 0
++
++
++async def test_rating_twice_keeps_the_first(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, paid: Order
++) -> None:
++    as_priya = await headers_for(db, priya)
++    first = await post(client, as_priya, paid, {"stars": 5, "comment": "Great."})
++    assert first.status_code == 201, first.text
++    second = await post(client, as_priya, paid, {"stars": 1, "comment": "Changed."})
++    answer = refused(second, 409, "already_rated")
++    assert answer["message"] == "You've rated this order. Ratings can't be changed."
++    shown = await profile(client, theo)
++    assert shown["rating_count"] == 1
++    assert shown["average_stars"] == 5
++
++
++async def test_a_double_click_makes_one_rating(
++    client: AsyncClient, db: AsyncSession, priya: User, paid: Order
++) -> None:
++    as_priya = await headers_for(db, priya)
++    answers = await asyncio.gather(
++        *(post(client, as_priya, paid, {"stars": 5}) for _ in range(3))
++    )
++    assert sorted(answer.status_code for answer in answers) == [201, 409, 409]
++    assert await ratings_of(db, paid) == 1
++
++
++@pytest.mark.parametrize("status", ["awaiting_payment", "unpaid"])
++async def test_an_order_not_paid_cannot_be_rated(
++    status: str,
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    paid: Order,
++) -> None:
++    await db.execute(
++        update(Order).where(Order.id == paid.id).values(status=status, paid_at=None)
++    )
++    await db.commit()
++    response = await post(client, await headers_for(db, priya), paid, {"stars": 5})
++    answer = refused(response, 409, "order_not_paid")
++    assert answer["message"] == "You can rate the seller once the order is paid."
++    assert await ratings_of(db, paid) == 0
++
++
++async def test_a_third_account_is_told_there_is_no_such_order(
++    client: AsyncClient, db: AsyncSession, paid: Order
++) -> None:
++    ines = await add_user(db, "Ines Okafor")
++    response = await post(client, await headers_for(db, ines), paid, {"stars": 1})
++    refused(response, 404, "order_not_found")
++    assert await ratings_of(db, paid) == 0
++
++
++async def test_an_admin_who_is_neither_side_is_told_there_is_no_such_order(
++    client: AsyncClient, db: AsyncSession, paid: Order
++) -> None:
++    admin = await add_user(db, "Ada Admin")
++    admin.is_admin = True
++    await db.commit()
++    response = await post(client, await headers_for(db, admin), paid, {"stars": 1})
++    refused(response, 404, "order_not_found")
++    assert await ratings_of(db, paid) == 0
++
++
++async def test_a_suspended_buyer_is_refused(
++    client: AsyncClient, db: AsyncSession, priya: User, paid: Order
++) -> None:
++    as_priya = await headers_for(db, priya)
++    await db.execute(
++        update(User).where(User.id == priya.id).values(suspended_at=func.now())
++    )
++    await db.commit()
++    response = await post(client, as_priya, paid, {"stars": 5})
++    answer = refused(response, 403, "account_suspended")
++    assert answer["message"] == "Your account is suspended."
++    assert await ratings_of(db, paid) == 0
++
++
++async def test_a_visitor_is_asked_to_sign_in(client: AsyncClient, paid: Order) -> None:
++    response = await post(client, {"Origin": ORIGIN}, paid, {"stars": 5})
++    refused(response, 401, "not_signed_in")
++
++
++async def test_a_comment_with_html_is_kept_as_its_text(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, paid: Order
++) -> None:
++    comment = '<script>alert("hi")</script><b>Great</b> & quick'
++    response = await post(
++        client, await headers_for(db, priya), paid, {"stars": 5, "comment": comment}
++    )
++    assert response.status_code == 201, response.text
++    assert response.json()["comment"] == comment
++    shown = await profile(client, theo)
++    assert shown["comments"][0]["comment"] == comment
+diff --git a/web/components/order/order.tsx b/web/components/order/order.tsx
+index 8bf072e..7ea9ded 100644
+--- a/web/components/order/order.tsx
++++ b/web/components/order/order.tsx
+@@ -1,8 +1,10 @@
+ 'use client'
+ 
++import { useState } from 'react'
+ import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
+ import { ButtonLink } from '@/components/button/button'
+ import { Message } from '@/components/message/message'
++import { Rated, RatingForm } from '@/components/rating-form/rating-form'
+ import { Tag } from '@/components/tag/tag'
+ import type { Order } from '@/lib/api/orders'
+ import { formatPrice } from '@/lib/format'
+@@ -53,8 +55,9 @@ export function OrderView({
+   const confirming = payment === 'confirming' && order.status === 'awaiting_payment'
+   return (
+     <div className={styles.narrow}>
+-      {/* The photo stays while confirming and after a failure (BUG-3). */}
+-      {order.role === 'buyer' && (
++      {/* The photo stays while confirming and after a failure (BUG-3). The mockup's Paid and
++          Unpaid orders draw none (BUG-172). */}
++      {order.role === 'buyer' && order.status === 'awaiting_payment' && (
+         <img className={styles.photo} src={order.photo.medium_url} alt={`Photo of ${order.title}`} />
+       )}
+       {!confirming && tags[order.status]}
+@@ -83,11 +86,7 @@ function Buyer({
+ }) {
+   const price = formatPrice(order.final_price_cents)
+   if (order.status === 'paid' && order.paid_at) {
+-    return (
+-      <p className={styles.sub}>
+-        You paid {price} on <LocalTime time={order.paid_at} />.
+-      </p>
+-    )
++    return <Paid order={order} paidAt={order.paid_at} csrfToken={csrfToken} />
+   }
+   if (order.status === 'unpaid') {
+     return (
+@@ -125,6 +124,31 @@ function Buyer({
+   )
+ }
+ 
++/**
++ * When paid, the buyer can rate the seller once (REQ-9 AC1). Once rated, the rating given takes
++ * the form's place, and the sentence about paying goes, as docs/mockup.html#b-rated draws it.
++ */
++function Paid({
++  order,
++  paidAt,
++  csrfToken,
++}: {
++  order: Extract<Order, { role: 'buyer' }>
++  paidAt: string
++  csrfToken: string
++}) {
++  const [rating, setRating] = useState(order.rating)
++  if (rating) return <Rated sellerName={order.seller_name} stars={rating.stars} />
++  return (
++    <>
++      <p className={styles.sub}>
++        You paid {formatPrice(order.final_price_cents)} on <LocalTime time={paidAt} />.
++      </p>
++      <RatingForm orderId={order.id} sellerName={order.seller_name} csrfToken={csrfToken} onRated={setRating} />
++    </>
++  )
++}
++
+ function Seller({ order }: { order: Extract<Order, { role: 'seller' }> }) {
+   if (order.status === 'unpaid') {
+     // Nothing was paid, so nothing is owed: no price rows (docs/mockup.html#s-order-unpaid, BUG-170).
+diff --git a/web/components/rating-form/rating-form.module.css b/web/components/rating-form/rating-form.module.css
+new file mode 100644
+index 0000000..4d77be3
+--- /dev/null
++++ b/web/components/rating-form/rating-form.module.css
+@@ -0,0 +1,90 @@
++.stars {
++  min-inline-size: 0;
++  margin: 16px 0 0;
++  padding: 0;
++  border: 0;
++}
++
++.legend {
++  display: block;
++  margin-bottom: 8px;
++  padding: 0;
++  font-weight: 600;
++}
++
++.row {
++  display: flex;
++  gap: 8px;
++}
++
++/* A 44-pixel target for each star, as docs/mockup.html#b-paid draws them. The chosen stars are
++   filled and their boxes dark, so colour alone never says which (REQ-14 AC7). */
++.star,
++.on {
++  position: relative;
++  display: grid;
++  place-items: center;
++  width: 44px;
++  height: 44px;
++  border: 1px solid var(--edge);
++  border-radius: var(--radius-small);
++  background: var(--bg);
++  color: var(--text);
++  cursor: pointer;
++}
++
++.star:hover {
++  border-color: var(--text);
++}
++
++.on {
++  border-color: var(--text);
++  background: var(--text);
++  color: var(--bg);
++}
++
++.on svg {
++  fill: currentColor;
++}
++
++.star input,
++.on input {
++  position: absolute;
++  inset: 0;
++  width: 100%;
++  height: 100%;
++  margin: 0;
++  /* Drawn as nothing over its box, so the box shows the choice. Not hidden by opacity, so its
++     text colour still reads against the box. The box shows the focus. */
++  appearance: none;
++  border: 0;
++  background: none;
++  outline: none;
++  cursor: pointer;
++}
++
++.star:focus-within,
++.on:focus-within {
++  outline: 3px solid var(--text);
++  outline-offset: 3px;
++}
++
++.error {
++  display: flex;
++  align-items: flex-start;
++  gap: 8px;
++  margin-top: 8px;
++  color: var(--red);
++  font-weight: 500;
++}
++
++.notice {
++  margin-top: 16px;
++}
++
++.actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin-top: 20px;
++}
+diff --git a/web/components/rating-form/rating-form.tsx b/web/components/rating-form/rating-form.tsx
+new file mode 100644
+index 0000000..e733446
+--- /dev/null
++++ b/web/components/rating-form/rating-form.tsx
+@@ -0,0 +1,120 @@
++'use client'
++
++import { type FormEvent, useId, useRef, useState } from 'react'
++import { Button } from '@/components/button/button'
++import { TextArea } from '@/components/field/field'
++import { Icon } from '@/components/icon/icon'
++import { Message } from '@/components/message/message'
++import { postRating, type Rating } from '@/lib/api/ratings'
++import styles from './rating-form.module.css'
++
++const choices = [1, 2, 3, 4, 5] as const
++
++export const starWords = (stars: number) => `${stars} ${stars === 1 ? 'star' : 'stars'}`
++
++/**
++ * The buyer's rating of the seller: 1 to 5 stars and a comment if they like (REQ-9 AC1,
++ * docs/mockup.html#b-paid). The API checks both and gives each message, which shows beside its
++ * field while what was typed stays (#b-rate-error). One rating is sent at a time, so a double
++ * click posts one.
++ */
++export function RatingForm({
++  orderId,
++  sellerName,
++  csrfToken,
++  onRated,
++}: {
++  orderId: number
++  sellerName: string
++  csrfToken: string
++  onRated: (rating: Rating) => void
++}) {
++  const [stars, setStars] = useState<number>()
++  const [comment, setComment] = useState('')
++  const [fields, setFields] = useState<Record<string, string>>({})
++  const [problem, setProblem] = useState<string>()
++  const [busy, setBusy] = useState(false)
++  const sending = useRef(false)
++  const id = useId()
++  const starsError = fields.stars
++
++  async function send(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault()
++    if (sending.current) return
++    sending.current = true
++    setBusy(true)
++    // No choice is sent as 0, which the API refuses with its message for the stars.
++    const answer = await postRating(orderId, { stars: stars ?? 0, comment }, csrfToken)
++    sending.current = false
++    setBusy(false)
++    if (answer.ok) {
++      onRated(answer.data)
++      return
++    }
++    setFields(answer.fields)
++    setProblem(answer.fields.stars || answer.fields.comment ? undefined : answer.message)
++  }
++
++  function choose(chosen: number) {
++    setStars(chosen)
++    setFields((current) => Object.fromEntries(Object.entries(current).filter(([name]) => name !== 'stars')))
++  }
++
++  return (
++    <form onSubmit={send} noValidate>
++      <fieldset className={styles.stars} aria-describedby={starsError ? `${id}-stars` : undefined}>
++        <legend className={styles.legend}>Rate {sellerName}</legend>
++        <div className={styles.row}>
++          {choices.map((choice) => (
++            <label key={choice} className={stars !== undefined && choice <= stars ? styles.on : styles.star}>
++              <input
++                type="radio"
++                name={`${id}-stars`}
++                value={choice}
++                checked={stars === choice}
++                onChange={() => choose(choice)}
++                aria-label={starWords(choice)}
++              />
++              <Icon name="star" />
++            </label>
++          ))}
++        </div>
++      </fieldset>
++      {starsError && (
++        <p id={`${id}-stars`} className={styles.error}>
++          <Icon name="warn" />
++          {starsError}
++        </p>
++      )}
++      <TextArea
++        label="Comment (optional)"
++        hint="Up to 500 characters. Ratings are public and can’t be changed."
++        rows={3}
++        value={comment}
++        onChange={(event) => setComment(event.target.value)}
++        error={fields.comment}
++      />
++      {problem && (
++        <div className={styles.notice}>
++          <Message kind="bad">{problem}</Message>
++        </div>
++      )}
++      <div className={styles.actions}>
++        <Button type="submit" kind="primary" busy={busy}>
++          Post rating
++        </Button>
++      </div>
++    </form>
++  )
++}
++
++/** The rating given, in place of the form (docs/mockup.html#b-rated). */
++export function Rated({ sellerName, stars }: { sellerName: string; stars: number }) {
++  return (
++    <div className={styles.notice}>
++      <Message kind="good">
++        You rated {sellerName} {starWords(stars)}.
++      </Message>
++    </div>
++  )
++}
+diff --git a/web/e2e/pay.spec.ts b/web/e2e/pay.spec.ts
+index 453a6e3..e3bf295 100644
+--- a/web/e2e/pay.spec.ts
++++ b/web/e2e/pay.spec.ts
+@@ -156,7 +156,12 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
+   await expect(paid.locator("svg")).toHaveCount(1);
+   await expect(main(page)).toContainText(/You paid \$780 on .+\./);
+   await expect(main(page)).not.toContainText("Confirming your payment");
+-  await expectHeaderAndPhoto(page);
++  // BUG-3 keeps the photo only while confirming and after a failure; the Paid order, as
++  // docs/mockup.html#b-paid draws it, has the header and no photo (BUG-172).
++  await expect(page.getByRole("banner")).toBeVisible();
++  await expect(
++    main(page).getByRole("img", { name: `Photo of ${technics}` }),
++  ).toHaveCount(0);
+   await checkScreens(page, "buyer-paid");
+ 
+   // A reload keeps it Paid, and the address no longer asks again.
+diff --git a/web/e2e/rate.spec.ts b/web/e2e/rate.spec.ts
+new file mode 100644
+index 0000000..36c155b
+--- /dev/null
++++ b/web/e2e/rate.spec.ts
+@@ -0,0 +1,280 @@
++import { execFileSync } from "node:child_process";
++import { type Browser, expect, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData, signIn } from "./support/session.ts";
++
++// The sample Technics sale, lot 1254: Priya won it at $780 from Theo. Each test marks its order
++// Paid, which the buyer can then rate once (REQ-9 AC1, AC3; docs/mockup.html#b-paid, #b-rated).
++const technics = "Technics SL-1200 MK2";
++const shots = "../.pod/screenshots/STR-47";
++
++test.use({ timezoneId: "America/New_York" });
++
++/** Runs Python on the tests' own database, and gives what it prints. */
++function python(code: string, ...args: string[]) {
++  return execFileSync(
++    "uv",
++    ["run", "--quiet", "--directory", "../api", "python", "-c", code, ...args],
++    { encoding: "utf8" },
++  ).trim();
++}
++
++/** Runs a query on the tests' own database, and gives the first value of its first row. */
++function sql(statement: string) {
++  return python(
++    "import os, psycopg, sys\n" +
++      'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++      "row = done.fetchone() if done.description else None\n" +
++      "print(row[0] if row else '')",
++    statement,
++  );
++}
++
++const technicsOrderId = () =>
++  sql(
++    "SELECT orders.id FROM orders JOIN auctions ON auctions.id = auction_id" +
++      " JOIN listings ON listings.id = listing_id WHERE lot_number = 1254",
++  );
++const ratingCount = () => Number(sql("SELECT count(*) FROM ratings"));
++const theoProfile = () =>
++  `/profiles/${sql("SELECT id FROM users WHERE email = 'theo@example.com'")}`;
++
++function setStatus(status: "paid" | "unpaid" | "awaiting_payment") {
++  const paidAt = status === "paid" ? "'2026-12-20T00:30Z'" : "NULL";
++  sql(`UPDATE orders SET status = '${status}', paid_at = ${paidAt}`);
++}
++
++const main = (page: Page) => page.getByRole("main");
++const post = (page: Page) =>
++  main(page).getByRole("button", { name: "Post rating" });
++const comment = (page: Page) =>
++  main(page).getByRole("textbox", { name: "Comment (optional)" });
++
++async function open(page: Page, address: string) {
++  await page.goto(address);
++  await page.waitForLoadState("networkidle");
++}
++
++async function pageFor(browser: Browser, baseURL: string, email: string) {
++  const context = await browser.newContext({
++    baseURL,
++    timezoneId: "America/New_York",
++  });
++  await signIn(context, baseURL, email);
++  return context.newPage();
++}
++
++/** Each width, in light and dark, with a screenshot of each width in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, "desktop"],
++    [390, "phone"],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 });
++    for (const colorScheme of ["light", "dark"] as const) {
++      await page.emulateMedia({ colorScheme });
++      await checkScreen(page);
++    }
++    await page.emulateMedia({ colorScheme: "light" });
++    await page.screenshot({
++      path: `${shots}/after-${name}-${label}.png`,
++      fullPage: true,
++    });
++  }
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++test.beforeEach(() => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++});
++
++test("the buyer posts 5 stars with a comment, and the order and Theo's profile show it", async ({
++  browser,
++  baseURL,
++}) => {
++  setStatus("paid");
++  const address = `/orders/${technicsOrderId()}`;
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await open(buyer, address);
++
++  // The form, as docs/mockup.html#b-paid draws it, with no photo (BUG-172).
++  await expect(
++    main(buyer).getByRole("heading", { name: technics }),
++  ).toBeVisible();
++  await expect(main(buyer).getByRole("img")).toHaveCount(0);
++  const form = main(buyer).getByRole("group", { name: "Rate Theo Lindqvist" });
++  await expect(form).toBeVisible();
++  for (const name of ["1 star", "2 stars", "3 stars", "4 stars", "5 stars"]) {
++    await expect(form.getByRole("radio", { name, exact: true })).toBeVisible();
++  }
++  // Stars, not numbered boxes (BUG-5).
++  await expect(form).not.toContainText(/[1-5]/);
++  await expect(form.locator("svg")).toHaveCount(5);
++  await expect(main(buyer)).toContainText(
++    "Up to 500 characters. Ratings are public and can’t be changed.",
++  );
++  await checkScreens(buyer, "buyer-paid");
++
++  await form.getByRole("radio", { name: "5 stars" }).check();
++  await comment(buyer).fill("Well packed, and it runs at perfect speed.");
++  await post(buyer).click();
++
++  const said = main(buyer).getByRole("status");
++  await expect(said).toHaveText("You rated Theo Lindqvist 5 stars.");
++  await expect(form).toHaveCount(0);
++  await expect(post(buyer)).toHaveCount(0);
++  await checkScreens(buyer, "buyer-rated");
++
++  // It stays after a reload, with no form.
++  await open(buyer, address);
++  await expect(main(buyer)).toContainText("You rated Theo Lindqvist 5 stars.");
++  await expect(post(buyer)).toHaveCount(0);
++  expect(ratingCount()).toBe(1);
++
++  await open(buyer, theoProfile());
++  await expect(main(buyer)).toContainText("5.0 · 1 rating");
++  await expect(main(buyer)).toContainText(
++    "Well packed, and it runs at perfect speed.",
++  );
++  await buyer.context().close();
++});
++
++test("the seller's paid order has no rating form", async ({
++  browser,
++  baseURL,
++}) => {
++  setStatus("paid");
++  const seller = await pageFor(browser, baseURL!, "theo@example.com");
++  await open(seller, `/orders/${technicsOrderId()}`);
++  await expect(main(seller)).toContainText("Bought by Priya Raman");
++  await expect(main(seller).getByRole("group")).toHaveCount(0);
++  await expect(post(seller)).toHaveCount(0);
++  await expect(main(seller)).not.toContainText("Rate ");
++  await checkScreens(seller, "seller-paid");
++  await seller.context().close();
++});
++
++test("with no stars it asks for them and keeps the comment", async ({
++  browser,
++  baseURL,
++}) => {
++  setStatus("paid");
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await open(buyer, `/orders/${technicsOrderId()}`);
++  await comment(buyer).fill("Well packed.");
++  await post(buyer).click();
++  const form = main(buyer).getByRole("group", { name: "Rate Theo Lindqvist" });
++  await expect(form).toHaveAccessibleDescription("Choose 1 to 5 stars.");
++  await expect(main(buyer)).toContainText("Choose 1 to 5 stars.");
++  await expect(comment(buyer)).toHaveValue("Well packed.");
++  expect(ratingCount()).toBe(0);
++  await checkScreens(buyer, "buyer-rate-error");
++
++  // Choosing stars takes the message away, and the rating goes through.
++  await form.getByRole("radio", { name: "1 star", exact: true }).check();
++  await post(buyer).click();
++  await expect(main(buyer).getByRole("status")).toHaveText(
++    "You rated Theo Lindqvist 1 star.",
++  );
++  await buyer.context().close();
++});
++
++test("a comment of 501 characters is refused, and one of 500 is taken", async ({
++  browser,
++  baseURL,
++}) => {
++  setStatus("paid");
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await open(buyer, `/orders/${technicsOrderId()}`);
++  await main(buyer).getByRole("radio", { name: "4 stars" }).check();
++  await comment(buyer).fill("a".repeat(501));
++  await post(buyer).click();
++  await expect(comment(buyer)).toHaveAccessibleDescription(
++    /Keep the comment to 500 characters\./,
++  );
++  await expect(comment(buyer)).toHaveValue("a".repeat(501));
++  expect(ratingCount()).toBe(0);
++
++  await comment(buyer).fill("a".repeat(500));
++  await post(buyer).click();
++  await expect(main(buyer).getByRole("status")).toHaveText(
++    "You rated Theo Lindqvist 4 stars.",
++  );
++  expect(ratingCount()).toBe(1);
++  await buyer.context().close();
++});
++
++test("a double click posts one rating", async ({ browser, baseURL }) => {
++  setStatus("paid");
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await open(buyer, `/orders/${technicsOrderId()}`);
++  await main(buyer).getByRole("radio", { name: "5 stars" }).check();
++  await post(buyer).dblclick();
++  await expect(main(buyer).getByRole("status")).toHaveText(
++    "You rated Theo Lindqvist 5 stars.",
++  );
++  await expect(main(buyer).getByRole("alert")).toHaveCount(0);
++  expect(ratingCount()).toBe(1);
++  await buyer.context().close();
++});
++
++test("an order awaiting payment or Unpaid has no rating form, and the Unpaid one no photo", async ({
++  browser,
++  baseURL,
++}) => {
++  const address = `/orders/${technicsOrderId()}`;
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await open(buyer, address);
++  await expect(main(buyer)).toContainText("Awaiting payment");
++  await expect(post(buyer)).toHaveCount(0);
++
++  setStatus("unpaid");
++  await open(buyer, address);
++  await expect(main(buyer)).toContainText("The 48 hours to pay ended on");
++  await expect(post(buyer)).toHaveCount(0);
++  // docs/mockup.html#b-unpaid draws no photo (BUG-172).
++  await expect(main(buyer).getByRole("img")).toHaveCount(0);
++  await checkScreens(buyer, "buyer-unpaid");
++  await buyer.context().close();
++});
++
++test("a suspended buyer is told so, and nothing is posted", async ({
++  browser,
++  baseURL,
++}) => {
++  setStatus("paid");
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await open(buyer, `/orders/${technicsOrderId()}`);
++  sql(
++    "UPDATE users SET suspended_at = now() WHERE email = 'priya@example.com'",
++  );
++  await main(buyer).getByRole("radio", { name: "5 stars" }).check();
++  await comment(buyer).fill("Great.");
++  await post(buyer).click();
++  await expect(main(buyer)).toContainText("Your account is suspended.");
++  await expect(comment(buyer)).toHaveValue("Great.");
++  expect(ratingCount()).toBe(0);
++  await buyer.context().close();
++});
++
++test("a comment with HTML in it shows as plain text", async ({
++  browser,
++  baseURL,
++}) => {
++  setStatus("paid");
++  const words = "<b>Great</b> <img src=x onerror=alert(1)> & quick";
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await open(buyer, `/orders/${technicsOrderId()}`);
++  await main(buyer).getByRole("radio", { name: "5 stars" }).check();
++  await comment(buyer).fill(words);
++  await post(buyer).click();
++  await expect(main(buyer).getByRole("status")).toBeVisible();
++
++  await open(buyer, theoProfile());
++  await expect(main(buyer).getByText(words, { exact: true })).toBeVisible();
++  await expect(main(buyer).locator("b")).toHaveCount(0);
++  await expect(main(buyer).locator('img[src="x"]')).toHaveCount(0);
++  await buyer.context().close();
++});
+diff --git a/web/lib/api/ratings.ts b/web/lib/api/ratings.ts
+new file mode 100644
+index 0000000..3777f0c
+--- /dev/null
++++ b/web/lib/api/ratings.ts
+@@ -0,0 +1,17 @@
++import { type Answer, call } from './client.ts'
++import { rate } from './generated/sdk.gen.ts'
++import type { RatingIn, RatingOut } from './generated/types.gen.ts'
++
++export type Rating = RatingOut
++
++/** The buyer's rating of the seller of a paid order, from the browser (REQ-9 AC1). */
++export function postRating(orderId: number, rating: RatingIn, csrfToken: string): Promise<Answer<RatingOut>> {
++  return call((options) =>
++    rate({
++      ...options,
++      path: { order_id: orderId },
++      body: rating,
++      headers: { 'X-CSRF-Token': csrfToken },
++    }),
++  )
++}

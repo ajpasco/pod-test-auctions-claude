@@ -1,8 +1,10 @@
 'use client'
 
+import { useState } from 'react'
 import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
 import { ButtonLink } from '@/components/button/button'
 import { Message } from '@/components/message/message'
+import { Rated, RatingForm } from '@/components/rating-form/rating-form'
 import { Tag } from '@/components/tag/tag'
 import type { Order } from '@/lib/api/orders'
 import { formatPrice } from '@/lib/format'
@@ -53,8 +55,9 @@ export function OrderView({
   const confirming = payment === 'confirming' && order.status === 'awaiting_payment'
   return (
     <div className={styles.narrow}>
-      {/* The photo stays while confirming and after a failure (BUG-3). */}
-      {order.role === 'buyer' && (
+      {/* The photo stays while confirming and after a failure (BUG-3). The mockup's Paid and
+          Unpaid orders draw none (BUG-172). */}
+      {order.role === 'buyer' && order.status === 'awaiting_payment' && (
         <img className={styles.photo} src={order.photo.medium_url} alt={`Photo of ${order.title}`} />
       )}
       {!confirming && tags[order.status]}
@@ -83,11 +86,7 @@ function Buyer({
 }) {
   const price = formatPrice(order.final_price_cents)
   if (order.status === 'paid' && order.paid_at) {
-    return (
-      <p className={styles.sub}>
-        You paid {price} on <LocalTime time={order.paid_at} />.
-      </p>
-    )
+    return <Paid order={order} paidAt={order.paid_at} csrfToken={csrfToken} />
   }
   if (order.status === 'unpaid') {
     return (
@@ -121,6 +120,31 @@ function Buyer({
         </div>
       )}
       <PayButton order={order} csrfToken={csrfToken} problem={problem} onProblem={onProblem} />
+    </>
+  )
+}
+
+/**
+ * When paid, the buyer can rate the seller once (REQ-9 AC1). Once rated, the rating given takes
+ * the form's place, and the sentence about paying goes, as docs/mockup.html#b-rated draws it.
+ */
+function Paid({
+  order,
+  paidAt,
+  csrfToken,
+}: {
+  order: Extract<Order, { role: 'buyer' }>
+  paidAt: string
+  csrfToken: string
+}) {
+  const [rating, setRating] = useState(order.rating)
+  if (rating) return <Rated sellerName={order.seller_name} stars={rating.stars} />
+  return (
+    <>
+      <p className={styles.sub}>
+        You paid {formatPrice(order.final_price_cents)} on <LocalTime time={paidAt} />.
+      </p>
+      <RatingForm orderId={order.id} sellerName={order.seller_name} csrfToken={csrfToken} onRated={setRating} />
     </>
   )
 }
