@@ -103,15 +103,19 @@ async def read_session(session_id: str) -> stripe.checkout.Session | None:
 async def close_session(session_id: str) -> stripe.checkout.Session | None:
     """Closes the session's payment page, so nobody can pay on it [47], and gives the session as
     it then stands: expired, or complete if it was paid first. None when Stripe no longer has
-    it."""
+    it. If Stripe refuses the close and the page is still open, nothing is decided, and the
+    next sweep tries again (BUG-253)."""
     session = await read_session(session_id)
     if session is None or session.status != "open":
         return session
     try:
         return await call(stripe_client().v1.checkout.sessions.expire_async(session_id))
-    except stripe.InvalidRequestError:
-        # It stopped being open in the meantime: paid, or expired by Stripe.
-        return await read_session(session_id)
+    except stripe.InvalidRequestError as error:
+        # Usually it stopped being open in the meantime: paid, or expired by Stripe.
+        session = await read_session(session_id)
+        if session is not None and session.status == "open":
+            raise PaymentsUnavailable from error
+        return session
 
 
 async def record(
