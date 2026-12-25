@@ -1,0 +1,146 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.JtsZnYuYgL/policy/AGENTS.md", Rules for all work)
+
+### e8df648 Test that a visitor's phone menu lists Sign in
+Tests: BUG-25
+Test-change: STR-2 the visitor's menu ends with Sign in, as the mockup's v-menu draws it
+Test-change: STR-3 add a test that the visitor's phone menu opens the sign-in page
+
+Why: frame.spec.ts "navigation is in the header from 961 pixels and in a menu below" fixed the signed-out menu's links as exactly the three features. The mockup's v-menu (docs/mockup.html, #v-menu) draws the visitor's menu as the features followed by Sign in, so that list was incomplete. The changed line keeps every feature check, in the same order, and adds Sign in at the end plus a check that it links to /sign-in. Nothing is removed or loosened. sign-in.spec.ts only gains one test, in the real app at 390 pixels.
+To pass as written: the visitor's menu would have to keep leaving Sign in out, which is the defect BUG-25 records against the mockup's v-menu; or Sign in would have to be listed only for signed-in people, which the signed-in test in frame.spec.ts forbids and which makes no sense.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/frame.spec.ts b/web/e2e/frame.spec.ts
+index a2d3c83..dfcc840 100644
+--- a/web/e2e/frame.spec.ts
++++ b/web/e2e/frame.spec.ts
+@@ -43,7 +43,9 @@ test('navigation is in the header from 961 pixels and in a menu below', async ({
+       await expect(inline).toBeHidden()
+       await expect(menu(page)).toBeHidden()
+       await menuButton(page).click()
+-      await expect(menu(page).getByRole('link')).toHaveText(['First feature', 'Second feature', 'Third feature'])
++      // A visitor's menu ends with Sign in, as the mockup's v-menu draws it (BUG-25).
++      await expect(menu(page).getByRole('link')).toHaveText(['First feature', 'Second feature', 'Third feature', 'Sign in'])
++      await expect(menu(page).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in')
+       // The header stays as it was while the menu is open (BUG-3).
+       await expect(page.getByRole('link', { name: 'Lotline' })).toBeVisible()
+       await expect(menuButton(page)).toBeVisible()
+diff --git a/web/e2e/sign-in.spec.ts b/web/e2e/sign-in.spec.ts
+index 6082a36..f8d32c9 100644
+--- a/web/e2e/sign-in.spec.ts
++++ b/web/e2e/sign-in.spec.ts
+@@ -71,6 +71,19 @@ test('the right email and password lead to the browse page, signed in', async ({
+   await expect(page).toHaveURL('/')
+ })
+ 
++test("a visitor's phone menu lists Sign in last, and it opens the sign-in page", async ({ page }) => {
++  await page.setViewportSize({ width: 390, height: 800 })
++  await page.goto('/')
++  await page.waitForLoadState('networkidle')
++  await page.getByRole('button', { name: 'Menu', exact: true }).click()
++  const menu = page.getByRole('navigation', { name: 'Menu' })
++  await expect(menu.getByRole('link').last()).toHaveText('Sign in')
++  await checkScreen(page)
++  await menu.getByRole('link', { name: 'Sign in' }).click()
++  await expect(page).toHaveURL('/sign-in')
++  await expect(menu).toBeHidden()
++})
++
+ test('a wrong password shows the message and keeps what was typed', async ({ page }) => {
+   await openSignIn(page)
+   await send(page, 'theo@example.com', 'wrong')
+
+## All commits and the whole change
+
+ade79b6 Add BUG-25's QA capture: the visitor menu has no Sign in at 390
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3b1a513 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-25
+
+e8df648 Test that a visitor's phone menu lists Sign in
+Tests: BUG-25
+Test-change: STR-2 the visitor's menu ends with Sign in, as the mockup's v-menu draws it
+Test-change: STR-3 add a test that the visitor's phone menu opens the sign-in page
+
+Why: frame.spec.ts "navigation is in the header from 961 pixels and in a menu below" fixed the signed-out menu's links as exactly the three features. The mockup's v-menu (docs/mockup.html, #v-menu) draws the visitor's menu as the features followed by Sign in, so that list was incomplete. The changed line keeps every feature check, in the same order, and adds Sign in at the end plus a check that it links to /sign-in. Nothing is removed or loosened. sign-in.spec.ts only gains one test, in the real app at 390 pixels.
+To pass as written: the visitor's menu would have to keep leaving Sign in out, which is the defect BUG-25 records against the mockup's v-menu; or Sign in would have to be listed only for signed-in people, which the signed-in test in frame.spec.ts forbids and which makes no sense.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e4b2978 List Sign in in the visitor's menu, as the mockup's v-menu draws it
+The header built the phone and tablet menu from the ready features only, so a
+signed-out visitor's menu had no way in. It now ends with Sign in, linking to
+/sign-in like the header's button. Signed-in menus are unchanged, and the menu
+still appears only once a feature is ready.
+
+Fixes: BUG-25
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e355185 Add BUG-25's fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1550146 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-25
+
+
+diff --git a/web/components/site-header/site-header.tsx b/web/components/site-header/site-header.tsx
+index 1afab1e..9000823 100644
+--- a/web/components/site-header/site-header.tsx
++++ b/web/components/site-header/site-header.tsx
+@@ -12,6 +12,9 @@ import { menu } from '@/lib/features/menu'
+ import { NavLinks } from './nav-links'
+ import styles from './site-header.module.css'
+ 
++/** A visitor's menu ends with the way in, as the header's button is (BUG-25). */
++const signIn = { label: 'Sign in', href: '/sign-in' }
++
+ /**
+  * The top of every page: the Lotline name, the features that are ready, the search and who is signed
+  * in.
+@@ -40,7 +43,7 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
+       <div className={styles.end}>
+         {all.length > 0 && (
+           <div className={styles.menu}>
+-            <SiteMenu items={all} csrfToken={session?.csrf_token} />
++            <SiteMenu items={session ? all : [...all, signIn]} csrfToken={session?.csrf_token} />
+           </div>
+         )}
+         {session ? (
+diff --git a/web/e2e/frame.spec.ts b/web/e2e/frame.spec.ts
+index a2d3c83..dfcc840 100644
+--- a/web/e2e/frame.spec.ts
++++ b/web/e2e/frame.spec.ts
+@@ -43,7 +43,9 @@ test('navigation is in the header from 961 pixels and in a menu below', async ({
+       await expect(inline).toBeHidden()
+       await expect(menu(page)).toBeHidden()
+       await menuButton(page).click()
+-      await expect(menu(page).getByRole('link')).toHaveText(['First feature', 'Second feature', 'Third feature'])
++      // A visitor's menu ends with Sign in, as the mockup's v-menu draws it (BUG-25).
++      await expect(menu(page).getByRole('link')).toHaveText(['First feature', 'Second feature', 'Third feature', 'Sign in'])
++      await expect(menu(page).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in')
+       // The header stays as it was while the menu is open (BUG-3).
+       await expect(page.getByRole('link', { name: 'Lotline' })).toBeVisible()
+       await expect(menuButton(page)).toBeVisible()
+diff --git a/web/e2e/sign-in.spec.ts b/web/e2e/sign-in.spec.ts
+index 6082a36..f8d32c9 100644
+--- a/web/e2e/sign-in.spec.ts
++++ b/web/e2e/sign-in.spec.ts
+@@ -71,6 +71,19 @@ test('the right email and password lead to the browse page, signed in', async ({
+   await expect(page).toHaveURL('/')
+ })
+ 
++test("a visitor's phone menu lists Sign in last, and it opens the sign-in page", async ({ page }) => {
++  await page.setViewportSize({ width: 390, height: 800 })
++  await page.goto('/')
++  await page.waitForLoadState('networkidle')
++  await page.getByRole('button', { name: 'Menu', exact: true }).click()
++  const menu = page.getByRole('navigation', { name: 'Menu' })
++  await expect(menu.getByRole('link').last()).toHaveText('Sign in')
++  await checkScreen(page)
++  await menu.getByRole('link', { name: 'Sign in' }).click()
++  await expect(page).toHaveURL('/sign-in')
++  await expect(menu).toBeHidden()
++})
++
+ test('a wrong password shows the message and keeps what was typed', async ({ page }) => {
+   await openSignIn(page)
+   await send(page, 'theo@example.com', 'wrong')
