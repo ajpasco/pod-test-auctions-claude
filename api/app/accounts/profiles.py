@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounts.errors import AccountNotFound
@@ -11,6 +11,21 @@ from app.listings import photos
 
 # The profile shows this many of the latest comments (REQ-9 AC2).
 COMMENTS_SHOWN = 20
+
+
+def received_as_seller(account_id: int) -> tuple[ColumnElement[bool], ...]:
+    """The ratings a profile shows and counts: those the account received as a seller and no admin
+    removed (REQ-9 AC2, REQ-15 AC1, BUG-248). Use with `as_seller`."""
+    return (
+        Rating.rated_id == account_id,
+        Order.seller_id == account_id,
+        Rating.removed_by_id.is_(None),
+    )
+
+
+def as_seller[*Ts](query: Select[*Ts]) -> Select[*Ts]:
+    """Joins each rating to its order, for `received_as_seller`."""
+    return query.join(Order, Order.id == Rating.order_id)
 
 
 @dataclass(frozen=True)
@@ -60,14 +75,17 @@ async def public_profile(
 ) -> Profile:
     """What everyone can see of an account, and the count of orders it left unpaid when
     `with_unpaid_count`: only an admin sees that, as a count that rises 48 hours after a close
-    would name that lot's winner (REQ-8 AC4). A removed rating counts nowhere. Raises
-    AccountNotFound for an unknown or deleted account."""
+    would name that lot's winner (REQ-8 AC4). Only ratings received as a seller count, and a
+    removed one counts nowhere. Raises AccountNotFound for an unknown or deleted account."""
     user = await db.get(User, account_id)
     if user is None or user.deleted_at is not None:
         raise AccountNotFound
-    shown = (Rating.rated_id == account_id, Rating.removed_by_id.is_(None))
     average, rating_count = (
-        await db.execute(select(func.avg(Rating.stars), func.count()).where(*shown))
+        await db.execute(
+            as_seller(
+                select(func.avg(Rating.stars), func.count()).select_from(Rating)
+            ).where(*received_as_seller(account_id))
+        )
     ).one()
     unpaid = None
     if with_unpaid_count:
@@ -89,10 +107,9 @@ async def public_profile(
 
 async def _latest_comments(db: AsyncSession, account_id: int) -> list[Comment]:
     rows = await db.scalars(
-        select(Rating)
+        as_seller(select(Rating))
         .where(
-            Rating.rated_id == account_id,
-            Rating.removed_by_id.is_(None),
+            *received_as_seller(account_id),
             Rating.comment.is_not(None),
             Rating.comment != "",
         )

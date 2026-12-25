@@ -30,3 +30,11 @@ class OwnAccount(AdminError):
     status = 403
     code = "own_account"
     message = "You can't suspend your own account."
+
+
+class RatingNotFound(AdminError):
+    """No rating has this ID."""
+
+    status = 404
+    code = "rating_not_found"
+    message = "That rating isn't there."

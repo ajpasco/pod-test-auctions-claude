@@ -110,6 +110,8 @@ export const readAdminLog = <ThrowOnError extends boolean = false>(options?: Opt
 
 /**
  * Read Ratings Of Account
+ *
+ * Each rating the profile counts, with its writer (D-24).
  */
 export const readRatingsOfAccount = <ThrowOnError extends boolean = false>(options: Options<ReadRatingsOfAccountData, ThrowOnError>): RequestResult<ReadRatingsOfAccountResponses, ReadRatingsOfAccountErrors, ThrowOnError> => (options.client ?? client).get<ReadRatingsOfAccountResponses, ReadRatingsOfAccountErrors, ThrowOnError>({ url: '/api/admin/accounts/{account_id}/ratings', ...options });
 
