@@ -330,6 +330,7 @@ All tables live in one PostgreSQL database, beside Procrastinate's own tables. S
 | notifications | User or invite, kind, subject, claimed at, sent at, skipped at | One per recipient, kind and subject, so each email goes out once (REQ-7 AC3). An invited person has no account yet, so an invite email's row points to the invite. The subject of a link email is its token row, so **Send again** makes a new email. A row is written for every event even when its email is turned off, and `skipped_at` then records that nothing was sent. So the same rows are the bell's notices (REQ-23 AC4), and an index on user and ID, newest first, serves its list. |
 | orders | Auction, buyer, seller, final price, fee, seller amount, status, Stripe session, pay by, paid at | One per sold auction. At most one open Stripe session. |
 | payment\_events | Stripe event ID, type, processed at | Unique event ID, so a repeated event is processed once (REQ-8 AC2) |
+| stripe\_accounts | The Stripe account and mode first used, stopped at | One row at most. A key for another account or mode stops payments from `stopped_at`; the key put back clears it and moves each awaiting order's deadline by its part of the stop (REQ-8 AC10, AC11, BUG-256) |
 | ratings | Order, rater, rated user, stars, comment, removed by | One per order and rater |
 | admin\_actions | Admin, action, target, reason | Append-only, by the same trigger as log\_entries. Holds account IDs, never names or emails. |
 | published\_fingerprints | Auction, final fingerprint, commit SHA, published at | One per closed auction |
