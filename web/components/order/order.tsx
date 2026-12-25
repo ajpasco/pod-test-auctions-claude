@@ -1,17 +1,17 @@
-"use client";
+'use client'
 
-import { useState } from "react";
-import { LocalTime, useLocalTime } from "@/components/admin-log/local-time";
-import { ButtonLink } from "@/components/button/button";
-import { Message } from "@/components/message/message";
-import { Rated, RatingForm } from "@/components/rating-form/rating-form";
-import { Tag } from "@/components/tag/tag";
-import type { Order } from "@/lib/api/orders";
-import { formatPrice } from "@/lib/format";
-import styles from "./order.module.css";
-import { Confirming, PayButton, usePayment } from "./pay";
+import { useState } from 'react'
+import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
+import { ButtonLink } from '@/components/button/button'
+import { Message } from '@/components/message/message'
+import { Rated, RatingForm } from '@/components/rating-form/rating-form'
+import { Tag } from '@/components/tag/tag'
+import type { Order } from '@/lib/api/orders'
+import { formatPrice } from '@/lib/format'
+import styles from './order.module.css'
+import { Confirming, PayButton, usePayment } from './pay'
 
-type Status = Order["status"];
+type Status = Order['status']
 
 /** Each status in words, with an icon, because colour alone never shows it (REQ-14 AC7). */
 const tags = {
@@ -30,7 +30,7 @@ const tags = {
       Unpaid
     </Tag>
   ),
-} satisfies Record<Status, unknown>;
+} satisfies Record<Status, unknown>
 
 /**
  * An order as its buyer or its seller sees it (REQ-8 AC1, AC3, AC6). Only the seller's has the fee
@@ -41,46 +41,36 @@ export function OrderView({
   returned = false,
   csrfToken,
 }: {
-  order: Order;
+  order: Order
   /** The buyer is back from the provider's payment page. */
-  returned?: boolean;
-  csrfToken: string;
+  returned?: boolean
+  csrfToken: string
 }) {
   const { payment, problem, setProblem } = usePayment(
     order.id,
-    returned && order.role === "buyer" && order.status === "awaiting_payment",
+    returned && order.role === 'buyer' && order.status === 'awaiting_payment',
     csrfToken,
-  );
+  )
   // Once paid, the reloaded order says so.
-  const confirming =
-    payment === "confirming" && order.status === "awaiting_payment";
+  const confirming = payment === 'confirming' && order.status === 'awaiting_payment'
   return (
     <div className={styles.narrow}>
       {/* The photo stays while confirming and after a failure (BUG-3). The mockup's Paid and
           Unpaid orders draw none (BUG-172). */}
-      {order.role === "buyer" && order.status === "awaiting_payment" && (
-        <img
-          className={styles.photo}
-          src={order.photo.medium_url}
-          alt={`Photo of ${order.title}`}
-        />
+      {order.role === 'buyer' && order.status === 'awaiting_payment' && (
+        <img className={styles.photo} src={order.photo.medium_url} alt={`Photo of ${order.title}`} />
       )}
       {!confirming && tags[order.status]}
       <h1 className={styles.title}>{order.title}</h1>
-      {order.role === "seller" ? (
+      {order.role === 'seller' ? (
         <Seller order={order} />
       ) : confirming ? (
         <Confirming order={order} />
       ) : (
-        <Buyer
-          order={order}
-          csrfToken={csrfToken}
-          problem={problem}
-          onProblem={setProblem}
-        />
+        <Buyer order={order} csrfToken={csrfToken} problem={problem} onProblem={setProblem} />
       )}
     </div>
-  );
+  )
 }
 
 function Buyer({
@@ -89,24 +79,24 @@ function Buyer({
   problem,
   onProblem,
 }: {
-  order: Extract<Order, { role: "buyer" }>;
-  csrfToken: string;
-  problem?: string;
-  onProblem: (message: string) => void;
+  order: Extract<Order, { role: 'buyer' }>
+  csrfToken: string
+  problem?: string
+  onProblem: (message: string) => void
 }) {
-  const price = formatPrice(order.final_price_cents);
-  if (order.status === "paid" && order.paid_at) {
-    return <Paid order={order} paidAt={order.paid_at} csrfToken={csrfToken} />;
+  const price = formatPrice(order.final_price_cents)
+  if (order.status === 'paid' && order.paid_at) {
+    return <Paid order={order} paidAt={order.paid_at} csrfToken={csrfToken} />
   }
-  if (order.status === "unpaid") {
+  if (order.status === 'unpaid') {
     return (
       <div className={styles.notice}>
         <Message kind="bad" icon="clock">
-          The 48 hours to pay ended on <LocalTime time={order.pay_by_at} />.
-          This order can’t be paid now, and admins can see it.
+          The 48 hours to pay ended on <LocalTime time={order.pay_by_at} />. This order can’t be paid now, and admins
+          can see it.
         </Message>
       </div>
-    );
+    )
   }
   return (
     <>
@@ -125,19 +115,13 @@ function Buyer({
       {!problem && (
         <div className={styles.notice}>
           <Message>
-            Test mode: no real money moves. You’ll enter card details on the
-            payment provider’s page, not here.
+            Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.
           </Message>
         </div>
       )}
-      <PayButton
-        order={order}
-        csrfToken={csrfToken}
-        problem={problem}
-        onProblem={onProblem}
-      />
+      <PayButton order={order} csrfToken={csrfToken} problem={problem} onProblem={onProblem} />
     </>
-  );
+  )
 }
 
 /**
@@ -149,56 +133,47 @@ function Paid({
   paidAt,
   csrfToken,
 }: {
-  order: Extract<Order, { role: "buyer" }>;
-  paidAt: string;
-  csrfToken: string;
+  order: Extract<Order, { role: 'buyer' }>
+  paidAt: string
+  csrfToken: string
 }) {
-  const [rating, setRating] = useState(order.rating);
-  if (rating)
-    return <Rated sellerName={order.seller_name} stars={rating.stars} />;
+  const [rating, setRating] = useState(order.rating)
+  if (rating) return <Rated sellerName={order.seller_name} stars={rating.stars} />
   return (
     <>
       <p className={styles.sub}>
-        You paid {formatPrice(order.final_price_cents)} on{" "}
-        <LocalTime time={paidAt} />.
+        You paid {formatPrice(order.final_price_cents)} on <LocalTime time={paidAt} />.
       </p>
-      <RatingForm
-        orderId={order.id}
-        sellerName={order.seller_name}
-        csrfToken={csrfToken}
-        onRated={setRating}
-      />
+      <RatingForm orderId={order.id} sellerName={order.seller_name} csrfToken={csrfToken} onRated={setRating} />
     </>
-  );
+  )
 }
 
-function Seller({ order }: { order: Extract<Order, { role: "seller" }> }) {
-  if (order.status === "unpaid") {
+function Seller({ order }: { order: Extract<Order, { role: 'seller' }> }) {
+  if (order.status === 'unpaid') {
     // Nothing was paid, so nothing is owed: no price rows (docs/mockup.html#s-order-unpaid, BUG-170).
     return (
       <>
         <div className={styles.notice}>
           <Message>
-            {order.buyer_name} didn’t pay within 48 hours. The order is closed,
-            and you can list the item again.
+            {order.buyer_name} didn’t pay within 48 hours. The order is closed, and you can list the item again.
           </Message>
         </div>
         <div className={styles.actions}>
           <ButtonLink href="/sell">Sell an item</ButtonLink>
         </div>
       </>
-    );
+    )
   }
   return (
     <>
       <p className={styles.sub}>
-        {order.status === "awaiting_payment" && (
+        {order.status === 'awaiting_payment' && (
           <>
-            Bought by {order.buyer_name}, who has until{" "}
-            <LocalTime time={order.pay_by_at} /> to pay.
+            Bought by {order.buyer_name}, who has until <LocalTime time={order.pay_by_at} /> to pay.
           </>
         )}
-        {order.status === "paid" && <>Bought by {order.buyer_name}</>}
+        {order.status === 'paid' && <>Bought by {order.buyer_name}</>}
       </p>
       <dl className={styles.terms}>
         <div>
@@ -214,16 +189,14 @@ function Seller({ order }: { order: Extract<Order, { role: "seller" }> }) {
           <dd>{formatPrice(order.seller_amount_cents)}</dd>
         </div>
       </dl>
-      {order.status === "paid" && (
-        <p className={styles.sub}>Test mode: nothing is paid out.</p>
-      )}
+      {order.status === 'paid' && <p className={styles.sub}>Test mode: nothing is paid out.</p>}
     </>
-  );
+  )
 }
 
 /** The day, with the hour under it. */
 function PayBy({ time }: { time: string }) {
-  const [day, hour] = useLocalTime(time).split(", ");
+  const [day, hour] = useLocalTime(time).split(', ')
   return (
     <dd>
       <time dateTime={time}>
@@ -231,5 +204,5 @@ function PayBy({ time }: { time: string }) {
         <span className={styles.hour}>{hour}</span>
       </time>
     </dd>
-  );
+  )
 }
