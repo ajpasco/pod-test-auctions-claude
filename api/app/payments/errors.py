@@ -47,6 +47,19 @@ class PaymentsUnavailable(PaymentsError):
     message = "That didn't go through. Try again."
 
 
+class PaymentsStopped(PaymentsError):
+    """The Stripe key points to another account or mode than the first (REQ-8 AC10). Nothing
+    was changed. Not a 5xx, so the page shows this message, not the shared one."""
+
+    status = 409
+    code = "payments_stopped"
+    message = (
+        "Payments are stopped because the app's payment account changed. The team has been"
+        " told. This order won't turn Unpaid while payments are stopped, and your time to pay"
+        " moves on by the length of the stop."
+    )
+
+
 class BadSignature(PaymentsError):
     """A webhook call without Stripe's signature over its body."""
 
