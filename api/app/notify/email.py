@@ -60,6 +60,9 @@ def as_html(email: Email, kind: Kind, origin: str) -> str:
         f'<p style="margin:0 0 12px">{escape(text)}</p>' for text in email.paragraphs
     )
     small = escape(email.note)
+    # The small words start 20 pixels under the button, as m-outbid draws it. A link that comes
+    # first has 12 pixels of its own above its words, for its 44-pixel touch target (BUG-20).
+    gap = 20 if small or not kind.turn_off else 8
     if kind.turn_off:
         small += (
             f'{"<br>" if small else ""}<a href="{escape(origin)}/settings"'
@@ -67,7 +70,7 @@ def as_html(email: Email, kind: Kind, origin: str) -> str:
             f"{escape(kind.turn_off)}</a>"
         )
     if small:
-        small = f'<p class="small" style="margin:20px 0 0;color:#69696e">{small}</p>'
+        small = f'<p class="small" style="margin:{gap}px 0 0;color:#69696e">{small}</p>'
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -78,8 +81,8 @@ def as_html(email: Email, kind: Kind, origin: str) -> str:
 <style>{_DARK}</style>
 </head>
 <body class="page" style="margin:0;background:#ffffff;color:#171719">
-<div style="max-width:600px;margin:0 auto;padding:24px 20px;font-size:14px;line-height:1.5;\
-overflow-wrap:anywhere;{_FONT}">
+<div style="box-sizing:border-box;max-width:600px;margin:0 auto;padding:24px 20px;font-size:14px;\
+line-height:1.5;overflow-wrap:anywhere;{_FONT}">
 <h1 style="margin:0 0 12px;font-size:32px;line-height:1.2">{escape(email.heading)}</h1>
 {paragraphs}
 <a href="{escape(origin + email.path)}" style="display:inline-block;padding:12px 20px;\

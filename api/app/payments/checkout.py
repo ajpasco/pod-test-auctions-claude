@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from stripe.params.checkout import SessionCreateParams
 
 from app.db.models import Auction, Listing, User
-from app.payments import settle
+from app.payments import account, settle
 from app.payments.errors import OrderClosed, OrderPaid, PaymentsUnavailable
 from app.settings import get_settings
 
@@ -29,7 +29,9 @@ async def start(db: AsyncSession, order_id: int, user: User) -> str:
     """The address of the order's open payment page. One that is still open is reused, so two
     tabs share it, and a new one is made only once it has expired. None is made after the
     deadline. The order's row lock keeps a second tab waiting until the first has its session,
-    and Stripe's library gives its own retries an idempotency key."""
+    and Stripe's library gives its own retries an idempotency key. None is made, and no page
+    read, while payments are stopped (REQ-8 AC10)."""
+    await account.ensure(db)
     order = await settle.buyers_order(db, order_id, user)
     if order.status == "paid":
         raise OrderPaid

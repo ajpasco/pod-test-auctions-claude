@@ -1,6 +1,6 @@
 'use client'
 
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
 import { Button } from '@/components/button/button'
 import { Dialog } from '@/components/dialog/dialog'
@@ -8,6 +8,7 @@ import { Message } from '@/components/message/message'
 import { SaveLog } from '@/components/save-log/save-log'
 import { Tag } from '@/components/tag/tag'
 import { getSavedLog } from '@/lib/api/bid-logs'
+import type { Answer } from '@/lib/api/client'
 import type { LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import { CHECKS, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
@@ -17,12 +18,11 @@ import { entryFaults, explain, type Fault } from './faults'
 import styles from './verify-result.module.css'
 
 type Step =
-  | { name: 'closed' }
   | { name: 'checking' }
-  | { name: 'checked'; verdict: Verdict; log: SavedLog }
+  | { name: 'checked'; lot: LotOut; verdict: Verdict; log: SavedLog }
   | { name: 'unread'; message: string }
   /** A failed check's faults, for the log to mark, and the copy that was checked. */
-  | { name: 'log'; failure?: Fault[]; log: SavedLog }
+  | { name: 'log'; lot: LotOut; failure?: Fault[]; log: SavedLog }
 
 interface Props {
   lot: LotOut
@@ -35,35 +35,74 @@ interface Props {
  * browser, so no server says whether the result passes (REQ-10 AC4).
  */
 export function VerifyResult({ lot, primary = false }: Props) {
-  const [step, setStep] = useState<Step>({ name: 'closed' })
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button kind={primary ? 'primary' : 'secondary'} wide={primary} onClick={() => setOpen(true)}>
+        Verify result
+      </Button>
+      {open && (
+        <VerifyChecks
+          about={`${lot.title} · Lot ${lot.lot_number}`}
+          load={() => Promise.resolve({ ok: true, data: lot })}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  )
+}
+
+interface ChecksProps {
+  /** The lot's title and number, shown while the lot is still loading. */
+  about: string
+  /** The lot as the API shows it, which the checks compare with the saved log. */
+  load: () => Promise<Answer<LotOut>>
+  onClose: () => void
+}
+
+/**
+ * The checks of **Verify result**, from "Checking the result" on. They start as soon as it is
+ * rendered. Stop rendering it to close it: a run closed early shows nothing.
+ */
+export function VerifyChecks({ about, load, onClose }: ChecksProps) {
+  const [step, setStep] = useState<Step>({ name: 'checking' })
   // Each run's number, so that a run closed early does not show its result.
   const run = useRef(0)
 
-  async function start() {
+  async function check() {
     const mine = ++run.current
-    setStep({ name: 'checking' })
+    const found = await load()
+    if (mine !== run.current) return
+    if (!found.ok) return setStep({ name: 'unread', message: found.message })
+    const lot = found.data
     const answer = await getSavedLog(lot.auction_id)
     if (mine !== run.current) return
     if (!answer.ok) return setStep({ name: 'unread', message: answer.message })
     const log = answer.data as unknown as SavedLog
     // The file must be this lot's, with the result this page shows, and every check runs (BUG-181).
     const verdict = await verify(log, shown(lot))
-    if (mine === run.current) setStep({ name: 'checked', verdict, log })
+    if (mine === run.current) setStep({ name: 'checked', lot, verdict, log })
   }
 
-  function close() {
-    run.current++
-    setStep({ name: 'closed' })
+  function again() {
+    setStep({ name: 'checking' })
+    void check()
   }
 
-  const about = `${lot.title} · Lot ${lot.lot_number}`
+  // Once, when it opens, though React runs an effect twice in development. A later run is
+  // **Try again**.
+  const first = useRef(true)
+  const opened = useEffectEvent(() => void check())
+  useEffect(() => {
+    if (first.current) opened()
+    first.current = false
+  }, [])
+
   return (
     <>
-      <Button kind={primary ? 'primary' : 'secondary'} wide={primary} onClick={start}>
-        Verify result
-      </Button>
       {step.name === 'checking' && (
-        <Dialog title="Checking the result" onClose={close}>
+        // No close button while the checks run, as v-checking draws it. Escape still closes it.
+        <Dialog title="Checking the result" closeButton={false} onClose={onClose}>
           <p className={styles.about}>{about}</p>
           <p className={styles.running} role="status">
             <span className={styles.spinner} aria-hidden="true" />
@@ -72,13 +111,13 @@ export function VerifyResult({ lot, primary = false }: Props) {
         </Dialog>
       )}
       {step.name === 'unread' && (
-        <Dialog title="Checking the result" onClose={close}>
+        <Dialog title="Checking the result" onClose={onClose}>
           <p className={styles.about}>{about}</p>
           <div className={styles.disagree}>
             <Message kind="bad">{step.message}</Message>
           </div>
           <div className={styles.actions}>
-            <Button kind="primary" onClick={start}>
+            <Button kind="primary" onClick={again}>
               Try again
             </Button>
           </div>
@@ -86,15 +125,16 @@ export function VerifyResult({ lot, primary = false }: Props) {
       )}
       {step.name === 'checked' && (
         <Result
-          lot={lot}
+          lot={step.lot}
           about={about}
           verdict={step.verdict}
           log={step.log}
           explained={explain(step.verdict.faults, step.log)}
-          onClose={close}
+          onClose={onClose}
           onLog={() =>
             setStep({
               name: 'log',
+              lot: step.lot,
               log: step.log,
               failure: step.verdict.passed ? undefined : entryFaults(step.verdict),
             })
@@ -103,7 +143,7 @@ export function VerifyResult({ lot, primary = false }: Props) {
       )}
       {step.name === 'log' && (
         // The log shown is the copy the checks read, not one fetched again (BUG-181).
-        <BidLogDialog lot={lot} failure={step.failure} file={step.log} onClose={close} />
+        <BidLogDialog lot={step.lot} failure={step.failure} file={step.log} onClose={onClose} />
       )}
     </>
   )

@@ -64,7 +64,8 @@ export function CancelListing({
         {label}
       </Button>
       {asking && (
-        <Dialog title="Cancel this listing?" onClose={close}>
+        // No close button, as s-cancel draws it: Escape and Keep listing close it (BUG-272).
+        <Dialog title="Cancel this listing?" closeButton={false} onClose={close}>
           <p>{title} will show as Cancelled. You can&apos;t reopen it.</p>
           {problem && <Message kind="bad">{problem}</Message>}
           <div className={styles.actions}>

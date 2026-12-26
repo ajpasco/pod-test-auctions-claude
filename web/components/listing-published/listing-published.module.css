@@ -1,5 +1,5 @@
+/* The dialog's content starts under the heading, with the status above it (BUG-71). */
 .lot {
-  margin-top: 8px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }

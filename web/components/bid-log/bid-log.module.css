@@ -52,8 +52,10 @@
   border-radius: var(--radius-small);
 }
 
+/* Receipt codes and fingerprints, monospaced so they read and compare easily (REQ-10 AC6). */
 .code {
   color: var(--muted);
+  font-family: var(--mono);
   overflow-wrap: anywhere;
 }
 

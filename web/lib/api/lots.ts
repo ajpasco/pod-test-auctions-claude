@@ -55,3 +55,8 @@ export async function getLot(apiUrl: string, cookie: string, number: string): Pr
     cause: error,
   })
 }
+
+/** The lot with this number, as the API shows it to the person asking. From the browser. */
+export function findLot(number: number): Promise<Answer<LotOut>> {
+  return call((options) => readLot({ ...options, path: { lot_number: number } }))
+}

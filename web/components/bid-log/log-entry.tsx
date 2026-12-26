@@ -54,6 +54,8 @@ export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
   const { data, hash } = entry
   const time = number(entry.kind === 'opened' ? data.starts : data.time)
   const marked = mark ? `${styles.entry} ${styles.mark}` : receipt ? `${styles.entry} ${styles.receipt}` : styles.entry
+  const end =
+    revealed && typeof data.seal === 'string' ? <Maximum revealed={revealed} sealed={data.seal} /> : detail(entry)
   return (
     <li className={marked} data-marked={mark}>
       {receipt && !mark && (
@@ -68,15 +70,18 @@ export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
           </Tag>
         </span>
       )}
-      <span>{what(entry)}</span>
-      <span className={styles.end}>
-        {revealed && typeof data.seal === 'string' ? (
-          <Maximum revealed={revealed} sealed={data.seal} />
-        ) : (
-          detail(entry)
-        )}
-      </span>
-      <span className={styles.code}>
+      {/* With nothing at its right, what happened takes the whole line, so "Cancelled · Removed by an
+          admin" fits one line at 390, as b-cancelled draws it. The code stays on the left (BUG-289). */}
+      {end === null ? (
+        <span className={styles.all}>{what(entry)}</span>
+      ) : (
+        <>
+          <span>{what(entry)}</span>
+          <span className={styles.end}>{end}</span>
+        </>
+      )}
+      {/* A receipt's entry holds its code, so "Receipt found" needs no copy box (BUG-251). */}
+      <span className={styles.code} data-testid={receipt ? 'receipt-code' : undefined}>
         {entry.kind === 'bid' ? receiptCode(number(data.bid) ?? 0, hash) : hash.slice(0, 12)}
       </span>
       {time === undefined ? <span /> : <EntryTime time={time} />}
@@ -131,9 +136,10 @@ function detail({ kind, data }: LogEntryOut) {
   if (kind === 'bid') return 'Sealed'
   const start = number(data.start)
   if (kind === 'opened' && start !== undefined) return `${formatPrice(start)} start`
-  // An unsold lot's closed entry says "No bids" beside it, and its status tag says Unsold.
   const price = number(data.price)
   if (kind === 'closed' && price !== undefined) return `${formatPrice(price)} price`
+  // An unsold lot's closed entry, "Closed · No bids", says so at its right (BUG-165).
+  if (kind === 'closed' && number(data.winner) === undefined) return 'Unsold'
   return null
 }
 

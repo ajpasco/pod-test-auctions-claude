@@ -12,7 +12,7 @@ import { PhotoPicker } from '@/components/photo-picker/photo-picker'
 import type { ListingIn, ListingOut } from '@/lib/api/generated/types.gen'
 import { readListing, saveListing } from '@/lib/api/listings'
 import { categories } from '@/lib/categories'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, formatTime } from '@/lib/format'
 import styles from './edit-listing.module.css'
 import { lengths } from './listing-form'
 import { draftFrom, localTime, type Typed, typedFrom } from './typed-draft'
@@ -62,9 +62,11 @@ export function EditListing({ listing: first, csrfToken }: Props) {
   // After the first render, because the server writes the page without knowing the time zone.
   const startsAt = useRef(first.starts_at)
   const latest = useRef(typed)
+  const [hasZone, setHasZone] = useState(false)
   useEffect(() => {
     latest.current = { ...latest.current, time: localTime(startsAt.current) }
     setTyped(latest.current)
+    setHasZone(true)
   }, [])
 
   function edit(change: Partial<Typed>) {
@@ -119,21 +121,27 @@ export function EditListing({ listing: first, csrfToken }: Props) {
     setBusy(false)
   }
 
-  /** What a field shows. The message takes the hint's place. */
+  /** What a field shows. */
   function field(name: keyof ListingIn, value: string, hint?: string) {
-    const error = errors[name]
-    return { error, hint: error ? undefined : hint, value }
+    return { error: errors[name], hint, value }
   }
 
   const isLocked = listing.terms_locked
-  const startTime = (
+  const startTime = isLocked ? (
+    // Read like every other time, as the mockup's s-edit draws it (REQ-13 AC2, BUG-121).
+    <TextField
+      label="Start time"
+      disabled
+      value={hasZone ? formatTime(listing.starts_at) : ''}
+      readOnly
+    />
+  ) : (
     <TextField
       label="Start time"
       type="datetime-local"
-      disabled={isLocked}
       // Without it, the year takes six digits.
       max="9999-12-31T23:59"
-      {...field('starts_at', typed.time, isLocked ? undefined : 'Within the next 7 days.')}
+      {...field('starts_at', typed.time, 'Within the next 7 days.')}
       onChange={(event) => edit({ time: event.target.value })}
     />
   )
@@ -152,12 +160,13 @@ export function EditListing({ listing: first, csrfToken }: Props) {
         />
         <TextField
           label="Title"
-          {...field('title', typed.title, 'Up to 80 characters.')}
+          // No hints under Title, Description or Location, as s-edit draws them (BUG-125).
+          {...field('title', typed.title)}
           onChange={(event) => edit({ title: event.target.value })}
         />
         <TextArea
           label="Description"
-          {...field('description', typed.description, 'Up to 2,000 characters.')}
+          {...field('description', typed.description)}
           onChange={(event) => edit({ description: event.target.value })}
         />
         <div className={styles.two}>
@@ -172,7 +181,7 @@ export function EditListing({ listing: first, csrfToken }: Props) {
           </SelectField>
           <TextField
             label="Location"
-            {...field('location', typed.location, 'City and state.')}
+            {...field('location', typed.location)}
             onChange={(event) => edit({ location: event.target.value })}
           />
           <TextField

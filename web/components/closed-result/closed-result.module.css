@@ -4,6 +4,20 @@
   line-height: 1.2;
 }
 
+/* 24 pixels wherever the price beside it is, as the mockup draws them at 670 and below
+   (docs/mockup.html:288, BUG-282). The same two rules as the lot's own figures. */
+@media (max-width: 670px) {
+  .big {
+    font-size: var(--size-figure);
+  }
+}
+
+@container lot-side (max-width: 430px) {
+  .big {
+    font-size: var(--size-figure);
+  }
+}
+
 .quiet {
   color: var(--muted);
   overflow-wrap: anywhere;

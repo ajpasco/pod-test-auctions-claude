@@ -102,51 +102,88 @@
   outline-offset: 2px;
 }
 
-/* The Filters dialog. Above 740 pixels it opens in place, below the Filters button at the right,
-   with the mockup's spacing (REQ-28 AC7). */
-@media (min-width: 741px) {
-  .tools > .panel {
-    --inset: 20px;
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    left: auto;
-    z-index: 20;
-    width: var(--width-filters);
-    max-width: none;
-    margin: 0;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-medium);
-  }
-
-  .tools > .panel > h2 {
-    padding: var(--inset) var(--inset) 0;
-    font-size: var(--size-lead);
-  }
-
-  .tools > .panel > h2 + div {
-    padding-top: 0;
-  }
+/* The Filters panel, hung from the Filters button at every width with the mockup's spacing, as
+   b-filter-error draws it (REQ-28 AC7, BUG-292). The 740 block below only widens it, so no width
+   falls between two layouts (BUG-257). */
+.tools > .panel {
+  --inset: 20px;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  z-index: 20;
+  width: var(--width-filters);
+  max-width: none;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-medium);
 }
 
-/* At 740 and below it opens over the page, as wide as the page's content, as the mockup draws it.
-   Placed here and not by its being modal, it is already in place when the width changes. */
+.tools > .panel > h2 {
+  padding: var(--inset) var(--inset) 0;
+  font-size: var(--size-lead);
+}
+
+.tools > .panel > h2 + div {
+  padding-top: 0;
+}
+
+/* At 740 and below it spans the content width, hung from the line that holds Filters. */
 @media (max-width: 740px) {
   .tools > .panel {
-    position: fixed;
-    inset: 0;
-    width: calc(100% - 2 * var(--gutter));
-    max-width: none;
-    margin: auto;
+    left: 0;
+    width: auto;
   }
 }
 
-/* The two prices stay side by side, with or without an error (BUG-5). */
+/* The two prices sit side by side, with or without an error (BUG-5), and stack at 670 and below
+   (BUG-292). The lowest price's field
+   lends its label, box and message to this grid, so its message runs under both prices, as
+   b-filter-error draws it (BUG-233). */
 .prices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 0 16px;
+}
+
+.prices > :first-child {
+  display: contents;
+}
+
+.prices > :first-child > * {
+  grid-column: 1;
+}
+
+/* The field's own top margin, which its label now carries. */
+.prices > :first-child > label {
+  margin-top: 16px;
+}
+
+.prices > :first-child > p {
+  grid-column: 1 / -1;
+}
+
+.prices > :last-child {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+
+/* At 670 and below the highest price stacks under the lowest, and the message comes after both, as
+   b-filter-error draws it (BUG-292). */
+@media (max-width: 670px) {
+  .prices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prices > :last-child {
+    grid-row: auto;
+    grid-column: 1;
+  }
+
+  .prices > :first-child > p {
+    order: 1;
+  }
 }
 
 .actions {

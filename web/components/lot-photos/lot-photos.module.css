@@ -2,6 +2,9 @@
   display: block;
   width: 100%;
   height: 100%;
+  /* Its own corners, as the place may lie past the photo's foot (BUG-294). */
+  border-radius: inherit;
+  overflow: hidden;
   object-fit: cover;
 }
 
@@ -56,8 +59,8 @@
   white-space: nowrap;
 }
 
+/* No border, so the buttons sit 8px apart, as the mockup's v-lot draws them (BUG-148). */
 .round {
-  border: 1px solid var(--edge);
   border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--text);
@@ -82,5 +85,44 @@
 
   .place {
     margin-right: 0;
+  }
+}
+
+/* Short and narrow, as on a 320 by 568, 360 by 640 or 375 by 667 phone with the bid form open, the
+   place and three buttons do not fit in one row between the heart and Close, each 44 pixels and 8
+   in from a top corner. The three buttons keep the row, centred between them (148 of the 160 pixels
+   a 272 pixel photo leaves). The place goes to the foot of the photo's left side, smaller, under
+   the heart, so it still shows (REQ-14 AC4, BUG-281) and overlaps nothing (BUG-147). */
+@container lot-photo (height < 112px) and (width < 340px) {
+  .bar {
+    top: 0;
+    right: 56px;
+    bottom: 0;
+    left: 56px;
+    translate: none;
+  }
+
+  .place {
+    position: absolute;
+    bottom: 4px;
+    left: -48px;
+    padding: 2px 6px;
+    font-size: var(--size-label);
+    line-height: 1.5;
+  }
+}
+
+/* Lower still, the 48 pixel photo a bidder who is winning or outbid, or sees Reconnecting, gets on
+   those phones, leaves no room under the heart, and no row between the heart and Close holds the
+   place and three 44 pixel buttons. The place goes just under the photo's foot, centred between the
+   heart and Close, which reach 4 pixels past it, in the 20 pixel gap above the lot's details, so it
+   still shows (REQ-14 AC4, BUG-281) and overlaps nothing (BUG-147, BUG-294). */
+@container lot-photo (height < 78px) and (width < 340px) {
+  .place {
+    top: calc(100% + 1px);
+    bottom: auto;
+    left: 50%;
+    padding-block: 0;
+    translate: -50% 0;
   }
 }

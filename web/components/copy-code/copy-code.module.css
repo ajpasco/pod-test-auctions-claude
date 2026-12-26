@@ -18,9 +18,11 @@
   background: var(--soft);
 }
 
+/* A copyable, monospaced field (REQ-10 AC6). */
 .code {
   flex: 1;
   min-width: 0;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   overflow-wrap: anywhere;

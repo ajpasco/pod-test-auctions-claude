@@ -164,7 +164,9 @@ test('the unsold lamp shows its starting price, its close, no winner and its log
 }) => {
   await open(page, '/lots/1249')
   const lot = lotDialog(page, lamp)
-  await expect(lot.getByText('Unsold', { exact: true })).toBeVisible()
+  // The status tag, beside the lot's number. The log's closed entry says Unsold too (BUG-165).
+  const labels = lot.getByText('Lot 1249 · Design', { exact: true }).locator('..')
+  await expect(labels.getByText('Unsold', { exact: true })).toBeVisible()
   await expect(lot).toContainText(/Starting price\s*\$45/)
   await expect(lot).toContainText(/Closed\s*\w{3} \d+/)
   await expect(lot).toContainText('No bids, so there is no winner.')

@@ -1,0 +1,143 @@
+fb13380 BUG-293: test that the banner heart's sign-in dialog shows its focus outline
+Close and Sign in must keep the page's --text outline in the light and dark settings at 1280
+and 390, while the banner's own controls keep the light outline BUG-211 gave them.
+
+Tests: BUG-293
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b3b0036 BUG-293: keep the banner's light focus outline off the dialogs it opens
+The banner's `:focus-visible` rule (BUG-211) reached the heart's "Sign in to watch" dialog, which
+renders inside the banner, so Close and Sign in had a white outline on the white dialog in the
+light setting. The rule now skips anything inside a dialog, which keeps the page's --text outline.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+51b3d0c BUG-293 fix round 1 report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4f578c5 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-293
+
+
+diff --git a/web/components/featured-banner/featured-banner.module.css b/web/components/featured-banner/featured-banner.module.css
+index b6e5fe8..8e0090c 100644
+--- a/web/components/featured-banner/featured-banner.module.css
++++ b/web/components/featured-banner/featured-banner.module.css
+@@ -152,8 +152,10 @@
+   background: var(--glass-hover);
+ }
+ 
+-/* Keyboard focus shows light on the dark banner, in both settings (REQ-14 AC7, BUG-211). */
+-.banner :focus-visible {
++/* Keyboard focus shows light on the dark banner, in both settings (REQ-14 AC7, BUG-211). Not in a
++   dialog the banner opens, such as the heart's sign-in question: that sits on --bg and keeps the
++   page's outline (BUG-293). */
++.banner :focus-visible:not(dialog *) {
+   outline-color: var(--on-night);
+ }
+ 
+diff --git a/web/e2e/banner-dialog-focus.spec.ts b/web/e2e/banner-dialog-focus.spec.ts
+new file mode 100644
+index 0000000..bb07a7e
+--- /dev/null
++++ b/web/e2e/banner-dialog-focus.spec.ts
+@@ -0,0 +1,99 @@
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++// BUG-293: the banner's light focus outline (BUG-211) is for the banner's own controls. The "Sign in
++// to watch" dialog its heart opens keeps the page's outline, --text, so it shows on the dialog's
++// --bg in the light setting as in the dark. The sample's featured lot is the Porsche.
++const porsche = '1989 Porsche 911 Turbo'
++const shots = new URL('../../.pod/screenshots/BUG-293/', import.meta.url).pathname
++
++const banner = (page: Page) => page.getByRole('region', { name: 'Featured auctions' })
++
++const style = (where: Locator, property: string) =>
++  where.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property)
++
++/** A colour token from styles/tokens.css, as the browser computes it in the current setting. */
++const token = (page: Page, name: string) =>
++  page.evaluate((variable) => {
++    const probe = document.createElement('span')
++    probe.style.color = `var(${variable})`
++    document.body.append(probe)
++    const colour = getComputedStyle(probe).color
++    probe.remove()
++    return colour
++  }, name)
++
++async function tabTo(page: Page, control: Locator, name: string) {
++  let presses = 0
++  while (!(await control.evaluate((element) => element === document.activeElement))) {
++    await page.keyboard.press('Tab')
++    presses += 1
++    expect(presses, `${name} reached by Tab`).toBeLessThan(60)
++  }
++}
++
++async function expectOutline(control: Locator, colour: string, name: string) {
++  expect(await control.evaluate((element) => element.matches(':focus-visible')), name).toBe(true)
++  expect(await style(control, 'outline-style'), name).toBe('solid')
++  expect(parseFloat(await style(control, 'outline-width')), name).toBeGreaterThanOrEqual(2)
++  expect(await style(control, 'outline-color'), name).toBe(colour)
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test("the banner heart's sign-in dialog shows its focus outline, while the banner's own stays light", async ({
++  page,
++}) => {
++  for (const width of [1280, 390]) {
++    for (const colorScheme of ['light', 'dark'] as const) {
++      const where = `${width} ${colorScheme}`
++      await page.setViewportSize({ width, height: 900 })
++      await page.emulateMedia({ colorScheme })
++      await page.goto('/')
++      await page.waitForLoadState('networkidle')
++      await expect(banner(page).getByRole('heading', { name: porsche })).toBeVisible()
++      const [text, background, light] = [
++        await token(page, '--text'),
++        await token(page, '--bg'),
++        await token(page, '--on-night'),
++      ]
++
++      // The banner's own controls, as BUG-211 left them.
++      const view = banner(page).getByRole('link', { name: 'View auction' })
++      await tabTo(page, view, `${where}: View auction`)
++      await expectOutline(view, light, `${where}: View auction`)
++      const heart = banner(page).getByRole('button', { name: `Watch ${porsche}` })
++      await tabTo(page, heart, `${where}: heart`)
++      await expectOutline(heart, light, `${where}: heart`)
++
++      await page.keyboard.press('Enter')
++      const ask = page.getByRole('dialog', { name: 'Sign in to watch' })
++      await expect(ask).toBeVisible()
++      const close = ask.getByRole('button', { name: 'Close' })
++      await expect(close).toBeFocused()
++      await expectOutline(close, text, `${where}: Close`)
++      expect(await style(close, 'outline-color'), `${where}: Close`).not.toBe(background)
++      await page.screenshot({ path: `${shots}after-dialog-close-${colorScheme}-${width}.png` })
++
++      await page.keyboard.press('Tab')
++      const signIn = ask.getByRole('link', { name: 'Sign in' })
++      await expect(signIn).toBeFocused()
++      await expectOutline(signIn, text, `${where}: Sign in`)
++      expect(await style(signIn, 'outline-color'), `${where}: Sign in`).not.toBe(background)
++      await page.screenshot({ path: `${shots}after-dialog-sign-in-${colorScheme}-${width}.png` })
++
++      // Closed, focus goes back to the heart, still light.
++      await page.keyboard.press('Escape')
++      await expect(ask).toHaveCount(0)
++      await expect(heart).toBeFocused()
++      await expectOutline(heart, light, `${where}: heart after the dialog`)
++      const next = banner(page).getByRole('button', { name: 'Next featured auction' })
++      await tabTo(page, next, `${where}: next`)
++      await expectOutline(next, light, `${where}: next`)
++    }
++  }
++})

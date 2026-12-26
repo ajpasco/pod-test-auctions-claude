@@ -3,6 +3,12 @@
   text-align: center;
 }
 
+@media (max-width: 670px) {
+  .fills {
+    padding: 0;
+  }
+}
+
 .empty > svg {
   width: 40px;
   height: 40px;

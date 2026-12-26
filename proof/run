@@ -3,17 +3,28 @@
 # writes the date, the commit and every test's full output, failures included, to proof/results/.
 #   proof/run auctions             every auction proof
 #   proof/run auctions rush seller only those named
+#   proof/run payments             the repeated payment event proofs
+#   proof/run access               the cross-account probes and the reset timing probe
+# A suite's proofs are its proof/<suite>/*.py, apart from helpers (_*.py) and their tests (test_*.py).
 # It builds and starts a fresh setup, and removes it at the end. Exits 0 when every test passes and
 # 1 when any fails. The result file's path prints last.
 set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-usage() { printf "usage: proof/run auctions [test ...]\n" >&2; exit 2; }
+usage() { printf "usage: proof/run auctions|payments|access [test ...]\n" >&2; exit 2; }
 suite=${1:-}
-[[ $suite == auctions ]] || usage
+case $suite in
+    auctions) title="Auction proof tests" ;;
+    payments) title="Payment proof tests" ;;
+    access) title="Access proof tests" ;;
+    *) usage ;;
+esac
 shift
 all=()
-for script in proof/auctions/*.py; do all+=("$(basename "$script" .py)"); done
+for script in proof/"$suite"/*.py; do
+    name=$(basename "$script" .py)
+    [[ $name == _* || $name == test_* ]] || all+=("$name")
+done
 names=("$@")
 if ((${#names[@]} == 0)); then names=("${all[@]}"); fi
 for name in "${names[@]}"; do
@@ -60,7 +71,7 @@ for name in "${names[@]}"; do
         continue
     fi
     printf "\n== %s\n" "$name"
-    if (cd api && PYTHONPATH=.:../proof/support uv run --quiet python "../proof/auctions/$name.py") 2>&1 |
+    if (cd api && PYTHONPATH=.:../proof/support:../proof/$suite uv run --quiet python "../proof/$suite/$name.py") 2>&1 |
         tee "$work/$name"; then
         printf Pass >"$work/$name.outcome"
     else
@@ -69,10 +80,10 @@ for name in "${names[@]}"; do
     fi
 done
 
-mkdir -p proof/results/auctions
-result=proof/results/auctions/$stamp-${commit:0:7}.md
+mkdir -p "proof/results/$suite"
+result=proof/results/$suite/$stamp-${commit:0:7}.md
 {
-    printf "# Auction proof tests\n\n"
+    printf "# %s\n\n" "$title"
     printf "date: %s\n" "$started"
     printf "finished: %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf "commit: %s\n" "$commit"
@@ -85,7 +96,7 @@ result=proof/results/auctions/$stamp-${commit:0:7}.md
     else
         printf "result: pass\n"
     fi
-    printf "command: proof/run auctions%s\n" "${*:+ $*}"
+    printf "command: proof/run %s%s\n" "$suite" "${*:+ $*}"
     if [[ $setup != ok ]]; then
         printf "\n## The setup\n\n\`\`\`text\n%s\n\`\`\`\n" "$(tail -n 120 "$work/setup")"
     fi

@@ -15,7 +15,7 @@ TABLES = set(
     """users sessions account_tokens invites listings listing_photos auctions auction_bidders bids
     bid_seals log_entries watches notifications orders payment_events ratings admin_actions
     published_fingerprints rate_limits live_tickets worker_heartbeats ops_runs
-    listing_category_before""".split()
+    listing_category_before stripe_accounts""".split()
 )
 
 

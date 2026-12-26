@@ -1,0 +1,233 @@
+3c36178 BUG-294: test "1 of 4" on a 48 pixel photo, winning, outbid and Reconnecting
+At 320x568, 360x640 and 375x667 with the bid form open, the place must show whole, uncovered and
+clear of Watch, Close, Zoom, the photo buttons, the title and the standing message.
+
+Tests: BUG-294
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+17d1e35 BUG-294: on a 48 pixel photo, "1 of 4" goes just under the photo, between the heart and Close
+A photo under 78 pixels tall and 340 wide has no room for the place under the heart, nor for the
+place and three 44 pixel buttons between the heart and Close. The place now sits 1 pixel under the
+photo's foot, centred, 18 pixels tall, in the 20 pixel gap above the lot's details. The lowest
+photo lets it show past its foot; the image keeps its own rounded corners. Closes BUG-281 too.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3ab26dc BUG-294 fix round 1 report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+dd77ec9 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-294
+
+
+diff --git a/web/components/lot-dialog/lot-dialog.module.css b/web/components/lot-dialog/lot-dialog.module.css
+index 6338ea7..5e245cf 100644
+--- a/web/components/lot-dialog/lot-dialog.module.css
++++ b/web/components/lot-dialog/lot-dialog.module.css
+@@ -129,6 +129,8 @@
+ 
+   .lot:has(form):has(.side > [role='status']) .photo {
+     max-height: max(48px, 90dvh - 600px);
++    /* At its lowest the photo's place ("1 of 4") lies just under it (lot-photos, BUG-294). */
++    overflow: visible;
+   }
+ }
+ 
+diff --git a/web/components/lot-photos/lot-photos.module.css b/web/components/lot-photos/lot-photos.module.css
+index 7f1f118..002e665 100644
+--- a/web/components/lot-photos/lot-photos.module.css
++++ b/web/components/lot-photos/lot-photos.module.css
+@@ -2,6 +2,9 @@
+   display: block;
+   width: 100%;
+   height: 100%;
++  /* Its own corners, as the place may lie past the photo's foot (BUG-294). */
++  border-radius: inherit;
++  overflow: hidden;
+   object-fit: cover;
+ }
+ 
+@@ -108,3 +111,18 @@
+     line-height: 1.5;
+   }
+ }
++
++/* Lower still, the 48 pixel photo a bidder who is winning or outbid, or sees Reconnecting, gets on
++   those phones, leaves no room under the heart, and no row between the heart and Close holds the
++   place and three 44 pixel buttons. The place goes just under the photo's foot, centred between the
++   heart and Close, which reach 4 pixels past it, in the 20 pixel gap above the lot's details, so it
++   still shows (REQ-14 AC4, BUG-281) and overlaps nothing (BUG-147, BUG-294). */
++@container lot-photo (height < 78px) and (width < 340px) {
++  .place {
++    top: calc(100% + 1px);
++    bottom: auto;
++    left: 50%;
++    padding-block: 0;
++    translate: -50% 0;
++  }
++}
+diff --git a/web/e2e/photo-place-standing.spec.ts b/web/e2e/photo-place-standing.spec.ts
+new file mode 100644
+index 0000000..6b01516
+--- /dev/null
++++ b/web/e2e/photo-place-standing.spec.ts
+@@ -0,0 +1,159 @@
++import { randomUUID } from 'node:crypto'
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, request, test, type WebSocketRoute } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// BUG-294 (and BUG-281). On a 320 by 568, 360 by 640 or 375 by 667 phone with the bid form open, a
++// bidder who is winning or outbid, or who sees Reconnecting, gets a photo 48 pixels tall. Lot 1308,
++// the Porsche, has four photos, a price of $128,500 and a hidden leader at $129,000: Priya's $129,000
++// is outbid (the earlier bid leads) and her $140,000 is winning.
++const porsche = '1989 Porsche 911 Turbo'
++const root = new URL('../../', import.meta.url).pathname
++const shots = new URL('../../.pod/screenshots/BUG-294/', import.meta.url).pathname
++
++test.use({ timezoneId: 'America/New_York' })
++
++type Box = { x: number; y: number; width: number; height: number }
++
++const box = async (where: Locator) => (await where.boundingBox())!
++
++/** Whether two boxes share no pixel. */
++const apart = (a: Box, b: Box) =>
++  a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
++
++/** How many lines the text takes. */
++const lines = (where: Locator) =>
++  where.evaluate((element) => {
++    const tops = new Set<number>()
++    const range = document.createRange()
++    range.selectNodeContents(element)
++    for (const rect of range.getClientRects()) if (rect.width > 0) tops.add(Math.round(rect.bottom))
++    return tops.size
++  })
++
++/** Whether the element itself is what shows at each corner of its text and at its centre: not hidden
++ * under the heart or anything else, and not cut off by the photo's edge. */
++const seen = (where: Locator) =>
++  where.evaluate((element) => {
++    const range = document.createRange()
++    range.selectNodeContents(element)
++    const { left, top, right, bottom } = range.getBoundingClientRect()
++    const points = [
++      [(left + right) / 2, (top + bottom) / 2],
++      [left + 1, top + 1],
++      [right - 1, top + 1],
++      [left + 1, bottom - 1],
++      [right - 1, bottom - 1],
++    ]
++    return points.every(([x, y]) => {
++      const found = document.elementFromPoint(x, y)
++      return found !== null && (found === element || element.contains(found))
++    })
++  })
++
++/** A bid through the API, as Priya's own browser would send it. */
++async function bid(baseURL: string, email: string, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get('/api/lots/1308')).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++/** Lets the page's live connection open, and ends it and every later one once `cut` is called. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    open.push(socket)
++    socket.connectToServer()
++  })
++  return async () => {
++    cut = true
++    for (const socket of open.splice(0)) await socket.close()
++  }
++}
++
++const lotDialog = (page: Page) => page.getByRole('dialog', { name: porsche })
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++for (const [state, message, dollars] of [
++  ['outbid', "You've been outbid", 129_000],
++  ['winning', "You're winning", 140_000],
++  ['reconnecting', 'Reconnecting', null],
++] as const) {
++  test(`"1 of 4" shows clear of every control on a 48 pixel photo, ${state}, bid form open`, async ({
++    page,
++    context,
++    baseURL,
++  }) => {
++    await signIn(context, baseURL!, 'priya@example.com')
++    if (dollars) await bid(baseURL!, 'priya@example.com', dollars)
++    const cut = await cuttable(page)
++    for (const [width, height] of [
++      [320, 568],
++      [360, 640],
++      [375, 667],
++    ]) {
++      const size = `${width}×${height}, ${state}`
++      await page.setViewportSize({ width, height })
++      await page.goto('/lots/1308')
++      await page.waitForLoadState('networkidle')
++      const lot = lotDialog(page)
++      await expect(lot.getByRole('button', { name: 'Review bid' }), size).toBeVisible()
++      if (!dollars) await cut()
++      const status = lot.getByRole('status').filter({ hasText: new RegExp(`^${message}`) })
++      await expect(status, size).toBeVisible()
++      const image = lot.getByRole('img', { name: /photo 1 of 4/ })
++      // The state this bug is about: the photo at its lowest.
++      expect(Math.round((await box(image)).height), size).toBe(48)
++      await page.screenshot({ path: `${shots}after-${state}-${width}x${height}.png` })
++
++      const place = lot.getByText('1 of 4', { exact: true })
++      await expect(place, size).toBeVisible()
++      await expect(place, size).toBeInViewport({ ratio: 1 })
++      expect(await seen(place), `${size}: the place is covered or cut off`).toBe(true)
++      expect(await lines(place), size).toBe(1)
++
++      const parts = [
++        ['Watch', lot.getByRole('button', { name: /^(Watch|Stop watching) / })],
++        ['Close', page.getByRole('button', { name: 'Close', exact: true })],
++        ['Zoom', lot.getByRole('button', { name: 'Zoom photo', exact: true })],
++        ['Previous', lot.getByRole('button', { name: 'Previous photo', exact: true })],
++        ['Next', lot.getByRole('button', { name: 'Next photo', exact: true })],
++        ['title', lot.getByRole('heading', { name: porsche })],
++        ['status', status],
++        ['place', place],
++      ] as const
++      const boxes = []
++      for (const [name, part] of parts) {
++        await expect(part, `${size}: ${name}`).toBeVisible()
++        boxes.push({ name, ...(await box(part)) })
++      }
++      const overlaps = []
++      for (const [at, a] of boxes.entries()) {
++        for (const b of boxes.slice(at + 1)) if (!apart(a, b)) overlaps.push(`${a.name} overlaps ${b.name}`)
++      }
++      expect(overlaps, size).toEqual([])
++      await checkScreen(page)
++    }
++  })
++}

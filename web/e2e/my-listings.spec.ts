@@ -86,7 +86,7 @@ test('a seller opens the page from the profile menu and reads a listing in each 
 
   const expected = [
     [1268, 'Leica M6 Classic', /^\$2,875 · 19 bids · 05h 4[01]m \d\ds left$/, 'Live'],
-    [1312, '1982 Masi Gran Criterium', '$900 · 0 bids · starts Dec 20, 7:05 PM EST', 'Scheduled'],
+    [1312, '1982 Masi Gran Criterium', '$900 · starts Dec 20, 7:05 PM EST', 'Scheduled'],
     [1309, 'Braun T3 pocket radio', '$780 · 1 bid · Paid', 'Sold'],
     [1310, 'Noguchi Akari floor lamp', '$45 · 0 bids', 'Unsold'],
     [1302, 'W'.repeat(80), '$60 · 0 bids', 'Cancelled'],

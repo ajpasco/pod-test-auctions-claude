@@ -1,0 +1,60 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.d3o9Kd5q5J/policy/AGENTS.md", Rules for all work)
+
+### 9349a21 Wait for the cancel dialog to close in the live-cancel browser test (BUG-301)
+The test now waits until the "Cancel this listing?" dialog has closed
+before it checks the row says Cancelled and goes to the lot page.
+
+Why: the test was reading the dialog's own words. The dialog sits inside the bike's row and says "1982 Masi Gran Criterium will show as Cancelled. You can't reopen it.", so bikeRow(page) contained "Cancelled" before the server had answered; goto then aborted the cancel request and the lot page showed "You can't bid on your own listing." (failed 3 of 10 locally). One line is added: expect(confirm(page)).toBeHidden(). The dialog closes only once the cancel succeeds. No check is removed or loosened, and no other locked line changes.
+To pass as written: the app would have to drop "will show as Cancelled" from the dialog, or move the dialog out of the row, so the row could only say Cancelled after the answer. That would be wrong: those are the approved words and placement of #s-cancel in the mockup, and the app's cancel already works when the request is allowed to finish.
+
+Test-change: STR-23 wait for the confirm dialog to close before reading the row
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/web/e2e/cancel-listing.spec.ts b/web/e2e/cancel-listing.spec.ts
+index 92074e8..f0516aa 100644
+--- a/web/e2e/cancel-listing.spec.ts
++++ b/web/e2e/cancel-listing.spec.ts
+@@ -117,6 +117,8 @@ test("a live listing is cancelled, and its log ends with the cancellation", asyn
+   );
+   await askToCancel(page);
+   await confirm(page).getByRole("button", { name: "Cancel listing" }).click();
++  // The dialog sits in the row and says "will show as Cancelled" (BUG-301).
++  await expect(confirm(page)).toBeHidden();
+   await expect(bikeRow(page)).toContainText("Cancelled");
+ 
+   await page.goto("/lots/1312");
+
+## All commits and the whole change
+
+9349a21 Wait for the cancel dialog to close in the live-cancel browser test (BUG-301)
+The test now waits until the "Cancel this listing?" dialog has closed
+before it checks the row says Cancelled and goes to the lot page.
+
+Why: the test was reading the dialog's own words. The dialog sits inside the bike's row and says "1982 Masi Gran Criterium will show as Cancelled. You can't reopen it.", so bikeRow(page) contained "Cancelled" before the server had answered; goto then aborted the cancel request and the lot page showed "You can't bid on your own listing." (failed 3 of 10 locally). One line is added: expect(confirm(page)).toBeHidden(). The dialog closes only once the cancel succeeds. No check is removed or loosened, and no other locked line changes.
+To pass as written: the app would have to drop "will show as Cancelled" from the dialog, or move the dialog out of the row, so the row could only say Cancelled after the answer. That would be wrong: those are the approved words and placement of #s-cancel in the mockup, and the app's cancel already works when the request is allowed to finish.
+
+Test-change: STR-23 wait for the confirm dialog to close before reading the row
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+bd49dfb BUG-301 fix round 1 report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5e58bd6 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-301
+
+
+diff --git a/web/e2e/cancel-listing.spec.ts b/web/e2e/cancel-listing.spec.ts
+index 92074e8..f0516aa 100644
+--- a/web/e2e/cancel-listing.spec.ts
++++ b/web/e2e/cancel-listing.spec.ts
+@@ -117,6 +117,8 @@ test("a live listing is cancelled, and its log ends with the cancellation", asyn
+   );
+   await askToCancel(page);
+   await confirm(page).getByRole("button", { name: "Cancel listing" }).click();
++  // The dialog sits in the row and says "will show as Cancelled" (BUG-301).
++  await expect(confirm(page)).toBeHidden();
+   await expect(bikeRow(page)).toContainText("Cancelled");
+ 
+   await page.goto("/lots/1312");

@@ -12,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Order, PaymentEvent, User
 from app.jobs import Job
 from app.notify import queue
-from app.payments.errors import NotTheBuyer, OrderNotFound, PaymentsUnavailable
+from app.payments import account
+from app.payments.errors import (
+    NotTheBuyer,
+    OrderNotFound,
+    PaymentsStopped,
+    PaymentsUnavailable,
+)
 from app.settings import get_settings
 
 # Seconds to wait for each Stripe call before giving the shared message. Pay makes at most two,
@@ -156,7 +162,12 @@ async def _settle_locked(db: AsyncSession, order: Order) -> Outcome:
 
 async def settle(db: AsyncSession, order_id: int) -> Outcome:
     """Asks Stripe about an order's payment and records the result. The webhook's task, the
-    buyer's return and the deadline sweep each call it, any number of times [48]."""
+    buyer's return and the deadline sweep each call it, any number of times [48]. While payments
+    are stopped it changes nothing, and the order's events wait for the restart (REQ-8 AC10)."""
+    try:
+        await account.ensure(db)
+    except PaymentsStopped:
+        return Outcome("not_paid")
     order = await db.scalar(locked(order_id))
     if order is None:
         return Outcome("not_paid")
@@ -179,7 +190,8 @@ async def mark_processed(db: AsyncSession, order: Order) -> None:
 
 async def check(db: AsyncSession, order_id: int, user: User) -> Outcome:
     """The buyer is back from Stripe's page: settles their order now, so it does not wait for
-    the event (REQ-8 AC6)."""
+    the event (REQ-8 AC6). Refused while payments are stopped (REQ-8 AC10)."""
+    await account.ensure(db)
     order = await buyers_order(db, order_id, user)
     outcome = await _settle_locked(db, order)
     await db.commit()

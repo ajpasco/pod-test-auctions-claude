@@ -1,0 +1,904 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.hhtL778RlO/policy/AGENTS.md", Rules for all work)
+
+### 7599054 Scope the unsold lamp's status check to its tag
+Test-change: STR-32 the log's closed entry now says Unsold too
+Why: close.spec.ts looked for any element in the lot whose text is exactly "Unsold". STR-73 (BUG-165) draws "Unsold" at the right of the closed log entry, as docs/mockup.html#v-unsold-result does, so the lot holds two such texts and Playwright's strict mode fails. The check now looks for "Unsold" in the row beside "Lot 1249 Â· Design", which is the status tag the test meant. No check is removed or loosened: the tag must still say exactly "Unsold" and be visible.
+To pass as written: the lot would have to show "Unsold" exactly once, so the closed entry could not say it. That breaks STR-73's first What line and the mockup's v-unsold-result log, which lot-drawn.spec.ts checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/close.spec.ts b/web/e2e/close.spec.ts
+index 2a0282e..140d0b4 100644
+--- a/web/e2e/close.spec.ts
++++ b/web/e2e/close.spec.ts
+@@ -164,7 +164,9 @@ test('the unsold lamp shows its starting price, its close, no winner and its log
+ }) => {
+   await open(page, '/lots/1249')
+   const lot = lotDialog(page, lamp)
+-  await expect(lot.getByText('Unsold', { exact: true })).toBeVisible()
++  // The status tag, beside the lot's number. The log's closed entry says Unsold too (BUG-165).
++  const labels = lot.getByText('Lot 1249 Â· Design', { exact: true }).locator('..')
++  await expect(labels.getByText('Unsold', { exact: true })).toBeVisible()
+   await expect(lot).toContainText(/Starting price\s*\$45/)
+   await expect(lot).toContainText(/Closed\s*\w{3} \d+/)
+   await expect(lot).toContainText('No bids, so there is no winner.')
+
+### 4649b92 Compare font names without their quotes in the mono check
+Test-change: STR-73 font-family and the token serialise quotes differently
+Why: the Geist Mono check compared getComputedStyle(element).fontFamily with the computed --font-geist-mono and --mono custom properties as raw strings. A custom property keeps the quotes as written ("geistMono", "geistMono Fallback"), while font-family drops the quotes around a single-word name (geistMono, "geistMono Fallback"), so the same font list never matched. The check now strips quote marks from all three before comparing. Nothing is removed or loosened: the code's font list must still begin with the mono token's font, that font's face must be loaded, and every digit must measure the same width.
+To pass as written: the element's font-family would have to serialise with quotes around geistMono, which no CSS can make Chromium do for a single-word family name. The only way is to rename the font to a name needing quotes, a special case for the test's string handling rather than the logic it checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/lot-drawn.spec.ts b/web/e2e/lot-drawn.spec.ts
+index 74d7467..856d953 100644
+--- a/web/e2e/lot-drawn.spec.ts
++++ b/web/e2e/lot-drawn.spec.ts
+@@ -297,17 +297,18 @@ function inGeistMono(where: Locator) {
+   return where.evaluate(async (element) => {
+     await document.fonts.ready
+     const { fontFamily, fontWeight, fontSize } = getComputedStyle(element)
+-    const token = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim()
+-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--font-geist-mono').trim()
+-    const first = fontFamily.split(',')[0].trim()
+-    const loaded = [...document.fonts].some(
+-      (face) => face.status === 'loaded' && face.family.replaceAll(/['"]/g, '') === first.replaceAll(/['"]/g, ''),
+-    )
++    // A custom property keeps the quotes around each name, and font-family drops some of them.
++    const unquoted = (names: string) => names.replaceAll(/['"]/g, '').trim()
++    const token = unquoted(getComputedStyle(document.documentElement).getPropertyValue('--mono'))
++    const mono = unquoted(getComputedStyle(document.documentElement).getPropertyValue('--font-geist-mono'))
++    const family = unquoted(fontFamily)
++    const first = family.split(',')[0].trim()
++    const loaded = [...document.fonts].some((face) => face.status === 'loaded' && unquoted(face.family) === first)
+     const canvas = document.createElement('canvas').getContext('2d')!
+     canvas.font = `${fontWeight} ${fontSize} ${fontFamily}`
+     const widths = new Set(['0000', '1111', 'ffff', '----'].map((text) => canvas.measureText(text).width))
+     return {
+-      fromToken: mono !== '' && token.startsWith(mono) && fontFamily.startsWith(mono),
++      fromToken: mono !== '' && token.startsWith(mono) && family.startsWith(mono),
+       loaded,
+       even: widths.size === 1,
+     }
+
+## All commits and the whole change
+
+6254007 Tests for the bid log and lot dialog as drawn
+Tests: STR-73
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7599054 Scope the unsold lamp's status check to its tag
+Test-change: STR-32 the log's closed entry now says Unsold too
+Why: close.spec.ts looked for any element in the lot whose text is exactly "Unsold". STR-73 (BUG-165) draws "Unsold" at the right of the closed log entry, as docs/mockup.html#v-unsold-result does, so the lot holds two such texts and Playwright's strict mode fails. The check now looks for "Unsold" in the row beside "Lot 1249 Â· Design", which is the status tag the test meant. No check is removed or loosened: the tag must still say exactly "Unsold" and be visible.
+To pass as written: the lot would have to show "Unsold" exactly once, so the closed entry could not say it. That breaks STR-73's first What line and the mockup's v-unsold-result log, which lot-drawn.spec.ts checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4649b92 Compare font names without their quotes in the mono check
+Test-change: STR-73 font-family and the token serialise quotes differently
+Why: the Geist Mono check compared getComputedStyle(element).fontFamily with the computed --font-geist-mono and --mono custom properties as raw strings. A custom property keeps the quotes as written ("geistMono", "geistMono Fallback"), while font-family drops the quotes around a single-word name (geistMono, "geistMono Fallback"), so the same font list never matched. The check now strips quote marks from all three before comparing. Nothing is removed or loosened: the code's font list must still begin with the mono token's font, that font's face must be loaded, and every digit must measure the same width.
+To pass as written: the element's font-family would have to serialise with quotes around geistMono, which no CSS can make Chromium do for a single-word family name. The only way is to rename the font to a name needing quotes, a special case for the test's string handling rather than the logic it checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4988ef5 Draw the bid log and lot dialog as the mockup does
+- An unsold lot's closed entry says Unsold at its right (BUG-165).
+- A cancelled lot has no price block: its message, then its log (BUG-239).
+- The photo buttons lose their border and sit 8px apart (BUG-148).
+- On a short, narrow photo the place gives way, so no control overlaps (BUG-147).
+- The figures are 32px at 1280 with or without a classic scrollbar and 24px at 670 and below (BUG-209).
+- Receipt codes use Geist Mono through a new --mono token (BUG-95).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+85daa0c Add STR-73's build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ea22784 Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-73
+
+df0a2aa Add STR-73's review report: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2b748e4 Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-73
+
+cb9af5e Add STR-73's QA report: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3d807e4 Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-73
+
+1dbec31 Add STR-73's CI failure report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0985523 Keep the lot's photo full width beside a classic scrollbar on a phone-width screen
+At 740 pixels and below, Close sits on the photo's corner, placed from the dialog's
+edge. On Linux's classic scrollbar the scrolling part lost 15px, so the photo
+narrowed and Close ended 6.5px past it (CI, lot-drawn.spec.ts:196, BUG-147). The
+lot's scrolling part now draws no scrollbar there; it still scrolls.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+55969da Add STR-73's round 2 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6efafcc Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-73
+
+
+diff --git a/web/app/layout.tsx b/web/app/layout.tsx
+index c2747e0..7bcdd3a 100644
+--- a/web/app/layout.tsx
++++ b/web/app/layout.tsx
+@@ -16,6 +16,13 @@ const geist = localFont({
+   weight: '100 900',
+ })
+ 
++// Receipt codes and fingerprints, through the --mono token (REQ-10 AC6).
++const geistMono = localFont({
++  src: '../styles/fonts/geist-mono-variable.woff2',
++  variable: '--font-geist-mono',
++  weight: '100 900',
++})
++
+ export const metadata: Metadata = {
+   title: 'Lotline',
+   description: 'Auctions that end fairly and that anyone can check.',
+@@ -29,7 +36,7 @@ export default async function RootLayout({ children }: { children: ReactNode })
+   return (
+     <html
+       lang="en"
+-      className={geist.variable}
++      className={`${geist.variable} ${geistMono.variable}`}
+       data-api-host={API_HOST}
+       data-sentry-dsn={SENTRY_DSN_WEB}
+       data-release-commit={RELEASE_COMMIT}
+diff --git a/web/components/bid-log/bid-log.module.css b/web/components/bid-log/bid-log.module.css
+index 0396862..92aeabe 100644
+--- a/web/components/bid-log/bid-log.module.css
++++ b/web/components/bid-log/bid-log.module.css
+@@ -52,8 +52,10 @@
+   border-radius: var(--radius-small);
+ }
+ 
++/* Receipt codes and fingerprints, monospaced so they read and compare easily (REQ-10 AC6). */
+ .code {
+   color: var(--muted);
++  font-family: var(--mono);
+   overflow-wrap: anywhere;
+ }
+ 
+diff --git a/web/components/bid-log/log-entry.tsx b/web/components/bid-log/log-entry.tsx
+index 46e82ae..83968c1 100644
+--- a/web/components/bid-log/log-entry.tsx
++++ b/web/components/bid-log/log-entry.tsx
+@@ -131,9 +131,10 @@ function detail({ kind, data }: LogEntryOut) {
+   if (kind === 'bid') return 'Sealed'
+   const start = number(data.start)
+   if (kind === 'opened' && start !== undefined) return `${formatPrice(start)} start`
+-  // An unsold lot's closed entry says "No bids" beside it, and its status tag says Unsold.
+   const price = number(data.price)
+   if (kind === 'closed' && price !== undefined) return `${formatPrice(price)} price`
++  // An unsold lot's closed entry, "Closed Â· No bids", says so at its right (BUG-165).
++  if (kind === 'closed' && number(data.winner) === undefined) return 'Unsold'
+   return null
+ }
+ 
+diff --git a/web/components/copy-code/copy-code.module.css b/web/components/copy-code/copy-code.module.css
+index f2e282b..fcda2b6 100644
+--- a/web/components/copy-code/copy-code.module.css
++++ b/web/components/copy-code/copy-code.module.css
+@@ -18,9 +18,11 @@
+   background: var(--soft);
+ }
+ 
++/* A copyable, monospaced field (REQ-10 AC6). */
+ .code {
+   flex: 1;
+   min-width: 0;
++  font-family: var(--mono);
+   font-variant-numeric: tabular-nums;
+   font-weight: 600;
+   overflow-wrap: anywhere;
+diff --git a/web/components/lot-dialog/lot-dialog.module.css b/web/components/lot-dialog/lot-dialog.module.css
+index c801d1a..2fc09b6 100644
+--- a/web/components/lot-dialog/lot-dialog.module.css
++++ b/web/components/lot-dialog/lot-dialog.module.css
+@@ -1,3 +1,13 @@
++/* At 740 pixels and below the photo spans the dialog and Close sits on its corner, placed from the
++   dialog's edge. A classic scrollbar would narrow the photo and leave Close past it, so the lot's
++   scrolling part draws none here; it still scrolls, and phones show overlay scrollbars anyway
++   (BUG-147, REQ-14 AC4). */
++@media (max-width: 740px) {
++  .dialog > :last-child {
++    scrollbar-width: none;
++  }
++}
++
+ .lot {
+   display: grid;
+   grid-template: 'photo side' auto 'text side' 1fr / 1fr 1fr;
+@@ -131,9 +141,18 @@
+   text-decoration: underline;
+ }
+ 
+-/* Where the side is narrow, on a phone or a tablet, the figures shrink as the mockup draws them on a
+-   phone, so a countdown with seconds stays on one line inside its half (REQ-26 AC3). */
+-@container lot-side (max-width: 440px) {
++/* The figures shrink as the mockup draws them at 670 pixels and below, and wherever the side is too
++   narrow for a 32 pixel countdown with seconds (about 203 pixels) in its half, so it stays on one
++   line (REQ-26 AC3). At 1280 the side is 445 pixels, or about 437 beside a classic scrollbar, so it
++   keeps 32 pixels there (BUG-209). */
++@media (max-width: 670px) {
++  .big {
++    font-size: var(--size-figure);
++    white-space: nowrap;
++  }
++}
++
++@container lot-side (max-width: 430px) {
+   .big {
+     font-size: var(--size-figure);
+     white-space: nowrap;
+diff --git a/web/components/lot-dialog/lot-dialog.tsx b/web/components/lot-dialog/lot-dialog.tsx
+index e310771..9d75374 100644
+--- a/web/components/lot-dialog/lot-dialog.tsx
++++ b/web/components/lot-dialog/lot-dialog.tsx
+@@ -33,7 +33,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
+   const lastKnown = useReconnecting() && lot.status === 'live'
+   const close = useClose(closeTo)
+   return (
+-    <Dialog size="lot" title={lot.title} onClose={close}>
++    <Dialog size="lot" title={lot.title} className={styles.dialog} onClose={close}>
+       <div className={styles.lot}>
+         <div className={styles.photo}>
+           <LotPhotos photos={lot.photos} title={lot.title} />
+@@ -62,46 +62,48 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
+           {/* The form and the viewer's own standing keep the lot as loaded: a live change would
+               start the form again mid-review. STR-30 brings the viewer's live status. */}
+           {lastKnown ? <Reconnecting /> : <BidStanding lot={first} />}
+-          <dl className={styles.terms}>
+-            <div>
+-              <dt>{lastKnown ? lastKnownLabel(lot) : priceLabel(lot)}</dt>
+-              <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
+-              {/* A cancelled lot shows its log inline instead, as the mockup's b-cancelled draws it. */}
+-              {(lot.status === 'live' || lot.status === 'sold') && (
+-                <dd>
+-                  <BidCount lot={lot} />
+-                </dd>
+-              )}
+-            </div>
+-            {lastKnown && (
+-              <div>
+-                <dt>Last known end</dt>
+-                <dd>
+-                  <End time={lot.ends_at} />
+-                </dd>
+-              </div>
+-            )}
+-            {lot.status === 'live' && !lastKnown && (
+-              <div>
+-                <dt>Ends in</dt>
+-                <dd className={styles.big}>
+-                  <Countdown endsAt={lot.ends_at} now={Date.parse(lot.now)} />
+-                </dd>
+-                <dd className={styles.quiet}>
+-                  <LocalTime time={lot.ends_at} />
+-                </dd>
+-              </div>
+-            )}
+-            {isClosed(lot) && <ClosedTerms lot={lot} loaded={first} />}
+-            {lot.status === 'scheduled' && (
++          {/* A cancelled lot has no price: its message, then its log, as b-cancelled draws it. */}
++          {lot.status !== 'cancelled' && (
++            <dl className={styles.terms}>
+               <div>
+-                <dt>Starts</dt>
+-                <dd>
+-                  <Start time={lot.starts_at} />
+-                </dd>
++                <dt>{lastKnown ? lastKnownLabel(lot) : priceLabel(lot)}</dt>
++                <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
++                {(lot.status === 'live' || lot.status === 'sold') && (
++                  <dd>
++                    <BidCount lot={lot} />
++                  </dd>
++                )}
+               </div>
+-            )}
+-          </dl>
++              {lastKnown && (
++                <div>
++                  <dt>Last known end</dt>
++                  <dd>
++                    <End time={lot.ends_at} />
++                  </dd>
++                </div>
++              )}
++              {lot.status === 'live' && !lastKnown && (
++                <div>
++                  <dt>Ends in</dt>
++                  <dd className={styles.big}>
++                    <Countdown endsAt={lot.ends_at} now={Date.parse(lot.now)} />
++                  </dd>
++                  <dd className={styles.quiet}>
++                    <LocalTime time={lot.ends_at} />
++                  </dd>
++                </div>
++              )}
++              {isClosed(lot) && <ClosedTerms lot={lot} loaded={first} />}
++              {lot.status === 'scheduled' && (
++                <div>
++                  <dt>Starts</dt>
++                  <dd>
++                    <Start time={lot.starts_at} />
++                  </dd>
++                </div>
++              )}
++            </dl>
++          )}
+           {lot.status === 'live' && (
+             <p className={styles.increment}>Bids rise by {formatPrice(lot.increment_cents)}.</p>
+           )}
+diff --git a/web/components/lot-photos/lot-photos.module.css b/web/components/lot-photos/lot-photos.module.css
+index dd4eb14..ecd4b7c 100644
+--- a/web/components/lot-photos/lot-photos.module.css
++++ b/web/components/lot-photos/lot-photos.module.css
+@@ -56,8 +56,8 @@
+   white-space: nowrap;
+ }
+ 
++/* No border, so the buttons sit 8px apart, as the mockup's v-lot draws them (BUG-148). */
+ .round {
+-  border: 1px solid var(--edge);
+   border-radius: var(--radius-pill);
+   background: var(--bg);
+   color: var(--text);
+@@ -84,3 +84,12 @@
+     margin-right: 0;
+   }
+ }
++
++/* Short and narrow, as on a 360 by 640 phone with the bid form open, the place and three buttons
++   do not fit between the heart and close. The place goes, and the photo's description still says
++   which photo it is (BUG-147, REQ-14 AC4). */
++@container lot-photo (height < 112px) and (width < 340px) {
++  .place {
++    display: none;
++  }
++}
+diff --git a/web/components/receipt-check/receipt-check.module.css b/web/components/receipt-check/receipt-check.module.css
+index 8fe796f..64043e3 100644
+--- a/web/components/receipt-check/receipt-check.module.css
++++ b/web/components/receipt-check/receipt-check.module.css
+@@ -15,7 +15,9 @@
+   margin-top: 20px;
+ }
+ 
++/* Receipt codes, typed or saved, are monospaced, as the mockup's b-verify draws them. */
+ .form input {
++  font-family: var(--mono);
+   font-variant-numeric: tabular-nums;
+ }
+ 
+@@ -61,6 +63,7 @@
+ 
+ .code {
+   color: var(--muted);
++  font-family: var(--mono);
+   font-variant-numeric: tabular-nums;
+   overflow-wrap: anywhere;
+ }
+diff --git a/web/e2e/close.spec.ts b/web/e2e/close.spec.ts
+index 2a0282e..140d0b4 100644
+--- a/web/e2e/close.spec.ts
++++ b/web/e2e/close.spec.ts
+@@ -164,7 +164,9 @@ test('the unsold lamp shows its starting price, its close, no winner and its log
+ }) => {
+   await open(page, '/lots/1249')
+   const lot = lotDialog(page, lamp)
+-  await expect(lot.getByText('Unsold', { exact: true })).toBeVisible()
++  // The status tag, beside the lot's number. The log's closed entry says Unsold too (BUG-165).
++  const labels = lot.getByText('Lot 1249 Â· Design', { exact: true }).locator('..')
++  await expect(labels.getByText('Unsold', { exact: true })).toBeVisible()
+   await expect(lot).toContainText(/Starting price\s*\$45/)
+   await expect(lot).toContainText(/Closed\s*\w{3} \d+/)
+   await expect(lot).toContainText('No bids, so there is no winner.')
+diff --git a/web/e2e/lot-drawn.spec.ts b/web/e2e/lot-drawn.spec.ts
+new file mode 100644
+index 0000000..856d953
+--- /dev/null
++++ b/web/e2e/lot-drawn.spec.ts
+@@ -0,0 +1,365 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-73: the bid log and the lot dialog as docs/mockup.html draws them (#v-unsold-result,
++// #b-cancelled, #v-lot, #b-accepted, #b-verify). BUG-165, BUG-239, BUG-148, BUG-147, BUG-209, BUG-95.
++// Lot 1308, the Porsche, is live with four photos. Lot 1249, the lamp, closed with no bids. Lot 1302
++// is live with 8 bids, and lot 1312, the bicycle, is scheduled with none.
++const porsche = '1989 Porsche 911 Turbo'
++const lamp = 'Paper table lamp, 1970s'
++const print = 'Signed abstract screen print, 1969'
++const bike = '1982 Masi Gran Criterium'
++const root = new URL('../../', import.meta.url).pathname
++const shots = new URL('../../.pod/screenshots/STR-73/', import.meta.url).pathname
++
++test.use({ timezoneId: 'America/New_York' })
++// Headless browsers hide scrollbars unless told not to, and the figures must fit beside one.
++test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
++
++/** Runs Python with the app's code on the tests' own database. */
++function python(code: string) {
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
++}
++
++/** Runs `body` with a database session `db`, the app's models and `lot(number)`, its listing. */
++function withDatabase(body: string) {
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        async def lot(number):
++            return await db.scalar(select(Listing).where(Listing.lot_number == number))
++${body
++  .split('\n')
++  .map((line) => `        ${line}`)
++  .join('\n')}
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** An admin removes lot 1302, as Remove listing does. */
++function removeAsAdmin() {
++  execFileSync('bin/sample-admin', { cwd: root })
++  withDatabase(`from app.admin import listings
++admin = await db.scalar(select(User.id).where(User.email == 'admin@example.com'))
++await listings.remove(db, admin, (await lot(1302)).id, 'Not as described.')`)
++}
++
++/** The bicycle's seller cancels it before any bid, as Cancel listing does. */
++function cancelAsSeller() {
++  withDatabase(`from app.auctions import cancelling
++listing = await lot(1312)
++await cancelling.cancel_own(db, listing.seller_id, listing.id)`)
++}
++
++const lotDialog = (page: Page, title: string) => page.getByRole('dialog', { name: title })
++const entries = (where: Locator) => where.getByRole('list', { name: 'Bid log' }).getByRole('listitem')
++
++async function open(page: Page, address: string) {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++async function shoot(page: Page, name: string) {
++  const width = page.viewportSize()!.width
++  await page.screenshot({ path: `${shots}after-${name}-${width === 1280 ? 'desktop' : width === 390 ? 'phone' : width}.png` })
++}
++
++const box = async (where: Locator) => (await where.boundingBox())!
++
++/** Whether two boxes share no pixel. */
++const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
++  a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
++
++const style = (where: Locator, property: string) =>
++  where.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property)
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('the unsold lampâ€™s closed entry says Unsold at its right, at 1280 and 390', async ({ page }) => {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    await open(page, '/lots/1249')
++    const lot = lotDialog(page, lamp)
++    const closed = entries(lot).first()
++    await expect(closed).toContainText('Closed Â· No bids')
++    await shoot(page, 'unsold-log')
++    const unsold = closed.getByText('Unsold', { exact: true })
++    await expect(unsold).toBeVisible()
++    // Beside "Closed Â· No bids", on its line, at the right.
++    const what = await box(closed.getByText('Closed Â· No bids'))
++    const end = await box(unsold)
++    expect(end.x, `${width}`).toBeGreaterThan(what.x + what.width)
++    expect(Math.abs(end.y + end.height / 2 - (what.y + what.height / 2)), `${width}`).toBeLessThanOrEqual(2)
++    const entry = await box(closed)
++    expect(Math.abs(entry.x + entry.width - (end.x + end.width)), `${width}`).toBeLessThanOrEqual(1)
++    // The opened entry keeps its start price there.
++    await expect(entries(lot).last()).toContainText('$45 start')
++    await checkScreen(page)
++  }
++})
++
++/** The lot shows no price block: no "Last price", no terms at all, and the message before the log. */
++async function expectNoPriceBlock(page: Page, lot: Locator, message: string, name: string) {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    await expect(lot.getByText(message)).toBeVisible()
++    await shoot(page, name)
++    await expect(lot).not.toContainText('Last price')
++    await expect(lot).not.toContainText('Starting price')
++    await expect(lot.getByRole('term')).toHaveCount(0)
++    await expect(lot.getByRole('definition')).toHaveCount(0)
++    // Under the title and seller come the message, then its log.
++    const seller = await box(lot.getByText(/^Sold by/))
++    const said = await box(lot.getByText(message))
++    const log = await box(lot.getByRole('list', { name: 'Bid log' }))
++    expect(said.y, `${width}`).toBeGreaterThanOrEqual(seller.y + seller.height)
++    expect(log.y, `${width}`).toBeGreaterThanOrEqual(said.y + said.height)
++    await expect(entries(lot).first()).toContainText('Cancelled Â·')
++    await checkScreen(page)
++  }
++}
++
++test('lot 1302, removed by an admin, shows the message and then its log, with no price', async ({
++  page,
++}) => {
++  removeAsAdmin()
++  await open(page, '/lots/1302')
++  const lot = lotDialog(page, print)
++  await expect(entries(lot).first()).toContainText('Cancelled Â· Removed by an admin')
++  await expectNoPriceBlock(
++    page,
++    lot,
++    'This auction was removed by an admin. No one won, and no payment is due.',
++    'removed',
++  )
++})
++
++test('a lot its seller cancelled shows no price block either', async ({ page }) => {
++  cancelAsSeller()
++  await open(page, '/lots/1312')
++  const lot = lotDialog(page, bike)
++  await expect(entries(lot).first()).toContainText('Cancelled Â· Seller')
++  await expectNoPriceBlock(page, lot, 'This auction was cancelled.', 'cancelled')
++})
++
++test('the four photosâ€™ buttons have no border and sit 8 pixels apart, at 1280 and 390', async ({
++  page,
++}) => {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    await open(page, '/lots/1308')
++    const lot = lotDialog(page, porsche)
++    await expect(lot.getByText('1 of 4', { exact: true })).toBeVisible()
++    await shoot(page, 'photo-buttons')
++    const buttons = ['Previous photo', 'Next photo', 'Zoom photo'].map((name) =>
++      lot.getByRole('button', { name, exact: true }),
++    )
++    const boxes = []
++    for (const button of buttons) {
++      // Neither the button nor anything holding it inside the photo draws a border.
++      const borders = await button.evaluate((element) => {
++        const found = []
++        for (let at: Element | null = element; at && at.tagName !== 'DIALOG'; at = at.parentElement) {
++          if (at.querySelector('img') && at !== element) break
++          const { borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth } = getComputedStyle(at)
++          const sides = [borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth]
++          if (sides.some((side) => side !== '0px')) found.push(`${at.tagName} ${sides.join(' ')}`)
++        }
++        return found
++      })
++      expect(borders, `${width}`).toEqual([])
++      boxes.push(await box(button))
++    }
++    for (const [at, each] of boxes.slice(1).entries()) {
++      const before = boxes[at]
++      expect(Math.round(each.x - (before.x + before.width)), `${width}: gap ${at + 1}`).toBe(8)
++      expect(Math.round(each.y), `${width}: line ${at + 1}`).toBe(Math.round(before.y))
++    }
++  }
++})
++
++test('at 360 by 640, with the bid form open, no photo control overlaps another, Watch or Close', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await page.setViewportSize({ width: 360, height: 640 })
++  await open(page, '/lots/1308')
++  const lot = lotDialog(page, porsche)
++  await expect(lot.getByRole('button', { name: 'Review bid' })).toBeVisible()
++  await shoot(page, 'short-photo')
++  // The photo is short here, so its controls sit between the heart and Close.
++  const photo = await box(lot.getByRole('img', { name: /photo 1 of 4/ }))
++  expect(photo.height).toBeLessThan(112)
++  const controls = [
++    lot.getByRole('button', { name: /^(Watch|Stop watching) / }),
++    page.getByRole('button', { name: 'Close', exact: true }),
++    lot.getByRole('button', { name: 'Zoom photo', exact: true }),
++    lot.getByRole('button', { name: 'Previous photo', exact: true }),
++    lot.getByRole('button', { name: 'Next photo', exact: true }),
++  ]
++  const place = lot.getByText('1 of 4', { exact: true })
++  // The place, where it shows, is kept clear of them too.
++  if (await place.isVisible()) controls.push(place)
++  const boxes = []
++  for (const control of controls) {
++    await expect(control).toBeVisible()
++    const found = await box(control)
++    // Inside the photo, so none hides another by sitting outside it.
++    expect(found.x).toBeGreaterThanOrEqual(photo.x)
++    expect(found.x + found.width).toBeLessThanOrEqual(photo.x + photo.width + 0.5)
++    boxes.push({ name: (await control.getAttribute('aria-label')) ?? 'place', ...found })
++  }
++  const overlaps = []
++  for (const [at, a] of boxes.entries()) {
++    for (const b of boxes.slice(at + 1)) if (!apart(a, b)) overlaps.push(`${a.name} overlaps ${b.name}`)
++  }
++  expect(overlaps).toEqual([])
++  await checkScreen(page)
++})
++
++/** The lot's price and its time left, each the figure under its label. */
++const figures = (lot: Locator) => [
++  lot.getByRole('definition').filter({ hasText: /^\$[\d,]+$/ }),
++  lot.getByRole('definition').filter({ hasText: /^\d+h \d+m \d+s$/ }),
++]
++
++/** Gives the dialog's scrolling part a classic scrollbar, which takes room from its content. */
++async function classicScrollbar(page: Page) {
++  await page.addStyleTag({
++    content: 'dialog *::-webkit-scrollbar { width: 17px } dialog *::-webkit-scrollbar-thumb { background: gray }',
++  })
++  return page.locator('dialog *').evaluateAll((elements) => {
++    const scroller = elements.find((element) => getComputedStyle(element).overflowY === 'auto')!
++    ;(scroller as HTMLElement).style.overflowY = 'scroll'
++    return scroller.clientWidth < (scroller as HTMLElement).offsetWidth
++  })
++}
++
++test.describe('with a scrollbar style added', () => {
++  // The page's own policy refuses an added style, which only this check needs.
++  test.use({ bypassCSP: true })
++
++  test('a live lot at 1280 with a classic scrollbar shows both figures at 32 pixels', async ({ page }) => {
++    await page.setViewportSize({ width: 1280, height: 800 })
++    await open(page, '/lots/1308')
++    const lot = lotDialog(page, porsche)
++    await expect(figures(lot)[1]).toBeVisible()
++    expect(await classicScrollbar(page), 'the scrollbar takes room').toBe(true)
++    await shoot(page, 'figures-scrollbar')
++    for (const figure of figures(lot)) {
++      expect(await style(figure, 'font-size')).toBe('32px')
++      // The countdown, and the price, on one line.
++      const { height } = await box(figure)
++      expect(height).toBeLessThan(32 * 1.2 * 1.5)
++    }
++    await checkScreen(page)
++  })
++})
++
++test('the same lot at 670, 600 and 390 shows them at 24 pixels, side by side', async ({ page }) => {
++  for (const width of [670, 600, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    await open(page, '/lots/1308')
++    const lot = lotDialog(page, porsche)
++    await expect(figures(lot)[1]).toBeVisible()
++    if (width !== 670) await shoot(page, 'figures')
++    const [price, left] = figures(lot)
++    for (const figure of [price, left]) {
++      expect(await style(figure, 'font-size'), `${width}`).toBe('24px')
++      expect((await box(figure)).height, `${width}: one line`).toBeLessThan(24 * 1.2 * 1.5)
++    }
++    const [a, b] = [await box(price), await box(left)]
++    expect(Math.round(b.y), `${width}: side by side`).toBe(Math.round(a.y))
++    expect(b.x, `${width}: side by side`).toBeGreaterThanOrEqual(a.x + a.width)
++    await checkScreen(page)
++  }
++})
++
++/** Whether the text is in the mono token's font, Geist Mono, loaded, with every digit as wide. */
++function inGeistMono(where: Locator) {
++  return where.evaluate(async (element) => {
++    await document.fonts.ready
++    const { fontFamily, fontWeight, fontSize } = getComputedStyle(element)
++    // A custom property keeps the quotes around each name, and font-family drops some of them.
++    const unquoted = (names: string) => names.replaceAll(/['"]/g, '').trim()
++    const token = unquoted(getComputedStyle(document.documentElement).getPropertyValue('--mono'))
++    const mono = unquoted(getComputedStyle(document.documentElement).getPropertyValue('--font-geist-mono'))
++    const family = unquoted(fontFamily)
++    const first = family.split(',')[0].trim()
++    const loaded = [...document.fonts].some((face) => face.status === 'loaded' && unquoted(face.family) === first)
++    const canvas = document.createElement('canvas').getContext('2d')!
++    canvas.font = `${fontWeight} ${fontSize} ${fontFamily}`
++    const widths = new Set(['0000', '1111', 'ffff', '----'].map((text) => canvas.measureText(text).width))
++    return {
++      fromToken: mono !== '' && token.startsWith(mono) && family.startsWith(mono),
++      loaded,
++      even: widths.size === 1,
++    }
++  })
++}
++
++const geistMono = { fromToken: true, loaded: true, even: true }
++
++test('every receipt code is in Geist Mono: in bid logs, a receipt and on Verify a bid', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await page.setViewportSize({ width: 1280, height: 900 })
++  // The lamp's log: entry codes.
++  await open(page, '/lots/1249')
++  const lampLog = entries(lotDialog(page, lamp))
++  await expect(lampLog).toHaveCount(2)
++  for (const entry of await lampLog.all()) {
++    expect(await inGeistMono(entry.getByText(/^[0-9a-f]{12}$/))).toEqual(geistMono)
++  }
++
++  // The Porsche's log: bids' receipt codes.
++  await open(page, '/lots/1308')
++  await lotDialog(page, porsche).getByRole('button', { name: '47 bids' }).click()
++  const log = page.getByRole('dialog', { name: 'Bid log' })
++  const bidCode = entries(log).first().getByText(/^47-[0-9a-f]{12}$/)
++  await expect(bidCode).toBeVisible()
++  expect(await inGeistMono(bidCode)).toEqual(geistMono)
++  await shoot(page, 'log-codes')
++
++  // A receipt's copy field.
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1308')
++  await page.getByRole('textbox', { name: /maximum/ }).fill('131000')
++  await page.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('button', { name: 'Confirm bid' }).click()
++  const receipt = page.getByRole('dialog', { name: 'Bid accepted' })
++  await expect(receipt).toBeVisible()
++  expect(await inGeistMono(receipt.getByTestId('receipt-code'))).toEqual(geistMono)
++  await shoot(page, 'receipt-code')
++
++  // Verify a bid: the field and the saved receipts.
++  await open(page, '/verify')
++  const field = page.getByRole('textbox', { name: 'Receipt code' })
++  await field.fill('48-7c1e09ab42d9')
++  expect(await inGeistMono(field)).toEqual(geistMono)
++  const saved = page.getByRole('list', { name: 'Your receipts' }).getByText(/^\d+-[0-9a-f]{12}$/)
++  await expect(saved.first()).toBeVisible()
++  for (const code of await saved.all()) expect(await inGeistMono(code)).toEqual(geistMono)
++  await shoot(page, 'verify')
++  await page.setViewportSize({ width: 390, height: 900 })
++  await shoot(page, 'verify')
++})
+diff --git a/web/styles/fonts/geist-mono-variable.woff2 b/web/styles/fonts/geist-mono-variable.woff2
+new file mode 100644
+index 0000000..68eeb7f
+--- /dev/null
++++ b/web/styles/fonts/geist-mono-variable.woff2
+@@ -0,0 +1,109 @@
++wOF2     z8      yÄ                       ‚Š"Ê>?HVAR/?MVAR<`?STAT8 …/~
++0ûU… 0Ò,6$Š ‰•AÉë%Ì³îŒÛDqÂÎ˜Œİ­JİZ òlDíq€pörDÿÿ=A!¸]‚j»ö¿F
++“ld¢İt‡˜^áhœ¶2JÛÜsNi‹Ôİ²È—´gÕ§>‰£dâšgvÇ.Ì€„Š ê­âÛÃÏ.!=¼aJ(¡„Ñ{@qWÔZÏ·\ÿËäÿôêÓ×*ßò_²pgG)2?ÏÏíÏ½os10Æ68ÆZ˜ˆ#œ0hQ÷›(eòé²øˆ…Q#ä+b&aÌ
++Œhşo ê÷{üîÙãË: #Q†5±Š–€B‘Šúÿ¾sxÿış÷sí{óDsM¼†'Õê–$M$¼™u<Ñå›4dÑt5i“š-Pk#ÚÍÆ7Éf›l´i**U¼=h“+ppşPD;h‘;zbœØŸêsbƒ¹U$MZğQcÔÖÍ~÷½}=ÍÖíXsÆœ1¦MÛÌWSë«%5ª««QÕ  –Vd'±MÖ‹p;î¥´ôñpûïşÏÌ3œ!6 ì8¤€méPg5#É$Ù‘1¾d—@ï~Q}YÎØÉæŠê¹:ÆG„ùO§%Üb“t“Œ[KiSZ;íá´ç}s9şŞd·î{jŞÒ2“îxcÅ¨ô/}}©#@`sŸÓş¿ªöT7BIãÌ»÷kÖe?	6Ş“ïù€Ö$Á&‰ñæy;Æ‹‘Ğéìëµ${l/!¤{Y´Vû8½ ¿ì*àù<ôMcKÜj‚¥Ü*©œ$S×h× @OeåC¿å{ª²bs+:6[89ä0¢­şöîÇì‰nÃÔCÓëŸĞˆ‘P’.ÊÜñJâMñ—ï.":lLCi[N&>ı1Iêçëÿ3Õlç“oqqqqè8Îã¼¯Ï¡èRç¢Y,ÁÃ  ©ÅR:PZBiRö’Ş[Pò;”Ş£èÄÓ¥”>H<ä¥!/A:Ê1Õéb¨Ÿ»Î¥‹.”®bY¸nı¦ší~–RÔ=Á!Ò1ö ¨{Ï!¤¢u·;3‹Áîb° HšÀ S<!êî.(½óÎ,%Ïi¿K1:‡˜Zç2¤*äöšÎ½û6W~†§~mu7ËìG:-jM'ƒ:o7½7?À¶äXÔ_ÖÒaª)fµdE÷PMÖ˜YDÄ	!Ôÿê~Wç·áï;#ÍÈİı¿±"v˜ú¦©u­HHß¿ıÌkJw²„(ÍÊC°¤~üxk’™*9@÷Ø<ÒÃK?c¿µû|]sìæZLIŸHğ@$v¹& 'cŠÊLØ ˆ9µğ”M1Ï4)tã2SP$ï~ñq¢şZAèÅ Ø¯Y„Şå,mK= `¾ƒÙ½$Wÿw}2¡³Ìæ¸<|±»Ùê¢.:Ô¢	f¹à^áÅŒîBI¥U¢æ,jcxz}ëŒò ‚ş™ ƒÅ+ ü=RC·"Ağ3N  ©@xÑ¦èàìÜ“m è Á¦ú@îê|ÚŒR‹˜Cx.„MÚœƒ53aÃq“oû¥i	I«–×<¼WÀVØº[¯ôwŞŞrİup†şœ¹h£·¼2ªŞÓù*²¿±¥.)„ƒöÏé‡ÇÀ®*Xı¼Ê…Ô¥»;L‚‘ÿÆ;œÆ`CªMnZS¡È"eÒ³P•‡şõ›Ï¼î÷Îş0É'‹ğH;!n³Ô“âŒ¡ñæôzr*”,¢_€~ˆ`ÜWÙùª€˜h¡o„½3.ŒÌQ"p"êğê'j¥àò¡éƒ,»qè5‚	Á}Lœ:dÈBbzU „¯à½B0@š^6  Ä„©ò/X,Õ8 iaâzï‚ ?ÌÔîâ§Ûóä1±NÕFÖ^ºZ>íH"Ô#§î%éqõD"/ª !G]†IXä‘Ô4Dóù’k–*Œ²ÓE‚˜J£OÃŒ6wñÌ8sD™ÎA\y¾YÓ¹ŒÏÓ‡=o¡íHdo+ À•ò&
++Äzub}:F9ˆì9r™­ê!µïX Q’âV™“èèkiá(Ê¶pìíÀ	ú†ht6YôªªĞ‘vŠÇŠÈ-¤Da(¥¢\?ïcµÀè*x‚´âĞ$#Ævj´àNS ?†! @Äåùˆ<°7êû0–ü4íf|U#È°Äí4 ·ğÔí±Ä»P¯­ÁÃ-n<à!]4©&è{‘€Vì¶ôş¦ø07ìKÏ€¾¦ùépóÿøñaàÂÎÔä9 ßÙ?tï{hw¥g‚ŠfD şGbÁlØ"9râLÄ…wä”Ô†Òn?ô„i´±Œ&˜dŠXÓÍ4[¼$©æ™/S|…Š•©T­ÖBKü¦Ár+­¶Î›5i±Åï¶Ù€ÀdÅ *<£ÀV2b3‡™Z&‡™ËÆ7hœÑÊØÇ02xô¯èwèĞ7ÒõtBûŒv‡v‹¶…¶’¶~,r©û©¨z*Ï“ÄG{GßßâQ<‹…Ò¢›Ÿóác]#Øofã8ıë'İ«³1ÓVş¯ÔJ¶$ñŸüŠ7ó$ú@_h;Åâ|„³Qo¯ wÃĞ‘R»½Õ\)ì$v<Şíòx)%ÚöæKyRÉ,îwÚš“Wb³·¶Î\ØÑU©kİ>Z:vJ‰*y3»³é3†°/ÄáhU0/ô${fWm¶OZû¢œ*SgËy&åb.ÿoh®4r5ëXÁBj¦z¢ˆƒ_Ø0ì#…~ˆ"Q‡æ¡~àÀZ»kSéJš'¹œ…É6R¯{J“‰áVë—Ã‰â †£“…B›Ÿ¨A¾v‚‡‰Á)C‘{i=•:k²ã!$0w?°&¤x‰XÊÀá[½†ÊÈN½TQ€¸T¤ĞAS§¤y[=¬
++–/—ÒÑ[……àĞ-Æ†ËamPÔ\Bj›NÈÙä}që‰3Q Vê" k-¿b†dÔÛ£P*Zë`¡„Å‘€f3ªÈu„Cnû–ìyÙ–¨]s8Œß°ˆÿ•ˆú±y”õÓÙ2?‡Y©V=J¸F˜z¤ÖmÒênÄé}ÈÊæê æ@Ğ2ÙJå‡£Œª¹I!ò«Ïï»³Œ2Ü(–ˆT˜öøëøı8XCí†õ\äq ;`=zp¯Ã9ŸO¼×v3²ĞZXóXu\i¬9T—k¾24cLAfÀ»œİ/è€Ç…ïØ*)>«Å_ÅpÖçÏ‚6çîZÎšuàèô´¤Ø`šÔ+“9Úç(7°Hß³¾ÉĞ1óFE¡Rõ!ê–^QûYåmV¨XdóÁ²"N+!bÃµ*WÎiŒ_A¡Õu„8M_j¯÷ËZ0C¸ŒMnI ÎõìĞñ¡ÖÏaÏ.B¸³çùçà[ºç‘i{÷¶µØNºÅvñE°ÈöÊY”ê¹¢êkËÁ|ˆØA§í0½šÄŞ,ÇÄ´,O1r¤zì|.?Ó=6øÆ_BGa*Y©)€qZC8Ì-ÂN¼ÜQ0ñt·Æ¼ş¨[uFyGã,Ø‘¦häV|;¨? 0÷¸½òÁå(TÑQna1È)èºU.çÓ‰wmì^HQ¨´\Ò?7tãŠH^ÇÇÀS€¤¹€q„Q¿»"LF=ËÕL@áZ¡+ÒëuP¦£C.°çr‹Õ ÿf¬ÅÓîîM´Mb±—Gë©'ˆÈø$ç¤6°(ÖÑ¼Q ã›¯àìì Ó<ĞyzP!®:GÅµj#ŠhF¤Ôå	¹‘a@Õ³º2&ÖR®É½,êy¸tZi9COi[±ÎH—­-™…Ã‚–„EÉÏô›óå$õ­r±u¿"™ÃV{T9€ä6»®öÃğë6¬$? §KWÅ”‰q‰23İïzæÇ1Æc~Má•ğis‚3ª˜h|nÇæiAZÎÛCÒ¹öñ¶:CôÜ^CC,ÎgX*)e2.OÖ¼Á$÷ëéîö'İFw˜kê…Ë	 \±ÀYÅ^è$è¡$”ıİUÍt¯ÆìØˆQUD\3Öœ#()£ı–	š³½{„ù$Qÿœ¼Z^qO½íYèTí¯Îsë%Q¤!Yû³°<Ñ©v9o&".‚ ˜ñX~û)sŸ¢€‘¨/÷írz'İ6Ñ~áÌggGı4{şëÄÔ×nåW
++):¦†y Šˆ B/×ÈÂ Di˜ìwCÄ ¢x3'«ØÃÆ^=ZÃŠ(Ğ¬Ùr»ŸaÌïÅÇ·bh1J[d1@Ëo| ¹nb…è&šÇc4A{É”~ºÛ"ï£k«ëêøì5CØ'–9>ê/'âÄ‹çäãr®WÆ_wëf9ÑÍÊ¡‡ n{!«D7Û±Oƒ*Ì*Ztè Qsî‘¥&*$/4æ×N“İÓÛê Z`'?Ë"Ûq??gq¯üUUE°‹t– õj”°ŠÉOƒ//Š3Êİd'?SdFm‰h©ˆÙVpã®%°k,Ğå#Âì&]Ä¢ÚòT`:ù„dÊ¢¼P˜ª/mMó¤¨=}˜Êü`Ê+Ê¦ÖTJ]\3/Ğbˆ)N|ÛÖñ±è„:şY!g/¢,š¹”H¾@Ğóö}ÑSœ97tÌ­Á(	FÏyté9£Òñ{‰(vœ”ÈzÈü‘˜Æ2ØpÜ¦ºK!ŒwõZ¶ÏQ<'ËR·ºjÏíXŞšşö£*—„Ó¿ÎŠÿ%œdë£f%T7)´tNjôi±¯F×ölå:t(N”eME||ÿ¶.°Áï²4õW+Hdú€ˆUdtæúÀáüÿ íŒÇb]œr‘jˆ)"G!³	‰
++y«Ã†äEİ …ÿ7£}QgíRˆ0©s Ó%ê´‘Ê™)/0tNÑ{€-üëù°°z-kğ,lD_­FÍó6}S†é™Èqw]Jv¹RVé‘ŸæãxY^–RéÓ¨ôy‡n‚BòóLH‘T-æçDr©H×ùãÃ³<s]«…ÒÄ9|Ÿ ãî@2WWf<;Âƒ2ğQ~DÌÚ	'‚^6ºÈE^XXrK,ja>zxƒ 77Í¿¨HWwl>â>^ñŸF(Q`ƒMXÌšnS°£OTsî«Ò~Õ-š^˜‘œ’b‰¶,RÆñ*97bŠ®‡¸t>á%™¤ÍSøŸƒê%ğ³úØTÑëä)!Ç³€Şw.›,–¦—´¹:¤¾,(^0Üº¥:¯:z:uv¸2.IùÏâhzÄ¼%'úº¨_Ñ#9ˆ…ùN•OË»xŞ‚½U7¢:a“#‘)túõ !©Ô‰{Ñ?0à¦ˆŒ›¦ GÄM.
++E@#p™<ã÷Ø©¦ ;=?_œ_+ùN}ŠóâF(#	q‡œùöùå}ú×é‚løô\p¡bW{ŒK çò–zÙguy\x¡¦ãæ[ÇÜ|9’æè9ƒ¯0y“¢ÓE–ÕÃœ¸¥Ø}k)öSÙF÷èkt8&ÅëhºXpÖ$Â|^÷2ë ÅÖwÈL}¥^ôÄŠ°kÀt$ˆf¾DbDhÊ2¡@NóäñÃ¿*ÓÇ	b5P&ø¥ÉÀÍí²)^üÌ§ø2yÒ_7ÅÑ•FÀI4!†¾÷qö×âˆÊğí-şŸ§\`6kröqÅ‚G¿€p˜Fg •)î€ğùb £­F}/X{bå Ùi>$“–GÃ)Ôhñ±İˆÿePÀj €{§ êËã(KÃwXÈá=‡R²QşùbİEE'BŒÙæÉW½¬¨7	`@_z£ıUÁpø6ÌÇBKûÍ”áÃcYÔ‚ÑUĞbw ó ¤É³Ei%ãË…F`(_¥:äå„ü7İéËƒB°¢SJL¹QRjåG…Ğ‰Ü\—E+bŞÀ @ñäÇlgê.ã£@´µˆâSÂ×¬¥|»ÇxÚæ{ğÿ©VÚæ¶´æc¼mÜj8 ğäú>x›¦<ùIîã?_}ßü>	ˆ€Ié¯	]à@§]Ì‡~«³ºW½$yæšëÎÇ“,:]tÊé(•« +v ¬_DW$Ùsˆ9!1Œt†âjÈâjĞöäÅG¾|_şn¹äv†r5„.ÒXãhÍL3İŒ_R÷ˆiæº¦Ùõ\yÿhúßÏÍ¨Ùæ\\"¥D±YD‘‡ÑÈ7ÜRU4iN°2íéIfÅÙhƒMº1`4Vè˜¬±Ùá²ÅãŒÏ‰ ‡îä¤ñ@f8­a¼ùQIh$=ƒQ‚3F”Ñ¢M6AŒ‰"Ì’`8IâÃ#Q–¿Ê”/U…d÷=pÇ=}îB ¸0„dÕ6)HÀõNj¶¨A<¸eQIŒ,ê§^¦Ğ ùÑY4Hn‹yhˆB`É¢aŠñ’E#¤ğ’E£tÃK™A•š÷j3.¦ĞİÇ±û@8İ¥×âO¯áj!‹€°=éÇ @¶VÊ'É‘Rä¦Å),^ç’ï DF¢¦GÃ@o€úÂØåËñ+'œˆEøŠ7*#æÀO*6 +ãDBŒ–ÊˆÉÑiĞñ*ßIRv8'Şá… ›†aNWEá«³•i&DŒ8^B€id€L¦wº*ªVé…!”‡£ìı„8!ªÎºF®µ€õÜ¬YuU‡ƒUÙyÖ˜È ÜWR[‹Ñ	ç¡2»} ğç€… –ÕµñÖhi¬ıÃM>ÀŞVÀgØŠ·WnÍaqÏûWK™­­TÌ§gÙü†÷Ï}¤s?”)&—g²¼Ñğhs0m°
++w´cyY„ã~Äó%¸€€8Ï=qjD†1„>a68u£iiÉ.XsŠq¥#Y¿ëš>¦—'cÖw§[i—µµ™áVtørÓ°4kì\Kà
++ŸtfKkŠd´²¯œªÖ'a¼øDŞ´D]Ì†ú„+¹œ*ÊŒÊÏ à¢î¹d­ÌÀ.—"C=aÆi•ô—‡gŒQ6“¤ÆşÜÔYUr©RÒ]…âdïWÒMY]ËšàAAÈælkÖm¸-izMı	Ù"=ğL—ö‰¹3lvÈy®ÊhìF(€†6´©SE;<n1ŒxCÛşúüIÃ©CXág\.§JÜ_Æ¥ëNÃä’8eŠÔTÂÆ	FQé°Ë6|œ,;Œİdß=Òe'ãsZÎœQĞiª*5îÔú[×tìşÙ´õãıG¬Ñş©ÔBiU:ğç—°5ŞÄX!«p…yx&¤AVıŸÓ§Òä§„Ş£Å¸ÙC¨ìiLœ(1=tß;P‰¯GºßëÅ'Œfï€òÃ#(ÊŒI ZõÛÀ½U=å%-ul=iÜ4¡a~…L’FIrnnãL˜ÔF_yîƒ®#ıÕ™0÷úF";¤oØİT9.›ŠƒÊÂq %/ëmŠÕ'&ò€/:«²Ûa†b> ÇGâÙ^æ¤¼ŞŒx#*ıVqÌº½ÍœO°ßv:Í[µÈîu»%\vÌß_@ßF.aüböSEëì±L“–Ğ7£ +A?å5U§óóÖ£íÒØozçˆÀi?¨íE]åfˆv)¥2y§¥WŞiÑ™ê¯r_
++›äòÿzu¶Ì„^·jÎp—9£Q`–Êõl%»ã	cÒËí`8åX¢[¹É!ŞWkbEº…ôô3g[ñüÛ¢ªòn¤+÷”ÇĞ7Jg_'Ş½·Ã²Í´Ë¦ìöRq}ØJYv®rfZ2»K6óÚaÇú+W~Ù‰òSË.¥v$ä©E÷ñ$vÿ:!ˆ1òP@N@(Œıb#J¦]ôùù·ëùv<"æ•tH]˜®ŸEV™ºÄ³Œr³P©œÚŒjÂÕmêqÙŸì£-ó½pÿHzÿí8R7¬ÊêwÑÖÙ˜ƒ÷–üïV¥‡ø Ä«ßB ‡[Ya»„*ñ>FP ÀKu:®-eg®§O¹F½¼ÑŒ•wëWOgº~÷‰,éŞj@òÍÔÀôI{Ú&30ô¸ÚnèÕPTòÚiÕkñÑ™Ùâı\kk“M˜ô86‹µ#Ã2§ÂD
++@gÆF(×…•Ø
++âÁûéË//·ûè±è|e¦L¹°†(q½½	;[Eëñüç×.‹N¶|ùÉ	?ÌÍxnCê‡¥]jM‘<|C¡Ù~Zö\plŞ"}?8•uÚ7ºœ€AÏ³	¼Q·->ùÒ:Ñ7.<ô4 ¼e,€âÍ”à°'·ĞF1†ZàY&*p>Wu·j{ªŠ#……ˆsùú ¶íÓ”"‹¢´¸}û9—n7o^Mc‹áÎJî·nõZºqã	I;o´ÅøñûEûj’ ½ùğqéÒTªæÜ¬X¢€ªáYÒywµk¯=ôÄw`QÈb[@…ê:®nS†R^†§úNqˆdzÈ¼ â“›­´0,,O{B|6¶§åÛ?S®,O@x¸/=üŸş|lş’'àüÜVY_	„aòw¯C|·2¿»gó_‚U½­W+³R2Z¡ğ#dU‹ª«3TË¹Ö ÊôåÙ'…j;!Sàà,XÇ€zFXzÄ&¯Q²÷x8 P„óò“ñ‘t*ù³Ø=eH®w ›<5çÏiõQ0ÏÍ6Ã[ˆ†Nr8¥½B£YôĞ^!i4,jG>ƒ4&9iû†<å Õ.;Š‚°q1~âêó¾ímXŸô×WùÕ=Ü»°ª+¸¼Õ(.xm[Ã”v5KÉp¶^+–¨7Èx(ò`\+­YK¯z¢<œÚÚÛ6÷«Ÿ}ães·Ã6Ü
++;²Ã³G4+é‹„êÌ<éª]ÓÛ£V«éxÊPMk%0µ\KØgiw¼İ¬²gÊ!Ïîˆ6GJW”i…­UX{‚}›;p§¢J&òŠ6’ËmÊ¸ğÉšÆNw×æYÓîeá6Ü[p«!XMnâÚ\Ã U³&Ã©Æ«ôÂ²˜ªì›QêšGÊ¡!›¸¶ìÛ:ÃÈÆ‹Ûk:ÖY\d­»ÖœÏQÔé´ĞÍ"ãÆ µMÁyq¶Šío…£IkšK¶Ôqµù“`›ùÊ†çß
++¡'xıê^#rq××®B%®±ÿùü¿×µ7Ë3½­ªÒô‰G­ğ7î’4nçÏ§W½NˆmØ†
++½x[kãÄêªêÑO'xDäİ›´=şR‹îLÍ%4®huEÒ›ìS×d6Î÷›ğœÚÂ|ç1Eö£‡gD…UŠ¨g—?”°^|)Ç»lïÒÁp½ K«MeƒÂŠú¬ÿéº´¸ßÄvƒKæÁÚñĞÕ×ö÷ÉˆT×ûİÔ™0BÑ¬+8¥1\ÿXnãÛ—õm­›ÂFØ>$Çôƒ“î¶jwu>ıYbHÏH¾W (&¯“)O‰í§hŒUízÃîİ'ç^5›·õ”§”¥èiçÅ)	Ûÿ…Öh»{ƒŠ4²òIPäsšNy6[>2¤³Ëªªƒ—8«ÈÀ°Ì4çfQŸ›R¬Æ–o,Ù%Bfgã'lÒ¯òS®3k3z½ò3Taæí1(¸.ÈÚ
++Y¥ï‚õùeñ÷×;ò)â
++WÅ~¯^O*†%&‚›ÕJn,ÿ¡Yesñ—5ÑÚœ¿>¿&LÆ˜KŠÀ§yŞÃ	7C±¹İã7l¶>?Lî£®Í/õ¦Å@FöºFˆŞA*òêN“f©\[,u}µ¦õğu.ÒyImæ™Mêİ…FùœËÎnÈ0_a}ªD†ÍšU¥a©)ÅQŞœ¤~|òÖŞ|&l–:Œ½¹;ÚtŒ6nívÏ9ÎáÃe®<ëà>;ËŞ{ˆè~©Î…ÌÍS<ÿ#Äw(‚ÉF½ì™¡Nr{ó$‡g•|ï©§jå¢€”¾9;8e'Gº ÿfE0×ÏõÑ,†?óét`úóxÖPÁÕAÉÍ’àÃ8ˆÏİn‹‹øvW‘aÂ—x*£Ë¦‚[|.ƒZç©B¶àÃˆU§R÷(2Äy¡¡˜ñPÿ ÚCñPrıÊ%İ5¤üè€O«óÂÜ±Dwô¶ÃtæP(²'ÆA|î‰ÄÆ òH?òğÆêDuĞ×Ş?¹aCÿÆv_ë³ü(ÿ Ÿ7â yîL`ÛYÇùÕÕç“€ŸçX[9`>4ZšuÖÖ\8FÊBƒUÌKÔğGQX§tUò“åOşhÃÒyEæ÷Š€q.›Ù2µëÖŸ¡Ìàg–jPçh3è{H03-ä"©ÆCwÂw†×l >Tö¦¾œ=«üµíûhc<½$ÿ{Áğ¾¿n³“7‰u_îğ‚8æVşÙÔ¬³F€0/ì[§w]>¬5^ˆ;Z[ËóZ4‹1ˆÑ–6x5¯¡ıÂ‰í—¤•´©hC P4)mT’…2hÉ;"Y%™E([D¢‘¬D=lûG>ñéC‡>?ê¼Ğ¤[i¨·Ùhç†u‹Û—ã~dñ[ñå ~¥³Z-T}åZÄz†äAUc¯{kÏ\x<k»°8±±ïUÂş›ä˜»ÓwO_“Bìu
++GºÃ@².z>œ™¶–ì¡ô¯C|°Éì³ ë€:Ï3`²w‘œ1R³Ä°
++k1Áø.,u/ËyN•QïP¸İmzcK&#ÅÙ°…-ƒ}f%ı–›„‹Z¢€Ak
++uK¡ÿ-|şV?æõn]9¢5Z±Ò_^ÿïÄ…­Å"oèòÍÆ-»³|ÖDDüÓ_ç–3W›/Õ7ï*Ÿ,—®65ï£Y@ãŞÁÆıºod ExsÙJüíÇ_Ã=8ø”¬ÇCB†„óg˜6£E§yéB4#éKÄë;ú[Ş-ø;Ÿ`;²/û2òç8ü¶[íd1a‘d?5vÍÈÈö‰ÉÈ¶@¥SÇŒqO¯EÙÅ3
++&;Ü8ëQºUUå	[„ÈÍÎdœˆIÙA$!î^öÉv§_ì–²1o¾-k²”Î[:ûÇYìçÚèì ¼dÍDY*ÍïÃÿ‘+5«zU(äìüÑAüVoGMÂÛn‘Û%¬ˆÙÈŠÚ¤@GFº­†Õ8nXÕmC5CõSÒ	‡Vé´'pİJSœ7®ò)S¸V
++²È-Ú=ª`%í|Î›æ‡d
++¿lÆXQ£™±Käïé™«ñv€¿sFå£õıcÆÇÖë2#“×{±UÌéº³Ü]&Ã€3ôgm·&*©Bè!.né2»ün,‘ôa1·ËÖ„Bú¨${º¬úÕ8®_•²¹íaU¬dÇBöJXv=–±8l0şCòúœŠ€×*.Äóò5ƒîıÑuä9ğöëjØ&û³Ò‰[&—W§óƒòJk»E?àñêú[-°6ª,Ã±ïÌšh›É±U'Auk¬M qx“ šÍs8çƒ¿ÚKù:TÁ‹B¸É§vk!¯1v^ÀG>D^¿PĞ½y‚Û ËÆÜN/öx-R€øş2¡<ã¥ß–µ>ûk[÷X¤¥)ik{ÜâVD3x¾´¡Sz›Dª°’,Y[ÍN¤‹´Öã¸ómÉ|q ØÇö<=ğîí¼ï¯»‚oÂTü¸6„›×È·08°Ü„dw—sIÈÎ)7)VuØµMÇÄÙöDB;İøû<MD÷­‹î	¨\FÖP˜ã™EÈİ;º¯ãUºaîª0Æ]ãv(ü%æ‚¨I‚ˆ¹¤¸*º&ªºôË~Âs3\7ğï}%Œœ4%ªLşfŸôŒpÃÎ*?ßQF¸çÂ‚½oÙÑ¶ÚZÔµK`!+b±0#VáÈ[&Â~ùş«_Cf‹Ê§óßŞş–ÖTÄ*A`­FmÕQâ•rwß¬Z¹_pá‚£ŒßÚœ¨Ÿ$Œ _Ş–ÂBfÄb¹ØÒ)òï!ø¤À‘9±l¡®Òv{»¸è9ô>2‰L\GÎ @E¶7Iµ˜<BêshªUT{â~oN˜gJÄÎßG%Jïš©&ËÅÒ¯a”=ºë×êìÏ ’ªá$`w­ª†úJKcwKÀ
++;ˆ`o\®ª“ë;—CäÇM å¥èE~‘Ù^¥’3.Ë]°Òçq"á±˜Û|‰¼1dm*ÂÍ>µKgvbN#^€­ŸËƒbğë5-ñğù§HH¬i/ÛY_o`³_R¢mQÊî»é õsygS×7\o>~9§q×ëN	6íELåÓôŠk™‰é³ûºë¿uZ¸ÀHı(ş?RùPÜ¯ëYÂ Tw†ÒÇQm•Ëí°®É™ZH6RòbÚØó®[Ê.
++,Ú;²¨ „#hMÃBC¨/QçÇI/Ä¿Y©¼ÅœW(Ï‘–¢¿ıéÎÚ´Ì×3êúâ>´7İ~`½1_Pá°sÆ"1g#§;K#±ñO
++P{©ç|êç9æÔø‡8Px$Ë‡»;4ÏÏ°Øw¿ïxÂ¾,gŒDnÛ°jÀİ¦T'Lj&Š[İœÃvT:…vŞÀªb$J"A¸zŠ¿Ir•K´¸–ı:ÄÓØµ°Õ¦ê‰‘úGÛì-uÈ 0,·`ÒÂ–6Ôf©ƒñhè½Ä0~ ö-±ğóì­rc‰‘V¡F“=€{LÌ‘
++¼<RB²m%.¤’şõú„jk5k»NSO—	ˆó°>—~kK´ü~h0û«"|µçåXæÙıC–Lšva,¥£Í ër£æ¾£3èEı²Ê<¡S.çxœp¹Çøö²Ûh|ş!
++{ê÷šî«8Â<Ç2©¥Öî«iö,*¼Œxa­&R¯¨ªjP¨#ZØí}©Ğ»(Şì³÷¨û¤ #YÍ~ócˆÙÊ	ì	M«SÂƒŞjPº<à¿®îKŞÒúFÌè8,ö¯ÁÜXxfES´&j¢4ÛŒZã£G^}JáşÉŞù&Mïƒí–€ó-îƒlÖ¯˜n)&>Øı»„g§şE7±úEşÁÿB½#Ô™Lâ)§ScëtDb§Ã&q	İÿGv'$÷ÿíøæ# ‡ÿ©ŠbÑ<ù88nï>mî+,5³ÖŸ¢¤·š2õ©‰X|Q„zô‚ä§"1]_^–èJÊKJŠŞ£Q³¿×Xúª?¤öïeJº37?¡<ıó÷j½:~dwÏvÀÕë•ĞO…9Á¦‘™BÖŒ©èÃ·õÓÙM¶›m•×zÈ¯û®áO^Ãş7©Ó/’Ë3‰Oƒï-¦ÒeŠ”ÿ¬(š£é Ûõ×Fô*æ½¦'ï²¤Êdş¿”u÷IÍa¦ÊİĞÑq¶TTLrØû**b­øªlé…ò‹¥e_~!z=ƒÎ  ËUÎ¡uÓ ECªO©ˆ¤ôôT:1==:öÚÂjš¡„tZ&ˆ—„”ù¡Ïø‰DLJ`§:=ÍÒ‰D+t*J1Ú/§ĞïËTÇÕ6‚Å_£‚pÁ®Iµu—b¸°ô}U’ÿiã3&wíè+vµRÁÚ˜
++Š|ŠjùŸÖ2,ˆıjÿ%Ã”"/&T½uİPÆ¬¶8Bè€q*Šs.p	,ùóxô{íŸö0z==Ïc gn—ñ/²ƒ—Ø/mD+Q+IeóÉş²|hûe ]bğ‡ı åitU‚£•2jø¢0=±1ğİÊÕ+Áİ5ªW.ï2?	ò_bdÖ›xŸ…?ã½JuŒØKgÉht–YGıyõûü}ã;"¼ªmğ¥Òj5!^O¦3F"YÌ-)ÛÒ¨T×Ï6==ıÚ%fûvÜòıó¸buP':Òòô¦s•áÆÜĞ;4¹Uu€Ï“áe\oU”_© \.WUöeJÅ•lğvnF| ·¤àÔ˜óŠXe¸ğ×Ïº6f¾F¶_îŞz­´[õéÅ ³{¼Ş×İ'6ÿé‡ü é/t
++
++'"óü>³êzºmmö;İïO½èYûæUo˜;¹Û»p;ß0„Çvßïnë€ûúıñ:oP¸úzşÁjaĞû©å× hš…¯Jx,·	_B!O¢ÒI(û÷˜Ÿ ñ+m3û%ám±)TŸ—ÀŸ†j°X;6Æ»Hüà˜~iï>	ƒk¯;¨kß‹% õµÜ/ò<yıé·m<€øaÒh!8èÉD›1—Q€èÚtG+ºûš}‹ÉırÖæüázsşXNÛfÊæ°9°6´8§ˆÛàD™kLyÃ…ÔÛ~x•˜ì/[„~¥?åÕ
++‘Ø^€%00…¿´8{ÆpÙ’”êŠÌ¢®H›Ãæœ~h&\ª ¯v¢”=÷³fÅ[‹.Nú“Ş}´ö+f¯¯µÜ‹Ãhò2P˜¯Á3”ìAuĞü³7Õ4ÉUï 
++ó€¾âºJl&!=£n‘Ğ~y9ú1ŠÊæÚf¿:›º6+³Ï>—Ú–'m æy’Mã‘ùiŸov‰¾®k*J·ÀL$ò	¶¿ya Áñ`ßTvß&üèÔQ8xt`l;®]K]½Zc}YÛœèm´ŞŸÇ“@×§íï ÎÃ6Ğµ±¾ôpØõi:‰#iU¿4õñäé4>³§óÚ­NMM#à)uğıÍ¼44xÊÔUF/8l©öahëÁø¶y[¼hòC€E“C‰-3¤æ^DC[[`Ø²Å¹”_NŒ`ïşº_çä 9;v02êH«‘	[i@4¼AÔ–z¶òÆõÎbsàp/ùwÙ#ÏãOÌÖ6ÿLœÒï”$”2¨zY-8nûà}›²û¦~~;]àè~;Äò¶ğcø0½^ÃÜ…˜~{])êÏG‡Ì[‰éÎY—ŸK¼=Œâõ@ıy,é«J'•W¯ºgêZê]Îcx€I›do#áë·Úî­Å"­Áõ¸ï¶Ùè"j?1ıH®¶¼Íÿ‡À°5ÜËİâTàİğvˆÓ…ÃğºaêûŞ_‰yx—¢µ ô}NÉ¿Æù´Éğdáûå^‹W;Óß ©û&Ê‚Zïƒ‡™L*Ø¦µ®ƒ[K…Qk^ûÇÉİ3Şla¯ô^Ñ“äöŒ•HµÒÖ¯c8ôcYî‰¼|ê|Ì£3³_Õ6
++ãİÛ:¬¬ë^Sú'È}òÀ“E¼@Û[|<)¾š`ŸbŞJmÙğ#Ùƒ?†°¶Î¦¾öèú+ğğ?³aJPõ~©êS<`™—½4ÙÕ-¨ı…]êgº}ª;_ZJO¤Õ¶DĞ*]´R05ØêhÅBıÇšUêĞp½ñ©ôŞ´¨°ûåo;?í} 5©ŠZé9j*„’%.R(â`¶Êï% ^é-‘~¹Ç.r0¬‘ZU]ñ)#¨³F‡å¨1Rd§®®@+N0c1ôj¨ŸO¿"hT=ûFºsõâ)ø}LÂ&i¼æ¯s`
++®z¿tª©ùô6Õ %_ıù4óB=Y‰A!Wi¿ßÿÀvû RÈEú]ĞCk%Ïûtp '¨İÕ°‚=ş3ñöÚ¬±œÃ%
++MÂsû`» XÅÊ| +áÈ°“;3|¥ìÊÜ‚í¹-‘jöVe‘‡¤Psws³hmĞ¨«ø)mtgş|K¶£˜.]*[‚ŠÕGÀ÷y­C5’‡Ñbëş…D“Wc!Ì©³Æı•ûç‹y”ÁL2kşsxk‹÷ùfšÉ¯´¼‡‹íRlĞ.‹Ü1”°†X¼³œÅû6\…OH&›ÍÊxT¦şh[éX	TU¶F‰ƒÃ¤Q»Ö"‘7,¥Bb4ÏšäF8¢_=¼Ã”*m	¶Éçj<-!Ò§\G%\ZL…İ…¾Â¨0.æíÛ±{•D¨‚lªFšbÒ‹‘NÙkÇ–.½å(räZçá®nç¡œ‰¬«uêîrvá°ÉÑäUoJÔ*mò8ìTµ©6a[˜½VáU	êÌfA²­«8YµãB\é³@JTÎ¯ê©•\ÉÓ5
++„ß¨Ó‰Fş¢¾;²4& ¤AÕd4ÊI=ÕëI©Ş ²š¾èK…Ô²Ï½«ªlƒ’¡ƒÊŠß–,ş…li:<Õvˆ–‚ôÃÉÆ¤!¹…£ıP[Î©3Ô]Ş/tò±Xàtò„å	œI‡5]73—-¥2T›¾úHüqHı1HïF2ı‰SMh“ï·_	|D6?u_zÙ1¤ÛfX…ã†ÕİÖñÎ°ğ¾N«­Óë«}®§qóÿ^.·÷ÿîÿëÄëşÿtñğÄÄu|b|s‚6bo7&†¯5Èˆ­DV–¸GÀÑ÷qNp‰»0®â¹eD#Ò}4ÆÆ\…1=‹v?µÈ,G²^ÌŞÔ]Âô?B}1Í¡şa„¾PL«Ö3\Æèm-ùJËŒU–!õsyVªV­S=u2¥¿§)ãŠM&âŒ}Á.z÷ô1äpLÔõıàÛ†^D/ìş9äB†\6ş‹>B—\¯…÷ÿ_TD§zzZ¿RêÕ8­@¨¤”•P²Ñ¿é£/ Gæt:Y£œ4z4GË0'r!wÜBo‘/ÔíBÁä×Ì§^Õ¶’È¥Tş€³EÏ¹½sçÂÒÃ•à¸åhyì°ví=õEõŸdO{ŸÀ^•G¹ª#hzQ1¢’²÷¿pÜßmÆCá`Ìh,n8´\ı½S­î¤?Î§ŸœõN‡ÊÜ&ôÆ¼ÜœœTErsU+ûÑ~ ŸZ‰ÜKåä°}uPğo..ÚT‘ØhÒ2
++Ş‰Xn$<JŒ''êğ5åßm Œ›<v¾Şr„Á<"×ó;VqmÜÅÃ
++F
++>@[Ca~vÁ¦ °°²$Î+¦çüÏ.`UòÌàPŸ+ÛÄïÈšfN¼ZRz¢°ğŒìBTAø[~³øózÅ.0°¹…P0züSœÛi   &ApbZìUu ĞüË<ªidr4ÔÇU=p‡×§s€ÜfL(§»ja&ÏS0a'i³aÉÒ1ğ~/…ÿ•S‹
++pÀ4÷]”_ÄËÓÑ‹q:âÌÜùÌ¾™LFÛ€EÌœ/Ï—÷-Ï—ÇuÆ£€e½öó¤” jğGeGİKÏ¡ÿ‚ÈŞiBÈ½YãùOFK§™;ÛşQ’¨SıcXè94\ë':;Á‰—‚¤Nu9F|Ö”İ= Jú úçĞ(2Ú*ƒÌÊìàqÔwi³Òh¶d¯2íŸh-ŸêÁH\C#µ£‘(oñº±¯«lîÿÿQ6Íf“Ùl¶˜­æhƒÇşï«ÇÈc'dFM¨µ V´µÙcÀƒ¹Æë±´‘+÷ö´Hèj® Éî¨´«óÛ{¼¥l5˜C5.Eƒ=Ü3òş‹äÎ®û£gt³ÄÇî®ÃcğÛ"JÿØe0¼7ØzáÇ6®qsàÛu¨óq::‚)NŠ÷×€”Æ¸ÇP‡ÁïAIšŒKÃØhxÌª3®•ªÛD·Gô–zór»4ò{ ¨Æ¤k
++môš<Ù¯o5çûã9¯¬1¸6hUø:‡ü?
++€‘X‹ñó»²zêâGé g³ö—úòÔSo ì¦=t# @u°Rö  Ï©º­ĞR]QØìX­i]‹*·!İ#&¤›Ø±ŞõÌ† ØÆ±DÌ¥AÚ²êf4ü°xœßªAK¹TSä_—ÛV?€’¹4(¢¶àqxrŸFš»æ}]Ì?Wê#¬J"Œƒ³aŞ6ï]ğŒù‡ÒCæİà>IÃÓ¦šæ`×ŸŒÚáÎîÃ¯†Ãqæ}µ‡À7©®>bSşéÀ¼oöàrà;¶|rõO{]Â}€9N@÷jw3à4¶_XEÜƒÖ»'í·¬¦Ş{s™û	vM®ÓF÷ÜÍG ±ı\ºi{P`½{‚—mÁÿPYfsıLÀóÄïM.+üY‚&´ÿèun7ß"ÿ_$Ÿ#£Û#Î¦›OævÿÚ­&¤µmŸ,$|vó%Ù^'ë¤é#»[ÓÍ;ˆ{E—èÁx³/×>ŸZ$sÈ£“Şşgt¹ÌÎ<s{º1—ÄcKà)”)®Î˜“lşgéj	tcş¤¾LóVúh+¿z,G8R%n‚åev;#s  ø†£ |  1¥á~1Cšl-¾;Ì‘¦»Ânt›GìòUü3'+2™iÎÎÜË«"§
++®d¥êX¬Ku¿^×—ú{+ “a!œD¾ãI¼ÿ‹ÆHJZŠ¤LZFítˆ®p GpÇs:p•°åUÖH«|Ğh]¡›µCj·~±[h+­ÃÚ»fíµ}w‘Ë=Ò3½ÇÿF<Å¸˜i‘%Q›D¾dK~/ª²¼|®N5²N¬sjF-®Ëë¡z¯1ÜÊåúp7¥[9×vt^“ÿ/Î<S¹]´šQïÖÆÚUë¿@'9Fº’
++²Ã
++Ø [`'‚SğŞ`¾ı(ûhœŠI¸OïĞQã$ÇQ[Ÿÿës”o±(v|ƒÌ–¥òLÇ©QÓµFWéf=ª÷´U{5bw^e-ÎêìÓŸ}†×ø>¿çiLáˆpˆĞKhlóÛéˆ¹‹üE!aŒÜ¨‰M±-Ä­è
++Ú]ì%éz™Ş¥|J]@u¡š©µºúê§4&ÍLKĞ6ĞÑŞ¥gÑ£èíôIúı]ƒae´2¶2.0Şa˜ŞÌ6æ#ÌÌßYRÖö&N‚³•ó!÷aî×¼AŞ×ü‹ü‚U‚ß„á9‘\ô¬èMq‘X V‹mâ°ød¡¤D2/åKÒvéˆt—ôéÒ?dKd2Ù2Ù¸ìÙm¹N‘Ë×ËwÊ“Ÿ–¿"ÿ]!Wô)Ö*Î*n*ŞT|ªøI1C¥—¯¾ }öKıZ¿Ûßèol™ ^&+Ä‚ÄtQı]Í“ÏÆK<tJÀò©¹L´øŸ—Å?‚©NòÃ…špDşòı·6Xl‘€àš 0  ,ˆÑzJ2Z p)ú£õ/	À³,·ñˆìÁB›ßt¸‘ ›EßfÊ’H®qÚ¥Ù+`?æ†…õwo©şÄÛí=˜yè÷Áòé²h·$ìİ`¶ıI4©àÛÂ¯ß¦7ôIpiøœ_¿ÛäS`ŠT	´–¢ğ}[ÛNÀ¹X>;dg¼F=KÉŸO^Öpˆ\0!'ÉÊ·ã	ù‚úÃİOü »”ÏÔÉ2{*prùÎ“nò/„ï¬?úûf#OûïÖX•&pPB÷“dâ¤ï´ÍËSÈ¥¯*ÚE^c¦rÎ“xâ¿#Ï5Q®[”Q+ı(«5µß˜2RoàR	oä¹-ıt
++á†ƒ$r¤ÿıÃx¤4ö¸TxçÁÉĞ×Œ4L Ti'™ö î)DÀÕí7¯×«Ú´­v…@TÛ¶2È‡|9èª%¸¼`5åœÍò5ZE ,ıgPDØCÉLˆ"â#|xgyc3÷ö`ıàŞ QL•–©×îØÂ¦Y˜í{ŸL®<¿=’š£g½O•woê5‚nÒŸ9ÔK|{@%‘—¼X‚‚¦¤ÑÉƒy]†6@H¾‹œ'†d×Â!‘$!QÃÕÕ]ã ñª°¬åè7acµ”ÔÏp†Äëÿ{ú/Áş’Ì‚™Ád.Ä”
++«ËÚîé²¾`7Ë4Îùv0KÓ‰"O4§jVØ€æ²GLœà0âqnbaÈqvå´,ê%Òb×s§PÙ‘aüÍêHpg>¿’ˆwÿøÿéº”n«xätÍÈé@‡éÊpO"Şøî›/oŠçµ‰ì¸`p€4HÃln~É%Ä3\İZRĞHÖ%RØâÂÂñ·ÈÍÿ¾w6÷Ñ÷"¶Oí§eù¼„n4ıi{ŠíSù2üÛ›àM"ş«üAşâ)¸ä*­?>ÃĞø:2D/Ò®»µ•dÎæ šC‘›Ü;˜ “YÄ°¥Œ3ÒÌwì¤F¬Gâ&iÚİÖ­È£/*9ËŞÒ±F,(™·Äw
++y×Â1Á¥%œ•MÍTä/óıÍüJ¡ÅGß5ç½8f	ÃSu‰¥ÚœãF³ÙWæ_ÅÏ’Â§ ÇÚ·…4È3mqŠIáÏ~|7z®• ÂÉ.‚MÈOmø¥­Ñóè©EôbRø›­â8Ô;4º?¾èâëÁíÍ\¦•3DˆD- ÔÇ_†-ŒŸ¥ì–¿9«…«Ö¿†şo*ZˆıÙÍ0Æhš£×)P9Óg\¢ÀÀI™±f 1YQ“P„ü9¶îxh"‚t’4­+§pCœáĞşl“{îæ/*7]ÒH
++áÿóÛ‰¡ÿ>ˆ¿L/úà?³}p &GØ@]T‹ ¾‚Ö'»šÕÜOOäÎU›ŒŠ9•iÖKY·T_Òxél®±  «’Q4íà?0a6EÑ4YÉ­{Şá2…k4È¡	©x)Ğİşo‡+{;O¶ç¯·]}D"ö¤šk×,äª’ÚH˜¸İäquù·øZEŸØ>ë]:;ğ|Î|‹¨HX¿ƒSQòK¸Œhó÷èˆez¡œ€m?<‚‹3<DI‚Jd¿h¾,m¢/ÆŸ¬o¥¶°Â`•£°—‡ZÊ L*)lÒOk„e<Ï(—dQ_H[`ÉYàIĞéù»RrÿS÷ebVÜ"K¤)-m>É¤÷³r*C óLÇ÷¸ÁD˜z9Uªø,M€õù]NÕÃ„ıX»3ÂÑmÓu‘#iFU¹¤Š÷+¥i[x%ICC|sÌjhZÌË u§%ì˜Òš£‘ƒdÚÚ9¹d&²£Ø©J¢Î¦4ÿêÒ¥òŸa‚7ş¡ùñÒº×Rpi%ŸØ§•Z	ƒğB}TlXk›‰2ş9’ö|4kÈ•]ÃÒE…ÁÎYZ®5¢b·¡àô9A[Š¹ A²ş,‡&mõãdŠ ¦d<V9q#;®h$Ù²¶±Zã§›”Ú³ökøm¤Gy¼“/÷ ¸PªŠ¿{êåø±ŸÂ}TöD1†ÂºÉù¥k¸G/1ùõ†©Õ¸,g‡Ò³Üâ›®¥¨xØ`à‚,€Iqd† i­ÃCĞ[ˆÓPšÿ#H¨õ¹$#DxN F*×tâ?õ	|˜ËéÄ% Åa^ÈWÖAí2BLÿh~8å9t” :ú@RJà WcŞ3ÂuFŸŸ_˜;^‹ûå‚óÄÉ¤YtÇÿ°%ıÒ”=á‰ğ?>¿o/)v~ür¡ûÏP®K«Óº>{£Ê!re+©_LÀÉDœşOóÚo«ÎöšB|*^/Ö¥Cù¿+Î£7@ÎÉL	ï7 ôô]n{ğÉ§„æ¶ÿéÿuÇ	@	#¦ğp1S÷·\á¿ˆŞ|¡€İõ_İÏ‚ÓqI6@„Ó±}‚`«±
++A@òEòò/Mo““_#?}6›A~Kåù¬´›bi‚ºÏW_s.-Ğ4¡&Q‡2ŒyÕÿ‡€;Ô{N[zWÌÉ‡Aåò Í(Â©y+˜+O?ˆ,vµ¢ÀY0âD6'I7Úİ	âØ?˜:3…f«À³¢ßyuLb^êm‘¦d‹]6(è0ÜÒ‡ª•LsRhò0ñlvVÈ´3ì"ÚÉTˆ”%`ÎCAÈ–€šÀ{îâE:ÛAiÄ¨)2›íŠÀi¸à×=N&‰ƒâ¤‰FàÊ(/ÆL„f¯o3©»2ŸX
++’+Ê€Šöm˜O/
++ÚóÆ(âîàEÀB^…ÔÈÛ­#•ª¸ŠàÀkYs†zL1È…ïäŞ PT »ĞÈ7K
++ÂxGZâZ•¬£ö$-6+ê )­eï\€ôÌ¹àÁ(ÄçV¸÷+’Ÿ||æñéDfıÿ÷ùÖ6x§X²›[~iÙTU÷©Z¥»(>{væ:‹H)Õ¨D–-ç-®R”ı¸;pûÀhW6ûlÃrœ1)ñ¸ÍHŒ0{PgêKzÁ	[˜Ñ3$øD]·väèiVOe$Àà		f«+ıŞÇô‹°F3F&Cñ£ÓGì=wx˜¥b»a5ŞÔËpZeDßûôe&Ö¨‡ƒ¼;®N×Ö§@È ô}i_Á*uwŒ¾Ò(™¾Ã¬Ì(*K5¿ew{P‰ÁHy´˜Ó n„2d¡ûFÁˆï¡¶_æ¹Ì%W›r))4Á•¦Ô2TÇçÜ}‹ÃœIî¯jO0ºF‰Ëç­OJŸ·ÑÛ5Åìü8¢º¹º."¶f@ìMI²ĞaÄ	fßs:†é\¥R®¼V{+_¤Ï¼8+¾wß‰	z6&T)[ÇæÆ»&ıp-ÃrkÔ«\XË¥µ‹ÑÜïÚ‚²®Ôõnè£²
++ŠÕH—áP(¿Ş”? ˆ<`P=—[‰‰j #%Œd l^˜€â¼S&	ÖÖ±uæñ…çìÎ­’’JF‡d~Œƒqõ_ôãÇĞ@™øuê&4u2—–šò£²O5ï*îÊÈ(#7ì‹Kÿ ïµèÎ’ÀhLS€½œÈ`sû—í„Ùh?áşò+LÏx(—Åhb½ü—V9T>€D§ëiET
++‡Û&NŠ;¹¾î_-v'yö­¾öa÷Ö„'?ë2ë£ûşş±Ö–gSàÖ3›ÅÀe¿$*0Ğı#G°î"€+r`(½Uöçz=JõY‹
++YFpíNrcÒZs¼!LèQï¹%"íxq%ÄvázŞüçW·œ¬Ìmæ‘ «—OÊÚŒNÜO
++ÿ'FX	+Ğõ—¹É”ÓïÊ!yğ²(dIá8‡ã™¡N÷ß(´Ê8c8úNĞ¾³j]ÇÓ«°…JÇQ²„ÿtB8‚ƒJ? ëi·AÆg¦h¹ÊÈí7i^²ğt¥¼µ“Y@MZ~¸ŸÙ«xƒ½u¬>i4…dŞC«èBf“†sK¸‰¯Øg]ÊV¶^Ñö¶¢ä³$…"(Mu‡¢2…“ì–4íÄSe©»¬¸‘´EBu‡ş“*%\tÌ«½•A·^Mòôû\ÏBšÀ¾e²8gJ|´{¬B8•ïv$›—Aµ½Ÿš¥öÓğ&%ôs7—×t– 	| ùn×y$ÀõˆuµnÛÃõl¯õşP{ÕæğœQn1CV‡Çß’_Æß0l‡)EQMêM®…ãô	°‚ &«ÉËÒå‘,÷­®ïsñhAŸ1‘µx5 33´#½ûèjÿƒë›.hàyô	zô©yA®¥¯Í•İÿp±ï0¹*Kóy¯F,dB¦k·“·5Ó,.—ö54Ã€”§‘‰İCge‚oÊö-|ƒÅx`Õm^So
++Á~ÁV»|ø¦Ãœ`…@/Ño¬ÃJ†mc'´³ÄsÉYŞ.É,ãÛîŒ
++ƒF4a&»ç•Î:QéY·ûú94«\Û<-T`‹A¼VMÕ¸`äa¬ÙÄÉø Œ|²Ç¢tRdÍ'ş¸”úYJ&¹Ëå*aú˜uäCåø¥iîJP’±ß5ø"²ÌZ´³n^.•ş¾c=r÷e¿{k¸š5Wš¡™ä_Ø[İıÏ2=£ìC>¡Ò£ë]O¥[SğÌÖ¡22û}äs9Y€Ö—,°¦Tîñ.n€ŞpA˜
++R…|L³UûÛˆÑ%)}3ğ¹,ßztùÃÅ»ãK¯Æ@EDGe2ÖÂõŸğ2[ïf“Ú‘¡Kà ò÷ädš)Î«n‹_©¨CZ½{åT§F°uWp3=3òœÙt+º|wi­úbÇg¯)Àb tÆÜn›¨PAU“H€,aOQ·	­Úëõê°kä/œ’ØzÏ@s¼ª…ğ=/wÉl'
++7{`ÀÀÛ¼Ä™Å,Îqæ°‡ãI†ÿÛvİKvI“°ŒVææ{G=!FÉàáûã”–ìÃ®1<+}[vx²“aZ	ô|µ^×ü•*Ã°àjuŠêïìÓQì1ˆwèiF\W‚‘giì`ã& Iõ±€2VŸh©_Ë"h–z0ÊZİ~#Ëæ'Öw£ôhœD¨)HYí²ÓYª#2gr6}:=k„W²´üïäêŠÊpJÀ1ªJ­ıØíïË)½¶m5û¸Ñ·^²ºGö±ä[ Ÿ/k¬7•Ràj^,À¼¼Òn5ÒZŒ‚J{µ½õ‹ı-¹}åø•5ëÀ#æ˜ n_Å¡Pa%óål NcdMS±ùs­j=¶Äyà$ºòVµÚhÌ·ß‚EŠjnŞ»³¶1€÷”LÁQ%3ûéè)÷@îâ@bÊUŞır•,|ÔÆ	e:÷h½&,OZ¹(=!i=ÉöY_µƒäßg‰¤D]±é‡«qQ0˜(‡*Ué8§º‚]Sâ°Ïåt“Â¢Z=äš›9%±fÀ›R¾)kQÎĞN	°ì…®×Âß‘–pÅN‰5E$ùŸ« œv}# `¬F;ÈdDÿ›3nËÇkØ“)ìËuP´ë9®ÕGÔõ¾äXP5gš dA2-%²ã	²ÑQåˆâ8¯XÚˆ…aÚTnº!œ+P{µ¯½\nËåá±È%… y£š~XWÛÉÎ:\·V‹<óäš×ÆpgÄXeoÖšiÖµ±ËZSpß5ì§Sê†©Krá/…Eî:XäBæªy²Æ‹¼385â<Ë/ÛEÄÿŠÌ
++¶MŠe2}B’’Ñ†™e~&ºz» »4ÚÚéQã7k^°Š9¤c2IÔtu-LéƒÕ¾MÓ„Ë]ÊvÆ'
++BâNÅË´ÑRÚ8gIH“åÓdMHEò}|œÿÏ1]{|Qf/F-ÉW¦··]·ÅÓ´û¥^niß†g‡…\_ÚÊLQ†9r¥Rüõõ‘Ur ÈÏ‹–$ÏRÜß;©{n¯ENd“‘+¯¿¢Ö€ûD\äï›šä}š²ïfÕKøƒb…e ‡²JÉŞå~.ë•"·eO= oÖÏ+;4zj"-là
++Ü£p‡˜´8ĞÀ£;îKıC°=Õ%¤úU: «~x,ü×Ñ=Ã½ùñ
++Ğ•F
++ÿ`ö4ì>ßÙNš'<L°ì»à~Db½J ¾aI„›’óé rÀ+«Ô«¯wƒjHş´µ	dMM]yqù¿•züÎ #ä"¢o¤Jğã#ğÜ‰˜–7Áå¨Œ>®œH<Ô¹€1<rÊLøNü¥a!ËÒ
++ÜËË,´+Ì#¦èæ¯jµÓ9ÿz–>EÛŸÚ#êÅnÍÎŞ,=óynõ¯Îàß^oŞ'è³?•úU,=_˜|ÿmkaİHIšÈòšU¹ä¾áÖ²®(ª+Œ‚h`ñLóL) 
++à’´ı-Uê V²jö•|&;”jJ¥"µ¬oo•c¹.X°±§qy½UO÷M,_¬K~C$Î™¤0±úKBJ12òÂïmd…ÖJ>5wš–ßV1Er00ÒèĞK);RªPæSW˜IPÖ´ÉU t.|Ûl}„‰ùD;½VcYÓ€ºRNCˆ‹ñ_ã»)k è0àğ \Ä²˜9·®i:úXÄ§OBwØ‰ u
++)î¹»‰b;nÎf…¦AIğç˜ì„AkÄãÇwŸÛ@O>X»ˆf‡8+b/òs!~@™.œ‰šV¤#úJ¨]5@t#ÉL€gÆ?a”/¦fß{9e,Âá_N#Cöú]ĞÿÆmeÉk³Tşw>ÓP§‚°LÏ	äU3Ø©‰‡Å¡¦Šã‚TßR~!éÍÜó×xŒXÎ™RMmG~¿!ŸPeŒÀ ‘ÍI6»1'ó~Íìı÷HÔ¿úA÷¾ŸÎâwn[§™Âhó—]S•`$´öp»¯»Ôf†ZÙ×–Üz3ø	«`ºAKô?e;éÔ2­‰(Y¥ƒš<O˜ò!+A¡2M§}ÂqÍ“ª eNï 9Æä¤ĞÇÛ­±m¦V¬T‘	ÎE|±6‚	«1÷Â+ıâù¿}õèÁ»“Ï0H—ÀFAñ®æI<±³m¸Í†¹\±ä4S‹ÃGŠçx1ÈM)ëıW—$ƒ{¾¼üH<>ıˆ“«×ØÉ7ÄWÿeæ…oşTFÛ£¿÷‚·Á‹3"û‡
++¦£6²–şçĞ9²œNÕ,<\?§­ı¿l¹Ô0;N×DnB™~q¢xØ-h ª“È;Üc¤ àL‰)Üt W5Æßº¼Ü[÷ÔzÊ×îvˆ—Ë¸eZªœ#Û3Š5'ØÙäãÛ0Ì=ŞÈL¢7òÇÈ*.5ÇúÁj²¶ élgmK£K‘¦!h³‹fC’QÀXWÏS¦_²F;˜U˜y#£é€Ç_®ª¡Æ¬Gü9íø šhÌãqĞ¹ÆLÓ“ÎFšò‡WŞëß¾º=Ù÷Úp^ãVu
++>·>>idRÍŠ¬‹d5ˆ¶<ìG¥nJOÀU¦—aê÷0¶ÊÕ’èøÎµïƒ¨‰²èãN¯32TŠxÛ¶Új[Nn‡Uq{ˆÙEô¡ZüéÁoMJyÚ÷™v¶uïìª+s­(…dgØ¨â)ÆÖk(ÃHŸ\3é&dIUà”)$Ô,gTŞ+³Ab …ZIŠD5@I©Q11éñø0ÖåÛMÎqânp-@ÛB–Z÷NÁÍ|&)årfIğõ}¨–ø„¾Oàq¸DØĞà?WXVWëBˆpŠüŠÜ–ñŞ3ÛY	w]´‚3ø—CÛtzã¼áC4àí¬\	(Y›ä0ô’aöhqf\ÌLŒaA7"—Û~ã†'*‚… únîúP”sâôd@hƒ%3ÑS«Æñ>c‹çÙç?Q-7‡`æ´Gßc‘Ø^~2ùK!fGŒ
++“°OÍ¹Å6Ü†AÔ©üÑÙ÷‰p‹KÔƒ¹öîø“C<ÀJZĞqÚn³a¶·â²3…	uÛ¤ß3¢ëÒm×â-ªî`u¥nb™ùš%b³)êm%$«!q ÃVØúÄ5Âd…qà¡¡NO„SœÚĞµaxİR‡ÚıtÂÄå²Ê,AÓòlŠvâBO	f’QÁŸ¿Æd&Ğê’?ı–¬w >üŞ? ¿ébJ)€Ì§²I¢ùzÂ&7{É³ %¼$$š^jmˆ¶Z¿æp?šèf"ÔÀPŸú0JÊÀÔmS¤e/ïÜÁÕ-€*Ê¶Á‰¡—ëÅ„ú½2Ô!´ S3¾\š«Ë%t'0
++Q•A pŸ/‚²àà!D;r|í 4¼{,‘Ë\g£èjG´füí2&ÏM^ÅË¯*¾eC”EÓØpÙ‰•ËÂRbÚ]CyÖ9ƒ4ìGWõÆÇêB”¡XÚˆRSˆQBiîv&mÌHÌ I©ƒõìÎÌyàtÍ¡Š¦ë˜N¹Ìêšâè(pTQ¶d-qó²ID¸RZû{i
++ó`.¶*Oœ¿-;Ãf$¯±£2‡ØUe4µdt°Â[G5÷(ÂÛu’1yBí*59U•‚«4Õw—­«u^9ÖÚ·g˜5Ğ¢èÌ
++Ü^Õx™X'„Ãğ˜²ª\WqëA¤­äoÛv£Ê‡W:(à8F‘óéy§–S¬üØ•o³ç°²ìDÒù‰ã$à?"ı*‘0
++›Î¡’ïI.¸İ¢äAY+CÌà—lÓèô«Ç¨ÔâÌkƒÌ„ä:HwÌªØÅ48·í•PŞ1g~	Ï¶ïéŠik¶¼Kæ!Õ9¼Á¥1Ù Œç+Á«÷kÈx7-:%_ru¯]äË¥†"oy¡HD³
++^áCnâ>©Ræ¾ÿåU£‚ç·æ
++¨¼¾:"wŒŸ(=psÛV’mT/4c;’:)MS! –åš­ı”wV@HePòUNù=©ò™§6®×Y½VV ¶í0œ(§š[£:ì6”‚~7ö³$!¤äœ«VÓò¥ÅS‡Öú´‹ Ö“ =°rÂ-•àhÄs€=ÈYÀ,E+z}Õ¥•Ñ]ÍıÄT4hx[Âıtš„®”ZÌ ÖéÃ´¡êY½>Õ	”7èÜß’¾õ!ö$ïNGÌJ5ûL" Æy5Çp† eˆ!5´Tv“¶R+¤°©ıMË‘!Á€,âæÇù¯…s¹ óBëÚ'ƒ"_¢±Ï†(üì=xó\¼Aös´,3'nO»¯biÔùææ­kè&h÷u +k;Ø‘Î'Ğ3¢j_¦PïºrƒËù/ª`o?›ÇW³Õ •ªU–àM†*›Å©ÄáÂ©>Aµ¸Æ¶oz Ê¢¶qíÌÁ]Ú¼şªà¿cÒhU3~›[8Õ_* ÷ù—%È†Ëö-Åî6@Mê–°°»]~Æ©ÄÁêßøøé@i/ïÅ¹ø¼S£Úw¨vsf®‚ğ1w‰Â5ízé‚ß/Í0„nĞx§©L;ÀUÒiR¤k*ÕtdP6ƒt›ºZYˆÜ¹‚T=Vbáö¢ïºQ§2$é¢%ôA©0Î º¢ÏMmi4M[<âÌ†ª@EÎPYµ£½’°–×RÂ¦,“‘óTEQàiùÔQĞ-®m6ØØ}ÍÖp ]œ}ù«LYL,aT	/ıĞ‹E‚rWûéâí¼Ì9šÌêUîíœY“))X¬Î·l4
++¢øJw¸ÓØiJún&Ï‡ÒŠ\RÚY÷y¹¥İL[ù¤e¾º6è÷×Ä è øšª=fµ¶7zæ‰¯.ñ_œşòûÁKF!‹²OOıBÿ..ÜØİ%©÷ÖÔ>ıêÚ‹­.·ğYÉc´oMÊ5òÌöCÔ@´&“óè\û-iÈ şHŸÊûÙf-¹ÖÎ²ÅP?i|Õ~¦ñLQY„§ò©}Lôœ?Ãsâ+ÍSD6£yÛŞu#…×½;àÃäi­PûA£ho«qcriTÒÌ­ôå7ÚÇ}2”ò7d²¹‡–şø¼•„ÎN`‰ÑúX€ZkïQ¬ÿÄ­7÷åİ¨†ûÌ°8I|HPïÎQŸm©¸c1X«cH›ÈÕøAâğ™´ÚbœRÙJn¨‰õÄºˆ ®PòÁº#m@$: 3»°–—ÛOuä%ÙŸ‚n9—à	JvN{Aó-ÏW7l=Û¬K®Êåï)sş3,)DW-P2+—W¦±ûm,s,=g=é^ëqh“‰9‘ÑV¡`AƒœrKqâ“Ì4Ù»Ø{…kus*ón=ïU±f0&…æ=)ÓIîÛSafˆŞ´+WGH†PU~`ì`Kìzì
++v>Ä×‘I¶@§OUN'4ß$ÑÒş®¸Ù½cıÖføj{æÂÂ¤š`å±±6+ÎtçÛ„U"‡uDœÊ¢8³N9áskšäçåÈ-h¶(†—K#”šqáİs9º	÷ßˆ¶S1PˆQa	8ßV	¡Ş‰DšÎáåZ_bëüÛòBX«tFëÎdÏïÌ¸¶<µ¿â÷p2Òdƒx]­6ÕÇ“lƒûàãPJó‹ôxôãt<Z}{' ÛùŞöÚ€‰Oz=éş_d0:µ‹'W?9~|ßé¿AÂ5]HN{ã”•ÚŞÛ&å M¨öQ÷sr›äBn£b¹?›¸ñÊèfnºHœ‹Û­Ç}º:ë¤W{ş{lqĞ ±õJøÒ>=¶µÇÓ¤­5“|3˜ÒÍ˜Ş’Z+Ês3ĞS“¸!!N‘«[iL}’È˜3ë"±¡³¥Á¾ä~•¾ÖĞ>ı<í|²¸e-Õx`—İ>BÍNeu¤ñfóİ”ü,=ï35døş¤½v†jR<ı|Ó¬×›?ëÄlı±´¿ş+ÈÕızùû­ –;#Ÿ}eÔEêU¸}›çå4¥W\wÕ—ˆAxtl5ó/2ıÌ¦B¤V6±·ÿ¸§³üø†‚!P–a`¢6•÷ÉfùµvrEì‹ ò:éš¦¿sò$‚Ì8%¬ÈX&~ß“BXÛ,d=Dc×ó¡îªHU¢¬-–F7•b¬9*‘Š¿ªÒåô#ÎQıì	ËênÒX_s
++ÑİêªÏ!DGË™4çs„ø½ø>øÓó—°Z:j†›@‹§)S·PãØBßæN¡ÊˆSµc!!û?*Š˜Rˆ7ÖO­Üëplİ®!œõ\ƒ=ª+¥0Ég€=§ä6×¾¥Á²YŠ©”^Å	?ÜØj¶QËªÌÃó¢b „vü©•:VéÆxœ:Ê¾ôOÓXğáğëoäÊ	şyı6{9±O~âÃ“uˆ/â8¶ÙGÁÇQ­²˜Ïº,Sç’ƒÈ—šN‹2n1¯æRi¥ïN)OVN£¬°×›sgxJÿEVö™áÿEöÛH;0Ï6;jÛy‰«æjıå]†±DS»à oj…ÒuĞ`IÃ`!ü»p4¨%(€WÕ5‰ÑfC{qQÓ‹f6úãzÊ0?Ğõ
++h±ëÒ4w£d‹ƒAéa„ò;FÇTŒÕÁ¶©‚{vÂú‰	cOî¸9çJ¥:¦ø£;[®YXğ#„jŸ!Ü·q¾OjU‚%DA¼n°Ú¥n­¯ó¶n@(Áò›îJò1:œ¯AšH•1=™Åá âÌƒ“b»êb®ná´hÚŒë”ÈCÛBòğd×!ïØıNUÎGËïˆs2š¾VÃù#İÅ¸ı–7šõÒZp®a5z×¬e¡œSBé3÷;Ÿü°|U,ùÃˆ”ñÖ;q/‡’kê42EºG¢eS“ÆC
++VW…ËZ¯[û»,Ór¥#J_Y>øva‘pRÙ¬8j2(ñ—İ¼ßƒõ\YT|¹»ìJşVü	ŸÇ¸éAvn/–jYÄïõÏ-A8d"@î‹õyÀ­üyæ®Ì4_ê·nÃ!±öuR£ŸïéçŒ^JˆyË¾Šõ‹ÿ±­f;ë·`nCÍîãéşÊ<~ô'ãĞük3ùûÒÊ¹Šç ~/ö;3ˆ×Hw%%ÒŒ÷äZp€Ã»İ˜ÃšÆ‚¬™öptuåœ® ³Ê™P©—•äsI®Âá7ây2È½õ^—ˆ"Wô¼€oN_óÁ13(}¶ruıDşë-ÀòdÕx$ÉDñ^™è÷ßàÏ’‹xn¼7âàŞwwÇM…fóÀ#ï¥ºR.¼~AÿRŸõ†fqƒša5°sO0yg	.â"øÎeëpÇFH!kã)V{¹¤³û–qî§{™bQ©§zğÒâ¸õ^è¥Cm€@Î"qs©w¾à¥Ç6ÍA@?÷‚!¶Û3ú°ZÅä nÿ|ÿoˆ<Üİq>,I+4ø¾¿æƒ©„ÀBGğ9mIııgW.üxûÆp4"ìÛHÚzí>¼y;M?¬6ªPæ¤`L¬ÇÏB0ADµ›µàı¯6igÇvï•æ¢bÎFÃÿÈ$~×»(g:ôÃ£Ê_,: œo>`ÿ¾ù°š$C„}¬jµ?µl?”’ÖÙ.…¸À°ÄvÑµk©ÕÆU4è-Çeøë-õõëyñÕ=û+ ­ğÁ£‹×Õâ^Ú‹0„x![?5A)7îÃP­\åsX¨#oŒ‹øª¾íÒ2_cQW€ÀZêÅ»‹5mñÉÇ›­eÇív&Ó-8ËZ®5su®+@ ê„n‚ÕÃ¬LÜµovaŒJ`ØmÒîíÛ9!Æ…M,öÕ Ä«gÄ·ï¹ıoMß‰qÕX0|ò;÷E)r€éjõC½èga‰01S]öl¦‰Li…V8¾Ş‹l³*ù·ìYé‘…/iWa~şl˜yõFãsâ,)áÌ!0
++Faw‹÷êz¤‡Lğúîi'ä÷;5œV6ÄAêÏGÈÊŞÈÅ§î„·Ø·x¦™Æõİ«i| -„$=‘PC-ÂU†xHşF˜L LÿF¼°?©ïr3¿$zTø×]óãLÆ²2cÿ?Í"†ŞX]nêç‡ËU‡u—À !!&VH©ö“Ç¬}ûÂ‰†•¦FVH‰„™“@^¬P_™¶}Œ4;PËéÌ“2ª~ V¿ÚUÇL¬%q±T>dâs^>İÜ!vnJÏ·î¢ªÉÒz_é¢aZ*}ì~æÊWsş)ç§ôÛñë ?ãÎßø®ÈŸMÜIòÖlëàFt¦‹ª…½º±s?UÚñÁe
++Ş„cçAQ9ƒû$Ã¬&9•ÓãLÒ|ôÑjRØOºî»¥œÊ‚U¨Â***úAÊ…²-òª]¯çVA2I:¸%e[LjGz^L%‰T;b9ĞÖ/,ë£ÀÒìRn“~°ğƒNCè¿ïşô*ô½ÔyÛd<„wáaX²™q/¤pÉ‚µ!Ì¤(vg¨prqó2,ã>V`|âŒX—Êl ,'QSÛyó‹õ¯Î©ë¥¡¥Æ#@jPÖqCí¶rñş•ş2¥½ø¸,SjèÜŒªW‹¾¸’ò¸Noåª!ı6AIÊ ¯¤Vîàm¯|Ñù`å Ş°û ’"©uş ¬+µâÖWàº2ª,†AP©6jÉ@uğ&M`
++q¨„Ê/]ÿ§Z¡úô¾@±2”¹jé°!*öJÍtIƒÄ#BÔ;ÿÊÊ¥&rmK…zQŒTk”²™pàd…ñõ}k§4~ı”l‡Hø¤Y›ş^y»ÕÊšÕ(®·µÚÖô…¢tEÈc©'sTä\2†Ğ0ì Jö¨ÖkI’¨>;*¿o#ôŒgQG·Á3xöSRwÛ+›øT„Ø†\½J³’í– ¹"*ºíöXÏÚÊ	•ñ#ŸØô>U:g|:¸æ„šØ¨Ã¥d} r¥Ó´BºÌ1¼‚½F9¦VÎçò®ME§SB¬Î¼ÒëÖ£æÓF¢ÅjÀ¿c{Oqàs?œ^M“4-!S×M]¶Ö{Áù0h!”âmi iÏÕHåjœî•)FxAÃn³<³\ÊhÏ4(C>GÈ²_òI…”Ÿív»õ@ã£hÔéfÉ¶/ÅÕe“]-?|Ó,ï6›²ÓûMš.ÙqÄøÁÿ“Rß?/§÷éÃ*£¦Ëm ¤ r<hR9‘¦·ªçÒÅjR©<"µÕº‘*Å»Gö¤QØiÑæ‡ÊiŞ5XåÑp¼J“ÇßuÇ¾˜¶ä<EwtmÜ:"=7{9ı×ÙûÇV¸¼5lıÖ­µÕşêøcÚ©—ËÕjŠK8
++]SÕLC­‹I%8í*M›B
++{dÚˆTDG¬¢Ô´¡İ ôİ0­5õf§×ëtúk[#7_ñHİGÎ»VúÆ~ê3êJ¦gèÕ©:I(Z!sÜ=å¤çí£é“s~ª#+Dqà-Ä-’µÁ—&Ÿ·­Ì8FšÕÜ¦ïÆı\’5 ô÷99­[†iÑsªP2wLó1@ÜÄ‰ÓAÛ˜â3dß/ÜCÛÎr:jK9}"‘sQÕ|S˜¡m(qÂN!báV¥'^¥æ[7“Âp¹…i¬F®‹mCÃoeZŠ,HÚí¬‘J2»m§e.ò‘Q”Û™ì6:­^†(JuIøœ·vŒ,ÅH>›XC{;­vV’‡ÒD=ÌŠá »{åõ®t"ëÁ(işçóÏ;5±lv²MHÄ ƒXAR½«cõí„²UÆQğŠ5'YXô×´'C¥ßñNHÀ0$Ù¯EU“dˆ#4{ˆ›Ä­¼,oŒ…)Ö İ@ÓÇªøx,lb' ]Û¡ÇØ&Ï¯ ğjÆ¶ÙÑÉ»”Õ`OX3«jê¾ÔJÊÇR¹E¼ÚÄiÀN÷¥ä–ï+¬5ˆ’4}Æog•¼HEvåíjÁòôDğ0&ÏÌ…T¸r™ÛX]Í1N™ì"jÃäo&ø åëzqÖ³6`eøi¬°ËZNxèƒ°1¥»däHzÁ—ö÷ûVTĞ·¹9ÆTzy-)O1ùúÑxòQ¾JîG^•†ZaL0¸Õ½í1\bĞ»k}u4ìTbìAÓöÓz;ĞTE›Â´“5s>*œRZ)AMN-×/UÚF8AÒêZúûÕC·ìnÛ²Ún#^MÇ‘"v ]’XºVgyvjT6,!Ë£”ëĞ‘%Ãœ‘5İZrçeAe¾^)SÔaáŞç×ËUr t2gea#å¢šŞäÃnØ­µ]ö™Áµ´q©Ô.±±2Äğıë¨kCQÂtL†÷ºl4Àö”@jÇö9ÙŞcE‰‰F)¬Á°®q¼Æ„f¸Ì·•é16úL5IAÅ>ÉŞs1îÏĞğÀiœ±Y££Ãf0ë>¿ß5”‘]JcÏÔR\¹Ü*¯DĞÒ€‰­èµ¤í·ZÆºì_nàØÅ†xËØ1ê‘p²¹¤ğCG#›Z¶›6Zµì‚4pÕ+y¨ÍXßqŞÖ}7××f‰®¿f²ÜŞÚŞË—J$YªÔªÓv1’¦H²†Ld`—kÅ…ö€LY3tîÂŒŠ£HcË{ÊyÒVØqKMäQ`êõf³VÊ8şŞO;»;[ÍyÇ#5Ğ2C‹wã»àÛë»••Ğ¶ YQ°‡ış€ŸCu>Òlˆ)Ïh¥:._8Aşù†&+q ßŠ£(xÊ•†En„|^eL ID”noï[&µy“æ Ğ–H+² äÖ*«IÑœ€4œÉtE#Û´;£åˆ«‡38l³á5ŞSÒPy˜»Š²«ëFÄü)sZöähu¶ò ¸°áò*H£4á#7p=Œ­¬£.#ÜX­i»“dNŸ7,d¤9V9+º´Nw´õ7Ã$º×ç‚Ã¤´Yƒy,.¸ÅÇVV;$7Ô¸°¬Õ})¿Ú*8³8H.yÚOe‚ê.¤r4}Îóx¦Ûá ôwë/Wë6±=n%ËšNCş‰ªÛÊ²BÖÅOúÅf!»åV5‡+.f­[9GgH¨B3E‘ı¿Ã½/¿àÊI?AÅ¢=SbºYQsMâ÷"	Ô¸ïî1œÏZ¡%İ9~e†æï	’r%R4ıõS1¼òß£²mX’ù<§ã¨÷­Ç!amH‹^iŠb­‡ı¥ÄÀŸc±…6éK~å‡[£×¤„Ûÿa¬Ğn¸iÀ³–»ŸFîAzÑ~:+™Ô1‚•éqnğ¸Q†Îø@Ú?_xhÇ[ÿ;´¥b†#şŸh7!¤`@‡xg+ƒoá"^çPÇî…z~Ø	ä[¤ûk©¤0AòRU¦ vMNË0«£¥ÿÙjFŒ0“òUn¶¤ó¦˜{ Á(Š4PÕÚî@å{Œ€ §YµšhàãÜ²ÙÖÜ8mfÍ­·¶çp†ÂÕ’XÛÔìjNÓoıÅü`3_,s•Zöé£%EÃIğ[Õúk$Ók«°Za³{Bív%ú×Ô>/Œ
++¯º‚V
++õ„î´ä¤	–B‘İ¶uLwÅIc·}¶Z£µ-Vl ©"ß¦¹-	­¤0)=¸{\‰7+5ô@…Ôl„cíe#’‹$h‚sÂ‚Ì\N§4Ú#Ş ƒ¤æEz"1èû«Á O+ktXßnÔ=Á>³ÅB$î$Ô8¬P®¢s—æf„ËNä¸A^‹¼ê2‚I%å¿äSõïÔÅ›fŠ¾ªYé8¯¶04”è}®"pÀâÂ4E†háºóY…bÂèô%²ÏÌÚÂŒĞA®”)dÈ9²S™³r2Â	¶“¶Ë!ëÇãRÉÈ÷µ(ÚGCİ;Ín·Ê–«hn´dÕ4#õ™çÒ"áÈwyRˆ¬µG!CcŒ+å¢àæ‘!çnÄ,‘&>ušó®¢(SX€(xëáö6İ‚j ¢ïwÙåÈ3ïBûúŠ–åÑ`}[[-ûr+ô³@»¬”ëué€lÈÀJúñÔ‹òËú¼vàS62Õú„½h=—¸Á>ç$M éËš7ó6¼)Lğ'¤qÎÈçfR¨o†/iøâá„aéš²xì&g° Ö³bP™óÁV;Æ®w˜Å®ÉV	Îİ8
++4vqƒÕ±kuâ<ec;¤İhú|#Æ„m`Ç`2Kÿ-Cë4W2şy®,¬>°¦­±'ÚÅ <0–_kõBÄÅ xd|¶çËW NË ¤7–×ª¨°”¼©}läOnö>Ö®×;Iía²íå0†s>T ÚdZËb,»fIêXÏ3©~µÊ*eŸigñœÕğZÕ*¸İuÉ4)½KÙÿ6ºş²)ågK®i–PÊ†Á÷¸âÙâ3*ß{s­¦mÉ¸®5Œì¿ƒ…€H#àâ¯N¶y7o{6šÅ]È2î=°¸1– y¸Â¾{tÿËëóMïO»»•&».ç/>`ãÇ¨wÇÊô;CÌ;9ˆÏ‘1Î™ùËš`âLRÍ¢¡œ¬<£=O½£ø
++~ÿÙˆ¦‰-©.{Ëy}ğˆS’Izäb!ãÜÃÎi›e3-¾|©“ÊÛ¦ëo·ˆøÙ¢ò`ò­Jtr:\épCÿĞ»MwãhÎÅĞg=}¥ËÉ'Á=ÂöFjÓ¡‰üW_vCqÛ¾ÕÔ6r•Ûè@†”äÌ‹X1ôk‘…‘F*øˆ7¬¨e+ä8Éü¸‚ïKŠT»o04²JmfJ"AUF7ü¥Ï„Z`{À­ÎœN½ÔGä|æÈN-ïµNâGAÑÄU`TÿöA4äoÍå‡ù–Ÿ{ëÇãÚfkOÈ6…›f§!ƒù0?XU´¼ïÄ3•HŠj]ğF§’Û´¦ƒÜ¡:k-ã\Mÿ)³§WÖõ:ÿg9§CTøRŠâ!zoñµ½½UíÁ”h†")TÏ;uÿáa=Şûø3ñ‰A0yëg‰.¡NEMÙhÉB Â„:°™WÚó¢—ìÁ[ß’¡Cv)fÔJæƒæMLyS1…'Ø	o (âû“º‘âÁƒ·=7ºjsCÅ‘E„•˜p8¬¼q›ğ™›ôÕµ|ñVØVKô,5B.3g¿HQÅ[ajo.|İ=¿H/È
++Ôâ³Kƒµd|=‰Ï.Í¾*óèúJ0¸ I]Û:¾Ú
++){¡r;“¼ÅM›C•ú¦C”^UÔÎ`õFäx(˜ËYòL,næÑö^ñs‘’şÖìÛâ<ÇÚá¹÷gMñÈåT¼Lå—sø2Q‹RÇ	£Zñ
++<ÍÆ¼º‰ˆÄÈÖ°Wªı9a‘SxJ¼Ş%5]Ö¯79­ÆÕÁÒ¤Şa<ú^´ˆs6ìººü2xq¼½tıJÖvõ°¢˜pÃ/Ôâ.z`4sOa„BßS+¡BH¿oÚI7Gı{‰)™dâ$ÎD³)£Ùº½àÊå4ÜçT_Šµ
++–¨¥I–4ÏjR8ã%Û‚ŸÎ~G²¸½¤`uÅ«Ã)°³)s2·ìÊ“…®†°ğVN¯Ïì§Kìä ”ø…ì_LªÃšıŠüDZ“6¿#Æ¥ì(Tn¨1‘­Ğ•N‹Ïõ— añö¿á«Õ*ÍÎö´e–Ö|ºş›\­	Tb«³Ds°Áß27©tÃÉŒú9ŠM)Xp2'•=ªjè&˜ZˆîT-T®JW–M]¼ğIêÇVújaøN¡¶ËÓÕÕàÄ¸6
++k×.8°Ucœ2›0*ºŠ¦VûÀRdïßSè=u‰#êÄòœ¶’qMÇ ," *ËAfˆ…ÈšóĞ=ûÍŸ7%úT0¦Ø\×§ı à˜=x¿4´+Éº‰?xrÿÌäêìÛ–ÅBéâ<cimY,ˆƒ67ò
++ºÆ£«WqI“9ßç¥í:6¶vüêÎØŞO<ŞÇ®SÉ%æ1gñ“ÂàSÿıbíRï€sRµÕÃ·£}g¯òµ’gyš~Nå{o±rî\¦‹–&ã…ğ<fB:pNO™µ,*	£Ÿ¨á¯nÙVv$çm•"l”ÔÃá§t¤J×dµïÇ»1%)¨Œ*f}•œõ×MwáÛ¶x“› ãn,ï­u{iş~Äé3éW^
++ø¹VJÚ†(§|)43È²(¿å‹‡²T™8â;RÑ‚/å«s£XGŠ•:ÑS”JÑ¦µq/Ú4(bÉeZw•œ(w+¤†½Õ!$‘÷´·‰c¼f=ÙñVêo·Ğƒ™^·]Pd{á¥vMóE‹£ŸáƒIêæ€šìC©B¡¼¥ú3*\lµ Hô;41WâÔ©æ*%Úÿ…›†RRrì±ß±ZZKpõdˆÃ‚%Ô¹õ’İnßH×›•®Yôp_`E€‰¥2G³)Ø–î”şGÆ¼•…âR“â‡Sãkşæ—©Íxo<²ZÊ}mhu?°÷r¢œr §¦í¢8ñN®Ş+@ Ğæ;[/<b3kñ×8A¼ m:½İù9ÛßúË‡N¤¾~ À€  ğcuñªfDo?Ih¿ ÅáAğú°°ˆ¤éŞÉm/yBŒP™Ä¢õ0Œ)-4h,asU®¤âk­$Úg} ï*VO‘û‘®ÃJxÖˆ¦)s óŒëwÍÚ»±ü¡}D–Æx¯Z"mQæ~?Ü§Í4ÒÂzoßbw–¸kŞÁO›¬IÂÿw¤şÏäÕ¶l9ï0Ş“q¡…Sr½?FlÂÿÅ­nöğÉ¿¸Ø]k÷Ôp}Ê2ŸGÔ‘ ‰QOëBİÏ—ş:úy§Æ<NÚM`ÿ§[»lÿÍ^7!‡C{È´Id»eïòØ‚ş‚Ädÿ|–-‚²üw‘U'-á8TÄ~7ß=X¶*#BËC…;ši¥³Iïj„åBõ¼—&1H"WWÅ¢Aæ#Ó™êa{x%œqÄRÆXQ€Ù.<P3W©§#©ƒoriîŒûÕ5´#^ôµQ†+òtü%nw6ÖY¯Rº‡%Æ)ÓtE‚FR  ¯0¸åÜÌá“ú°S‰‡U
++Ù!ÌL$d¢Ø#‹XásDìï¯í…œd;$€íg(—	áê$Bb1V–sA(OW¤ôÜ`ñ61‡TVº_ ãÍ—n“HÙa9Oªxá3Ë¸Ç˜ßšæS3Äœa®[ÑqõPùõÃ3Ía°—%î‘i,´èwKé‘‘ŒG§ÀH(åˆ°u£z²”ÈvûR"‹‹tÑ©õ)LÛÄd‰ñøÕ
++›!‹Ÿ¡íÒMìñ“’yöáXLİ‰4g)YÄ?7“åT=Ó¤ ™~êR§x¾¥7O^u+@…£ëş&µêÁ¢‹}Y´\àDLê-g´¼Q•³˜X7Ê7-øñ¼$Ç6b„›E½ÌÂf²Ôˆ…9âhÄ×{c¨\Cˆ•Ş¼æµÕ\“¸U{zøÀ´Ò…ÚøşIœ†qvˆ·SwR	<¼%“¨×É)(©\bqÙê÷Û'ógŸDëªk’İ°Ì.»ó‘·á;hvo#åñøòã_oäâ§ÆnZüğéÌB…™/Ü;2,2ö«Èı)ü;²åÊrŒ		1vŞüıÍ7^"Å
++5)±ÇŸÄ˜h’E&›¢T¹
++e¦Š5Ít5ÃF›Øíÿ™îùÛåL&²BÖˆ…!6Œ8Èqµ•§¤ö:è(¯Ê©ã?éÏ¿EŠu‘ÒU7‡@D¢»R=”ıÃşÿ‡P¥ZCõÔK­Ãôv¸>P‡-"bÛÑ´pÓì¬cà…k¯}a›i6½@çtÙï€ƒÙ¦]§“èXñÕO©ŞQjÖªM»ºt‹èÑ«OT¿˜ÕŠ2lÄ¨1ãÖ˜°Ö¤uÖÛ`£M6Ûb«m¶3„µ…j-±Xª¤šb–7ªÀÌ\j4âøì‡Q\¹XaVAéÂ*éöØkŸËìwÀA‡vÄå®p¥«¨ì7w=tOŸG)öSÖ0,q™‰¹‰ƒ†L©ˆ±ì^óıñóbÆfRGâ&ÿxjø¬ê¦¬zM‰/ó(>ë¼$IîYWÒ!†Rså6¤æ“ÃYÒkr¶•ôzSOª‰ÏÍ#ú#Œ("·a‚"Œ0"WÑ[Š0¢xl½Zcèl:'Ÿ2·™¦Ê%™Æ¢y)ÿ®by\y'ÍãZÁ)`Î8IºT¥pñÚLø¬0É].†¨&İÇùçåıı×ıÓÕuZ+q‡ÊÄ¹œç éñ1ããDF8äxœ$ÑgJ,ıÏœÂ‰
++YÓøùó8N&¹7sH,Æq˜^¡f’”İêh>?>ÏMknÑˆ*û–YOçŸwÎqç®Átb1ÿ# pì¢0*–‚"å`[°œ”¯O¶`buˆŠDTå›ÈB Z)µ¯5ßÖ8M¤ÈµaZlÖQÔ Ñ¡—@²*WtSäjÆğšÙÀïTQ%¶Ø,ªä£t`4Uâo…uR°
++†Ø…ÉÒÛ\`cC9ÂRS"C [Yt­Rl]·Ë”ÖFLƒMh¦œ *V:¢‹RÁ*aY/Î2M•¥X‹:‡ÚåT^>GÙòò1]½ÅAâ¼³´N™s>W[ñçådXÇø­„3F:¾ì÷Ï¶OVÓã^iÆçd2'®µ)$H$c­k”5#oÿÂ×Î+Tôı}Ş}DĞ  
+\ No newline at end of file
+diff --git a/web/styles/tokens.css b/web/styles/tokens.css
+index 1f2de6f..12e453c 100644
+--- a/web/styles/tokens.css
++++ b/web/styles/tokens.css
+@@ -34,6 +34,8 @@
+   --dot-on-night: rgb(255 255 255 / 0.55);
+ 
+   --font: var(--font-geist), system-ui, -apple-system, 'Segoe UI', sans-serif;
++  /* Receipt codes and fingerprints (REQ-10 AC6). */
++  --mono: var(--font-geist-mono), ui-monospace, Menlo, Consolas, monospace;
+   --size-hero: 58px;
+   --size-title: 32px;
+   /* The lot's figures where its side is narrow, so a countdown with seconds fits (REQ-26). */

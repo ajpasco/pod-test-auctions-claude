@@ -10,6 +10,7 @@ from sqlalchemy.orm import aliased
 
 from app.db.models import Auction, Listing, Order, Rating, User
 from app.listings import photos
+from app.payments import account
 from app.payments.errors import OrderNotFound
 
 
@@ -36,6 +37,8 @@ class OrderView:
     # Only the seller's answer carries these two. The buyer's schema has no place for them.
     fee_cents: int
     seller_amount_cents: int
+    # Payments are stopped, so the buyer's order says why in place of Pay (REQ-8 AC10).
+    payments_stopped: bool
 
 
 async def read(db: AsyncSession, order_id: int, viewer: User) -> OrderView:
@@ -77,4 +80,5 @@ async def read(db: AsyncSession, order_id: int, viewer: User) -> OrderView:
         buyer_name=bought_by.display_name or "Deleted user",
         fee_cents=order.fee_cents,
         seller_amount_cents=order.seller_amount_cents,
+        payments_stopped=await account.stopped(db),
     )

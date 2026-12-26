@@ -2,6 +2,7 @@
 
 Severity: low
 Category: visual
+Status: fixed
 
 Found by: .pod/reports/STR-7-qa-20261219T225108Z.md, defect 2
 

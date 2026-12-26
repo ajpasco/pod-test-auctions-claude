@@ -43,7 +43,9 @@ test('navigation is in the header from 961 pixels and in a menu below', async ({
       await expect(inline).toBeHidden()
       await expect(menu(page)).toBeHidden()
       await menuButton(page).click()
-      await expect(menu(page).getByRole('link')).toHaveText(['First feature', 'Second feature', 'Third feature'])
+      // A visitor's menu ends with Sign in, as the mockup's v-menu draws it (BUG-25).
+      await expect(menu(page).getByRole('link')).toHaveText(['First feature', 'Second feature', 'Third feature', 'Sign in'])
+      await expect(menu(page).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in')
       // The header stays as it was while the menu is open (BUG-3).
       await expect(page.getByRole('link', { name: 'Lotline' })).toBeVisible()
       await expect(menuButton(page)).toBeVisible()

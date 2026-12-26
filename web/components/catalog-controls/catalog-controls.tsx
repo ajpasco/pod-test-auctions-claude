@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { flushSync } from 'react-dom'
-import { type FormEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/button/button'
 import { Dialog } from '@/components/dialog/dialog'
 import { SelectField, TextField } from '@/components/field/field'
@@ -19,15 +19,6 @@ const typedFrom = (price: number | null) => (price === null ? '' : formatPrice(p
 type Fields = [View['show'], boolean, string, string]
 const fieldsOf = (view: View): Fields => [view.show, view.showChosen, typedFrom(view.lowest), typedFrom(view.highest)]
 const same = (one: Fields, other: Fields) => one.every((field, at) => field === other[at])
-
-/** At 740 pixels and below the fields open in the shared dialog, above that in the hung panel. */
-const narrow = '(max-width: 740px)'
-function subscribe(changed: () => void) {
-  const query = window.matchMedia(narrow)
-  query.addEventListener('change', changed)
-  return () => query.removeEventListener('change', changed)
-}
-const useNarrow = () => useSyncExternalStore(subscribe, () => window.matchMedia(narrow).matches, () => false)
 
 interface Props {
   view: View
@@ -70,7 +61,6 @@ export function CatalogControls({ view, heading, after }: Props) {
       setError(undefined)
     }
   }
-  const isNarrow = useNarrow()
   // Each choice is numbered, so that one still being checked never undoes a later one (BUG-205).
   const latest = useRef(0)
 
@@ -105,18 +95,45 @@ export function CatalogControls({ view, heading, after }: Props) {
   }
 
   function close() {
-    // Closed first, as the page behind a modal dialog takes no focus.
+    // Closed first, so that focus does not stay on a field that is going.
     flushSync(() => setIsOpen(false))
     button.current?.focus()
   }
 
-  function escape(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !isOpen) return
-    event.preventDefault()
-    close()
-  }
+  // Escape closes the panel wherever the focus is, as Safari leaves it on the page after a click on
+  // Filters (BUG-231), unless a modal dialog over the page takes it.
+  useEffect(() => {
+    if (!isOpen) return
+    function escape(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return
+      event.preventDefault()
+      close()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [isOpen])
 
-  // The same fields in the panel and in the dialog. Enter in a price takes them, as Apply does.
+  // Focus that lands on a control under the open panel, from Tab, Shift+Tab or anywhere else,
+  // closes it, so the focus can be seen (BUG-297). Its 3-pixel outline, 2 pixels out, counts. What
+  // was typed stays, for the panel to show when it opens again.
+  useEffect(() => {
+    if (!isOpen) return
+    function landed({ target }: FocusEvent) {
+      const panel = document.getElementById(panelId)
+      if (!panel || !(target instanceof Element) || panel.contains(target)) return
+      const [over, under, ring] = [panel.getBoundingClientRect(), target.getBoundingClientRect(), 5]
+      const covered =
+        under.left - ring < over.right &&
+        over.left < under.right + ring &&
+        under.top - ring < over.bottom &&
+        over.top < under.bottom + ring
+      if (covered) setIsOpen(false)
+    }
+    document.addEventListener('focusin', landed)
+    return () => document.removeEventListener('focusin', landed)
+  }, [isOpen, panelId])
+
+  // The panel's fields. Enter in a price takes them, as Apply does.
   const fields = (
     <form onSubmit={apply} noValidate>
       <SelectField
@@ -166,7 +183,7 @@ export function CatalogControls({ view, heading, after }: Props) {
     <>
       <div className={styles.line}>
         {heading}
-        <div className={styles.tools} onKeyDown={escape}>
+        <div className={styles.tools}>
           <button
             ref={button}
             type="button"
@@ -193,10 +210,10 @@ export function CatalogControls({ view, heading, after }: Props) {
             </select>
             <Icon name="chev" />
           </div>
-          {/* One element at every width, placed by the stylesheet, so that the fields, what was typed
-              and the place stay as the width crosses 740. */}
+          {/* Hung from the button at every width, as b-filter-error draws it, and placed by the
+              stylesheet, so that what was typed stays as the width changes (BUG-292). */}
           {isOpen && (
-            <Dialog title="Filters" id={panelId} modal={isNarrow} className={styles.panel} onClose={close}>
+            <Dialog title="Filters" id={panelId} modal={false} className={styles.panel} onClose={close}>
               {fields}
             </Dialog>
           )}

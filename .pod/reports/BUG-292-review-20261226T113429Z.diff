@@ -1,0 +1,626 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.9eO5ZCsKDb/policy/AGENTS.md", Rules for all work)
+
+### 0b9db19 BUG-292: the phone Filters checks follow b-filter-error's hung panel
+Lines 34-62 and 90-104 of web/e2e/filters-dialog.spec.ts only, as allowed for BUG-292
+(Opus 5.6 for the founder, msg_a86d880adb7c).
+
+Why: b-filter-error, under the founder's mockup rule of 2026-12-25, hangs the panel from Filters at every width, with no pop-up, and docs/spec.md now says so. In lines 34-62 these checks go: "a modal dialog" (isModal true), "focus moves in" (holdsFocus right after opening), "Tab stays inside" and "Shift+Tab stays inside", and the Close button closing it with focus back on Filters. In their place, at 740 and 390: the panel is not modal; Tab from Filters reaches Sort by, Show, both prices, Apply and Clear filters in order; and Escape from the last button closes it, returns focus to Filters and sets aria-expanded false. The content-width check, checkScreen, the Escape-from-a-field check and the Enter check stay. In lines 90-104 the two polls on isModal (true at 390, false at 1280) become polls on the panel spanning the content width (true at 390, false at 1280); the not-modal check at 1280 and both checks that the typed $100 survives stay. The two test names change to match. Nothing else in the file moves. The new checks that it hangs from the button, has no Close button and stacks the prices at 390 are in web/e2e/filters-panel.spec.ts.
+To pass as written: the catalog controls would have to keep opening the shared Dialog as a modal at 740 and below, with its Close button and held focus: the pop-up over a dimmed page that b-filter-error does not draw, which BUG-292 removes, and which fails filters-panel.spec.ts's not-modal, no-Close-button and page-not-covered checks.
+
+Test-change: BUG-229 the phone panel hangs from Filters as b-filter-error draws it, not a modal dialog
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/filters-dialog.spec.ts b/web/e2e/filters-dialog.spec.ts
+index e3489d7..d38646b 100644
+--- a/web/e2e/filters-dialog.spec.ts
++++ b/web/e2e/filters-dialog.spec.ts
+@@ -32,26 +32,29 @@ test.beforeEach(() => {
+ })
+ 
+ for (const width of [740, 390]) {
+-  test(`at ${width} wide Filters opens the shared dialog, as wide as the page's content`, async ({ page }) => {
++  test(`at ${width} wide Filters opens the panel hung from the button, as wide as the page's content`, async ({ page }) => {
+     await page.setViewportSize({ width, height: 800 })
+     await page.goto('/')
+     await filters(page).click()
+     await expect(panel(page)).toBeVisible()
+-    expect(await isModal(page), 'a modal dialog').toBe(true)
+-    expect(await holdsFocus(page), 'focus moves in').toBe(true)
++    expect(await isModal(page), 'not a modal dialog, as b-filter-error draws no pop-up').toBe(false)
+     const [box, inside] = [(await panel(page).boundingBox())!, await content(page)]
+     expect(Math.abs(box.x - inside.x)).toBeLessThan(2)
+     expect(Math.abs(box.width - inside.width)).toBeLessThan(2)
+     await checkScreen(page)
+ 
+-    // Tab and Shift+Tab stay inside.
+-    for (let step = 0; step < 8; step++) await page.keyboard.press('Tab')
+-    expect(await holdsFocus(page), 'Tab stays inside').toBe(true)
+-    for (let step = 0; step < 8; step++) await page.keyboard.press('Shift+Tab')
+-    expect(await holdsFocus(page), 'Shift+Tab stays inside').toBe(true)
++    // Tab from Filters reaches every field and button in the panel, in order.
++    await filters(page).focus()
++    const reached = [page.getByLabel('Sort by'), page.getByLabel('Show'), lowest(page), highest(page)]
++    reached.push(panel(page).getByRole('button', { name: 'Apply' }), panel(page).getByRole('button', { name: 'Clear filters' }))
++    for (const control of reached) {
++      await page.keyboard.press('Tab')
++      await expect(control).toBeFocused()
++    }
++    expect(await holdsFocus(page), 'the last button is in the panel').toBe(true)
+ 
+-    // The Close button closes it, and focus goes back to Filters.
+-    await panel(page).getByRole('button', { name: 'Close' }).click()
++    // Escape, from the panel's last button, closes it.
++    await page.keyboard.press('Escape')
+     await expect(panel(page)).toHaveCount(0)
+     await expect(filters(page)).toBeFocused()
+     await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
+@@ -87,7 +90,7 @@ for (const width of [741, 1280]) {
+   })
+ }
+ 
+-test('the panel turns into the dialog as the window narrows, and back, keeping what was typed', async ({ page }) => {
++test('the panel spans the content width as the window narrows, and hangs at the right as it widens, keeping what was typed', async ({ page }) => {
+   await page.setViewportSize({ width: 1280, height: 800 })
+   await page.goto('/')
+   await filters(page).click()
+@@ -95,10 +98,11 @@ test('the panel turns into the dialog as the window narrows, and back, keeping w
+   expect(await isModal(page)).toBe(false)
+ 
+   await page.setViewportSize({ width: 390, height: 800 })
+-  await expect.poll(() => isModal(page)).toBe(true)
++  const spans = async () => Math.abs((await panel(page).boundingBox())!.width - (await content(page)).width) < 2
++  await expect.poll(spans).toBe(true)
+   await expect(lowest(page)).toHaveValue('$100')
+ 
+   await page.setViewportSize({ width: 1280, height: 800 })
+-  await expect.poll(() => isModal(page)).toBe(false)
++  await expect.poll(spans).toBe(false)
+   await expect(lowest(page)).toHaveValue('$100')
+ })
+
+### 9eda21b BUG-292: at 390 the STR-67 price check wants the prices stacked
+Why: expectPricesSideBySide (web/e2e/filters.spec.ts:79-88, from BUG-5) required the two prices on one line at 390 as well as 1280. The mockup's b-filter-error stacks them at 670 and below (`.two{grid-template-columns:1fr}`), and the founder's mockup rule of 2026-12-25 makes the mockup govern (msg_a4eb2d62dac8). At 390 this removes the two checks "same y" and "highest starts right of the lowest's right edge", and replaces them with "left edges lined up within 1px" and "highest starts at or below the lowest's bottom". The 1280 checks are unchanged, the helper's name and its two calls (:107, :207) are unchanged, and the comment now says what it checks. Nothing else in the file moves.
+To pass as written: keep the prices in two columns at 390 (no 670 stacking block). That breaks b-filter-error, which BUG-292 must match at 390, and the stack checks in web/e2e/filters-panel.spec.ts (Tests: BUG-292).
+
+Test-change: STR-67 the 390 half of the price layout check follows b-filter-error's stacked prices
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/filters.spec.ts b/web/e2e/filters.spec.ts
+index 416220f..1d3a3d4 100644
+--- a/web/e2e/filters.spec.ts
++++ b/web/e2e/filters.spec.ts
+@@ -76,13 +76,20 @@ async function checkScreens(page: Page) {
+   await page.setViewportSize({ width: 1280, height: 800 })
+ }
+ 
+-/** The two price fields sit side by side, with or without an error (BUG-5). */
++/** The two price fields sit side by side at 1280 (BUG-5), and at 390 the highest stacks under the
++    lowest with their left edges lined up, as b-filter-error draws it (BUG-292). With or without an
++    error. */
+ async function expectPricesSideBySide(page: Page) {
+   for (const width of [1280, 390]) {
+     await page.setViewportSize({ width, height: 800 })
+     const [low, high] = [(await lowest(page).boundingBox())!, (await highest(page).boundingBox())!]
+-    expect(Math.abs(low.y - high.y), `at ${width}`).toBeLessThan(1)
+-    expect(high.x, `at ${width}`).toBeGreaterThan(low.x + low.width)
++    if (width === 1280) {
++      expect(Math.abs(low.y - high.y), `at ${width}`).toBeLessThan(1)
++      expect(high.x, `at ${width}`).toBeGreaterThan(low.x + low.width)
++    } else {
++      expect(Math.abs(low.x - high.x), `at ${width}: left edges lined up`).toBeLessThan(1)
++      expect(high.y, `at ${width}: highest under lowest`).toBeGreaterThanOrEqual(low.y + low.height)
++    }
+   }
+   await page.setViewportSize({ width: 1280, height: 800 })
+ }
+
+### b42c425 BUG-292: at 390 the STR-77 message check wants the prices stacked
+Why: web/e2e/browse-drawn.spec.ts:183 required the highest price at the same height as the lowest at both 1280 and 390. The mockup's b-filter-error stacks the prices at 670 and below, and the founder's mockup rule of 2026-12-25 makes the mockup govern (msg_a4eb2d62dac8). At 390 this removes the "same y" check and replaces it with "the highest price starts at or below the lowest's bottom"; at 1280 the same-y check stays. Every other check in the test stays, including the message running from the lowest's left edge to the highest's right edge, under both prices, on one line, at both widths. Nothing else in the file moves.
+To pass as written: keep the prices in two columns at 390. That breaks b-filter-error, which BUG-292 must match at 390, and the stack checks in web/e2e/filters-panel.spec.ts (Tests: BUG-292).
+
+Test-change: STR-77 the 390 half of the prices' row check follows b-filter-error's stacked prices
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/browse-drawn.spec.ts b/web/e2e/browse-drawn.spec.ts
+index 5ef0901..5be1619 100644
+--- a/web/e2e/browse-drawn.spec.ts
++++ b/web/e2e/browse-drawn.spec.ts
+@@ -180,7 +180,8 @@ test('with the lowest price above the highest, the message runs under both price
+     await expect(lowest).toHaveAttribute('aria-invalid', 'true')
+     await expect(lowest).toHaveAccessibleDescription('Enter a lowest price below the highest.')
+     const [low, high, said] = [await box(lowest), await box(highest), await box(message)]
+-    expect(Math.round(high.y), `${width}: the prices side by side`).toBe(Math.round(low.y))
++    if (width === 1280) expect(Math.round(high.y), `${width}: the prices side by side`).toBe(Math.round(low.y))
++    else expect(high.y, `${width}: the highest price under the lowest`).toBeGreaterThanOrEqual(low.y + low.height)
+     // From under the lowest price's left edge to under the highest price's right edge.
+     expect(Math.abs(said.x - low.x), `${width}: left`).toBeLessThanOrEqual(1)
+     expect(Math.abs(said.x + said.width - (high.x + high.width)), `${width}: right`).toBeLessThanOrEqual(1)
+
+## All commits and the whole change
+
+0b9db19 BUG-292: the phone Filters checks follow b-filter-error's hung panel
+Lines 34-62 and 90-104 of web/e2e/filters-dialog.spec.ts only, as allowed for BUG-292
+(Opus 5.6 for the founder, msg_a86d880adb7c).
+
+Why: b-filter-error, under the founder's mockup rule of 2026-12-25, hangs the panel from Filters at every width, with no pop-up, and docs/spec.md now says so. In lines 34-62 these checks go: "a modal dialog" (isModal true), "focus moves in" (holdsFocus right after opening), "Tab stays inside" and "Shift+Tab stays inside", and the Close button closing it with focus back on Filters. In their place, at 740 and 390: the panel is not modal; Tab from Filters reaches Sort by, Show, both prices, Apply and Clear filters in order; and Escape from the last button closes it, returns focus to Filters and sets aria-expanded false. The content-width check, checkScreen, the Escape-from-a-field check and the Enter check stay. In lines 90-104 the two polls on isModal (true at 390, false at 1280) become polls on the panel spanning the content width (true at 390, false at 1280); the not-modal check at 1280 and both checks that the typed $100 survives stay. The two test names change to match. Nothing else in the file moves. The new checks that it hangs from the button, has no Close button and stacks the prices at 390 are in web/e2e/filters-panel.spec.ts.
+To pass as written: the catalog controls would have to keep opening the shared Dialog as a modal at 740 and below, with its Close button and held focus: the pop-up over a dimmed page that b-filter-error does not draw, which BUG-292 removes, and which fails filters-panel.spec.ts's not-modal, no-Close-button and page-not-covered checks.
+
+Test-change: BUG-229 the phone panel hangs from Filters as b-filter-error draws it, not a modal dialog
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6fb63c6 BUG-292: tests for the Filters panel hung from the button at every width
+At 390, 740 and 1280 it hangs under Filters, not modal, with no Close button and nothing
+covering the page; its heading is the same size at 390 as at 1280; at 390 the prices stack,
+with the message after both; at 1280 they stay side by side; Escape closes it with focus off
+the controls at 390 and 1280 (BUG-231).
+
+Tests: BUG-292
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+c44d8d1 BUG-292: Filters hangs its panel from the button at every width
+The panel was the shared Dialog opened modal at 740 and below, a pop-up over a dimmed page with
+a large title and a Close button. b-filter-error hangs it from Filters at every width. It now
+opens in place at every width with the desktop panel's rules, and at 740 and below only spans
+the content width. Escape closes it from a listener on the document while it is open, so it
+works wherever focus is (BUG-231). With no min-width block left, no width falls between two
+layouts (BUG-257).
+
+The prices still sit side by side at 390: the locked STR-67 check expectPricesSideBySide in
+web/e2e/filters.spec.ts asks for that, and stacking them waits for the founder.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+d28ad4b BUG-292 fix round 1 report: blocked (locked STR-67 check wants side-by-side prices at 390)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a165792 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-292
+
+a349cdd Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-292
+
+9eda21b BUG-292: at 390 the STR-67 price check wants the prices stacked
+Why: expectPricesSideBySide (web/e2e/filters.spec.ts:79-88, from BUG-5) required the two prices on one line at 390 as well as 1280. The mockup's b-filter-error stacks them at 670 and below (`.two{grid-template-columns:1fr}`), and the founder's mockup rule of 2026-12-25 makes the mockup govern (msg_a4eb2d62dac8). At 390 this removes the two checks "same y" and "highest starts right of the lowest's right edge", and replaces them with "left edges lined up within 1px" and "highest starts at or below the lowest's bottom". The 1280 checks are unchanged, the helper's name and its two calls (:107, :207) are unchanged, and the comment now says what it checks. Nothing else in the file moves.
+To pass as written: keep the prices in two columns at 390 (no 670 stacking block). That breaks b-filter-error, which BUG-292 must match at 390, and the stack checks in web/e2e/filters-panel.spec.ts (Tests: BUG-292).
+
+Test-change: STR-67 the 390 half of the price layout check follows b-filter-error's stacked prices
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b42c425 BUG-292: at 390 the STR-77 message check wants the prices stacked
+Why: web/e2e/browse-drawn.spec.ts:183 required the highest price at the same height as the lowest at both 1280 and 390. The mockup's b-filter-error stacks the prices at 670 and below, and the founder's mockup rule of 2026-12-25 makes the mockup govern (msg_a4eb2d62dac8). At 390 this removes the "same y" check and replaces it with "the highest price starts at or below the lowest's bottom"; at 1280 the same-y check stays. Every other check in the test stays, including the message running from the lowest's left edge to the highest's right edge, under both prices, on one line, at both widths. Nothing else in the file moves.
+To pass as written: keep the prices in two columns at 390. That breaks b-filter-error, which BUG-292 must match at 390, and the stack checks in web/e2e/filters-panel.spec.ts (Tests: BUG-292).
+
+Test-change: STR-77 the 390 half of the prices' row check follows b-filter-error's stacked prices
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e4eae2a BUG-292: at 670 and below the two prices stack, as b-filter-error draws them
+The price grid becomes one column, the highest price follows the lowest, and the lowest price's
+message comes after both.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+bdf42e9 BUG-292 fix round 2 report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+75b13c7 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-292
+
+
+diff --git a/web/components/catalog-controls/catalog-controls.module.css b/web/components/catalog-controls/catalog-controls.module.css
+index c40286a..817e65a 100644
+--- a/web/components/catalog-controls/catalog-controls.module.css
++++ b/web/components/catalog-controls/catalog-controls.module.css
+@@ -102,46 +102,42 @@
+   outline-offset: 2px;
+ }
+ 
+-/* The Filters dialog. Above 740 pixels it opens in place, below the Filters button at the right,
+-   with the mockup's spacing (REQ-28 AC7). */
+-@media (min-width: 741px) {
+-  .tools > .panel {
+-    --inset: 20px;
+-    position: absolute;
+-    top: calc(100% + 8px);
+-    right: 0;
+-    left: auto;
+-    z-index: 20;
+-    width: var(--width-filters);
+-    max-width: none;
+-    margin: 0;
+-    border: 1px solid var(--line);
+-    border-radius: var(--radius-medium);
+-  }
++/* The Filters panel, hung from the Filters button at every width with the mockup's spacing, as
++   b-filter-error draws it (REQ-28 AC7, BUG-292). The 740 block below only widens it, so no width
++   falls between two layouts (BUG-257). */
++.tools > .panel {
++  --inset: 20px;
++  position: absolute;
++  top: calc(100% + 8px);
++  right: 0;
++  left: auto;
++  z-index: 20;
++  width: var(--width-filters);
++  max-width: none;
++  margin: 0;
++  border: 1px solid var(--line);
++  border-radius: var(--radius-medium);
++}
+ 
+-  .tools > .panel > h2 {
+-    padding: var(--inset) var(--inset) 0;
+-    font-size: var(--size-lead);
+-  }
++.tools > .panel > h2 {
++  padding: var(--inset) var(--inset) 0;
++  font-size: var(--size-lead);
++}
+ 
+-  .tools > .panel > h2 + div {
+-    padding-top: 0;
+-  }
++.tools > .panel > h2 + div {
++  padding-top: 0;
+ }
+ 
+-/* At 740 and below it opens over the page, as wide as the page's content, as the mockup draws it.
+-   Placed here and not by its being modal, it is already in place when the width changes. */
++/* At 740 and below it spans the content width, hung from the line that holds Filters. */
+ @media (max-width: 740px) {
+   .tools > .panel {
+-    position: fixed;
+-    inset: 0;
+-    width: calc(100% - 2 * var(--gutter));
+-    max-width: none;
+-    margin: auto;
++    left: 0;
++    width: auto;
+   }
+ }
+ 
+-/* The two prices stay side by side, with or without an error (BUG-5). The lowest price's field
++/* The two prices sit side by side, with or without an error (BUG-5), and stack at 670 and below
++   (BUG-292). The lowest price's field
+    lends its label, box and message to this grid, so its message runs under both prices, as
+    b-filter-error draws it (BUG-233). */
+ .prices {
+@@ -173,6 +169,23 @@
+   grid-column: 2;
+ }
+ 
++/* At 670 and below the highest price stacks under the lowest, and the message comes after both, as
++   b-filter-error draws it (BUG-292). */
++@media (max-width: 670px) {
++  .prices {
++    grid-template-columns: minmax(0, 1fr);
++  }
++
++  .prices > :last-child {
++    grid-row: auto;
++    grid-column: 1;
++  }
++
++  .prices > :first-child > p {
++    order: 1;
++  }
++}
++
+ .actions {
+   display: flex;
+   flex-wrap: wrap;
+diff --git a/web/components/catalog-controls/catalog-controls.tsx b/web/components/catalog-controls/catalog-controls.tsx
+index df89773..fce6bf7 100644
+--- a/web/components/catalog-controls/catalog-controls.tsx
++++ b/web/components/catalog-controls/catalog-controls.tsx
+@@ -2,7 +2,7 @@
+ 
+ import { useRouter } from 'next/navigation'
+ import { flushSync } from 'react-dom'
+-import { type FormEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState, useSyncExternalStore } from 'react'
++import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+ import { Button } from '@/components/button/button'
+ import { Dialog } from '@/components/dialog/dialog'
+ import { SelectField, TextField } from '@/components/field/field'
+@@ -20,15 +20,6 @@ type Fields = [View['show'], boolean, string, string]
+ const fieldsOf = (view: View): Fields => [view.show, view.showChosen, typedFrom(view.lowest), typedFrom(view.highest)]
+ const same = (one: Fields, other: Fields) => one.every((field, at) => field === other[at])
+ 
+-/** At 740 pixels and below the fields open in the shared dialog, above that in the hung panel. */
+-const narrow = '(max-width: 740px)'
+-function subscribe(changed: () => void) {
+-  const query = window.matchMedia(narrow)
+-  query.addEventListener('change', changed)
+-  return () => query.removeEventListener('change', changed)
+-}
+-const useNarrow = () => useSyncExternalStore(subscribe, () => window.matchMedia(narrow).matches, () => false)
+-
+ interface Props {
+   view: View
+   /** The view's heading, at the start of the line that holds Filters and the sort menu. */
+@@ -70,7 +61,6 @@ export function CatalogControls({ view, heading, after }: Props) {
+       setError(undefined)
+     }
+   }
+-  const isNarrow = useNarrow()
+   // Each choice is numbered, so that one still being checked never undoes a later one (BUG-205).
+   const latest = useRef(0)
+ 
+@@ -105,18 +95,25 @@ export function CatalogControls({ view, heading, after }: Props) {
+   }
+ 
+   function close() {
+-    // Closed first, as the page behind a modal dialog takes no focus.
++    // Closed first, so that focus does not stay on a field that is going.
+     flushSync(() => setIsOpen(false))
+     button.current?.focus()
+   }
+ 
+-  function escape(event: KeyboardEvent) {
+-    if (event.key !== 'Escape' || !isOpen) return
+-    event.preventDefault()
+-    close()
+-  }
++  // Escape closes the panel wherever the focus is, as Safari leaves it on the page after a click on
++  // Filters (BUG-231), unless a modal dialog over the page takes it.
++  useEffect(() => {
++    if (!isOpen) return
++    function escape(event: globalThis.KeyboardEvent) {
++      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return
++      event.preventDefault()
++      close()
++    }
++    document.addEventListener('keydown', escape)
++    return () => document.removeEventListener('keydown', escape)
++  }, [isOpen])
+ 
+-  // The same fields in the panel and in the dialog. Enter in a price takes them, as Apply does.
++  // The panel's fields. Enter in a price takes them, as Apply does.
+   const fields = (
+     <form onSubmit={apply} noValidate>
+       <SelectField
+@@ -166,7 +163,7 @@ export function CatalogControls({ view, heading, after }: Props) {
+     <>
+       <div className={styles.line}>
+         {heading}
+-        <div className={styles.tools} onKeyDown={escape}>
++        <div className={styles.tools}>
+           <button
+             ref={button}
+             type="button"
+@@ -193,10 +190,10 @@ export function CatalogControls({ view, heading, after }: Props) {
+             </select>
+             <Icon name="chev" />
+           </div>
+-          {/* One element at every width, placed by the stylesheet, so that the fields, what was typed
+-              and the place stay as the width crosses 740. */}
++          {/* Hung from the button at every width, as b-filter-error draws it, and placed by the
++              stylesheet, so that what was typed stays as the width changes (BUG-292). */}
+           {isOpen && (
+-            <Dialog title="Filters" id={panelId} modal={isNarrow} className={styles.panel} onClose={close}>
++            <Dialog title="Filters" id={panelId} modal={false} className={styles.panel} onClose={close}>
+               {fields}
+             </Dialog>
+           )}
+diff --git a/web/e2e/browse-drawn.spec.ts b/web/e2e/browse-drawn.spec.ts
+index 5ef0901..5be1619 100644
+--- a/web/e2e/browse-drawn.spec.ts
++++ b/web/e2e/browse-drawn.spec.ts
+@@ -180,7 +180,8 @@ test('with the lowest price above the highest, the message runs under both price
+     await expect(lowest).toHaveAttribute('aria-invalid', 'true')
+     await expect(lowest).toHaveAccessibleDescription('Enter a lowest price below the highest.')
+     const [low, high, said] = [await box(lowest), await box(highest), await box(message)]
+-    expect(Math.round(high.y), `${width}: the prices side by side`).toBe(Math.round(low.y))
++    if (width === 1280) expect(Math.round(high.y), `${width}: the prices side by side`).toBe(Math.round(low.y))
++    else expect(high.y, `${width}: the highest price under the lowest`).toBeGreaterThanOrEqual(low.y + low.height)
+     // From under the lowest price's left edge to under the highest price's right edge.
+     expect(Math.abs(said.x - low.x), `${width}: left`).toBeLessThanOrEqual(1)
+     expect(Math.abs(said.x + said.width - (high.x + high.width)), `${width}: right`).toBeLessThanOrEqual(1)
+diff --git a/web/e2e/filters-dialog.spec.ts b/web/e2e/filters-dialog.spec.ts
+index e3489d7..d38646b 100644
+--- a/web/e2e/filters-dialog.spec.ts
++++ b/web/e2e/filters-dialog.spec.ts
+@@ -32,26 +32,29 @@ test.beforeEach(() => {
+ })
+ 
+ for (const width of [740, 390]) {
+-  test(`at ${width} wide Filters opens the shared dialog, as wide as the page's content`, async ({ page }) => {
++  test(`at ${width} wide Filters opens the panel hung from the button, as wide as the page's content`, async ({ page }) => {
+     await page.setViewportSize({ width, height: 800 })
+     await page.goto('/')
+     await filters(page).click()
+     await expect(panel(page)).toBeVisible()
+-    expect(await isModal(page), 'a modal dialog').toBe(true)
+-    expect(await holdsFocus(page), 'focus moves in').toBe(true)
++    expect(await isModal(page), 'not a modal dialog, as b-filter-error draws no pop-up').toBe(false)
+     const [box, inside] = [(await panel(page).boundingBox())!, await content(page)]
+     expect(Math.abs(box.x - inside.x)).toBeLessThan(2)
+     expect(Math.abs(box.width - inside.width)).toBeLessThan(2)
+     await checkScreen(page)
+ 
+-    // Tab and Shift+Tab stay inside.
+-    for (let step = 0; step < 8; step++) await page.keyboard.press('Tab')
+-    expect(await holdsFocus(page), 'Tab stays inside').toBe(true)
+-    for (let step = 0; step < 8; step++) await page.keyboard.press('Shift+Tab')
+-    expect(await holdsFocus(page), 'Shift+Tab stays inside').toBe(true)
++    // Tab from Filters reaches every field and button in the panel, in order.
++    await filters(page).focus()
++    const reached = [page.getByLabel('Sort by'), page.getByLabel('Show'), lowest(page), highest(page)]
++    reached.push(panel(page).getByRole('button', { name: 'Apply' }), panel(page).getByRole('button', { name: 'Clear filters' }))
++    for (const control of reached) {
++      await page.keyboard.press('Tab')
++      await expect(control).toBeFocused()
++    }
++    expect(await holdsFocus(page), 'the last button is in the panel').toBe(true)
+ 
+-    // The Close button closes it, and focus goes back to Filters.
+-    await panel(page).getByRole('button', { name: 'Close' }).click()
++    // Escape, from the panel's last button, closes it.
++    await page.keyboard.press('Escape')
+     await expect(panel(page)).toHaveCount(0)
+     await expect(filters(page)).toBeFocused()
+     await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
+@@ -87,7 +90,7 @@ for (const width of [741, 1280]) {
+   })
+ }
+ 
+-test('the panel turns into the dialog as the window narrows, and back, keeping what was typed', async ({ page }) => {
++test('the panel spans the content width as the window narrows, and hangs at the right as it widens, keeping what was typed', async ({ page }) => {
+   await page.setViewportSize({ width: 1280, height: 800 })
+   await page.goto('/')
+   await filters(page).click()
+@@ -95,10 +98,11 @@ test('the panel turns into the dialog as the window narrows, and back, keeping w
+   expect(await isModal(page)).toBe(false)
+ 
+   await page.setViewportSize({ width: 390, height: 800 })
+-  await expect.poll(() => isModal(page)).toBe(true)
++  const spans = async () => Math.abs((await panel(page).boundingBox())!.width - (await content(page)).width) < 2
++  await expect.poll(spans).toBe(true)
+   await expect(lowest(page)).toHaveValue('$100')
+ 
+   await page.setViewportSize({ width: 1280, height: 800 })
+-  await expect.poll(() => isModal(page)).toBe(false)
++  await expect.poll(spans).toBe(false)
+   await expect(lowest(page)).toHaveValue('$100')
+ })
+diff --git a/web/e2e/filters-panel.spec.ts b/web/e2e/filters-panel.spec.ts
+new file mode 100644
+index 0000000..86983d4
+--- /dev/null
++++ b/web/e2e/filters-panel.spec.ts
+@@ -0,0 +1,108 @@
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++// BUG-292: Filters opens the panel hung from the button at every width, as #b-filter-error draws
++// it: no pop-up and no Close button, the same small heading, and at 670 and below the two prices
++// stack. BUG-231: Escape closes it wherever the focus is.
++
++const wrongPrices = 'Enter a lowest price below the highest.'
++
++const main = (page: Page) => page.getByRole('main')
++const filters = (page: Page) => main(page).getByRole('button', { name: /^Filters/ })
++const panel = (page: Page) => page.getByRole('dialog', { name: 'Filters' })
++const lowest = (page: Page) => page.getByLabel('Lowest price')
++const highest = (page: Page) => page.getByLabel('Highest price')
++const box = async (locator: Locator) => (await locator.boundingBox())!
++
++const headingSize = (page: Page) =>
++  panel(page)
++    .getByRole('heading', { name: 'Filters' })
++    .evaluate((element) => getComputedStyle(element).fontSize)
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++async function open(page: Page, width: number) {
++  await page.setViewportSize({ width, height: 800 })
++  await page.goto('/')
++  await filters(page).click()
++  await expect(panel(page)).toBeVisible()
++}
++
++/** Shows the price error, as b-filter-error draws it. */
++async function wrong(page: Page) {
++  await lowest(page).fill('$3,000')
++  await highest(page).fill('$2,600')
++  await panel(page).getByRole('button', { name: 'Apply' }).click()
++  await expect(panel(page).getByText(wrongPrices)).toBeVisible()
++}
++
++for (const width of [390, 740, 1280]) {
++  test(`at ${width} wide the panel hangs under Filters, with no pop-up, Close button or veil`, async ({ page }) => {
++    await open(page, width)
++    expect(await panel(page).evaluate((element) => element.matches('dialog:modal')), 'not a modal').toBe(false)
++    const [hung, button] = [(await panel(page).boundingBox())!, (await filters(page).boundingBox())!]
++    expect(hung.y, 'below the button').toBeGreaterThan(button.y + button.height - 1)
++    expect(hung.y - (button.y + button.height), 'just below it').toBeLessThan(24)
++    await expect(panel(page).getByRole('button', { name: 'Close' })).toHaveCount(0)
++    // The page behind still takes clicks: nothing covers it.
++    const heading = page.getByRole('heading', { level: 1 })
++    const at = (await heading.boundingBox())!
++    expect(
++      await page.evaluate(
++        ([x, y]) => document.elementFromPoint(x, y)?.closest('h1') !== null,
++        [at.x + 4, at.y + at.height / 2],
++      ),
++      'the heading is not covered',
++    ).toBe(true)
++  })
++}
++
++test('the heading is the same small size at 390 as at 1280', async ({ page }) => {
++  await open(page, 1280)
++  const wide = await headingSize(page)
++  await page.setViewportSize({ width: 390, height: 800 })
++  await expect.poll(() => headingSize(page)).toBe(wide)
++})
++
++for (const withError of [false, true]) {
++  const state = withError ? 'with the price error' : 'without an error'
++
++  test(`at 390 wide the two prices stack, ${state}`, async ({ page }) => {
++    await open(page, 390)
++    if (withError) await wrong(page)
++    const [low, high] = [await box(lowest(page)), await box(highest(page))]
++    expect(Math.abs(low.x - high.x), 'left edges line up').toBeLessThan(2)
++    expect(Math.abs(low.width - high.width), 'as wide as each other').toBeLessThan(2)
++    expect(high.y, 'highest under lowest').toBeGreaterThan(low.y + low.height)
++    if (withError) {
++      // The message comes after both prices, as b-filter-error draws it.
++      const message = (await panel(page).getByText(wrongPrices).boundingBox())!
++      expect(message.y).toBeGreaterThan(high.y + high.height - 1)
++    }
++  })
++
++  test(`at 1280 wide the two prices stay side by side, ${state}`, async ({ page }) => {
++    await open(page, 1280)
++    if (withError) await wrong(page)
++    const [low, high] = [await box(lowest(page)), await box(highest(page))]
++    expect(Math.abs(low.y - high.y), 'on one line').toBeLessThan(2)
++    expect(high.x).toBeGreaterThan(low.x + low.width)
++  })
++}
++
++for (const width of [390, 1280]) {
++  test(`at ${width} wide Escape closes the panel with focus off the controls (BUG-231)`, async ({ page }) => {
++    await open(page, width)
++    // As Safari leaves it after a click on a button: focus on the page itself.
++    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
++    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
++    await page.keyboard.press('Escape')
++    await expect(panel(page)).toHaveCount(0)
++    await expect(filters(page)).toBeFocused()
++    await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++  })
++}
+diff --git a/web/e2e/filters.spec.ts b/web/e2e/filters.spec.ts
+index 416220f..1d3a3d4 100644
+--- a/web/e2e/filters.spec.ts
++++ b/web/e2e/filters.spec.ts
+@@ -76,13 +76,20 @@ async function checkScreens(page: Page) {
+   await page.setViewportSize({ width: 1280, height: 800 })
+ }
+ 
+-/** The two price fields sit side by side, with or without an error (BUG-5). */
++/** The two price fields sit side by side at 1280 (BUG-5), and at 390 the highest stacks under the
++    lowest with their left edges lined up, as b-filter-error draws it (BUG-292). With or without an
++    error. */
+ async function expectPricesSideBySide(page: Page) {
+   for (const width of [1280, 390]) {
+     await page.setViewportSize({ width, height: 800 })
+     const [low, high] = [(await lowest(page).boundingBox())!, (await highest(page).boundingBox())!]
+-    expect(Math.abs(low.y - high.y), `at ${width}`).toBeLessThan(1)
+-    expect(high.x, `at ${width}`).toBeGreaterThan(low.x + low.width)
++    if (width === 1280) {
++      expect(Math.abs(low.y - high.y), `at ${width}`).toBeLessThan(1)
++      expect(high.x, `at ${width}`).toBeGreaterThan(low.x + low.width)
++    } else {
++      expect(Math.abs(low.x - high.x), `at ${width}: left edges lined up`).toBeLessThan(1)
++      expect(high.y, `at ${width}: highest under lowest`).toBeGreaterThanOrEqual(low.y + low.height)
++    }
+   }
+   await page.setViewportSize({ width: 1280, height: 800 })
+ }

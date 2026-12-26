@@ -88,7 +88,9 @@ export function RatingForm({
       )}
       <TextArea
         label="Comment (optional)"
-        hint="Up to 500 characters. Ratings are public and can’t be changed."
+        hint="Up to 500 characters."
+        // The words that stay after an error (BUG-228).
+        lastingHint="Ratings are public and can’t be changed."
         rows={3}
         value={comment}
         onChange={(event) => setComment(event.target.value)}

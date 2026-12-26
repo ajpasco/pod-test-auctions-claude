@@ -11,7 +11,6 @@ import { getSession } from '@/lib/api/session'
 import { appOrigin, env } from '@/lib/env'
 // The two pages share one frame.
 import frame from '../sign-in/page.module.css'
-import styles from './page.module.css'
 
 export const metadata: Metadata = { title: 'Join · Lotline' }
 
@@ -47,7 +46,6 @@ export default async function JoinPage({ searchParams }: Props) {
         Lotline
       </Link>
       <h1>Create your account</h1>
-      <p className={styles.invited}>You&apos;ve been invited to bid and sell on Lotline.</p>
       <JoinForm token={token} />
     </main>
   )

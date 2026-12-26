@@ -1,3 +1,13 @@
+/* At 740 pixels and below the photo spans the dialog and Close sits on its corner, placed from the
+   dialog's edge. A classic scrollbar would narrow the photo and leave Close past it, so the lot's
+   scrolling part draws none here; it still scrolls, and phones show overlay scrollbars anyway
+   (BUG-147, REQ-14 AC4). It is the part holding the lot: signed in, the notices come after it. */
+@media (max-width: 740px) {
+  .dialog > :has(> .lot) {
+    scrollbar-width: none;
+  }
+}
+
 .lot {
   display: grid;
   grid-template: 'photo side' auto 'text side' 1fr / 1fr 1fr;
@@ -119,6 +129,8 @@
 
   .lot:has(form):has(.side > [role='status']) .photo {
     max-height: max(48px, 90dvh - 600px);
+    /* At its lowest the photo's place ("1 of 4") lies just under it (lot-photos, BUG-294). */
+    overflow: visible;
   }
 }
 
@@ -131,9 +143,18 @@
   text-decoration: underline;
 }
 
-/* Where the side is narrow, on a phone or a tablet, the figures shrink as the mockup draws them on a
-   phone, so a countdown with seconds stays on one line inside its half (REQ-26 AC3). */
-@container lot-side (max-width: 440px) {
+/* The figures shrink as the mockup draws them at 670 pixels and below, and wherever the side is too
+   narrow for a 32 pixel countdown with seconds (about 203 pixels) in its half, so it stays on one
+   line (REQ-26 AC3). At 1280 the side is 445 pixels, or about 437 beside a classic scrollbar, so it
+   keeps 32 pixels there (BUG-209). */
+@media (max-width: 670px) {
+  .big {
+    font-size: var(--size-figure);
+    white-space: nowrap;
+  }
+}
+
+@container lot-side (max-width: 430px) {
   .big {
     font-size: var(--size-figure);
     white-space: nowrap;

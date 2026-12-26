@@ -3716,6 +3716,10 @@
           "seller_name": {
             "type": "string",
             "title": "Seller Name"
+          },
+          "payments_stopped": {
+            "type": "boolean",
+            "title": "Payments Stopped"
           }
         },
         "type": "object",
@@ -3730,7 +3734,8 @@
           "paid_at",
           "rating",
           "role",
-          "seller_name"
+          "seller_name",
+          "payments_stopped"
         ],
         "title": "BuyerOrderOut",
         "description": "An order as its buyer sees it. It says nothing of the fee."

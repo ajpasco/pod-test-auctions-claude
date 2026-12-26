@@ -15,6 +15,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Sequence,
+    SmallInteger,
     Text,
     UniqueConstraint,
     false,
@@ -353,6 +354,19 @@ class PaymentEvent(Base):
     stripe_session_id: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     processed_at: Mapped[datetime | None]
+
+
+class StripeAccount(Base):
+    """The Stripe account and mode the app first used, as `acct_…:test` or `acct_…:live`. They
+    may not change (REQ-8 AC10). While the key points to another, payments are stopped, since
+    `stopped_at`. One row at most."""
+
+    __tablename__ = "stripe_accounts"
+    __table_args__ = (CheckConstraint("id = 1", "stripe_accounts_one_row_check"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    account: Mapped[str]
+    stopped_at: Mapped[datetime | None]
 
 
 class Rating(Base):

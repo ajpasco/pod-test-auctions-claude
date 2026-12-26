@@ -1,0 +1,654 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.g0jxsruFKs/policy/AGENTS.md", Rules for all work)
+
+### 45f9856 STR-49 test: Accounts emails are in the monospaced face, as a-accounts draws them
+Test-change: STR-49 emails monospaced (Opus 5.6 for the founder, msg_8202a9b08cab, under the founder's mockup rule of 2026-12-25)
+
+Why: two places in web/e2e/admin-accounts.spec.ts describe one check. The check at lines 140-144 required the email's computed font-family to equal the name's (BUG-5's "normal typeface"), and the header comment at line 9 said "Emails show in the normal typeface (BUG-5)". The founder's mockup rule makes the approved mockup decide, and a-accounts draws emails with `p.sub.mono` in Geist Mono. The one equality check is removed and replaced by two stricter ones: the email's font-family equals the --mono token's, and the name's does not. The line 9 sentence now says emails show in the monospaced face (STR-75). Nothing else in the file changes, so no other check is loosened.
+To pass as written: Accounts would set emails in the same face as the names (the normal one, or both in mono). Normal-face emails break STR-75's "Every email is in the monospaced face" and its "Accounts at 1280" row in admin-drawn.spec.ts; setting the names in mono too breaks a-accounts, which draws names in Geist.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/admin-accounts.spec.ts b/web/e2e/admin-accounts.spec.ts
+index da87f61..4e31069 100644
+--- a/web/e2e/admin-accounts.spec.ts
++++ b/web/e2e/admin-accounts.spec.ts
+@@ -6,7 +6,7 @@ import { loadSampleData, signIn } from "./support/session.ts";
+ 
+ // STR-49: an admin finds an account, and suspends or restores it with a reason
+ // (docs/mockup.html#a-accounts, #a-suspend, #a-restore). A suspended person can sign in and pay,
+-// but can't bid, sell or rate (REQ-11 AC6). Emails show in the normal typeface (BUG-5).
++// but can't bid, sell or rate (REQ-11 AC6). Emails show in the monospaced face (STR-75).
+ 
+ const root = new URL("../../", import.meta.url).pathname;
+ const shots = "../.pod/screenshots/STR-49";
+@@ -137,12 +137,22 @@ test("an admin finds accounts by part of a name or by email, and the term is in
+   await search(page, "lindq");
+   await expect(rows(page)).toHaveCount(1);
+   await expect(row(page, THEO)).toBeVisible();
+-  // BUG-5: the email is in the normal typeface, not the one for receipt codes.
++  // The email is in the monospaced face, as a-accounts draws it (STR-75; Opus 5.6 for the founder,
++  // msg_8202a9b08cab, under the founder's mockup rule of 2026-12-25).
+   const font = (text: string) =>
+     main(page)
+       .getByText(text, { exact: true })
+       .evaluate((element) => getComputedStyle(element).fontFamily);
+-  expect(await font("theo@example.com")).toBe(await font(THEO));
++  const mono = await page.evaluate(() => {
++    const probe = document.createElement("span");
++    probe.style.fontFamily = "var(--mono)";
++    document.body.append(probe);
++    const family = getComputedStyle(probe).fontFamily;
++    probe.remove();
++    return family;
++  });
++  expect(await font("theo@example.com")).toBe(mono);
++  expect(await font(THEO)).not.toBe(mono);
+   await checkScreens(page, "after-accounts");
+ 
+   await search(page, "PRIYA@example.com");
+
+## Test changes put back exactly (checked by run-role; no ruling needed)
+
+- 5baa4c7 STR-49 test: Accounts emails are in the monospaced face, as a-accounts draws them
+  put back by 5bae37b Put back STR-49's typeface check as it was before 5baa4c7
+
+## All commits and the whole change
+
+c5baff1 STR-75 build round 1 report: blocked (email typeface conflicts with STR-49)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4f7f1eb Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-75
+
+f915cef STR-75 tests: admin screens as drawn (Accounts, ratings, reason dialogs)
+Tests: STR-75
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5baa4c7 STR-49 test: Accounts emails are in the monospaced face, as a-accounts draws them
+Test-change: STR-49 emails now monospaced (founder, msg_8202a9b08cab)
+
+Why: the check at admin-accounts.spec.ts:140-144 required the email's computed font-family to equal the name's (BUG-5's "normal typeface"). The founder ruled that the approved mockup decides this, and a-accounts draws emails with `p.sub.mono` in Geist Mono. That one equality check is removed and replaced by two stricter ones: the email's font-family equals the --mono token's, and the name's does not. Nothing else in the file changes, so no other check is loosened.
+To pass as written: Accounts would set emails in the same face as the names (the normal one, or both in mono). Normal-face emails break STR-75's "Every email is in the monospaced face" and its "Accounts at 1280" row in admin-drawn.spec.ts; setting the names in mono too breaks a-accounts, which draws names in Geist.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1b1ed01 STR-75: Accounts, an admin's ratings and the reason dialogs as drawn
+BUG-270: at 390 each tag and Suspend or Restore start at the left edge under the name, in line
+with the avatar; emails use the --mono token. BUG-262: avatars use --night with --on-night
+initials. BUG-265: no "Ratings" heading; the list keeps its name, and the stars sit with Remove
+at the left at 390. BUG-222: Dialog takes closeButton={false}, and ReasonDialog uses it, so the
+four reason dialogs have no close (X) button; Escape and their keep button still close them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+80d7b56 STR-75 build round 2 report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+45d405b Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-75
+
+c56163b STR-75 review round 1 report: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3837f43 STR-75 QA round 1 report: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e4e21ad Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-75
+
+5bae37b Put back STR-49's typeface check as it was before 5baa4c7
+Round 3 of STR-75 (Opus 5.6 for the founder, msg_46ecceab7a5f): redo the
+locked test change the way STR-73 did, with no rewritten commits.
+
+Test-change: STR-49 put back 5baa4c7
+Restores: 5baa4c7
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+45f9856 STR-49 test: Accounts emails are in the monospaced face, as a-accounts draws them
+Test-change: STR-49 emails monospaced (Opus 5.6 for the founder, msg_8202a9b08cab, under the founder's mockup rule of 2026-12-25)
+
+Why: two places in web/e2e/admin-accounts.spec.ts describe one check. The check at lines 140-144 required the email's computed font-family to equal the name's (BUG-5's "normal typeface"), and the header comment at line 9 said "Emails show in the normal typeface (BUG-5)". The founder's mockup rule makes the approved mockup decide, and a-accounts draws emails with `p.sub.mono` in Geist Mono. The one equality check is removed and replaced by two stricter ones: the email's font-family equals the --mono token's, and the name's does not. The line 9 sentence now says emails show in the monospaced face (STR-75). Nothing else in the file changes, so no other check is loosened.
+To pass as written: Accounts would set emails in the same face as the names (the normal one, or both in mono). Normal-face emails break STR-75's "Every email is in the monospaced face" and its "Accounts at 1280" row in admin-drawn.spec.ts; setting the names in mono too breaks a-accounts, which draws names in Geist.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6f49320 STR-75 build round 3 report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+cfe5df8 Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-75
+
+
+diff --git a/web/components/admin-accounts/admin-accounts.module.css b/web/components/admin-accounts/admin-accounts.module.css
+index b4d96dd..7306c96 100644
+--- a/web/components/admin-accounts/admin-accounts.module.css
++++ b/web/components/admin-accounts/admin-accounts.module.css
+@@ -36,20 +36,33 @@
+ 
+ .row {
+   display: grid;
+-  grid-template-columns: 44px minmax(0, 1fr) auto;
++  grid-template-columns: minmax(0, 1fr) auto;
+   gap: 16px;
+   align-items: center;
+   padding: 16px 0;
+   border-bottom: 1px solid var(--line);
+ }
+ 
++/* The avatar and the name, as a-accounts draws them. */
++.who {
++  display: flex;
++  gap: 12px;
++  align-items: center;
++}
++
++.text {
++  min-width: 0;
++}
++
+ .avatar {
+   display: grid;
++  flex: none;
+   place-items: center;
+   width: 44px;
+   height: 44px;
+   border-radius: var(--radius-pill);
+-  background: var(--soft);
++  background: var(--night);
++  color: var(--on-night);
+   font-weight: 600;
+ }
+ 
+@@ -62,10 +75,11 @@
+   overflow-wrap: anywhere;
+ }
+ 
+-/* The normal typeface: the code one is for receipt codes (BUG-5). */
++/* Monospaced, as a-accounts draws it (founder, msg_8202a9b08cab). */
+ .who p {
+   margin-top: 4px;
+   color: var(--muted);
++  font-family: var(--mono);
+   overflow-wrap: anywhere;
+ }
+ 
+@@ -84,9 +98,9 @@
+   margin-top: 32px;
+ }
+ 
++/* Under the name, from the left edge, in line with the avatar. */
+ @media (max-width: 740px) {
+-  .end {
+-    grid-column: 2 / -1;
+-    justify-self: start;
++  .row {
++    grid-template-columns: minmax(0, 1fr);
+   }
+ }
+diff --git a/web/components/admin-accounts/admin-accounts.tsx b/web/components/admin-accounts/admin-accounts.tsx
+index 3e20c64..d82f7bc 100644
+--- a/web/components/admin-accounts/admin-accounts.tsx
++++ b/web/components/admin-accounts/admin-accounts.tsx
+@@ -76,12 +76,14 @@ export function AdminAccounts({ found: first, csrfToken, accountId }: Props) {
+         <ul>
+           {found.accounts.map((account) => (
+             <li key={account.id} className={styles.row}>
+-              <span className={styles.avatar} aria-hidden="true">
+-                {initials(account.display_name)}
+-              </span>
+               <div className={styles.who}>
+-                <h2>{account.display_name}</h2>
+-                <p>{account.email}</p>
++                <span className={styles.avatar} aria-hidden="true">
++                  {initials(account.display_name)}
++                </span>
++                <div className={styles.text}>
++                  <h2>{account.display_name}</h2>
++                  <p>{account.email}</p>
++                </div>
+               </div>
+               <div className={styles.end}>
+                 {account.is_suspended ? (
+diff --git a/web/components/dialog/dialog.tsx b/web/components/dialog/dialog.tsx
+index fb3a02b..2a213ab 100644
+--- a/web/components/dialog/dialog.tsx
++++ b/web/components/dialog/dialog.tsx
+@@ -19,6 +19,8 @@ interface Props {
+    * focus, and Escape is for the caller to handle. It can change while open, keeping its fields.
+    */
+   modal?: boolean
++  /** False leaves out the close (X) button, for a dialog whose own buttons close it, as drawn. */
++  closeButton?: boolean
+   id?: string
+   /** Places and sizes it, for a panel opened in place. */
+   className?: string
+@@ -28,7 +30,18 @@ interface Props {
+ }
+ 
+ /** A dialog over the page, open for as long as it is rendered. Focus returns when it goes. */
+-export function Dialog({ title, label, above, size = 'small', modal = true, id, className, onClose, children }: Props) {
++export function Dialog({
++  title,
++  label,
++  above,
++  size = 'small',
++  modal = true,
++  closeButton = true,
++  id,
++  className,
++  onClose,
++  children,
++}: Props) {
+   const dialog = useRef<HTMLDialogElement>(null)
+   const titleId = useId()
+ 
+@@ -68,7 +81,7 @@ export function Dialog({ title, label, above, size = 'small', modal = true, id,
+       onClose={closed}
+       onKeyDown={modal ? holdFocus : undefined}
+     >
+-      {modal && (
++      {modal && closeButton && (
+         <div className={styles.close}>
+           <IconButton icon="x" label="Close" onClick={onClose} />
+         </div>
+diff --git a/web/components/reason-dialog/reason-dialog.tsx b/web/components/reason-dialog/reason-dialog.tsx
+index c3cd706..295d9df 100644
+--- a/web/components/reason-dialog/reason-dialog.tsx
++++ b/web/components/reason-dialog/reason-dialog.tsx
+@@ -57,7 +57,8 @@ export function ReasonDialog<Data>({
+   }
+ 
+   return (
+-    <Dialog title={title} onClose={onClose}>
++    // Its own button and Escape close it, so it has no close (X) button, as drawn (BUG-222).
++    <Dialog title={title} closeButton={false} onClose={onClose}>
+       <div className={styles.what}>{children}</div>
+       <form onSubmit={submit} noValidate>
+         <TextArea
+diff --git a/web/components/remove-rating/remove-rating.module.css b/web/components/remove-rating/remove-rating.module.css
+index 10ba4b8..34172cf 100644
+--- a/web/components/remove-rating/remove-rating.module.css
++++ b/web/components/remove-rating/remove-rating.module.css
+@@ -49,6 +49,6 @@
+   }
+ 
+   .end {
+-    justify-content: space-between;
++    justify-content: flex-start;
+   }
+ }
+diff --git a/web/components/remove-rating/remove-rating.tsx b/web/components/remove-rating/remove-rating.tsx
+index c3eee3f..63bd4da 100644
+--- a/web/components/remove-rating/remove-rating.tsx
++++ b/web/components/remove-rating/remove-rating.tsx
+@@ -32,10 +32,10 @@ export function RemoveRating({ found, path, csrfToken }: Props) {
+   const [removed, setRemoved] = useState(false)
+   return (
+     <>
+-      <h2 id="ratings">Ratings</h2>
+       {removed && <Message kind="good">The rating is removed.</Message>}
+       {found.ratings.length > 0 && (
+-        <ul aria-labelledby="ratings">
++        // No heading, as a-rating draws it; the list keeps its name (BUG-265).
++        <ul aria-label="Ratings">
+           {found.ratings.map((rating) => (
+             <li key={rating.id} className={styles.rating}>
+               <div className={styles.what}>
+diff --git a/web/e2e/admin-accounts.spec.ts b/web/e2e/admin-accounts.spec.ts
+index da87f61..4e31069 100644
+--- a/web/e2e/admin-accounts.spec.ts
++++ b/web/e2e/admin-accounts.spec.ts
+@@ -6,7 +6,7 @@ import { loadSampleData, signIn } from "./support/session.ts";
+ 
+ // STR-49: an admin finds an account, and suspends or restores it with a reason
+ // (docs/mockup.html#a-accounts, #a-suspend, #a-restore). A suspended person can sign in and pay,
+-// but can't bid, sell or rate (REQ-11 AC6). Emails show in the normal typeface (BUG-5).
++// but can't bid, sell or rate (REQ-11 AC6). Emails show in the monospaced face (STR-75).
+ 
+ const root = new URL("../../", import.meta.url).pathname;
+ const shots = "../.pod/screenshots/STR-49";
+@@ -137,12 +137,22 @@ test("an admin finds accounts by part of a name or by email, and the term is in
+   await search(page, "lindq");
+   await expect(rows(page)).toHaveCount(1);
+   await expect(row(page, THEO)).toBeVisible();
+-  // BUG-5: the email is in the normal typeface, not the one for receipt codes.
++  // The email is in the monospaced face, as a-accounts draws it (STR-75; Opus 5.6 for the founder,
++  // msg_8202a9b08cab, under the founder's mockup rule of 2026-12-25).
+   const font = (text: string) =>
+     main(page)
+       .getByText(text, { exact: true })
+       .evaluate((element) => getComputedStyle(element).fontFamily);
+-  expect(await font("theo@example.com")).toBe(await font(THEO));
++  const mono = await page.evaluate(() => {
++    const probe = document.createElement("span");
++    probe.style.fontFamily = "var(--mono)";
++    document.body.append(probe);
++    const family = getComputedStyle(probe).fontFamily;
++    probe.remove();
++    return family;
++  });
++  expect(await font("theo@example.com")).toBe(mono);
++  expect(await font(THEO)).not.toBe(mono);
+   await checkScreens(page, "after-accounts");
+ 
+   await search(page, "PRIYA@example.com");
+diff --git a/web/e2e/admin-drawn.spec.ts b/web/e2e/admin-drawn.spec.ts
+new file mode 100644
+index 0000000..76e75fe
+--- /dev/null
++++ b/web/e2e/admin-drawn.spec.ts
+@@ -0,0 +1,316 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-75: the admin screens as the mockup draws them. On Accounts at 390 the tag and button start
++// at the left edge under the name, emails are monospaced and avatars are black with white initials
++// (BUG-270, BUG-262, #a-accounts). An admin's ratings on a profile have no "Ratings" heading, and
++// the stars sit with Remove (BUG-265, #a-rating). The reason dialogs have no close (X) button
++// (BUG-222, #a-remove, #a-suspend, #a-restore, #a-rating-remove).
++
++const root = new URL('../../', import.meta.url).pathname
++const shots = '../.pod/screenshots/STR-75'
++// `before` while the code is as it was, `after` once this story is built.
++const when = process.env.STR75_SHOTS ?? 'after'
++
++const LONG = 'Maximiliana Featherstonehaugh'
++const INSULT = 'Comment containing a personal insult.'
++
++/** Runs a statement on the tests' own database, and returns the first value of a query. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++    'row = done.fetchone() if done.description else None\n' +
++    "print(row[0] if row else '')"
++  return execFileSync(
++    'uv',
++    ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement],
++    { encoding: 'utf8' },
++  ).trim()
++}
++
++const idOf = (email: string) => `(SELECT id FROM users WHERE email = '${email}')`
++const adminActions = () => sql('SELECT count(*) FROM admin_actions')
++
++/** Sells one of Theo's sample lots to this buyer, paid, and the buyer rates Theo. */
++function soldAndRated(lot: number, buyer: string, stars: number, comment: string, on: string) {
++  sql(
++    `WITH sold AS (UPDATE auctions SET status = 'sold', current_price_cents = 78000, bid_count = 9
++       FROM listings WHERE listings.id = listing_id AND lot_number = ${lot}
++       RETURNING auctions.id, listings.seller_id),
++     sale AS (INSERT INTO orders (auction_id, buyer_id, seller_id, final_price_cents, fee_cents,
++         seller_amount_cents, status, pay_by_at, paid_at)
++       SELECT sold.id, ${idOf(buyer)}, seller_id, 78000, 3900, 74100, 'paid',
++         timestamptz '${on}' + interval '1 day', timestamptz '${on}'
++       FROM sold RETURNING id, buyer_id, seller_id)
++     INSERT INTO ratings (order_id, rater_id, rated_id, stars, comment, created_at)
++       SELECT id, buyer_id, seller_id, ${stars}, '${comment}', timestamptz '${on}'
++       FROM sale`,
++  )
++}
++
++const main = (page: Page) => page.getByRole('main')
++const accountRow = (page: Page, name: string) =>
++  main(page).getByRole('listitem').filter({ hasText: name })
++const ratings = (page: Page) =>
++  main(page).getByRole('list', { name: 'Ratings' }).getByRole('listitem')
++
++async function box(locator: Locator) {
++  const found = await locator.boundingBox()
++  expect(found, 'the element is on the screen').not.toBeNull()
++  return found!
++}
++
++/** A token's value as the browser computes it for a property, from styles/tokens.css. */
++function token(page: Page, property: 'backgroundColor' | 'fontFamily', name: string) {
++  return page.evaluate(
++    ([property, name]) => {
++      const probe = document.createElement('span')
++      probe.style.setProperty(property === 'fontFamily' ? 'font-family' : 'background-color', `var(${name})`)
++      document.body.append(probe)
++      const value = getComputedStyle(probe)[property as 'fontFamily' | 'backgroundColor']
++      probe.remove()
++      return value
++    },
++    [property, name] as const,
++  )
++}
++
++const style = (locator: Locator, property: 'backgroundColor' | 'color' | 'fontFamily') =>
++  locator.evaluate((element, property) => getComputedStyle(element)[property], property)
++
++/** Each width, in light and dark, with a screenshot of 1280 and 390 in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, 'desktop'],
++    [768, ''],
++    [390, 'phone'],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 })
++    for (const colorScheme of ['dark', 'light'] as const) {
++      await page.emulateMedia({ colorScheme })
++      if (when === 'after') await checkScreen(page)
++    }
++    if (label) {
++      await page.screenshot({ path: `${shots}/${when}-${name}-${label}.png`, fullPage: true })
++    }
++  }
++  await page.setViewportSize({ width: 1280, height: 900 })
++}
++
++async function openAccounts(page: Page) {
++  await page.goto('/admin/accounts')
++  await page.waitForLoadState('networkidle')
++}
++
++async function openTheo(page: Page) {
++  await page.goto('/lots/1268')
++  await page.getByRole('dialog').getByRole('link', { name: 'Theo Lindqvist' }).click()
++  await page.waitForURL(/\/profiles\/\d+$/)
++  await page.waitForLoadState('networkidle')
++}
++
++test.use({ timezoneId: 'America/New_York' })
++
++test.beforeEach(async ({ context, baseURL }) => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  execFileSync('bin/sample-admin', { cwd: root })
++  // The sample accounts include the mockup's long name, Maximiliana Featherstonehaugh.
++  await signIn(context, baseURL!, 'admin@example.com')
++})
++
++test('Accounts at 390: each tag and button start at the left edge, under the name, in line with the avatar', async ({
++  page,
++}) => {
++  await openAccounts(page)
++  await page.setViewportSize({ width: 390, height: 900 })
++  for (const name of [LONG, 'Theo Lindqvist']) {
++    const row = accountRow(page, name)
++    const avatar = await box(row.getByText(name === LONG ? 'MF' : 'TL', { exact: true }))
++    const heading = await box(row.getByRole('heading', { name }))
++    const tag = await box(row.getByText('Active', { exact: true }))
++    const button = await box(row.getByRole('button', { name: 'Suspend' }))
++    expect(Math.round(avatar.x)).toBe(16)
++    expect(Math.round(tag.x)).toBe(16)
++    expect(tag.y).toBeGreaterThanOrEqual(heading.y + heading.height)
++    expect(tag.y).toBeGreaterThanOrEqual(avatar.y + avatar.height)
++    // The button follows the tag on the same line.
++    expect(button.x).toBeGreaterThan(tag.x + tag.width)
++    expect(Math.abs(button.y + button.height / 2 - (tag.y + tag.height / 2))).toBeLessThan(4)
++  }
++  await checkScreens(page, 'accounts')
++})
++
++test('Accounts at 1280: tag and button at the row’s right, and every email in the monospaced face', async ({
++  page,
++}) => {
++  await openAccounts(page)
++  const mono = await token(page, 'fontFamily', '--mono')
++  const row = accountRow(page, 'Theo Lindqvist')
++  const whole = await box(row)
++  const avatar = await box(row.getByText('TL', { exact: true }))
++  const heading = await box(row.getByRole('heading', { name: 'Theo Lindqvist' }))
++  const tag = await box(row.getByText('Active', { exact: true }))
++  const button = await box(row.getByRole('button', { name: 'Suspend' }))
++  expect(Math.abs(button.x + button.width - (whole.x + whole.width))).toBeLessThan(2)
++  expect(tag.x).toBeGreaterThan(heading.x + heading.width)
++  // One line: the tag is level with the avatar.
++  expect(Math.abs(tag.y + tag.height / 2 - (avatar.y + avatar.height / 2))).toBeLessThan(4)
++
++  const emails = main(page).getByText(/@example\.com$/)
++  expect(await emails.count()).toBeGreaterThan(2)
++  for (const email of await emails.all()) expect(await style(email, 'fontFamily')).toBe(mono)
++  expect(await style(row.getByRole('heading', { name: 'Theo Lindqvist' }), 'fontFamily')).not.toBe(mono)
++})
++
++test('avatars are the night token with white initials, in light and dark', async ({ page }) => {
++  await openAccounts(page)
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    const night = await token(page, 'backgroundColor', '--night')
++    const avatar = accountRow(page, 'Theo Lindqvist').getByText('TL', { exact: true })
++    expect(await style(avatar, 'backgroundColor')).toBe(night)
++    expect(await style(avatar, 'color')).toBe('rgb(255, 255, 255)')
++  }
++  await page.emulateMedia({ colorScheme: 'light' })
++})
++
++test('a long name at 390 is not cut off and nothing scrolls sideways', async ({ page }) => {
++  await openAccounts(page)
++  await page.setViewportSize({ width: 390, height: 900 })
++  const row = accountRow(page, LONG)
++  const heading = row.getByRole('heading', { name: LONG })
++  await expect(heading).toBeVisible()
++  const shown = await heading.evaluate((element) => ({
++    cut: element.scrollWidth > element.clientWidth,
++    right: element.getBoundingClientRect().right,
++  }))
++  expect(shown.cut).toBe(false)
++  expect(shown.right).toBeLessThanOrEqual(390 - 16 + 1)
++  await expect(row.getByText('maximiliana.f@example.com')).toBeVisible()
++  await checkScreen(page)
++})
++
++test('an admin’s ratings have no heading, and the stars sit with Remove at 1280 and 390', async ({
++  page,
++}) => {
++  sql(
++    `INSERT INTO users (email, display_name, email_confirmed_at)
++     VALUES ('owen@example.com', 'Owen Castellano', now())`,
++  )
++  soldAndRated(1309, 'owen@example.com', 2, INSULT, '2026-12-10T17:00Z')
++  soldAndRated(1310, 'priya@example.com', 5, 'Keeps perfect time.', '2026-11-20T17:00Z')
++  await openTheo(page)
++  await expect(ratings(page)).toHaveCount(2)
++  await expect(main(page).getByRole('heading', { name: 'Ratings' })).toHaveCount(0)
++
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    for (const item of await ratings(page).all()) {
++      const whole = await box(item)
++      const stars = await box(item.getByText(/· (Dec|Nov) 2026$/))
++      const remove = await box(item.getByRole('button', { name: 'Remove' }))
++      // Together: the stars just before Remove, on its line.
++      expect(remove.x - (stars.x + stars.width)).toBeGreaterThanOrEqual(0)
++      expect(remove.x - (stars.x + stars.width)).toBeLessThanOrEqual(16)
++      expect(Math.abs(remove.y + remove.height / 2 - (stars.y + stars.height / 2))).toBeLessThan(4)
++      if (width === 1280) {
++        expect(Math.abs(remove.x + remove.width - (whole.x + whole.width))).toBeLessThan(2)
++      } else {
++        expect(Math.abs(stars.x - whole.x)).toBeLessThan(2)
++      }
++    }
++  }
++  await checkScreens(page, 'ratings')
++
++  // Removing the last one leaves "No ratings yet." and still no heading.
++  for (const comment of [INSULT, 'Keeps perfect time.']) {
++    await ratings(page).filter({ hasText: comment }).getByRole('button', { name: 'Remove' }).click()
++    const asking = page.getByRole('dialog', { name: 'Remove this rating?' })
++    await asking.getByLabel('Reason').fill('Abusive.')
++    await asking.getByRole('button', { name: 'Remove rating' }).click()
++    await expect(asking).toBeHidden()
++    await expect(ratings(page).filter({ hasText: comment })).toHaveCount(0)
++  }
++  await expect(main(page)).toContainText('No ratings yet.')
++  await expect(main(page).getByRole('heading', { name: 'Ratings' })).toHaveCount(0)
++  await checkScreens(page, 'ratings-none-left')
++})
++
++/** Each reason dialog: how to open it, and the button that keeps things as they are. */
++const reasonDialogs = [
++  {
++    name: 'Remove this listing?',
++    shot: 'dialog-remove-listing',
++    keep: 'Keep listing',
++    open: async (page: Page) => {
++      await page.goto('/admin/listings')
++      await page.waitForLoadState('networkidle')
++      await page.getByLabel('Title or lot number').fill('braun')
++      await page.getByLabel('Title or lot number').press('Enter')
++      await page.waitForLoadState('networkidle')
++      await main(page).getByRole('listitem').first().getByRole('button', { name: 'Remove' }).click()
++    },
++  },
++  {
++    name: 'Suspend this account?',
++    shot: 'dialog-suspend',
++    keep: 'Close',
++    open: async (page: Page) => {
++      await openAccounts(page)
++      await accountRow(page, 'Theo Lindqvist').getByRole('button', { name: 'Suspend' }).click()
++    },
++  },
++  {
++    name: 'Restore this account?',
++    shot: 'dialog-restore',
++    keep: 'Close',
++    open: async (page: Page) => {
++      sql(`UPDATE users SET suspended_at = now() WHERE email = 'theo@example.com'`)
++      await openAccounts(page)
++      await accountRow(page, 'Theo Lindqvist').getByRole('button', { name: 'Restore' }).click()
++    },
++  },
++  {
++    name: 'Remove this rating?',
++    shot: 'dialog-remove-rating',
++    keep: 'Keep rating',
++    open: async (page: Page) => {
++      soldAndRated(1309, 'priya@example.com', 2, INSULT, '2026-12-10T17:00Z')
++      await openTheo(page)
++      await ratings(page).getByRole('button', { name: 'Remove' }).click()
++    },
++  },
++]
++
++for (const { name, shot, keep, open } of reasonDialogs) {
++  test(`“${name}” has no close (X) button, at 1280 and 390`, async ({ page }) => {
++    await open(page)
++    const asking = page.getByRole('dialog', { name })
++    await expect(asking).toBeVisible()
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 900 })
++      // Only the drawn buttons: the one that does it and the one that keeps things.
++      await expect(asking.getByRole('button')).toHaveCount(2)
++      await expect(asking.getByRole('button', { name: keep, exact: true })).toHaveCount(1)
++    }
++    await checkScreens(page, shot)
++    await asking.getByRole('button', { name: keep, exact: true }).click()
++    await expect(asking).toBeHidden()
++  })
++
++  test(`Escape closes “${name}” and sends nothing`, async ({ page }) => {
++    const before = adminActions()
++    await open(page)
++    const asking = page.getByRole('dialog', { name })
++    await asking.getByLabel('Reason').fill('Typed, then thought better of it.')
++    await page.keyboard.press('Escape')
++    await expect(asking).toBeHidden()
++    await page.waitForLoadState('networkidle')
++    expect(adminActions()).toBe(before)
++  })
++}

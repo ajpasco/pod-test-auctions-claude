@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Runs the reset timing probe (proof/access/reset_timing.py, BUG-76) against a real host, the
+# launch checklist's step in docs/deploy.md, and writes its result to proof/results/access/.
+#
+# Run it from a computer that is not the host. It needs only these, and none of the app's secrets:
+#   DATABASE_URL        the host's database, reachable from this computer. Its user must own the
+#                       database and its tables, as the user that created them does
+#   PROOF_RESET_API     the API's address, such as https://api.example.com
+#   PROOF_RESET_ORIGIN  the front end's address, such as https://example.com
+#   PROOF_RESET_ROUNDS  optional: rounds of each kind in each condition (65, as BUG-72's QA ran)
+# The faults are the database's own read-only setting, a trigger on the queue's table and a lock on
+# it, so a managed database that refuses ALTER SYSTEM still takes them. Each fault holds the whole
+# app for about 16 minutes, about 70 in all, so run it before launch, while nobody else uses the
+# host. It ends every other connection of DATABASE_URL's user twice in the read-only fault; the
+# host's processes connect again, and the worker is started again by the host. The accounts it
+# adds are named "Reset ...", with addresses at Postmark's blackhole domain, which sends no mail.
+# Should it stop during a fault (a lost connection, a sleeping computer), the database can stay
+# read-only or keep refusing jobs. These put it back, run as the database's owner:
+#   SET default_transaction_read_only = off;
+#   ALTER DATABASE <name> RESET default_transaction_read_only;
+#   DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs;
+#   DROP FUNCTION IF EXISTS proof_refuse_job();
+# The probe prints them with the database's name as it starts.
+# Exits 0 when the probe passes and 1 when it fails. The result file's path prints last.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+: "${PROOF_RESET_API:?Set PROOF_RESET_API to the address of the API on the host.}"
+: "${PROOF_RESET_ORIGIN:?Set PROOF_RESET_ORIGIN to the address of the front end on the host.}"
+: "${DATABASE_URL:?Set DATABASE_URL to the database of the host.}"
+
+bin/setup --tools >/dev/null
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+# The proof setup's own addresses, which the probe does not use on a host.
+export PROOF_API1_PORT=${PROOF_API1_PORT:-9} PROOF_API2_PORT=${PROOF_API2_PORT:-9}
+export PROOF_PROJECT=${PROOF_PROJECT:-unused}
+api_host=${PROOF_RESET_API#*://} app_host=${PROOF_RESET_ORIGIN#*://}
+export API_HOST=${API_HOST:-${api_host%/}} APP_HOST=${APP_HOST:-${app_host%/}}
+# The Stripe SDK otherwise writes a line for Claude Code into the output (BUG-242).
+unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION
+
+commit=$(git rev-parse HEAD)
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+output=$(mktemp)
+trap 'rm -f "$output"' EXIT
+outcome=Pass
+(cd api && PYTHONPATH=.:../proof/support:../proof/access uv run --quiet python ../proof/access/reset_timing.py) 2>&1 |
+    tee "$output" || outcome=Fail
+
+mkdir -p proof/results/access
+result=proof/results/access/$stamp-host-${commit:0:7}.md
+{
+    printf "# Reset timing on a host\n\n"
+    printf "date: %s\n" "${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z"
+    printf "commit: %s\n" "$commit"
+    printf "host: %s\n" "$PROOF_RESET_API"
+    printf "result: %s\n" "$([[ $outcome == Pass ]] && printf pass || printf fail)"
+    printf "command: proof/access/on-host\n"
+    printf "\n## reset_timing: %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$outcome" "$(cat "$output")"
+} >"$result"
+printf "Result: %s\n" "$result"
+[[ $outcome == Pass ]]

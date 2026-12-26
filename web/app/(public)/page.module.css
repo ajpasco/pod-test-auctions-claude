@@ -2,6 +2,12 @@
   margin-bottom: 20px;
 }
 
+/* Right under the page's top padding: 26 pixels below the header, 16 on a phone, as b-browse
+   draws it (BUG-46). */
 .confirmed {
   margin-bottom: 24px;
+}
+
+.confirmed > :first-child {
+  margin-top: 0;
 }
