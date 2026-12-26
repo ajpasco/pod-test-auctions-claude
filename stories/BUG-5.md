@@ -19,3 +19,5 @@ Found by: .pod/reports/product-design-check-20261219T163446Z.md and .pod/reports
 Batch 5 (STR-18, STR-19) built and tested the category row, the price fields and "Search closed" (.pod/reports/bidding-batch-review-20261221T023852Z.md). The rest is still open.
 
 Fixed by STR-49, PR #124 (901098c, 2026-12-25): emails on the Accounts page use the normal typeface, and the e2e test checks it.
+
+The a-accounts item came from a design check; the approved mockup now decides it, so STR-75 sets Accounts emails in the monospaced face (founder, msg_8202a9b08cab). This bug stays fixed.
