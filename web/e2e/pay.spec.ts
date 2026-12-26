@@ -113,16 +113,22 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
   await expect(main(page)).toContainText(
     "Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.",
   );
-  // Pay stays in view on a laptop and a phone (BUG-1).
-  for (const [width, height] of [
-    [1280, 720],
-    [390, 700],
-  ] as const) {
-    await page.setViewportSize({ width, height });
-    await expect(
-      main(page).getByRole("button", { name: "Pay $780" }),
-    ).toBeInViewport({ ratio: 1 });
-  }
+  // Pay stays in view on a laptop (BUG-1).
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(
+    main(page).getByRole("button", { name: "Pay $780" }),
+  ).toBeInViewport({ ratio: 1 });
+  // On a phone the photo spans the content (docs/mockup.html#b-order, STR-76), which the founder
+  // accepted may push Pay below 390 by 700. Only that photo's extra height may push it out.
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const photoHeight = (await main(page)
+    .getByRole("img", { name: `Photo of ${technics}` })
+    .boundingBox())!.height;
+  const pay = (await main(page)
+    .getByRole("button", { name: "Pay $780" })
+    .boundingBox())!;
+  expect(pay.y + pay.height - (photoHeight - 180)).toBeLessThanOrEqual(700);
   await checkScreens(page, "buyer-pay");
 
   await choosePay(page);

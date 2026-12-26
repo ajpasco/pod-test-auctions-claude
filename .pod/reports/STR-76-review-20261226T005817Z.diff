@@ -1,0 +1,644 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.esCI1t0tky/policy/AGENTS.md", Rules for all work)
+
+### 4def77e Pin the mockup's sentence on the buyer's Unpaid order (BUG-255)
+Test-change: STR-43 the buyer's Unpaid sentence follows docs/mockup.html#b-unpaid (BUG-255)
+
+Why: order.spec.ts:317 pinned "This order can’t be paid now, and admins can see it.", which says admins see the order. REQ-8 AC4 says admins see only a count of orders an account left unpaid, and docs/mockup.html#b-unpaid and STR-76 give the sentence "This order can’t be paid now. Admins can see how many orders an account left unpaid." Only the words after the deadline change; the check that the sentence shows, with the order's own deadline, stays as strict as before. No check is removed or loosened.
+To pass as written: the buyer's Unpaid order would keep saying "and admins can see it", which breaks REQ-8 AC4 and STR-76's What line for BUG-255, and fails the new web/e2e/order-drawn.spec.ts case for the buyer's Unpaid order.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/order.spec.ts b/web/e2e/order.spec.ts
+index f9183e2..9485943 100644
+--- a/web/e2e/order.spec.ts
++++ b/web/e2e/order.spec.ts
+@@ -314,7 +314,7 @@ test("each status has its words for the buyer and the seller", async ({
+   await open(buyer, address);
+   await expectStatus(buyer, "Unpaid");
+   await expect(main(buyer)).toContainText(
+-    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now, and admins can see it.`,
++    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now. Admins can see how many orders an account left unpaid.`,
+   );
+   await checkScreens(buyer, "buyer-unpaid");
+   await open(seller, address);
+
+### f30f076 Pin the mockup's sentence on the buyer's Unpaid order (BUG-255)
+Test-change: STR-45 the buyer's Unpaid sentence follows docs/mockup.html#b-unpaid (BUG-255)
+
+Why: unpaid.spec.ts:165 pinned "This order can’t be paid now, and admins can see it.", which says admins see the order. REQ-8 AC4 says admins see only a count of orders an account left unpaid, and docs/mockup.html#b-unpaid and STR-76 give the sentence "This order can’t be paid now. Admins can see how many orders an account left unpaid." Only the words after the deadline change; the check that the sentence shows, with the order's own deadline, stays as strict as before. No check is removed or loosened.
+To pass as written: the buyer's Unpaid order would keep saying "and admins can see it", which breaks REQ-8 AC4 and STR-76's What line for BUG-255, and fails the new web/e2e/order-drawn.spec.ts case for the buyer's Unpaid order.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/unpaid.spec.ts b/web/e2e/unpaid.spec.ts
+index 9c8c94f..66c6993 100644
+--- a/web/e2e/unpaid.spec.ts
++++ b/web/e2e/unpaid.spec.ts
+@@ -162,7 +162,7 @@ test("after 48 hours the buyer and the seller see the order Unpaid, for good", a
+   await openOrder(buyer);
+   await expectUnpaid(buyer);
+   await expect(main(buyer)).toContainText(
+-    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now, and admins can see it.`,
++    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now. Admins can see how many orders an account left unpaid.`,
+   );
+   await expect(main(buyer).getByRole("button", { name: /Pay/ })).toHaveCount(0);
+   await checkScreens(buyer, "buyer-unpaid");
+
+### 3d932ac Let the full-width photo, and only it, move Pay below 390 by 700 (BUG-1)
+Test-change: STR-44 the full-width photo at 390 pushes Pay below 390x700; run "cd web && . ../checks/env.sh && npx playwright test e2e/pay.spec.ts:106" fails at pay.spec.ts:124 with "Received: viewport ratio 0.08451704680919647"
+
+Why: pay.spec.ts:116-124 required Pay fully in view at 390x700 before any payment. STR-76 (BUG-1) makes the order photo span the content at 390, as docs/mockup.html#b-order draws it, which Allan accepted at 16:33 EST (docs/prd.md Founder's words) knowing Pay sits about 80 pixels lower. The finished page fails only the 390x700 entry, and only because of that photo. The 1280x720 check stays as it was. The 390x700 check is loosened to: Pay's bottom, less the photo's extra height over the old 180-pixel photo, is within 700, so anything else that pushes Pay down still fails. The case after a declined payment (pay.spec.ts:210-213) and order.spec.ts:168-177 still pass and are unchanged.
+To pass as written: the photo at 390 would stay capped at 240 wide, or another element would have to shrink or be dropped to pull Pay up about 88 pixels. The first breaks STR-76's What line for BUG-1 and the order-drawn.spec.ts case that the photo spans the content; the second takes away a part docs/mockup.html#b-order draws (seller, price and deadline figures, test-mode notice), breaking the "no failure" case of order-drawn.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/pay.spec.ts b/web/e2e/pay.spec.ts
+index e3bf295..5ed14af 100644
+--- a/web/e2e/pay.spec.ts
++++ b/web/e2e/pay.spec.ts
+@@ -113,16 +113,22 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
+   await expect(main(page)).toContainText(
+     "Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.",
+   );
+-  // Pay stays in view on a laptop and a phone (BUG-1).
+-  for (const [width, height] of [
+-    [1280, 720],
+-    [390, 700],
+-  ] as const) {
+-    await page.setViewportSize({ width, height });
+-    await expect(
+-      main(page).getByRole("button", { name: "Pay $780" }),
+-    ).toBeInViewport({ ratio: 1 });
+-  }
++  // Pay stays in view on a laptop (BUG-1).
++  await page.setViewportSize({ width: 1280, height: 720 });
++  await expect(
++    main(page).getByRole("button", { name: "Pay $780" }),
++  ).toBeInViewport({ ratio: 1 });
++  // On a phone the photo spans the content (docs/mockup.html#b-order, STR-76), which the founder
++  // accepted may push Pay below 390 by 700. Only that photo's extra height may push it out.
++  await page.setViewportSize({ width: 390, height: 700 });
++  await page.evaluate(() => window.scrollTo(0, 0));
++  const photoHeight = (await main(page)
++    .getByRole("img", { name: `Photo of ${technics}` })
++    .boundingBox())!.height;
++  const pay = (await main(page)
++    .getByRole("button", { name: "Pay $780" })
++    .boundingBox())!;
++  expect(pay.y + pay.height - (photoHeight - 180)).toBeLessThanOrEqual(700);
+   await checkScreens(page, "buyer-pay");
+ 
+   await choosePay(page);
+
+## All commits and the whole change
+
+4def77e Pin the mockup's sentence on the buyer's Unpaid order (BUG-255)
+Test-change: STR-43 the buyer's Unpaid sentence follows docs/mockup.html#b-unpaid (BUG-255)
+
+Why: order.spec.ts:317 pinned "This order can’t be paid now, and admins can see it.", which says admins see the order. REQ-8 AC4 says admins see only a count of orders an account left unpaid, and docs/mockup.html#b-unpaid and STR-76 give the sentence "This order can’t be paid now. Admins can see how many orders an account left unpaid." Only the words after the deadline change; the check that the sentence shows, with the order's own deadline, stays as strict as before. No check is removed or loosened.
+To pass as written: the buyer's Unpaid order would keep saying "and admins can see it", which breaks REQ-8 AC4 and STR-76's What line for BUG-255, and fails the new web/e2e/order-drawn.spec.ts case for the buyer's Unpaid order.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f30f076 Pin the mockup's sentence on the buyer's Unpaid order (BUG-255)
+Test-change: STR-45 the buyer's Unpaid sentence follows docs/mockup.html#b-unpaid (BUG-255)
+
+Why: unpaid.spec.ts:165 pinned "This order can’t be paid now, and admins can see it.", which says admins see the order. REQ-8 AC4 says admins see only a count of orders an account left unpaid, and docs/mockup.html#b-unpaid and STR-76 give the sentence "This order can’t be paid now. Admins can see how many orders an account left unpaid." Only the words after the deadline change; the check that the sentence shows, with the order's own deadline, stays as strict as before. No check is removed or loosened.
+To pass as written: the buyer's Unpaid order would keep saying "and admins can see it", which breaks REQ-8 AC4 and STR-76's What line for BUG-255, and fails the new web/e2e/order-drawn.spec.ts case for the buyer's Unpaid order.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1c7a7b4 Test the order screens as the mockup draws them
+The buyer's order after a declined or abandoned payment (b-declined, BUG-221), the buyer's
+Unpaid order (b-unpaid, BUG-255) and the photo at 390 (b-order, BUG-1), with the cases that
+stay as they were.
+
+Tests: STR-76
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3d932ac Let the full-width photo, and only it, move Pay below 390 by 700 (BUG-1)
+Test-change: STR-44 the full-width photo at 390 pushes Pay below 390x700; run "cd web && . ../checks/env.sh && npx playwright test e2e/pay.spec.ts:106" fails at pay.spec.ts:124 with "Received: viewport ratio 0.08451704680919647"
+
+Why: pay.spec.ts:116-124 required Pay fully in view at 390x700 before any payment. STR-76 (BUG-1) makes the order photo span the content at 390, as docs/mockup.html#b-order draws it, which Allan accepted at 16:33 EST (docs/prd.md Founder's words) knowing Pay sits about 80 pixels lower. The finished page fails only the 390x700 entry, and only because of that photo. The 1280x720 check stays as it was. The 390x700 check is loosened to: Pay's bottom, less the photo's extra height over the old 180-pixel photo, is within 700, so anything else that pushes Pay down still fails. The case after a declined payment (pay.spec.ts:210-213) and order.spec.ts:168-177 still pass and are unchanged.
+To pass as written: the photo at 390 would stay capped at 240 wide, or another element would have to shrink or be dropped to pull Pay up about 88 pixels. The first breaks STR-76's What line for BUG-1 and the order-drawn.spec.ts case that the photo spans the content; the second takes away a part docs/mockup.html#b-order draws (seller, price and deadline figures, test-mode notice), breaking the "no failure" case of order-drawn.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6327486 Draw the buyer's failed, unpaid and phone order screens as the mockup does
+After a declined or abandoned payment, the order shows its tag, title, one line with the price
+and deadline, the message and Pay (docs/mockup.html#b-declined, BUG-221). The Unpaid order says
+admins see a count, not the order (#b-unpaid, REQ-8 AC4, BUG-255). At 390 the photo spans the
+content (#b-order, BUG-1).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6490eb5 Add STR-76's build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4dd323d Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-76
+
+
+diff --git a/web/components/order/order.module.css b/web/components/order/order.module.css
+index 82af4b4..a0d5ccc 100644
+--- a/web/components/order/order.module.css
++++ b/web/components/order/order.module.css
+@@ -3,7 +3,8 @@
+   margin-inline: auto;
+ }
+ 
+-/* Small, so that the place for Pay stays in view at 1280 by 720 and 390 by 700 (BUG-1). */
++/* Small on a laptop, so that Pay stays in view at 1280 by 720. On a phone it spans the content,
++   as docs/mockup.html#b-order draws it, and Pay sits about 80 pixels lower (BUG-1). */
+ .photo {
+   display: block;
+   width: min(100%, 240px);
+@@ -14,6 +15,12 @@
+   object-fit: cover;
+ }
+ 
++@media (max-width: 740px) {
++  .photo {
++    width: 100%;
++  }
++}
++
+ .title {
+   margin-top: 8px;
+   overflow-wrap: anywhere;
+diff --git a/web/components/order/order.tsx b/web/components/order/order.tsx
+index 6c9f01d..0d7535e 100644
+--- a/web/components/order/order.tsx
++++ b/web/components/order/order.tsx
+@@ -74,6 +74,7 @@ export function OrderView({
+       ) : (
+         <Buyer
+           order={order}
++          failed={payment === "failed"}
+           csrfToken={csrfToken}
+           problem={problem}
+           onProblem={setProblem}
+@@ -85,11 +86,14 @@ export function OrderView({
+ 
+ function Buyer({
+   order,
++  failed,
+   csrfToken,
+   problem,
+   onProblem,
+ }: {
+   order: Extract<Order, { role: "buyer" }>;
++  /** The buyer came back from the provider's page without paying. */
++  failed: boolean;
+   csrfToken: string;
+   problem?: string;
+   onProblem: (message: string) => void;
+@@ -103,11 +107,29 @@ function Buyer({
+       <div className={styles.notice}>
+         <Message kind="bad" icon="clock">
+           The 48 hours to pay ended on <LocalTime time={order.pay_by_at} />.
+-          This order can’t be paid now, and admins can see it.
++          This order can’t be paid now. Admins can see how many orders an
++          account left unpaid.
+         </Message>
+       </div>
+     );
+   }
++  if (failed && !order.payments_stopped) {
++    // Back from a declined or abandoned payment: one line, the message and Pay
++    // (docs/mockup.html#b-declined, BUG-221).
++    return (
++      <>
++        <p className={styles.sub}>
++          Final price {price} · pay by <LocalTime time={order.pay_by_at} />
++        </p>
++        <PayButton
++          order={order}
++          csrfToken={csrfToken}
++          problem={problem}
++          onProblem={onProblem}
++        />
++      </>
++    );
++  }
+   return (
+     <>
+       <p className={styles.sub}>Sold by {order.seller_name}</p>
+diff --git a/web/e2e/order-drawn.spec.ts b/web/e2e/order-drawn.spec.ts
+new file mode 100644
+index 0000000..019d650
+--- /dev/null
++++ b/web/e2e/order-drawn.spec.ts
+@@ -0,0 +1,349 @@
++import { execFileSync } from "node:child_process";
++import { type Browser, expect, type Page, test } from "@playwright/test";
++import { formatTime } from "../lib/format.ts";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData, signIn } from "./support/session.ts";
++
++// The buyer's order as docs/mockup.html draws it after a failed payment (#b-declined, BUG-221),
++// once Unpaid (#b-unpaid, BUG-255) and with its photo at 390 (#b-order, BUG-1). The sample Technics
++// sale, lot 1254: Priya won it from Theo at $780. Locally, api/local/stripe.py stands in for
++// Stripe's payment page.
++const technics = "Technics SL-1200 MK2";
++const shots = "../.pod/screenshots/STR-76";
++// "before" while the old screens are captured, "after" otherwise.
++const stage = process.env.SHOT_STAGE ?? "after";
++const declinedCard = "4000 0000 0000 0002";
++const didNotGoThrough = "The payment didn’t go through. Try again.";
++const testMode =
++  "Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.";
++const stopped =
++  "Payments are stopped because the app's payment account changed. The team has been told." +
++  " This order won't turn Unpaid while payments are stopped, and your time to pay moves on by" +
++  " the length of the stop.";
++/** The photo's size before BUG-1: 240 wide at most, at 4 by 3. */
++const oldPhotoHeight = 180;
++
++test.use({ timezoneId: "America/New_York" });
++
++/** Runs Python on the tests' own database, and gives what it prints. */
++function python(code: string, ...args: string[]) {
++  return execFileSync(
++    "uv",
++    ["run", "--quiet", "--directory", "../api", "python", "-c", code, ...args],
++    { encoding: "utf8" },
++  ).trim();
++}
++
++/** The first column of each row a query gives, as text. */
++function query(statement: string) {
++  return python(
++    "import os, psycopg, sys\n" +
++      'rows = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1]).fetchall()\n' +
++      "print('\\n'.join(str(row[0]) for row in rows))",
++    statement,
++  )
++    .split("\n")
++    .filter(Boolean);
++}
++
++const technicsOrder = () =>
++  query(
++    "SELECT orders.id FROM orders JOIN auctions ON auctions.id = auction_id" +
++      " JOIN listings ON listings.id = listing_id WHERE lot_number = 1254",
++  )[0]!;
++
++/** Sets the order's deadline, and gives it as the buyer reads it. */
++function payBy(when: string) {
++  const [time] = query(
++    `UPDATE orders SET pay_by_at = date_trunc('minute', ${when})` +
++      ` WHERE id = ${technicsOrder()} RETURNING to_json(pay_by_at)`,
++  );
++  return formatTime(time!, "America/New_York");
++}
++
++/** What the minute sweep does for an order past its deadline. */
++function sweep() {
++  python(
++    `
++import asyncio, sys
++from app.db.engine import make_engine, make_sessions
++from app.payments import deadline
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        await deadline.close(db, int(sys.argv[1]))
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++    technicsOrder(),
++  );
++}
++
++const main = (page: Page) => page.getByRole("main");
++const payButton = (page: Page) =>
++  main(page).getByRole("button", { name: "Pay $780" });
++const photo = (page: Page) =>
++  main(page).getByRole("img", { name: `Photo of ${technics}` });
++
++async function pageFor(browser: Browser, baseURL: string, email: string) {
++  const context = await browser.newContext({
++    baseURL,
++    timezoneId: "America/New_York",
++  });
++  await signIn(context, baseURL, email);
++  return context.newPage();
++}
++
++async function openOrder(page: Page) {
++  await page.goto(`/orders/${technicsOrder()}`);
++  await page.waitForLoadState("networkidle");
++}
++
++/** Each width, in light and dark, with a screenshot of each width in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, "desktop"],
++    [390, "phone"],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 });
++    for (const colorScheme of ["light", "dark"] as const) {
++      await page.emulateMedia({ colorScheme });
++      await checkScreen(page);
++    }
++    await page.emulateMedia({ colorScheme: "light" });
++    await page.screenshot({
++      path: `${shots}/${stage}-${name}-${label}.png`,
++      fullPage: true,
++    });
++  }
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++/** Pays with a card the provider declines, and comes back to the order. */
++async function declined(page: Page) {
++  await payButton(page).click();
++  await page.getByLabel("Card number").fill(declinedCard);
++  await page.getByRole("button", { name: "Pay $780" }).click();
++  await expect(page.getByText("Your card was declined.")).toBeVisible();
++  await page.getByRole("link", { name: "Back to Lotline" }).click();
++  await expect(page).toHaveURL(new RegExp(`/orders/${technicsOrder()}$`));
++  await expect(main(page).getByRole("alert")).toBeVisible();
++}
++
++/** The order after a failed payment, as docs/mockup.html#b-declined draws it (BUG-221). */
++async function expectDeclined(page: Page, deadline: string) {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 });
++    const tag = main(page).getByText("Awaiting payment", { exact: true });
++    await expect(tag).toBeVisible();
++    await expect(
++      main(page).getByRole("heading", { name: technics, level: 1 }),
++    ).toBeVisible();
++    await expect(
++      main(page).getByText(`Final price $780 · pay by ${deadline}`, {
++        exact: true,
++      }),
++    ).toBeVisible();
++    await expect(main(page).getByRole("alert")).toHaveText(didNotGoThrough);
++    await expect(payButton(page)).toBeVisible();
++    // The header and photo stay (BUG-3).
++    await expect(page.getByRole("banner")).toBeVisible();
++    await expect(photo(page)).toBeVisible();
++    // No seller line, no large figures, and no test-mode notice.
++    await expect(main(page)).not.toContainText("Sold by");
++    await expect(main(page).locator("dl")).toHaveCount(0);
++    await expect(main(page).getByText("Pay by", { exact: true })).toHaveCount(0);
++    await expect(main(page)).not.toContainText("Test mode");
++    // In the mockup's order: tag, title, the line, the message, Pay.
++    const tops = await Promise.all(
++      [
++        tag,
++        main(page).getByRole("heading", { name: technics }),
++        main(page).getByText(/^Final price \$780 · pay by/),
++        main(page).getByRole("alert"),
++        payButton(page),
++      ].map(async (part) => (await part.boundingBox())!.y),
++    );
++    expect(tops).toEqual([...tops].sort((a, b) => a - b));
++  }
++  await page.setViewportSize({ width: 1280, height: 720 });
++  await page.evaluate(() => window.scrollTo(0, 0));
++  await expect(payButton(page)).toBeInViewport({ ratio: 1 });
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++test.beforeEach(() => {
++  truncate("users, rate_limits, stripe_accounts CASCADE");
++  loadSampleData();
++});
++
++test.afterEach(() => {
++  truncate("stripe_accounts");
++});
++
++test("after a declined card the order shows one line, the message and Pay", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const deadline = payBy("now() + interval '1 day'");
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++  await declined(page);
++  await checkScreens(page, "declined");
++  await expectDeclined(page, deadline);
++});
++
++test("choosing Pay and leaving without paying shows the same screen", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const deadline = payBy("now() + interval '1 day'");
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++  await payButton(page).click();
++  await expect(page.getByLabel("Card number")).toBeVisible();
++  await page.getByRole("link", { name: "Back to Lotline" }).click();
++  await expect(page).toHaveURL(new RegExp(`/orders/${technicsOrder()}$`));
++  await expect(main(page).getByRole("alert")).toBeVisible();
++  await checkScreens(page, "left");
++  await expectDeclined(page, deadline);
++});
++
++test("an order awaiting payment with no failure keeps the seller, the figures and the notice", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  const deadline = payBy("now() + interval '1 day'");
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++  await checkScreens(page, "awaiting");
++  const [day, hour] = deadline.split(", ");
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 });
++    await expect(main(page)).toContainText("Sold by Theo Lindqvist");
++    await expect(
++      main(page).getByText("Final price", { exact: true }),
++    ).toBeVisible();
++    await expect(main(page).getByText("$780", { exact: true })).toBeVisible();
++    await expect(main(page).getByText("Pay by", { exact: true })).toBeVisible();
++    await expect(main(page).getByText(day!, { exact: true })).toBeVisible();
++    await expect(main(page).getByText(hour!, { exact: true })).toBeVisible();
++    await expect(main(page)).toContainText(testMode);
++    await expect(main(page).getByText(/· pay by/)).toHaveCount(0);
++    await expect(main(page).getByRole("alert")).toHaveCount(0);
++    await expect(payButton(page)).toBeVisible();
++  }
++});
++
++test("at 390 the order's photo spans the content, as b-order draws it", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  payBy("now() + interval '1 day'");
++  await signIn(context, baseURL!, "priya@example.com");
++  await page.setViewportSize({ width: 390, height: 700 });
++  await openOrder(page);
++  await page.evaluate(() => window.scrollTo(0, 0));
++  const sizes = await photo(page).evaluate((image) => {
++    const content = image.parentElement!;
++    const style = getComputedStyle(content);
++    return {
++      width: image.getBoundingClientRect().width,
++      height: image.getBoundingClientRect().height,
++      content:
++        content.clientWidth -
++        parseFloat(style.paddingLeft) -
++        parseFloat(style.paddingRight),
++    };
++  });
++  expect(Math.abs(sizes.width - sizes.content)).toBeLessThanOrEqual(1);
++  expect(sizes.width).toBeGreaterThan(300);
++  // At 4 by 3, with no height cap.
++  expect(Math.abs(sizes.height - (sizes.width * 3) / 4)).toBeLessThanOrEqual(1);
++  // Pay stays in view at 390 by 700, unless the full-width photo alone pushes it out.
++  const pay = (await payButton(page).boundingBox())!;
++  const pushed = sizes.height - oldPhotoHeight;
++  expect(pay.y + pay.height - pushed).toBeLessThanOrEqual(700);
++});
++
++test("at 1280 the order's photo is as before and Pay is in view", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  payBy("now() + interval '1 day'");
++  await signIn(context, baseURL!, "priya@example.com");
++  await page.setViewportSize({ width: 1280, height: 720 });
++  await openOrder(page);
++  await page.evaluate(() => window.scrollTo(0, 0));
++  const box = (await photo(page).boundingBox())!;
++  expect(Math.round(box.width)).toBe(240);
++  expect(Math.round(box.height)).toBe(oldPhotoHeight);
++  await expect(payButton(page)).toBeInViewport({ ratio: 1 });
++});
++
++test("with payments stopped, BUG-256's message stays in place of Pay", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  payBy("now() + interval '1 day'");
++  query(
++    "INSERT INTO stripe_accounts (id, account, stopped_at)" +
++      " VALUES (1, 'acct_local_another-sandbox:test', now()) RETURNING id",
++  );
++  await signIn(context, baseURL!, "priya@example.com");
++  await openOrder(page);
++  await expect(main(page).getByRole("alert")).toHaveText(stopped);
++  await expect(main(page).getByRole("button", { name: /Pay/ })).toHaveCount(0);
++  await expect(main(page)).toContainText("Sold by Theo Lindqvist");
++  await expect(main(page)).toContainText("Pay by");
++});
++
++test("the buyer's Unpaid order says the mockup's sentence, and the seller's is unchanged", async ({
++  browser,
++  baseURL,
++}) => {
++  const deadline = payBy("now() - interval '1 minute'");
++  sweep();
++
++  const buyer = await pageFor(browser, baseURL!, "priya@example.com");
++  await openOrder(buyer);
++  await checkScreens(buyer, "unpaid");
++  for (const width of [1280, 390]) {
++    await buyer.setViewportSize({ width, height: 900 });
++    await expect(main(buyer).getByText("Unpaid", { exact: true })).toBeVisible();
++    await expect(
++      main(buyer).getByRole("heading", { name: technics, level: 1 }),
++    ).toBeVisible();
++    await expect(main(buyer)).toContainText(
++      `The 48 hours to pay ended on ${deadline}. This order can’t be paid now.` +
++        " Admins can see how many orders an account left unpaid.",
++    );
++    await expect(main(buyer)).not.toContainText("admins can see it");
++    await expect(main(buyer).getByRole("button", { name: /Pay/ })).toHaveCount(
++      0,
++    );
++  }
++
++  const seller = await pageFor(browser, baseURL!, "theo@example.com");
++  await openOrder(seller);
++  await expect(main(seller).getByText("Unpaid", { exact: true })).toBeVisible();
++  await expect(main(seller)).toContainText(
++    "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again.",
++  );
++  await expect(
++    main(seller).getByRole("link", { name: "Sell an item" }),
++  ).toHaveAttribute("href", "/sell");
++  await expect(main(seller)).not.toContainText("Admins can see");
++  await buyer.context().close();
++  await seller.context().close();
++});
+diff --git a/web/e2e/order.spec.ts b/web/e2e/order.spec.ts
+index f9183e2..9485943 100644
+--- a/web/e2e/order.spec.ts
++++ b/web/e2e/order.spec.ts
+@@ -314,7 +314,7 @@ test("each status has its words for the buyer and the seller", async ({
+   await open(buyer, address);
+   await expectStatus(buyer, "Unpaid");
+   await expect(main(buyer)).toContainText(
+-    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now, and admins can see it.`,
++    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now. Admins can see how many orders an account left unpaid.`,
+   );
+   await checkScreens(buyer, "buyer-unpaid");
+   await open(seller, address);
+diff --git a/web/e2e/pay.spec.ts b/web/e2e/pay.spec.ts
+index e3bf295..5ed14af 100644
+--- a/web/e2e/pay.spec.ts
++++ b/web/e2e/pay.spec.ts
+@@ -113,16 +113,22 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
+   await expect(main(page)).toContainText(
+     "Test mode: no real money moves. You’ll enter card details on the payment provider’s page, not here.",
+   );
+-  // Pay stays in view on a laptop and a phone (BUG-1).
+-  for (const [width, height] of [
+-    [1280, 720],
+-    [390, 700],
+-  ] as const) {
+-    await page.setViewportSize({ width, height });
+-    await expect(
+-      main(page).getByRole("button", { name: "Pay $780" }),
+-    ).toBeInViewport({ ratio: 1 });
+-  }
++  // Pay stays in view on a laptop (BUG-1).
++  await page.setViewportSize({ width: 1280, height: 720 });
++  await expect(
++    main(page).getByRole("button", { name: "Pay $780" }),
++  ).toBeInViewport({ ratio: 1 });
++  // On a phone the photo spans the content (docs/mockup.html#b-order, STR-76), which the founder
++  // accepted may push Pay below 390 by 700. Only that photo's extra height may push it out.
++  await page.setViewportSize({ width: 390, height: 700 });
++  await page.evaluate(() => window.scrollTo(0, 0));
++  const photoHeight = (await main(page)
++    .getByRole("img", { name: `Photo of ${technics}` })
++    .boundingBox())!.height;
++  const pay = (await main(page)
++    .getByRole("button", { name: "Pay $780" })
++    .boundingBox())!;
++  expect(pay.y + pay.height - (photoHeight - 180)).toBeLessThanOrEqual(700);
+   await checkScreens(page, "buyer-pay");
+ 
+   await choosePay(page);
+diff --git a/web/e2e/unpaid.spec.ts b/web/e2e/unpaid.spec.ts
+index 9c8c94f..66c6993 100644
+--- a/web/e2e/unpaid.spec.ts
++++ b/web/e2e/unpaid.spec.ts
+@@ -162,7 +162,7 @@ test("after 48 hours the buyer and the seller see the order Unpaid, for good", a
+   await openOrder(buyer);
+   await expectUnpaid(buyer);
+   await expect(main(buyer)).toContainText(
+-    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now, and admins can see it.`,
++    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now. Admins can see how many orders an account left unpaid.`,
+   );
+   await expect(main(buyer).getByRole("button", { name: /Pay/ })).toHaveCount(0);
+   await checkScreens(buyer, "buyer-unpaid");

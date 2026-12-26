@@ -3,7 +3,8 @@
   margin-inline: auto;
 }
 
-/* Small, so that the place for Pay stays in view at 1280 by 720 and 390 by 700 (BUG-1). */
+/* Small on a laptop, so that Pay stays in view at 1280 by 720. On a phone it spans the content,
+   as docs/mockup.html#b-order draws it, and Pay sits about 80 pixels lower (BUG-1). */
 .photo {
   display: block;
   width: min(100%, 240px);
@@ -12,6 +13,12 @@
   border-radius: var(--radius-medium);
   background: var(--soft);
   object-fit: cover;
+}
+
+@media (max-width: 740px) {
+  .photo {
+    width: 100%;
+  }
 }
 
 .title {

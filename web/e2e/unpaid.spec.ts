@@ -162,7 +162,7 @@ test("after 48 hours the buyer and the seller see the order Unpaid, for good", a
   await openOrder(buyer);
   await expectUnpaid(buyer);
   await expect(main(buyer)).toContainText(
-    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now, and admins can see it.`,
+    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now. Admins can see how many orders an account left unpaid.`,
   );
   await expect(main(buyer).getByRole("button", { name: /Pay/ })).toHaveCount(0);
   await checkScreens(buyer, "buyer-unpaid");
