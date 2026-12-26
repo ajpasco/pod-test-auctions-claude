@@ -136,7 +136,8 @@
   }
 }
 
-/* The two prices stay side by side, with or without an error (BUG-5). The lowest price's field
+/* The two prices sit side by side, with or without an error (BUG-5), and stack at 670 and below
+   (BUG-292). The lowest price's field
    lends its label, box and message to this grid, so its message runs under both prices, as
    b-filter-error draws it (BUG-233). */
 .prices {
@@ -166,6 +167,23 @@
 .prices > :last-child {
   grid-row: 1 / span 2;
   grid-column: 2;
+}
+
+/* At 670 and below the highest price stacks under the lowest, and the message comes after both, as
+   b-filter-error draws it (BUG-292). */
+@media (max-width: 670px) {
+  .prices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prices > :last-child {
+    grid-row: auto;
+    grid-column: 1;
+  }
+
+  .prices > :first-child > p {
+    order: 1;
+  }
 }
 
 .actions {
