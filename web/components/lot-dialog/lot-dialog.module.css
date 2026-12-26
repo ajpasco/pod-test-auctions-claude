@@ -1,9 +1,9 @@
 /* At 740 pixels and below the photo spans the dialog and Close sits on its corner, placed from the
    dialog's edge. A classic scrollbar would narrow the photo and leave Close past it, so the lot's
    scrolling part draws none here; it still scrolls, and phones show overlay scrollbars anyway
-   (BUG-147, REQ-14 AC4). */
+   (BUG-147, REQ-14 AC4). It is the part holding the lot: signed in, the notices come after it. */
 @media (max-width: 740px) {
-  .dialog > :last-child {
+  .dialog > :has(> .lot) {
     scrollbar-width: none;
   }
 }

@@ -86,10 +86,16 @@
 }
 
 /* Short and narrow, as on a 360 by 640 phone with the bid form open, the place and three buttons
-   do not fit between the heart and close. The place goes, and the photo's description still says
-   which photo it is (BUG-147, REQ-14 AC4). */
+   fit between the heart and close only closer together: 4px apart and from each, with a slimmer
+   place. The place still shows (BUG-147, REQ-14 AC4). */
 @container lot-photo (height < 112px) and (width < 340px) {
+  .bar {
+    right: 56px;
+    left: 56px;
+    gap: 4px;
+  }
+
   .place {
-    display: none;
+    padding-inline: 6px;
   }
 }
