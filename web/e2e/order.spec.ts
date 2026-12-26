@@ -314,7 +314,7 @@ test("each status has its words for the buyer and the seller", async ({
   await open(buyer, address);
   await expectStatus(buyer, "Unpaid");
   await expect(main(buyer)).toContainText(
-    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now, and admins can see it.`,
+    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now. Admins can see how many orders an account left unpaid.`,
   );
   await checkScreens(buyer, "buyer-unpaid");
   await open(seller, address);
