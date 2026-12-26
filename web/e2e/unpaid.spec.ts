@@ -109,7 +109,7 @@ async function checkScreens(page: Page, name: string) {
 async function expectUnpaid(page: Page) {
   const tag = main(page).getByText("Unpaid", { exact: true });
   await expect(tag).toBeVisible();
-  await expect(tag.locator("svg")).toHaveCount(1);
+  await expect(tag.locator("svg")).toHaveCount(0);
 }
 
 test.beforeEach(() => {

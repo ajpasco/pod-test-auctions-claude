@@ -141,12 +141,36 @@
   }
 }
 
-/* The two prices stay side by side, with or without an error (BUG-5). */
+/* The two prices stay side by side, with or without an error (BUG-5). The lowest price's field
+   lends its label, box and message to this grid, so its message runs under both prices, as
+   b-filter-error draws it (BUG-233). */
 .prices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 0 16px;
+}
+
+.prices > :first-child {
+  display: contents;
+}
+
+.prices > :first-child > * {
+  grid-column: 1;
+}
+
+/* The field's own top margin, which its label now carries. */
+.prices > :first-child > label {
+  margin-top: 16px;
+}
+
+.prices > :first-child > p {
+  grid-column: 1 / -1;
+}
+
+.prices > :last-child {
+  grid-row: 1 / span 2;
+  grid-column: 2;
 }
 
 .actions {
