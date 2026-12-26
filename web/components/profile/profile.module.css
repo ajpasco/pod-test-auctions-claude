@@ -3,24 +3,32 @@
   margin-inline: auto;
 }
 
+/* As v-profile draws it: a dark avatar with white initials beside the name and a semibold rating
+   line in the text colour (BUG-103). */
 .who {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
+}
+
+/* A long name breaks between its words, and inside a word only when it cannot fit a line. */
+.who > div {
+  min-width: 0;
 }
 
 .who h1 {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .avatar {
   display: grid;
   flex: none;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-pill);
-  background: var(--soft);
+  background: var(--night);
+  color: var(--on-night);
   font-weight: 600;
 }
 
@@ -29,7 +37,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  color: var(--muted);
+  font-weight: 600;
 }
 
 .who .rate {
@@ -50,9 +58,11 @@
   white-space: nowrap;
 }
 
+/* The captions, 14 pixels and grey. */
 .middle h2 {
   margin-top: 32px;
-  font-size: var(--size-lead);
+  color: var(--muted);
+  font-size: var(--size-body);
   font-weight: 600;
 }
 

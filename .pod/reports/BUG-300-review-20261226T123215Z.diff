@@ -1,0 +1,101 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.o9K5iRiajP/policy/AGENTS.md", Rules for all work)
+
+### 53442e0 Match "4242" only as a whole token in the browser no-card-data check
+Tests: BUG-300
+Test-change: STR-44 the check fails on correct code when a timestamp or id holds 4242 by chance
+
+Why: "a good test card shows Confirming, then Paid, with one email to each side" checked expect(kept).not.toContain("4242") on the order row as JSON. The row's paid_at microseconds ("2026-12-26T11:20:47.742429+00:00", CI on PR #141, head be0a724) or a hex Stripe session id can hold those digits by chance, so the test failed with no card data stored. Loosened: that one check; "4242" in the row now counts only when no letter or digit touches it on either side, plus the full card number 4242424242424242 with no spaces (the cardText pattern), the rule BUG-235 set for the API test. That is safe because real card data still matches: a stored last4 ("4242" in quotes), a spaced card number and the unspaced full number all hit, and the new test "the card-data check catches card details but not chance digits" proves it, with timestamps ending in 742429 and 984242 not matching. No other locked line changes.
+To pass as written: the app would have to make sure no timestamp, session id or other value it or Stripe stores on the order ever contains the digits 4242, for example by rewriting microseconds or session ids. That is wrong: it breaks the database clock times of rule 13 and Stripe's own references (REQ-8), and is a special case for the test's input rather than card handling.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/pay.spec.ts b/web/e2e/pay.spec.ts
+index 5ed14af..a6e94c7 100644
+--- a/web/e2e/pay.spec.ts
++++ b/web/e2e/pay.spec.ts
+@@ -11,6 +11,10 @@ const shots = "../.pod/screenshots/STR-44";
+ const goodCard = "4242 4242 4242 4242";
+ const declinedCard = "4000 0000 0000 0002";
+ const didNotGoThrough = "The payment didn’t go through. Try again.";
++// Card data in stored text: "4242" with no letter or digit touching either side, or the full
++// card number, so a timestamp's microseconds or a random id that holds 4242 doesn't count (BUG-300,
++// the rule BUG-235 set).
++const cardText = /(?<![A-Za-z0-9])4242(?![A-Za-z0-9])|4242424242424242/;
+ 
+ test.use({ timezoneId: "America/New_York" });
+ 
+@@ -186,7 +190,19 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
+     `SELECT row_to_json(orders)::text FROM orders WHERE id = ${technicsOrder()}`,
+   )[0]!;
+   expect(kept).toMatch(/"stripe_session_id":"cs_/);
+-  expect(kept).not.toContain("4242");
++  expect(kept).not.toMatch(cardText);
++});
++
++test("the card-data check catches card details but not chance digits", () => {
++  for (const found of [
++    '{"last4": "4242"}',
++    "4242 4242 4242 4242",
++    "4242424242424242",
++  ]) {
++    expect(found).toMatch(cardText);
++  }
++  expect('"paid_at":"2026-12-26T11:20:47.742429+00:00"').not.toMatch(cardText);
++  expect('"paid_at":"2026-12-26T11:20:47.984242+00:00"').not.toMatch(cardText);
+ });
+ 
+ test("a declined card, and leaving the payment page, keep the order waiting with the message", async ({
+
+## All commits and the whole change
+
+53442e0 Match "4242" only as a whole token in the browser no-card-data check
+Tests: BUG-300
+Test-change: STR-44 the check fails on correct code when a timestamp or id holds 4242 by chance
+
+Why: "a good test card shows Confirming, then Paid, with one email to each side" checked expect(kept).not.toContain("4242") on the order row as JSON. The row's paid_at microseconds ("2026-12-26T11:20:47.742429+00:00", CI on PR #141, head be0a724) or a hex Stripe session id can hold those digits by chance, so the test failed with no card data stored. Loosened: that one check; "4242" in the row now counts only when no letter or digit touches it on either side, plus the full card number 4242424242424242 with no spaces (the cardText pattern), the rule BUG-235 set for the API test. That is safe because real card data still matches: a stored last4 ("4242" in quotes), a spaced card number and the unspaced full number all hit, and the new test "the card-data check catches card details but not chance digits" proves it, with timestamps ending in 742429 and 984242 not matching. No other locked line changes.
+To pass as written: the app would have to make sure no timestamp, session id or other value it or Stripe stores on the order ever contains the digits 4242, for example by rewriting microseconds or session ids. That is wrong: it breaks the database clock times of rule 13 and Stripe's own references (REQ-8), and is a special case for the test's input rather than card handling.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e688fad BUG-300 fix round 1 report: blocked (cancel-listing.spec.ts:112 fails outside this fix)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b8529ad Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-300
+
+
+diff --git a/web/e2e/pay.spec.ts b/web/e2e/pay.spec.ts
+index 5ed14af..a6e94c7 100644
+--- a/web/e2e/pay.spec.ts
++++ b/web/e2e/pay.spec.ts
+@@ -11,6 +11,10 @@ const shots = "../.pod/screenshots/STR-44";
+ const goodCard = "4242 4242 4242 4242";
+ const declinedCard = "4000 0000 0000 0002";
+ const didNotGoThrough = "The payment didn’t go through. Try again.";
++// Card data in stored text: "4242" with no letter or digit touching either side, or the full
++// card number, so a timestamp's microseconds or a random id that holds 4242 doesn't count (BUG-300,
++// the rule BUG-235 set).
++const cardText = /(?<![A-Za-z0-9])4242(?![A-Za-z0-9])|4242424242424242/;
+ 
+ test.use({ timezoneId: "America/New_York" });
+ 
+@@ -186,7 +190,19 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
+     `SELECT row_to_json(orders)::text FROM orders WHERE id = ${technicsOrder()}`,
+   )[0]!;
+   expect(kept).toMatch(/"stripe_session_id":"cs_/);
+-  expect(kept).not.toContain("4242");
++  expect(kept).not.toMatch(cardText);
++});
++
++test("the card-data check catches card details but not chance digits", () => {
++  for (const found of [
++    '{"last4": "4242"}',
++    "4242 4242 4242 4242",
++    "4242424242424242",
++  ]) {
++    expect(found).toMatch(cardText);
++  }
++  expect('"paid_at":"2026-12-26T11:20:47.742429+00:00"').not.toMatch(cardText);
++  expect('"paid_at":"2026-12-26T11:20:47.984242+00:00"').not.toMatch(cardText);
+ });
+ 
+ test("a declined card, and leaving the payment page, keep the order waiting with the message", async ({

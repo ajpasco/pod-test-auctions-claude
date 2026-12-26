@@ -33,7 +33,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
   const lastKnown = useReconnecting() && lot.status === 'live'
   const close = useClose(closeTo)
   return (
-    <Dialog size="lot" title={lot.title} onClose={close}>
+    <Dialog size="lot" title={lot.title} className={styles.dialog} onClose={close}>
       <div className={styles.lot}>
         <div className={styles.photo}>
           <LotPhotos photos={lot.photos} title={lot.title} />
@@ -62,46 +62,48 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
           {/* The form and the viewer's own standing keep the lot as loaded: a live change would
               start the form again mid-review. STR-30 brings the viewer's live status. */}
           {lastKnown ? <Reconnecting /> : <BidStanding lot={first} />}
-          <dl className={styles.terms}>
-            <div>
-              <dt>{lastKnown ? lastKnownLabel(lot) : priceLabel(lot)}</dt>
-              <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
-              {/* A cancelled lot shows its log inline instead, as the mockup's b-cancelled draws it. */}
-              {(lot.status === 'live' || lot.status === 'sold') && (
-                <dd>
-                  <BidCount lot={lot} />
-                </dd>
+          {/* A cancelled lot has no price: its message, then its log, as b-cancelled draws it. */}
+          {lot.status !== 'cancelled' && (
+            <dl className={styles.terms}>
+              <div>
+                <dt>{lastKnown ? lastKnownLabel(lot) : priceLabel(lot)}</dt>
+                <dd className={styles.big}>{formatPrice(lot.price_cents)}</dd>
+                {(lot.status === 'live' || lot.status === 'sold') && (
+                  <dd>
+                    <BidCount lot={lot} />
+                  </dd>
+                )}
+              </div>
+              {lastKnown && (
+                <div>
+                  <dt>Last known end</dt>
+                  <dd>
+                    <End time={lot.ends_at} />
+                  </dd>
+                </div>
               )}
-            </div>
-            {lastKnown && (
-              <div>
-                <dt>Last known end</dt>
-                <dd>
-                  <End time={lot.ends_at} />
-                </dd>
-              </div>
-            )}
-            {lot.status === 'live' && !lastKnown && (
-              <div>
-                <dt>Ends in</dt>
-                <dd className={styles.big}>
-                  <Countdown endsAt={lot.ends_at} now={Date.parse(lot.now)} />
-                </dd>
-                <dd className={styles.quiet}>
-                  <LocalTime time={lot.ends_at} />
-                </dd>
-              </div>
-            )}
-            {isClosed(lot) && <ClosedTerms lot={lot} loaded={first} />}
-            {lot.status === 'scheduled' && (
-              <div>
-                <dt>Starts</dt>
-                <dd>
-                  <Start time={lot.starts_at} />
-                </dd>
-              </div>
-            )}
-          </dl>
+              {lot.status === 'live' && !lastKnown && (
+                <div>
+                  <dt>Ends in</dt>
+                  <dd className={styles.big}>
+                    <Countdown endsAt={lot.ends_at} now={Date.parse(lot.now)} />
+                  </dd>
+                  <dd className={styles.quiet}>
+                    <LocalTime time={lot.ends_at} />
+                  </dd>
+                </div>
+              )}
+              {isClosed(lot) && <ClosedTerms lot={lot} loaded={first} />}
+              {lot.status === 'scheduled' && (
+                <div>
+                  <dt>Starts</dt>
+                  <dd>
+                    <Start time={lot.starts_at} />
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
           {lot.status === 'live' && (
             <p className={styles.increment}>Bids rise by {formatPrice(lot.increment_cents)}.</p>
           )}

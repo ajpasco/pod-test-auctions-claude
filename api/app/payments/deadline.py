@@ -5,7 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.jobs import Job
 from app.notify import queue
-from app.payments import settle
+from app.payments import account, settle
+from app.payments.errors import PaymentsStopped
 
 
 async def close(db: AsyncSession, order_id: int) -> list[Job]:
@@ -13,8 +14,13 @@ async def close(db: AsyncSession, order_id: int) -> list[Job]:
     Stripe is asked, under the order's row lock, so a payment Stripe completed before that close
     counts, however late its event (REQ-8 AC9). Only then is an order with no payment marked
     Unpaid, for good, with one email to the seller. If Stripe cannot be reached nothing changes,
-    and the next sweep tries again. Running it twice changes nothing more. Gives the emails to
-    start once it is committed."""
+    and the next sweep tries again. While payments are stopped nothing changes either (REQ-8
+    AC10, AC11). Running it twice changes nothing more. Gives the emails to start once it is
+    committed."""
+    try:
+        await account.ensure(db)
+    except PaymentsStopped:
+        return []
     order = await db.scalar(settle.locked(order_id))
     now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
     if order is None or order.status != "awaiting_payment" or order.pay_by_at > now:

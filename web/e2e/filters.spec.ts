@@ -76,13 +76,20 @@ async function checkScreens(page: Page) {
   await page.setViewportSize({ width: 1280, height: 800 })
 }
 
-/** The two price fields sit side by side, with or without an error (BUG-5). */
+/** The two price fields sit side by side at 1280 (BUG-5), and at 390 the highest stacks under the
+    lowest with their left edges lined up, as b-filter-error draws it (BUG-292). With or without an
+    error. */
 async function expectPricesSideBySide(page: Page) {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 })
     const [low, high] = [(await lowest(page).boundingBox())!, (await highest(page).boundingBox())!]
-    expect(Math.abs(low.y - high.y), `at ${width}`).toBeLessThan(1)
-    expect(high.x, `at ${width}`).toBeGreaterThan(low.x + low.width)
+    if (width === 1280) {
+      expect(Math.abs(low.y - high.y), `at ${width}`).toBeLessThan(1)
+      expect(high.x, `at ${width}`).toBeGreaterThan(low.x + low.width)
+    } else {
+      expect(Math.abs(low.x - high.x), `at ${width}: left edges lined up`).toBeLessThan(1)
+      expect(high.y, `at ${width}: highest under lowest`).toBeGreaterThanOrEqual(low.y + low.height)
+    }
   }
   await page.setViewportSize({ width: 1280, height: 800 })
 }

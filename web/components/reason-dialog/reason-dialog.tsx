@@ -57,13 +57,15 @@ export function ReasonDialog<Data>({
   }
 
   return (
-    <Dialog title={title} onClose={onClose}>
+    // Its own button and Escape close it, so it has no close (X) button, as drawn (BUG-222).
+    <Dialog title={title} closeButton={false} onClose={onClose}>
       <div className={styles.what}>{children}</div>
       <form onSubmit={submit} noValidate>
         <TextArea
           label="Reason"
           rows={3}
-          hint={`${hint} Leave out names and emails.`}
+          // It stays after an error, as the mockup's a-remove draws it (BUG-228).
+          lastingHint={`${hint} Leave out names and emails.`}
           error={fieldError}
           value={reason}
           onChange={(event) => setReason(event.target.value)}

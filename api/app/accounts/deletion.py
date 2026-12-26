@@ -39,13 +39,18 @@ _FIRST_BIDDER = 1
 
 
 async def delete_account(db: AsyncSession, user: User, password: str) -> None:
-    """Deletes the signed-in person's account and commits. Raises WrongPassword, or
-    AccountUnsettled naming what is left to settle, and then changes nothing."""
+    """Deletes the signed-in person's account and commits. Raises SignInPaused, WrongPassword, or
+    AccountUnsettled naming what is left to settle, and then changes nothing but the count of
+    wrong passwords."""
     user_id, password_hash = user.id, user.password_hash
-    # This gives the connection back while the password is checked.
+    # A wrong password here is a wrong sign-in try for the email, and the pause stops this too.
+    this_try = await sign_in.count_try(db, user.email or "")
+    # This keeps the try and gives the connection back while the password is checked.
     await db.commit()
     if not await passwords.matches(password, password_hash):
         raise WrongPassword
+    await sign_in.forget_try(db, this_try)
+    await db.commit()
     # Their own bids, a sign-in and a password reset wait here until this commits, or got here
     # first. A reset that got here first has changed the hash, so the password is wrong now.
     locked = await db.scalar(

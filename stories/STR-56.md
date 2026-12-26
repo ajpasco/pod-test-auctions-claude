@@ -2,12 +2,15 @@
 Requirements: REQ-17, REQ-16
 Visible: no
 Product: no
-Files: proof/operations/**, proof/results/operations/**, docs/deploy.md
+Files: proof/operations/**, proof/results/operations/**, docs/deploy.md, proof/compose.yaml, proof/access/**
 ## What
 - Backup restore: the newest nightly backup, at most 24 hours old, goes into a fresh environment, following `docs/deploy.md` word for word. The app starts and every auction's log verifies: the chains of live, scheduled and cancelled lots, and the results of closed ones (D-19 c).
 - Rollback: a deliberately broken release goes out, then is rolled back, with bids arriving throughout.
 - Deploy without downtime: a good release replaces the running one while people browse and bid.
 - Each publishes its script, timings and results, failures included, in `proof/results/`.
+- BUG-283: `docs/deploy.md` says the worker needs a separate machine, or CPUs set aside for it (pinning, or limits on every process that add up to no more than the machine has), not just a CPU limit of its own; `proof/compose.yaml` matches, or the report says why it stays (Opus 5.6 for the founder, msg_9e78cba6ce3a).
+- BUG-284: the launch check pins the healthy answer (status and message) in `proof/access/expected.json` and checks it; checks `/healthz/worker` answers 200 before the healthy rounds; and adds a reconnect, or "restart the API copies", to UNDO, to `on-host`'s header and to the checklist item at `docs/deploy.md:106`.
+- BUG-285: `proof/access/on-host:5` and `docs/deploy.md:106` both say: "It needs DATABASE_URL, the most sensitive of the app's secrets, and no others. Let only that computer reach the database, and remove that access and the copied URL afterward."
 ## Out of scope
 Running this on the founder's host. They can repeat it there with the same scripts.
 ## Test matrix
@@ -20,9 +23,11 @@ Running this on the founder's host. They can repeat it there with the same scrip
 | Deploy a good release under traffic | works | No failed page or bid, and live pages reconnect |
 | The release adds a column, then is rolled back | edge | The older release runs on the newer schema |
 | An auction ends during the deploy | edge | Closed once, with one set of emails |
+| `docs/deploy.md` and `proof/compose.yaml` on the worker's processor share (BUG-283) | works | A separate machine, or CPUs set aside for the worker; a CPU limit alone is not offered as enough |
+| The launch check with a wrong origin, or with the worker stopped (BUG-284) | fails properly | The run fails and says the answer or the worker was wrong; it never writes "result: pass" |
+| A run stopped during the read-only fault, then UNDO (BUG-284) | edge | The printed steps include reconnecting or restarting the API copies, and writes work afterwards |
+| on-host and deploy.md on what the check needs (BUG-285) | works | Both name DATABASE_URL as the most sensitive secret and say to limit and then remove the access |
 ## Notes
-Needs STR-31, STR-52 and STR-53.
-
-**Founder instruction for review and QA.** A visual difference from the mockup, including a missing hover state, is medium or low unless it stops someone finishing a task, hides information they need, or puts a control out of reach. This replaces the 'at least high' list for visual defects in guides/defects.md. Rate missing keyboard focus by its effect.
-
-**Founder instruction for review and QA.** For every critical or high, answer two questions in plain words. What is the chance of this happening, the way this app will really be used and run? If it happens, can we live with it? Keep it critical or high only if it could really happen and we can't live with it. If you don't know the chance, don't assume the worst: rate it medium or low. One exception keeps its rating, and the founder decides: a bid, payment or auction result that is lost or wrong, or private data shown to the wrong person.
+Needs STR-31, STR-52, STR-53 and STR-54.
+Closes BUG-283 (low, prd), BUG-284 (medium, test) and BUG-285 (low, prd): each gets `Status: fixed` when this story merges.
+Order (Opus 5.6 for the founder, msg_2021c0b5462c): BUG-284 is fixed before anyone runs `proof/access/on-host` on a real host. A pass from an earlier version does not count toward closing BUG-76.

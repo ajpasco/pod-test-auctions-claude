@@ -107,7 +107,8 @@ class Stack:
         self.sessions = sessions
         self.api = f"http://{os.environ['API_HOST']}"
         self.web = f"http://{os.environ['APP_HOST']}"
-        self.local = os.environ["LOCAL_SERVICES_URL"]
+        # The stand-ins' address. A probe of a real host has none (proof/access/on-host).
+        self.local = os.environ.get("LOCAL_SERVICES_URL", "")
         # Each API copy on its own, past the load balancer.
         self.api_copies = tuple(
             f"http://127.0.0.1:{os.environ[name]}"

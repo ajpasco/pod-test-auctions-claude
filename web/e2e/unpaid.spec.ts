@@ -109,7 +109,7 @@ async function checkScreens(page: Page, name: string) {
 async function expectUnpaid(page: Page) {
   const tag = main(page).getByText("Unpaid", { exact: true });
   await expect(tag).toBeVisible();
-  await expect(tag.locator("svg")).toHaveCount(1);
+  await expect(tag.locator("svg")).toHaveCount(0);
 }
 
 test.beforeEach(() => {
@@ -162,7 +162,7 @@ test("after 48 hours the buyer and the seller see the order Unpaid, for good", a
   await openOrder(buyer);
   await expectUnpaid(buyer);
   await expect(main(buyer)).toContainText(
-    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now, and admins can see it.`,
+    `The 48 hours to pay ended on ${payBy}. This order can’t be paid now. Admins can see how many orders an account left unpaid.`,
   );
   await expect(main(buyer).getByRole("button", { name: /Pay/ })).toHaveCount(0);
   await checkScreens(buyer, "buyer-unpaid");

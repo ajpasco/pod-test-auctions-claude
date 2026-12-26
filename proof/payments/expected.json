@@ -1,0 +1,26 @@
+{
+  "repeated": {
+    "price_cents": 12350,
+    "fee_cents": 618,
+    "seller_amount_cents": 11732,
+    "copies": 3,
+    "answers": [204, 204, 204],
+    "events_stored": 1,
+    "order_status": "paid",
+    "emails_to_buyer": 1,
+    "emails_to_seller": 1,
+    "seller_email_says": "After the $6.18 fee, you’re owed $117.32."
+  },
+  "together": {
+    "price_cents": 20010,
+    "fee_cents": 1001,
+    "seller_amount_cents": 19009,
+    "copies": 3,
+    "answers": [204, 204, 204],
+    "events_stored": 1,
+    "order_status": "paid",
+    "emails_to_buyer": 1,
+    "emails_to_seller": 1,
+    "seller_email_says": "After the $10.01 fee, you’re owed $190.09."
+  }
+}

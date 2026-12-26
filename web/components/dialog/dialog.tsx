@@ -19,6 +19,8 @@ interface Props {
    * focus, and Escape is for the caller to handle. It can change while open, keeping its fields.
    */
   modal?: boolean
+  /** False leaves out the close (X) button, for a dialog whose own buttons close it, as drawn. */
+  closeButton?: boolean
   id?: string
   /** Places and sizes it, for a panel opened in place. */
   className?: string
@@ -28,7 +30,18 @@ interface Props {
 }
 
 /** A dialog over the page, open for as long as it is rendered. Focus returns when it goes. */
-export function Dialog({ title, label, above, size = 'small', modal = true, id, className, onClose, children }: Props) {
+export function Dialog({
+  title,
+  label,
+  above,
+  size = 'small',
+  modal = true,
+  closeButton = true,
+  id,
+  className,
+  onClose,
+  children,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -68,7 +81,7 @@ export function Dialog({ title, label, above, size = 'small', modal = true, id, 
       onClose={closed}
       onKeyDown={modal ? holdFocus : undefined}
     >
-      {modal && (
+      {modal && closeButton && (
         <div className={styles.close}>
           <IconButton icon="x" label="Close" onClick={onClose} />
         </div>

@@ -404,6 +404,10 @@ export type BuyerOrderOut = {
      * Seller Name
      */
     seller_name: string;
+    /**
+     * Payments Stopped
+     */
+    payments_stopped: boolean;
 };
 
 /**

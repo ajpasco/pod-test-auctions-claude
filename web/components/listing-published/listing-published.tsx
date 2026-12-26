@@ -14,8 +14,14 @@ interface Props {
 export function ListingPublished({ listing, onClose }: Props) {
   const isLive = listing.status === 'live'
   return (
-    <Dialog title="Your listing is published" onClose={onClose}>
-      <Tag kind={isLive ? 'good' : 'plain'}>{isLive ? 'Live' : 'Scheduled'}</Tag>
+    // The status sits above the heading, as the mockup's s-published draws it (BUG-71), with no
+    // close button: Escape and See my listings close it (BUG-272).
+    <Dialog
+      title="Your listing is published"
+      closeButton={false}
+      above={<Tag kind={isLive ? 'good' : 'plain'}>{isLive ? 'Live' : 'Scheduled'}</Tag>}
+      onClose={onClose}
+    >
       <p className={styles.lot}>
         {listing.title} · Lot {listing.lot_number} · {isLive ? 'Started' : 'Starts'}{' '}
         {formatTime(listing.starts_at)}

@@ -16,6 +16,13 @@ const geist = localFont({
   weight: '100 900',
 })
 
+// Receipt codes and fingerprints, through the --mono token (REQ-10 AC6).
+const geistMono = localFont({
+  src: '../styles/fonts/geist-mono-variable.woff2',
+  variable: '--font-geist-mono',
+  weight: '100 900',
+})
+
 export const metadata: Metadata = {
   title: 'Lotline',
   description: 'Auctions that end fairly and that anyone can check.',
@@ -29,7 +36,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html
       lang="en"
-      className={geist.variable}
+      className={`${geist.variable} ${geistMono.variable}`}
       data-api-host={API_HOST}
       data-sentry-dsn={SENTRY_DSN_WEB}
       data-release-commit={RELEASE_COMMIT}

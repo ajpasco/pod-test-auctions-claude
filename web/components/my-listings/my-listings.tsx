@@ -73,9 +73,10 @@ function Row({
               not the catalog's. */}
           <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
         </h2>
+        {/* A Scheduled listing shows no bid count (REQ-2 AC6, BUG-82). */}
         <p>
-          {formatPrice(listing.price_cents)} · {listing.bid_count}{' '}
-          {listing.bid_count === 1 ? 'bid' : 'bids'}
+          {formatPrice(listing.price_cents)}
+          {listing.status !== 'scheduled' && ` · ${listing.bid_count} ${listing.bid_count === 1 ? 'bid' : 'bids'}`}
           <When listing={listing} now={now} />
         </p>
       </div>
@@ -112,7 +113,10 @@ function When({ listing, now }: { listing: MyListingOut; now: number }) {
     return (
       <>
         {' · starts '}
-        <LocalTime time={listing.starts_at} />
+        {/* The time and its zone on one line, on a phone too (BUG-82). */}
+        <span className={styles.time}>
+          <LocalTime time={listing.starts_at} />
+        </span>
       </>
     )
   }

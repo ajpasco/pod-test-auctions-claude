@@ -14,6 +14,11 @@
   color: var(--on-night);
 }
 
+/* The banner's place while it loads: its size, and nothing drawn (BUG-119). */
+.space {
+  visibility: hidden;
+}
+
 /* The subject sits on the right, clear of the copy. */
 .photo {
   position: absolute;
@@ -152,9 +157,40 @@
   background: var(--glass-hover);
 }
 
+/* Keyboard focus shows light on the dark banner, in both settings (REQ-14 AC7, BUG-211). Not in a
+   dialog the banner opens, such as the heart's sign-in question: that sits on --bg and keeps the
+   page's outline (BUG-293). */
+.banner :focus-visible:not(dialog *) {
+  outline-color: var(--on-night);
+}
+
+/* Narrower, the copy takes more of the banner and the figures shrink, so the current bid and the
+   countdown stay inside the copy, clear of the photo, down to 671 (REQ-27 AC1, BUG-210). The shade
+   reaches further, under the wider copy. */
 @media (max-width: 960px) {
   .title {
     font-size: var(--size-title);
+  }
+
+  .banner::before {
+    background: linear-gradient(90deg, var(--shade-strong) 0%, var(--shade-mid) 50%, var(--shade-none) 78%);
+  }
+
+  .copy {
+    width: 58%;
+    padding-inline: 32px;
+  }
+
+  .numbers {
+    gap: 20px;
+  }
+
+  .numbers > div + div {
+    padding-left: 20px;
+  }
+
+  .numbers dd {
+    font-size: var(--size-lead);
   }
 }
 
@@ -180,7 +216,16 @@
     padding: 20px 20px 84px;
   }
 
+  /* The whole width again: the figures as before. */
+  .numbers {
+    gap: 32px;
+  }
+
   .numbers > div + div {
     padding-left: 24px;
+  }
+
+  .numbers dd {
+    font-size: var(--size-banner-figure);
   }
 }
