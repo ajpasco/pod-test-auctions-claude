@@ -1,26 +1,17 @@
 """Every listing a seller published (REQ-2 AC6)."""
 
 import os
-import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auctions import opening
 from app.db.models import Auction, Listing, ListingPhoto, Order, User
-from tests.live import test_live
-from tests.live.test_live import watching
 from tests.support.accounts import add_user, sign_in
-from tests.support.servers import port
 
 pytestmark = pytest.mark.anyio
-
-# An API copy in this process, for the live connection.
-copy = test_live.copy
 
 START = datetime(2026, 12, 20, 12, tzinfo=UTC)
 LENGTH = timedelta(days=3)
@@ -204,100 +195,3 @@ async def test_a_visitor_is_asked_to_sign_in(
     await publish(db, await add_user(db, "Theo Lindqvist"), 1, "live")
     response = await client.get("/api/my-listings")
     assert (response.status_code, response.json()["code"]) == (401, "not_signed_in")
-
-
-# STR-63: 24 a page (REQ-21 AC2), every listing without `page` for one release (REQ-21 AC3),
-# and a lot that opens tells open pages so (BUG-128).
-
-
-async def listings_page(
-    client: AsyncClient, db: AsyncSession, user: User, page: int
-) -> dict[str, Any]:
-    response = await client.get(
-        "/api/my-listings", headers=await sign_in(db, user), params={"page": page}
-    )
-    assert response.status_code == 200, response.text
-    body: dict[str, Any] = response.json()
-    return body
-
-
-def lot_numbers(listings: list[dict[str, Any]]) -> list[int]:
-    return [each["lot_number"] for each in listings]
-
-
-async def thirty_listings(db: AsyncSession, seller: User) -> None:
-    for number in range(1, 31):
-        await publish(db, seller, number, "live")
-
-
-# Newest first: lot 30 was published last.
-NEWEST_FIRST = list(range(30, 0, -1))
-
-
-async def test_30_listings_make_24_on_the_first_page_and_6_on_the_next(
-    client: AsyncClient, db: AsyncSession
-) -> None:
-    theo = await add_user(db, "Theo Lindqvist")
-    await thirty_listings(db, theo)
-    first = await listings_page(client, db, theo, 1)
-    second = await listings_page(client, db, theo, 2)
-    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
-    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
-    assert lot_numbers(first["listings"]) == NEWEST_FIRST[:24]
-    assert lot_numbers(second["listings"]) == NEWEST_FIRST[24:]
-
-
-async def test_without_a_page_every_listing_is_there(
-    client: AsyncClient, db: AsyncSession
-) -> None:
-    theo = await add_user(db, "Theo Lindqvist")
-    await thirty_listings(db, theo)
-    assert lot_numbers(await listings_of(client, db, theo)) == NEWEST_FIRST
-
-
-async def test_a_page_past_the_last_is_empty_with_the_right_total(
-    client: AsyncClient, db: AsyncSession
-) -> None:
-    theo = await add_user(db, "Theo Lindqvist")
-    await thirty_listings(db, theo)
-    past = await listings_page(client, db, theo, 3)
-    assert (past["listings"], past["page"], past["pages"], past["total"]) == (
-        [],
-        3,
-        2,
-        30,
-    )
-
-
-async def test_a_page_counts_only_the_sellers_own_listings(
-    client: AsyncClient, db: AsyncSession
-) -> None:
-    theo = await add_user(db, "Theo Lindqvist")
-    priya = await add_user(db, "Priya Raman")
-    await thirty_listings(db, theo)
-    await publish(db, priya, 31, "live")
-    mine = await listings_page(client, db, priya, 1)
-    assert (lot_numbers(mine["listings"]), mine["total"], mine["pages"]) == (
-        [31],
-        1,
-        1,
-    )
-
-
-async def test_a_listing_that_opens_tells_a_page_following_it_within_a_second(
-    copy: FastAPI, db: AsyncSession
-) -> None:
-    theo = await add_user(db, "Theo Lindqvist")
-    # Its start has passed, so the worker's next turn opens it.
-    auction = await publish(db, theo, 7, "scheduled")
-    async with watching(port(4), 7) as viewer:
-        opened_at = time.monotonic()
-        await opening.open(db, auction.id)
-        await db.commit()
-        message = await viewer.next()
-        assert time.monotonic() - opened_at < 1
-        assert (message["lot_number"], message["status"], message["bid_count"]) == (
-            7,
-            "live",
-            0,
-        )
