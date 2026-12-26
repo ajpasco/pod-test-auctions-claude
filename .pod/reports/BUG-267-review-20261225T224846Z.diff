@@ -1,0 +1,152 @@
+6041ef2 Test that later deploys back up from the deployed commit
+Tests: BUG-267
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4a89468 Start ./release merge from the deployed commit, so the backup matches the database
+bin/backup runs from the checkout ./release starts in, before the migrations. From the new
+commit it can need a column the database lacks yet (0006's ops_runs.overdue_reported_at).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+cb50827 Add BUG-267's fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+402a8f7 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-267
+
+1060f12 Add BUG-267's review report: changes
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b31f848 Test that later deploys build and migrate from the new commit
+The guide starts ./release merge from the deployed commit; nothing moved the checkout back,
+so the build and alembic upgrade app@head would run the old commit (review finding 1).
+
+Tests: BUG-267
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+73b3510 Build and migrate later deploys from the commit ./release merged
+The backup runs from the deployed commit, so step 1 now checks out origin/release before the
+build and alembic upgrade app@head; from the old checkout they would ship the old code and
+leave the new columns unmade (BUG-267 review finding 1).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+764f820 Add BUG-267's round 2 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+107aeb6 Merge remote-tracking branch 'origin/planning/release-prep' into story/BUG-267
+
+
+diff --git a/api/tests/test_deploy_backup_order.py b/api/tests/test_deploy_backup_order.py
+new file mode 100644
+index 0000000..e9d6463
+--- /dev/null
++++ b/api/tests/test_deploy_backup_order.py
+@@ -0,0 +1,36 @@
++"""Later deploys back up with the code that matches the database (BUG-267).
++
++`./release merge` runs `bin/backup` from the checkout it starts in, before the migrations.
++Started from the new commit, the backup's code can read a column the database does not have
++yet, and the release stops. The guide must start it from the deployed commit, and keep the
++backup before the migrations.
++"""
++
++from tests.support.servers import ROOT
++
++CHECKOUT = 'git checkout --detach "$(bin/deployed-commit)"'
++RELEASE = "./release merge"
++MIGRATE = "alembic upgrade app@head"
++
++
++def later_deploys() -> list[str]:
++    text = (ROOT / "docs/deploy.md").read_text()
++    section = text.split("\n## Later deploys\n", 1)[1].split("\n## ", 1)[0]
++    return [line.strip() for line in section.splitlines()]
++
++
++def first_line_with(lines: list[str], needle: str) -> int:
++    found = [n for n, line in enumerate(lines) if needle in line]
++    assert found, f"Later deploys has no line with {needle!r}"
++    return found[0]
++
++
++def test_release_merge_runs_from_the_deployed_commit() -> None:
++    lines = later_deploys()
++    checkout = first_line_with(lines, CHECKOUT)
++    assert RELEASE in lines[checkout + 1 :], "./release merge must follow the checkout"
++
++
++def test_the_backup_still_comes_before_the_migrations() -> None:
++    lines = later_deploys()
++    assert first_line_with(lines, RELEASE) < first_line_with(lines, MIGRATE)
+diff --git a/api/tests/test_deploy_build_commit.py b/api/tests/test_deploy_build_commit.py
+new file mode 100644
+index 0000000..451f39a
+--- /dev/null
++++ b/api/tests/test_deploy_build_commit.py
+@@ -0,0 +1,34 @@
++"""After the backup, later deploys build and migrate from the new commit (BUG-267, review finding 1).
++
++The guide starts `./release merge` from the deployed (old) commit so the backup matches the
++database. Left there, step 1 rebuilds the old code and step 2's `alembic upgrade app@head`
++upgrades to the old head, so the new release would start without its columns. The guide must
++move the checkout to the merged release after `./release merge` and before the migrations.
++"""
++
++from tests.test_deploy_backup_order import (
++    CHECKOUT,
++    MIGRATE,
++    RELEASE,
++    first_line_with,
++    later_deploys,
++)
++
++BACK_TO_NEW = "git checkout --detach origin/release"
++
++
++def test_the_checkout_moves_to_the_new_commit_between_the_backup_and_the_migrations() -> (
++    None
++):
++    lines = later_deploys()
++    release = first_line_with(lines, RELEASE)
++    back = first_line_with(lines, BACK_TO_NEW)
++    assert release < back < first_line_with(lines, MIGRATE)
++
++
++def test_no_other_checkout_follows_the_move_to_the_new_commit() -> None:
++    lines = later_deploys()
++    back = first_line_with(lines, BACK_TO_NEW)
++    later = [line for line in lines[back + 1 :] if "git checkout" in line]
++    assert later == [], f"the build must stay on the new commit: {later}"
++    assert first_line_with(lines, CHECKOUT) < back
+diff --git a/docs/deploy.md b/docs/deploy.md
+index 28134d1..8367b16 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -109,9 +109,23 @@ Stored fingerprints are never rewritten, so a change to the formula only verifie
+ 
+ ## Later deploys
+ 
+-`./release` takes a backup first when a release changes anything under `api/alembic/`. Then:
++`./release` takes a backup first when a release changes anything under `api/alembic/`. It runs `bin/backup` from the checkout it starts in, while the database still has the deployed release's tables. The new commit's backup can need a column its migrations have not added yet, so start it from the deployed commit, with `APP_HOST` and `API_HOST` set (BUG-267):
++
++```
++git fetch origin
++git checkout --detach "$(bin/deployed-commit)"
++./release merge
++```
++
++Then:
++
++1. Check out the new commit, the one `./release` merged into `release`, and build both apps from it, as above. The migrations in step 2 also run from this checkout:
++
++   ```
++   git fetch origin
++   git checkout --detach origin/release
++   ```
+ 
+-1. Build both apps from the new commit, as above.
+ 2. Run the app's migrations. They only add to what the running release uses, so it keeps working:
+ 
+    ```
