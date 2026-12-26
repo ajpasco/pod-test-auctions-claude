@@ -2,6 +2,7 @@
 
 Severity: medium
 Category: prd
+Status: fixed
 
 Found by: .pod/reports/STR-28-review-20261220T215244Z.md, finding 2; .pod/reports/bidding-batch-review-20261221T023852Z.md, finding 4
 
