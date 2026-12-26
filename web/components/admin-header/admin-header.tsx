@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { Logo } from '@/components/site-header/logo'
 import { NavLinks } from '@/components/site-header/nav-links'
 import styles from '@/components/site-header/site-header.module.css'
 import { SiteMenu } from '@/components/site-menu/site-menu'
@@ -13,9 +13,7 @@ export function AdminHeader({ session }: { session: SessionOut }) {
   const all = [...links, { label: 'Back to auctions', href: '/' }]
   return (
     <header className={styles.header}>
-      <Link href="/" className={styles.logo}>
-        Lotline admin
-      </Link>
+      <Logo>Lotline admin</Logo>
       <nav className={styles.nav} aria-label="Admin">
         <NavLinks items={links} />
       </nav>

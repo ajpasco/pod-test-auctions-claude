@@ -1,0 +1,14 @@
+.mark {
+  display: block;
+  flex: none;
+  width: 34px;
+  height: 28px;
+  fill: var(--brand);
+}
+
+@media (max-width: 670px) {
+  .mark {
+    width: 28px;
+    height: 23px;
+  }
+}
