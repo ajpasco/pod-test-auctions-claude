@@ -75,7 +75,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Monospaced, as a-accounts draws it (founder, msg_8202a9b08cab). */
+/* Monospaced, as a-accounts draws it (Opus 5.6 for the founder, msg_8202a9b08cab, under the founder's mockup rule of 2026-12-25). */
 .who p {
   margin-top: 4px;
   color: var(--muted);
