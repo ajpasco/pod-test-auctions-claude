@@ -76,12 +76,14 @@ export function AdminAccounts({ found: first, csrfToken, accountId }: Props) {
         <ul>
           {found.accounts.map((account) => (
             <li key={account.id} className={styles.row}>
-              <span className={styles.avatar} aria-hidden="true">
-                {initials(account.display_name)}
-              </span>
               <div className={styles.who}>
-                <h2>{account.display_name}</h2>
-                <p>{account.email}</p>
+                <span className={styles.avatar} aria-hidden="true">
+                  {initials(account.display_name)}
+                </span>
+                <div className={styles.text}>
+                  <h2>{account.display_name}</h2>
+                  <p>{account.email}</p>
+                </div>
               </div>
               <div className={styles.end}>
                 {account.is_suspended ? (

@@ -57,7 +57,8 @@ export function ReasonDialog<Data>({
   }
 
   return (
-    <Dialog title={title} onClose={onClose}>
+    // Its own button and Escape close it, so it has no close (X) button, as drawn (BUG-222).
+    <Dialog title={title} closeButton={false} onClose={onClose}>
       <div className={styles.what}>{children}</div>
       <form onSubmit={submit} noValidate>
         <TextArea
