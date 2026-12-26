@@ -33,7 +33,7 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
   const lastKnown = useReconnecting() && lot.status === 'live'
   const close = useClose(closeTo)
   return (
-    <Dialog size="lot" title={lot.title} onClose={close}>
+    <Dialog size="lot" title={lot.title} className={styles.dialog} onClose={close}>
       <div className={styles.lot}>
         <div className={styles.photo}>
           <LotPhotos photos={lot.photos} title={lot.title} />
