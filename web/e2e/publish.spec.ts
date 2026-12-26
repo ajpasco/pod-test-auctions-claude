@@ -78,7 +78,7 @@ test('a seller publishes with Now, and the next listing starts empty', async ({ 
   await expect(dialog(page)).toContainText(`Leica M6 Classic · Lot ${lot} · Started `)
   await checkScreens(page)
 
-  await dialog(page).getByRole('button', { name: 'Close' }).click()
+  await page.keyboard.press('Escape')
   await expect(dialog(page)).toHaveCount(0)
   await expect(page).toHaveURL('/')
   // What was published is no longer a draft, even with the browser's own button.

@@ -80,7 +80,8 @@ export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
           <span className={styles.end}>{end}</span>
         </>
       )}
-      <span className={styles.code}>
+      {/* A receipt's entry holds its code, so "Receipt found" needs no copy box (BUG-251). */}
+      <span className={styles.code} data-testid={receipt ? 'receipt-code' : undefined}>
         {entry.kind === 'bid' ? receiptCode(number(data.bid) ?? 0, hash) : hash.slice(0, 12)}
       </span>
       {time === undefined ? <span /> : <EntryTime time={time} />}

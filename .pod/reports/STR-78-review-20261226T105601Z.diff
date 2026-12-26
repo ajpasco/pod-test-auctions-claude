@@ -1,0 +1,1371 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.QgA0sKQqFg/policy/AGENTS.md", Rules for all work)
+
+### fd12b2d STR-36 test: a closed receipt's Verify result is a button that checks in place
+Test-change: STR-36 Verify result runs the checks in place (STR-78, BUG-251)
+
+Why: web/e2e/verify-bid.spec.ts:175 required Receipt found's Verify result
+to be a link to /lots/1254, which opens the lot dialog and makes the reader
+press Verify result a second time. STR-78's BUG-251 line and v-receipt say
+it runs the checks at once, without opening the lot, so it is now a button.
+The one check changed is that line: a link with that href becomes a visible
+button named Verify result. What it then does, Checking the result and
+Result verified with no lot dialog, is checked in verify-drawn.spec.ts, so
+no check of the receipt dialog is loosened. STR-78's notes name this change.
+To pass as written: Verify result would stay a link to the lot's page, which
+opens the lot dialog in place of the result and breaks STR-78's "runs the
+checks at once, without opening the lot" and its verify-drawn.spec.ts row.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/verify-bid.spec.ts b/web/e2e/verify-bid.spec.ts
+index 7b0c224..0a175a7 100644
+--- a/web/e2e/verify-bid.spec.ts
++++ b/web/e2e/verify-bid.spec.ts
+@@ -172,7 +172,7 @@ test('a Technics code: two passes, and the entry marked in its log', async ({ pa
+   await expect(marked).toContainText('$790')
+   await expect(marked).toContainText(code)
+   await expect(dialog.getByRole('button', { name: 'View bid log' })).toBeVisible()
+-  await expect(dialog.getByRole('link', { name: 'Verify result' })).toHaveAttribute('href', '/lots/1254')
++  await expect(dialog.getByRole('button', { name: 'Verify result' })).toBeVisible()
+   await checkScreens(page, 'closed-receipt')
+ })
+ 
+
+### 30701b8 STR-14 test: close Your listing is published with Escape
+Test-change: STR-14 the published dialog has no close button (STR-78, BUG-272)
+
+Why: web/e2e/publish.spec.ts:81 closed "Your listing is published" with its
+close (X) button. STR-78's BUG-272 line and the mockup's s-published draw no
+close button; Escape and See my listings close it. The one line changed
+presses Escape in place of the button. Both handlers call the same onClose,
+and every check after it stays: the dialog goes, the address is /, and Back
+shows an empty form with no second listing. STR-14 asks only that Publish
+shows the dialog, not for a close button. STR-78's notes do not name this
+file; its review rules on this change.
+To pass as written: the published dialog would keep its close (X) button,
+which s-published does not draw, and which breaks STR-78's BUG-272 line and
+its verify-drawn.spec.ts row "no close button, matching s-published".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/publish.spec.ts b/web/e2e/publish.spec.ts
+index 22cde93..5e8b111 100644
+--- a/web/e2e/publish.spec.ts
++++ b/web/e2e/publish.spec.ts
+@@ -78,7 +78,7 @@ test('a seller publishes with Now, and the next listing starts empty', async ({
+   await expect(dialog(page)).toContainText(`Leica M6 Classic · Lot ${lot} · Started `)
+   await checkScreens(page)
+ 
+-  await dialog(page).getByRole('button', { name: 'Close' }).click()
++  await page.keyboard.press('Escape')
+   await expect(dialog(page)).toHaveCount(0)
+   await expect(page).toHaveURL('/')
+   // What was published is no longer a draft, even with the browser's own button.
+
+### 6f3b90d STR-78 test: text after an end tag is not the element's own
+Test-change: STR-78 the layout test's parser gave a link the line break after it
+
+Why: in api/tests/notify/test_layout_drawn.py the parser added every piece
+of text to the last element opened, so the line break after </a></p> became
+part of the turn-off link's text, and "Turn off outbid emails" was never
+found as a whole text. Text after an end tag now belongs to no element. No
+check is removed or loosened: the link's words, the 560 column and the
+20-pixel gap are checked as before, and still fail on the old layout (600
+and 32).
+To pass as written: the layout would have to drop the line break after the
+small words, so no text follows the link. That passes only by bending the
+template's white space to the parser, not the layout logic the test checks,
+and it changes nothing a mail app draws.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/notify/test_layout_drawn.py b/api/tests/notify/test_layout_drawn.py
+index e54d22f..3fa268d 100644
+--- a/api/tests/notify/test_layout_drawn.py
++++ b/api/tests/notify/test_layout_drawn.py
+@@ -21,9 +21,11 @@ class _Parts(HTMLParser):
+     def __init__(self) -> None:
+         super().__init__()
+         self.parts: list[dict[str, str]] = []
++        self.closed = False
+ 
+     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+         found = dict(attrs)
++        self.closed = False
+         self.parts.append(
+             {
+                 "tag": tag,
+@@ -33,8 +35,12 @@ class _Parts(HTMLParser):
+             }
+         )
+ 
++    def handle_endtag(self, tag: str) -> None:
++        # What follows an end tag is not the text of the element before it.
++        self.closed = True
++
+     def handle_data(self, data: str) -> None:
+-        if self.parts:
++        if self.parts and not self.closed:
+             self.parts[-1]["text"] += data
+ 
+ 
+
+### 45b3353 STR-78 test: find the closed receipt's code in its entry, and publish twice
+Test-change: STR-78 two mistakes in this story's own new checks
+
+Why: in web/e2e/verify-drawn.spec.ts the closed-receipt check required no
+element with the receipt-code test id, but STR-36's locked
+verify-bid.spec.ts:219 finds a closed receipt's code by that id. The code
+belongs in the marked entry, so the check now requires exactly one such
+element, inside the marked entry, holding the code. The checks that there
+is no Copy button and that the code shows once stay, so a copy box still
+fails. The published-dialog check gave both of its listings' photos the
+upload key 'uploads/test', which the database keeps unique, so the second
+publish could not be set up; each draft's photo now has its own key. No
+check of the dialog changes.
+To pass as written: the closed receipt would carry no receipt-code id at
+all, which fails STR-36's locked check at verify-bid.spec.ts:219; and two
+listings would share one upload key, which the listing_photos unique
+constraint refuses.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/verify-drawn.spec.ts b/web/e2e/verify-drawn.spec.ts
+index add55c3..d909925 100644
+--- a/web/e2e/verify-drawn.spec.ts
++++ b/web/e2e/verify-drawn.spec.ts
+@@ -234,7 +234,7 @@ test.describe("the seller’s dialogs", () => {
+       );
+       sql(
+         "INSERT INTO listing_photos (listing_id, position, upload_key, checked_at, small_key, " +
+-          "medium_key, large_key) SELECT draft.id, 1, 'uploads/test', now(), small_key, medium_key, " +
++          "medium_key, large_key) SELECT draft.id, 1, 'uploads/test-' || draft.id, now(), small_key, medium_key, " +
+           "large_key FROM listings draft, listing_photos JOIN listings lot ON lot.id = listing_id " +
+           "WHERE draft.status = 'draft' AND lot.lot_number = 1268",
+       );
+@@ -317,7 +317,8 @@ test.describe("Verify a bid", () => {
+     const dialog = found(page);
+     for (const width of [1280, 390]) {
+       await page.setViewportSize({ width, height: 900 });
+-      await expect(dialog.getByTestId("receipt-code")).toHaveCount(0);
++      // The one element with the code's test id is the marked entry's, not a copy box.
++      await expect(dialog.getByTestId("receipt-code")).toHaveCount(1);
+       await expect(dialog.getByRole("button", { name: /^Copy/ })).toHaveCount(
+         0,
+       );
+@@ -326,6 +327,7 @@ test.describe("Verify a bid", () => {
+         .getByRole("listitem")
+         .filter({ hasText: "This receipt" });
+       await expect(marked).toContainText(code);
++      await expect(marked.getByTestId("receipt-code")).toHaveText(code);
+       // The code appears once in the dialog: in the marked entry.
+       await expect(dialog.getByText(code, { exact: true })).toHaveCount(1);
+     }
+
+## All commits and the whole change
+
+399a344 STR-78 tests: verify screens, seller dialogs, link pages and emails as drawn
+Checking the result has no close button and a grey running panel (BUG-166,
+BUG-271); Cancel this listing? and Your listing is published have none
+either (BUG-272); Verify a bid is 472 wide and a closed receipt verifies in
+place (BUG-251); emails have a 560 column and 20 under the button (BUG-20);
+the link pages use the phone spacing at 390 (BUG-47).
+
+Tests: STR-78
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+fd12b2d STR-36 test: a closed receipt's Verify result is a button that checks in place
+Test-change: STR-36 Verify result runs the checks in place (STR-78, BUG-251)
+
+Why: web/e2e/verify-bid.spec.ts:175 required Receipt found's Verify result
+to be a link to /lots/1254, which opens the lot dialog and makes the reader
+press Verify result a second time. STR-78's BUG-251 line and v-receipt say
+it runs the checks at once, without opening the lot, so it is now a button.
+The one check changed is that line: a link with that href becomes a visible
+button named Verify result. What it then does, Checking the result and
+Result verified with no lot dialog, is checked in verify-drawn.spec.ts, so
+no check of the receipt dialog is loosened. STR-78's notes name this change.
+To pass as written: Verify result would stay a link to the lot's page, which
+opens the lot dialog in place of the result and breaks STR-78's "runs the
+checks at once, without opening the lot" and its verify-drawn.spec.ts row.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+30701b8 STR-14 test: close Your listing is published with Escape
+Test-change: STR-14 the published dialog has no close button (STR-78, BUG-272)
+
+Why: web/e2e/publish.spec.ts:81 closed "Your listing is published" with its
+close (X) button. STR-78's BUG-272 line and the mockup's s-published draw no
+close button; Escape and See my listings close it. The one line changed
+presses Escape in place of the button. Both handlers call the same onClose,
+and every check after it stays: the dialog goes, the address is /, and Back
+shows an empty form with no second listing. STR-14 asks only that Publish
+shows the dialog, not for a close button. STR-78's notes do not name this
+file; its review rules on this change.
+To pass as written: the published dialog would keep its close (X) button,
+which s-published does not draw, and which breaks STR-78's BUG-272 line and
+its verify-drawn.spec.ts row "no close button, matching s-published".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6f3b90d STR-78 test: text after an end tag is not the element's own
+Test-change: STR-78 the layout test's parser gave a link the line break after it
+
+Why: in api/tests/notify/test_layout_drawn.py the parser added every piece
+of text to the last element opened, so the line break after </a></p> became
+part of the turn-off link's text, and "Turn off outbid emails" was never
+found as a whole text. Text after an end tag now belongs to no element. No
+check is removed or loosened: the link's words, the 560 column and the
+20-pixel gap are checked as before, and still fail on the old layout (600
+and 32).
+To pass as written: the layout would have to drop the line break after the
+small words, so no text follows the link. That passes only by bending the
+template's white space to the parser, not the layout logic the test checks,
+and it changes nothing a mail app draws.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+45b3353 STR-78 test: find the closed receipt's code in its entry, and publish twice
+Test-change: STR-78 two mistakes in this story's own new checks
+
+Why: in web/e2e/verify-drawn.spec.ts the closed-receipt check required no
+element with the receipt-code test id, but STR-36's locked
+verify-bid.spec.ts:219 finds a closed receipt's code by that id. The code
+belongs in the marked entry, so the check now requires exactly one such
+element, inside the marked entry, holding the code. The checks that there
+is no Copy button and that the code shows once stay, so a copy box still
+fails. The published-dialog check gave both of its listings' photos the
+upload key 'uploads/test', which the database keeps unique, so the second
+publish could not be set up; each draft's photo now has its own key. No
+check of the dialog changes.
+To pass as written: the closed receipt would carry no receipt-code id at
+all, which fails STR-36's locked check at verify-bid.spec.ts:219; and two
+listings would share one upload key, which the listing_photos unique
+constraint refuses.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+90c50b4 STR-78: verify screens, seller dialogs, link pages and emails as drawn
+- Checking the result has no close button while the checks run, and its
+  running line sits in a grey panel (BUG-166, BUG-271). Escape closes it.
+- Cancel this listing? and Your listing is published have no close
+  button (BUG-272), using the shared dialog's closeButton option.
+- Verify a bid is 472 wide. A closed receipt shows its code only in its
+  marked entry, and its Verify result runs the checks in place through
+  the new VerifyChecks, without opening the lot (BUG-251).
+- Every email's column is 560 wide and the small words start 20 under
+  the button (BUG-20).
+- Check your email and the link pages use the page's own 16 pixels on a
+  phone (BUG-47).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9bf8af4 STR-78 build round 1 report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+dc2ae4b Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-78
+
+
+diff --git a/README.md b/README.md
+index b0cd12e..9960b15 100644
+--- a/README.md
++++ b/README.md
+@@ -88,7 +88,7 @@ After 48 hours, an order nobody paid becomes Unpaid, for good. To see it, with `
+ 
+ To verify a result, open lot 1254 and choose **Verify result**. The page fetches the saved log once and runs every check in the browser: entries unbroken and in order, all 9 maximums match their seals, the rules give the same winner and price, no bids after the end and no bids from the seller. "Result verified" shows Bidder 4, the $780 price, the $790 winning maximum, the runner-up's $770 and the $10 increment, with a pass for each check. The final fingerprint says "Not published yet." until STR-37 publishes it. **View bid log** now shows each bid's revealed maximum and whether it matches its seal, and **Save log** on a closed lot includes every maximum and salt and the recorded winner and price. On lot 1249, the lamp, the checks pass and say "No bids, so there is no winner." Live and cancelled lots have no **Verify result**, and their maximums stay sealed. `api/app/log/checks.py` runs the same checks in Python. Both copies are tested against the shared logs in `tests/vectors/auctions/`; after changing `make.py` there, write them again from `api/` with `PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py`.
+ 
+-To verify a bid, choose **Verify a bid** in the header and enter a receipt code, such as one from **Save log** on lot 1254: spaces around it and capitals don't matter. "Receipt found" fetches the lot's saved log and checks the code in the browser. For the Technics sale it shows "Fingerprint matches the log" and "Maximum matches its seal", each with Pass or Fail, marks the bid in its place in the log and says "This bid won at $780." for Priya's bids or "This bid did not win. Bidder 4 won at $780." for the others. For a live lot it shows the bid number, when it was recorded, the fingerprint check and the time to close, and every maximum but your own stays sealed; a cancelled lot's stays sealed too. A code that matches no bid stays in the field with "No receipt matches that code. Check it and try again.", and an empty field says "Enter a receipt code." Signed in as Priya, **Your receipts** lists her two Technics bids, each with **Check**; an account with no bids has no list. After a bid, **Check receipt** on its receipt opens this page with the code checked. `bin/tamper 1254 maximum 6 460` makes bid 6's seal check fail.
++To verify a bid, choose **Verify a bid** in the header and enter a receipt code, such as one from **Save log** on lot 1254: spaces around it and capitals don't matter. "Receipt found" fetches the lot's saved log and checks the code in the browser. For the Technics sale it shows "Fingerprint matches the log" and "Maximum matches its seal", each with Pass or Fail, marks the bid, with its code, in its place in the log and says "This bid won at $780." for Priya's bids or "This bid did not win. Bidder 4 won at $780." for the others. Its **Verify result** runs the lot's checks there and then, with no lot to open. For a live lot it shows the bid number, when it was recorded, the fingerprint check and the time to close, and every maximum but your own stays sealed; a cancelled lot's stays sealed too. A code that matches no bid stays in the field with "No receipt matches that code. Check it and try again.", and an empty field says "Enter a receipt code." Signed in as Priya, **Your receipts** lists her two Technics bids, each with **Check**; an account with no bids has no list. After a bid, **Check receipt** on its receipt opens this page with the code checked. `bin/tamper 1254 maximum 6 460` makes bid 6's seal check fail.
+ 
+ To see a check fail, spoil the Technics sale with `bin/tamper`, then choose **Verify result** on lot 1254:
+ 
+diff --git a/api/app/notify/email.py b/api/app/notify/email.py
+index ab4b67b..2b3884f 100644
+--- a/api/app/notify/email.py
++++ b/api/app/notify/email.py
+@@ -60,6 +60,9 @@ def as_html(email: Email, kind: Kind, origin: str) -> str:
+         f'<p style="margin:0 0 12px">{escape(text)}</p>' for text in email.paragraphs
+     )
+     small = escape(email.note)
++    # The small words start 20 pixels under the button, as m-outbid draws it. A link that comes
++    # first has 12 pixels of its own above its words, for its 44-pixel touch target (BUG-20).
++    gap = 20 if small or not kind.turn_off else 8
+     if kind.turn_off:
+         small += (
+             f'{"<br>" if small else ""}<a href="{escape(origin)}/settings"'
+@@ -67,7 +70,7 @@ def as_html(email: Email, kind: Kind, origin: str) -> str:
+             f"{escape(kind.turn_off)}</a>"
+         )
+     if small:
+-        small = f'<p class="small" style="margin:20px 0 0;color:#69696e">{small}</p>'
++        small = f'<p class="small" style="margin:{gap}px 0 0;color:#69696e">{small}</p>'
+     return f"""<!doctype html>
+ <html lang="en">
+ <head>
+@@ -78,8 +81,8 @@ def as_html(email: Email, kind: Kind, origin: str) -> str:
+ <style>{_DARK}</style>
+ </head>
+ <body class="page" style="margin:0;background:#ffffff;color:#171719">
+-<div style="max-width:600px;margin:0 auto;padding:24px 20px;font-size:14px;line-height:1.5;\
+-overflow-wrap:anywhere;{_FONT}">
++<div style="box-sizing:border-box;max-width:600px;margin:0 auto;padding:24px 20px;font-size:14px;\
++line-height:1.5;overflow-wrap:anywhere;{_FONT}">
+ <h1 style="margin:0 0 12px;font-size:32px;line-height:1.2">{escape(email.heading)}</h1>
+ {paragraphs}
+ <a href="{escape(origin + email.path)}" style="display:inline-block;padding:12px 20px;\
+diff --git a/api/tests/notify/test_layout_drawn.py b/api/tests/notify/test_layout_drawn.py
+new file mode 100644
+index 0000000..3fa268d
+--- /dev/null
++++ b/api/tests/notify/test_layout_drawn.py
+@@ -0,0 +1,153 @@
++"""STR-78: the shared email layout as the mockup's m-outbid draws it (BUG-20).
++
++The text column is 560 pixels wide at most: `.mail` is 600 wide with 20 pixels of padding on each
++side, inside its width. The small words under the button start 20 pixels below it, whether they are
++a note or the link that turns the emails off. A mail app has no browser to measure with, so this
++reads the inline styles the layout gives each part and adds up what a browser would draw.
++"""
++
++import re
++from html.parser import HTMLParser
++
++from app.notify.email import Email, Kind, as_html
++from app.notify.messages import outbid
++
++ORIGIN = "https://lotline.example"
++
++
++class _Parts(HTMLParser):
++    """Each element's tag and inline style, in order, with the text that follows each start tag."""
++
++    def __init__(self) -> None:
++        super().__init__()
++        self.parts: list[dict[str, str]] = []
++        self.closed = False
++
++    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
++        found = dict(attrs)
++        self.closed = False
++        self.parts.append(
++            {
++                "tag": tag,
++                "style": found.get("style") or "",
++                "class": found.get("class") or "",
++                "text": "",
++            }
++        )
++
++    def handle_endtag(self, tag: str) -> None:
++        # What follows an end tag is not the text of the element before it.
++        self.closed = True
++
++    def handle_data(self, data: str) -> None:
++        if self.parts and not self.closed:
++            self.parts[-1]["text"] += data
++
++
++def _parts(html: str) -> list[dict[str, str]]:
++    parser = _Parts()
++    parser.feed(html)
++    return parser.parts
++
++
++def _style(part: dict[str, str]) -> dict[str, str]:
++    pairs = (item.split(":", 1) for item in part["style"].split(";") if ":" in item)
++    return {name.strip(): value.strip() for name, value in pairs}
++
++
++def _px(value: str) -> list[int]:
++    """The pixel sizes of a CSS shorthand, in its order. `0` is 0 and `auto` counts as 0."""
++    return [
++        int(number) if number else 0
++        for number in re.findall(r"(\d+)px|\b0\b|auto", value)
++    ]
++
++
++def _sides(value: str) -> tuple[int, int, int, int]:
++    """Top, right, bottom and left of a margin or padding shorthand."""
++    sizes = _px(value) or [0]
++    top, right, bottom, left = {
++        1: lambda s: (s[0], s[0], s[0], s[0]),
++        2: lambda s: (s[0], s[1], s[0], s[1]),
++        3: lambda s: (s[0], s[1], s[2], s[1]),
++        4: lambda s: (s[0], s[1], s[2], s[3]),
++    }[len(sizes)](sizes)
++    return top, right, bottom, left
++
++
++def _column(parts: list[dict[str, str]]) -> dict[str, str]:
++    """The element that holds the heading: the text column."""
++    at = next(index for index, part in enumerate(parts) if part["tag"] == "h1")
++    return next(_style(part) for part in reversed(parts[:at]) if part["tag"] == "div")
++
++
++def _text_width(column: dict[str, str]) -> int:
++    widest = _px(column["max-width"])[0]
++    _, right, _, left = _sides(column.get("padding", "0"))
++    # Without border-box, the padding is added outside the maximum (BUG-20).
++    return widest - right - left if column.get("box-sizing") == "border-box" else widest
++
++
++def _gap_under_button(parts: list[dict[str, str]]) -> int:
++    """From the button's bottom edge to the top of the first small words under it."""
++    button = next(
++        index
++        for index, part in enumerate(parts)
++        if part["tag"] == "a" and "padding:12px 20px" in part["style"]
++    )
++    small = next(
++        index
++        for index, part in enumerate(parts)
++        if index > button and part["tag"] == "p"
++    )
++    gap = _sides(_style(parts[small]).get("margin", "0"))[0]
++    if not parts[small]["text"].strip():
++        # The small words start with the link, whose own padding sits above its words.
++        link = parts[small + 1]
++        assert link["tag"] == "a"
++        gap += _sides(_style(link).get("padding", "0"))[0]
++    return gap
++
++
++def _outbid() -> str:
++    email = Email(
++        subject="You’ve been outbid on Eames lounge chair and ottoman",
++        heading="You’ve been outbid",
++        paragraphs=(
++            (
++                "Eames lounge chair and ottoman is now at $4,825. Your maximum was $4,800. "
++                "It ends Dec 19, 7:53 PM EST."
++            ),
++        ),
++        button="Raise bid",
++        path="/lots/1291",
++    )
++    return as_html(email, outbid.KIND, ORIGIN)
++
++
++def test_the_outbid_email_has_a_560_pixel_text_column() -> None:
++    column = _column(_parts(_outbid()))
++    assert _text_width(column) == 560
++    # Centred, with its padding on both sides as m-outbid's .mail.
++    assert column["margin"] == "0 auto"
++    assert _sides(column["padding"])[1] == _sides(column["padding"])[3] == 20
++
++
++def test_the_turn_off_link_is_20_pixels_under_the_button() -> None:
++    parts = _parts(_outbid())
++    assert "Turn off outbid emails" in [part["text"] for part in parts]
++    assert _gap_under_button(parts) == 20
++
++
++def test_a_note_is_20_pixels_under_the_button_too() -> None:
++    email = Email(
++        "Reset", "Reset your password", ("Use this link.",), "Open", "/r", note="Once."
++    )
++    for kind in (Kind(outbid.KIND.write), outbid.KIND):
++        assert _gap_under_button(_parts(as_html(email, kind, ORIGIN))) == 20
++
++
++def test_every_kind_of_email_shares_the_560_pixel_column() -> None:
++    email = Email("S", "H", ("P",), "B", "/")
++    for kind in (Kind(outbid.KIND.write), outbid.KIND):
++        assert _text_width(_column(_parts(as_html(email, kind, ORIGIN)))) == 560
+diff --git a/web/app/(account)/check-email/page.tsx b/web/app/(account)/check-email/page.tsx
+index 8480588..d5874a2 100644
+--- a/web/app/(account)/check-email/page.tsx
++++ b/web/app/(account)/check-email/page.tsx
+@@ -24,6 +24,7 @@ export default async function CheckEmailPage() {
+         <EmptyState
+           icon="mail"
+           title="Check your email"
++          fills
+           text={`We sent a link to ${email}. Open it within 24 hours to confirm your email.`}
+         >
+           <SendAgain csrfToken={session.csrf_token} />
+diff --git a/web/components/bid-log/log-entry.tsx b/web/components/bid-log/log-entry.tsx
+index f9b3b7c..6bc3884 100644
+--- a/web/components/bid-log/log-entry.tsx
++++ b/web/components/bid-log/log-entry.tsx
+@@ -80,7 +80,8 @@ export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
+           <span className={styles.end}>{end}</span>
+         </>
+       )}
+-      <span className={styles.code}>
++      {/* A receipt's entry holds its code, so "Receipt found" needs no copy box (BUG-251). */}
++      <span className={styles.code} data-testid={receipt ? 'receipt-code' : undefined}>
+         {entry.kind === 'bid' ? receiptCode(number(data.bid) ?? 0, hash) : hash.slice(0, 12)}
+       </span>
+       {time === undefined ? <span /> : <EntryTime time={time} />}
+diff --git a/web/components/cancel-listing/cancel-listing.tsx b/web/components/cancel-listing/cancel-listing.tsx
+index 9fc1c5f..b59f446 100644
+--- a/web/components/cancel-listing/cancel-listing.tsx
++++ b/web/components/cancel-listing/cancel-listing.tsx
+@@ -64,7 +64,8 @@ export function CancelListing({
+         {label}
+       </Button>
+       {asking && (
+-        <Dialog title="Cancel this listing?" onClose={close}>
++        // No close button, as s-cancel draws it: Escape and Keep listing close it (BUG-272).
++        <Dialog title="Cancel this listing?" closeButton={false} onClose={close}>
+           <p>{title} will show as Cancelled. You can&apos;t reopen it.</p>
+           {problem && <Message kind="bad">{problem}</Message>}
+           <div className={styles.actions}>
+diff --git a/web/components/confirm-email/confirm-link.tsx b/web/components/confirm-email/confirm-link.tsx
+index 9239fef..828de5f 100644
+--- a/web/components/confirm-email/confirm-link.tsx
++++ b/web/components/confirm-email/confirm-link.tsx
+@@ -66,12 +66,12 @@ export function ConfirmLink({ token, csrfToken }: Props) {
+   return (
+     <div aria-live="polite">
+       {stage === 'confirming' && (
+-        <EmptyState icon="mail" title="Confirming your email" text="This takes a moment." />
++        <EmptyState fills icon="mail" title="Confirming your email" text="This takes a moment." />
+       )}
+       {stage === 'failed' && (
+         <>
+           <Message kind="bad">{problem}</Message>
+-          <EmptyState icon="mail" title="Confirm your email" text="We couldn't check your link just now.">
++          <EmptyState fills icon="mail" title="Confirm your email" text="We couldn't check your link just now.">
+             <Button
+               kind="primary"
+               onClick={() => {
+@@ -89,6 +89,7 @@ export function ConfirmLink({ token, csrfToken }: Props) {
+         <>
+           {problem && <Message kind="bad">{problem}</Message>}
+           <EmptyState
++            fills
+             icon="clock"
+             title="This link won't work"
+             text="This confirmation link has been used or has expired. Links work once, for 24 hours."
+@@ -102,6 +103,7 @@ export function ConfirmLink({ token, csrfToken }: Props) {
+       {stage === 'asked' && (
+         // It cannot say whether the link was real, or whose it was.
+         <EmptyState
++          fills
+           icon="mail"
+           title="Check your email"
+           text="If this link was for an account, a new one is on its way. Open it within 24 hours."
+diff --git a/web/components/empty-state/empty-state.module.css b/web/components/empty-state/empty-state.module.css
+index 7cb6a24..add8f95 100644
+--- a/web/components/empty-state/empty-state.module.css
++++ b/web/components/empty-state/empty-state.module.css
+@@ -3,6 +3,12 @@
+   text-align: center;
+ }
+ 
++@media (max-width: 670px) {
++  .fills {
++    padding: 0;
++  }
++}
++
+ .empty > svg {
+   width: 40px;
+   height: 40px;
+diff --git a/web/components/empty-state/empty-state.tsx b/web/components/empty-state/empty-state.tsx
+index 295516a..4fc4328 100644
+--- a/web/components/empty-state/empty-state.tsx
++++ b/web/components/empty-state/empty-state.tsx
+@@ -7,13 +7,18 @@ interface Props {
+   /** The page's heading, when this is the whole page. */
+   title?: string
+   text: string
++  /**
++   * It is the whole page, as the mockup's `.page.empty`: on a phone the page's own 16 pixels are
++   * all the space around it (BUG-47).
++   */
++  fills?: boolean
+   children?: ReactNode
+ }
+ 
+ /** Stands where a list or page has nothing to show. Its children are the ways on. */
+-export function EmptyState({ icon, title, text, children }: Props) {
++export function EmptyState({ icon, title, text, fills = false, children }: Props) {
+   return (
+-    <div className={styles.empty}>
++    <div className={fills ? `${styles.empty} ${styles.fills}` : styles.empty}>
+       <Icon name={icon} />
+       {title && <h1>{title}</h1>}
+       <p>{text}</p>
+diff --git a/web/components/listing-published/listing-published.tsx b/web/components/listing-published/listing-published.tsx
+index c4027b6..5129408 100644
+--- a/web/components/listing-published/listing-published.tsx
++++ b/web/components/listing-published/listing-published.tsx
+@@ -14,9 +14,11 @@ interface Props {
+ export function ListingPublished({ listing, onClose }: Props) {
+   const isLive = listing.status === 'live'
+   return (
+-    // The status sits above the heading, as the mockup's s-published draws it (BUG-71).
++    // The status sits above the heading, as the mockup's s-published draws it (BUG-71), with no
++    // close button: Escape and See my listings close it (BUG-272).
+     <Dialog
+       title="Your listing is published"
++      closeButton={false}
+       above={<Tag kind={isLive ? 'good' : 'plain'}>{isLive ? 'Live' : 'Scheduled'}</Tag>}
+       onClose={onClose}
+     >
+diff --git a/web/components/receipt-check/receipt-check.module.css b/web/components/receipt-check/receipt-check.module.css
+index 64043e3..914908d 100644
+--- a/web/components/receipt-check/receipt-check.module.css
++++ b/web/components/receipt-check/receipt-check.module.css
+@@ -1,5 +1,6 @@
++/* One column, 472 pixels at most, as the mockup's b-verify draws it (BUG-251). */
+ .page {
+-  max-width: 560px;
++  max-width: 472px;
+   margin-inline: auto;
+ }
+ 
+diff --git a/web/components/receipt-check/receipt-found.tsx b/web/components/receipt-check/receipt-found.tsx
+index 81162a9..806bc9b 100644
+--- a/web/components/receipt-check/receipt-found.tsx
++++ b/web/components/receipt-check/receipt-found.tsx
+@@ -4,7 +4,7 @@ import { type ReactNode, useMemo, useState } from 'react'
+ import { LocalTime } from '@/components/admin-log/local-time'
+ import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
+ import { LogEntry, revealedBids } from '@/components/bid-log/log-entry'
+-import { Button, ButtonLink } from '@/components/button/button'
++import { Button } from '@/components/button/button'
+ import { CopyCode } from '@/components/copy-code/copy-code'
+ import { Countdown } from '@/components/countdown/countdown'
+ import { Dialog } from '@/components/dialog/dialog'
+@@ -12,7 +12,9 @@ import { useLive } from '@/components/live-provider/live-provider'
+ import { Message } from '@/components/message/message'
+ import { SaveLog } from '@/components/save-log/save-log'
+ import { Tag } from '@/components/tag/tag'
++import { VerifyChecks } from '@/components/verify-result/verify-result'
+ import type { LogEntryOut, ReceiptOut } from '@/lib/api/generated/types.gen'
++import { findLot } from '@/lib/api/lots'
+ import { formatPrice } from '@/lib/format'
+ import type { Checked } from './receipt-check'
+ import styles from './receipt-found.module.css'
+@@ -32,12 +34,14 @@ interface Props {
+ 
+ /**
+  * "Receipt found": what the checks in this browser found for the code. For a closed auction, the
+- * fingerprint and seal checks, whether the bid won and its place in the log; for a live one, its
+- * number, time, fingerprint check and time to close, with other maximums sealed (REQ-10 AC6, AC8).
++ * fingerprint and seal checks, whether the bid won and its place in the log, which holds the code;
++ * for a live one, its number, time, fingerprint check, time to close and the code to copy, with
++ * other maximums sealed (REQ-10 AC6, AC8).
+  */
+ export function ReceiptFound({ checked, onClose }: Props) {
+   const { receipt, log, verdict, now } = checked
+   const [reading, setReading] = useState(false)
++  const [verifying, setVerifying] = useState(false)
+   // The status and end follow the lot live, as the lot's own do (rule 23). The receipt shows no
+   // price or bid count, so those two are only there for the live state's shape.
+   const given = useMemo(() => ({ ...receipt, price_cents: 0, bid_count: 0 }), [receipt])
+@@ -49,6 +53,16 @@ export function ReceiptFound({ checked, onClose }: Props) {
+     // The log shown is the copy the checks read (BUG-181).
+     return <BidLogDialog lot={lot} file={log} onClose={() => setReading(false)} />
+   }
++  if (verifying) {
++    // The result's checks run here at once, without opening the lot, as v-receipt goes (BUG-251).
++    return (
++      <VerifyChecks
++        about={`${receipt.title} · Lot ${receipt.lot_number}`}
++        load={() => findLot(receipt.lot_number)}
++        onClose={() => setVerifying(false)}
++      />
++    )
++  }
+   return (
+     <Dialog title="Receipt found" onClose={onClose}>
+       <p className={styles.about}>{about}</p>
+@@ -89,13 +103,15 @@ export function ReceiptFound({ checked, onClose }: Props) {
+         </div>
+       )}
+       {closed && verdict.seq !== null && <Place entries={log.entries} seq={verdict.seq} />}
+-      <CopyCode label="Receipt code" code={receipt.code} />
++      {/* A closed receipt's code is in its marked entry, as v-receipt draws it, so the copy box is
++          for the others, and for an entry the log does not hold. */}
++      {(!closed || verdict.seq === null) && <CopyCode label="Receipt code" code={receipt.code} />}
+       <div className={styles.actions}>
+         <Button kind={closed ? 'primary' : 'secondary'} onClick={() => setReading(true)}>
+           View bid log
+         </Button>
+         {closed ? (
+-          <ButtonLink href={`/lots/${receipt.lot_number}`}>Verify result</ButtonLink>
++          <Button onClick={() => setVerifying(true)}>Verify result</Button>
+         ) : (
+           <SaveLog auctionId={receipt.auction_id} lotNumber={receipt.lot_number} checked={log} />
+         )}
+diff --git a/web/components/verify-result/verify-result.module.css b/web/components/verify-result/verify-result.module.css
+index 58ec672..159e42e 100644
+--- a/web/components/verify-result/verify-result.module.css
++++ b/web/components/verify-result/verify-result.module.css
+@@ -2,11 +2,15 @@
+   color: var(--muted);
+ }
+ 
++/* The running line sits in a grey panel, as the mockup's v-checking draws it (BUG-271). */
+ .running {
+   display: flex;
+   align-items: center;
+-  gap: 10px;
++  gap: 8px;
+   margin-top: 16px;
++  padding: 12px 16px;
++  border-radius: var(--radius-small);
++  background: var(--soft);
+ }
+ 
+ .spinner {
+diff --git a/web/components/verify-result/verify-result.tsx b/web/components/verify-result/verify-result.tsx
+index 0bed699..ab0df18 100644
+--- a/web/components/verify-result/verify-result.tsx
++++ b/web/components/verify-result/verify-result.tsx
+@@ -1,6 +1,6 @@
+ 'use client'
+ 
+-import { type ReactNode, useRef, useState } from 'react'
++import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
+ import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
+ import { Button } from '@/components/button/button'
+ import { Dialog } from '@/components/dialog/dialog'
+@@ -8,6 +8,7 @@ import { Message } from '@/components/message/message'
+ import { SaveLog } from '@/components/save-log/save-log'
+ import { Tag } from '@/components/tag/tag'
+ import { getSavedLog } from '@/lib/api/bid-logs'
++import type { Answer } from '@/lib/api/client'
+ import type { LotOut } from '@/lib/api/generated/types.gen'
+ import { formatPrice } from '@/lib/format'
+ import { CHECKS, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
+@@ -17,12 +18,11 @@ import { entryFaults, explain, type Fault } from './faults'
+ import styles from './verify-result.module.css'
+ 
+ type Step =
+-  | { name: 'closed' }
+   | { name: 'checking' }
+-  | { name: 'checked'; verdict: Verdict; log: SavedLog }
++  | { name: 'checked'; lot: LotOut; verdict: Verdict; log: SavedLog }
+   | { name: 'unread'; message: string }
+   /** A failed check's faults, for the log to mark, and the copy that was checked. */
+-  | { name: 'log'; failure?: Fault[]; log: SavedLog }
++  | { name: 'log'; lot: LotOut; failure?: Fault[]; log: SavedLog }
+ 
+ interface Props {
+   lot: LotOut
+@@ -35,35 +35,74 @@ interface Props {
+  * browser, so no server says whether the result passes (REQ-10 AC4).
+  */
+ export function VerifyResult({ lot, primary = false }: Props) {
+-  const [step, setStep] = useState<Step>({ name: 'closed' })
++  const [open, setOpen] = useState(false)
++  return (
++    <>
++      <Button kind={primary ? 'primary' : 'secondary'} wide={primary} onClick={() => setOpen(true)}>
++        Verify result
++      </Button>
++      {open && (
++        <VerifyChecks
++          about={`${lot.title} · Lot ${lot.lot_number}`}
++          load={() => Promise.resolve({ ok: true, data: lot })}
++          onClose={() => setOpen(false)}
++        />
++      )}
++    </>
++  )
++}
++
++interface ChecksProps {
++  /** The lot's title and number, shown while the lot is still loading. */
++  about: string
++  /** The lot as the API shows it, which the checks compare with the saved log. */
++  load: () => Promise<Answer<LotOut>>
++  onClose: () => void
++}
++
++/**
++ * The checks of **Verify result**, from "Checking the result" on. They start as soon as it is
++ * rendered. Stop rendering it to close it: a run closed early shows nothing.
++ */
++export function VerifyChecks({ about, load, onClose }: ChecksProps) {
++  const [step, setStep] = useState<Step>({ name: 'checking' })
+   // Each run's number, so that a run closed early does not show its result.
+   const run = useRef(0)
+ 
+-  async function start() {
++  async function check() {
+     const mine = ++run.current
+-    setStep({ name: 'checking' })
++    const found = await load()
++    if (mine !== run.current) return
++    if (!found.ok) return setStep({ name: 'unread', message: found.message })
++    const lot = found.data
+     const answer = await getSavedLog(lot.auction_id)
+     if (mine !== run.current) return
+     if (!answer.ok) return setStep({ name: 'unread', message: answer.message })
+     const log = answer.data as unknown as SavedLog
+     // The file must be this lot's, with the result this page shows, and every check runs (BUG-181).
+     const verdict = await verify(log, shown(lot))
+-    if (mine === run.current) setStep({ name: 'checked', verdict, log })
++    if (mine === run.current) setStep({ name: 'checked', lot, verdict, log })
+   }
+ 
+-  function close() {
+-    run.current++
+-    setStep({ name: 'closed' })
++  function again() {
++    setStep({ name: 'checking' })
++    void check()
+   }
+ 
+-  const about = `${lot.title} · Lot ${lot.lot_number}`
++  // Once, when it opens, though React runs an effect twice in development. A later run is
++  // **Try again**.
++  const first = useRef(true)
++  const opened = useEffectEvent(() => void check())
++  useEffect(() => {
++    if (first.current) opened()
++    first.current = false
++  }, [])
++
+   return (
+     <>
+-      <Button kind={primary ? 'primary' : 'secondary'} wide={primary} onClick={start}>
+-        Verify result
+-      </Button>
+       {step.name === 'checking' && (
+-        <Dialog title="Checking the result" onClose={close}>
++        // No close button while the checks run, as v-checking draws it. Escape still closes it.
++        <Dialog title="Checking the result" closeButton={false} onClose={onClose}>
+           <p className={styles.about}>{about}</p>
+           <p className={styles.running} role="status">
+             <span className={styles.spinner} aria-hidden="true" />
+@@ -72,13 +111,13 @@ export function VerifyResult({ lot, primary = false }: Props) {
+         </Dialog>
+       )}
+       {step.name === 'unread' && (
+-        <Dialog title="Checking the result" onClose={close}>
++        <Dialog title="Checking the result" onClose={onClose}>
+           <p className={styles.about}>{about}</p>
+           <div className={styles.disagree}>
+             <Message kind="bad">{step.message}</Message>
+           </div>
+           <div className={styles.actions}>
+-            <Button kind="primary" onClick={start}>
++            <Button kind="primary" onClick={again}>
+               Try again
+             </Button>
+           </div>
+@@ -86,15 +125,16 @@ export function VerifyResult({ lot, primary = false }: Props) {
+       )}
+       {step.name === 'checked' && (
+         <Result
+-          lot={lot}
++          lot={step.lot}
+           about={about}
+           verdict={step.verdict}
+           log={step.log}
+           explained={explain(step.verdict.faults, step.log)}
+-          onClose={close}
++          onClose={onClose}
+           onLog={() =>
+             setStep({
+               name: 'log',
++              lot: step.lot,
+               log: step.log,
+               failure: step.verdict.passed ? undefined : entryFaults(step.verdict),
+             })
+@@ -103,7 +143,7 @@ export function VerifyResult({ lot, primary = false }: Props) {
+       )}
+       {step.name === 'log' && (
+         // The log shown is the copy the checks read, not one fetched again (BUG-181).
+-        <BidLogDialog lot={lot} failure={step.failure} file={step.log} onClose={close} />
++        <BidLogDialog lot={step.lot} failure={step.failure} file={step.log} onClose={onClose} />
+       )}
+     </>
+   )
+diff --git a/web/e2e/publish.spec.ts b/web/e2e/publish.spec.ts
+index 22cde93..5e8b111 100644
+--- a/web/e2e/publish.spec.ts
++++ b/web/e2e/publish.spec.ts
+@@ -78,7 +78,7 @@ test('a seller publishes with Now, and the next listing starts empty', async ({
+   await expect(dialog(page)).toContainText(`Leica M6 Classic · Lot ${lot} · Started `)
+   await checkScreens(page)
+ 
+-  await dialog(page).getByRole('button', { name: 'Close' }).click()
++  await page.keyboard.press('Escape')
+   await expect(dialog(page)).toHaveCount(0)
+   await expect(page).toHaveURL('/')
+   // What was published is no longer a draft, even with the browser's own button.
+diff --git a/web/e2e/verify-bid.spec.ts b/web/e2e/verify-bid.spec.ts
+index 7b0c224..0a175a7 100644
+--- a/web/e2e/verify-bid.spec.ts
++++ b/web/e2e/verify-bid.spec.ts
+@@ -172,7 +172,7 @@ test('a Technics code: two passes, and the entry marked in its log', async ({ pa
+   await expect(marked).toContainText('$790')
+   await expect(marked).toContainText(code)
+   await expect(dialog.getByRole('button', { name: 'View bid log' })).toBeVisible()
+-  await expect(dialog.getByRole('link', { name: 'Verify result' })).toHaveAttribute('href', '/lots/1254')
++  await expect(dialog.getByRole('button', { name: 'Verify result' })).toBeVisible()
+   await checkScreens(page, 'closed-receipt')
+ })
+ 
+diff --git a/web/e2e/verify-drawn.spec.ts b/web/e2e/verify-drawn.spec.ts
+new file mode 100644
+index 0000000..d909925
+--- /dev/null
++++ b/web/e2e/verify-drawn.spec.ts
+@@ -0,0 +1,443 @@
++import { createHash } from "node:crypto";
++import { execFileSync } from "node:child_process";
++import { expect, type Locator, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData, signIn } from "./support/session.ts";
++
++// STR-78: screens as the mockup draws them. "Checking the result" has no close button and sets its
++// running line in a grey panel (BUG-166, BUG-271, #v-checking). "Cancel this listing?" and "Your
++// listing is published" have no close button (BUG-272, #s-cancel, #s-published). Verify a bid's
++// column is 472 pixels wide; a closed receipt shows its code only in its marked entry, and its
++// **Verify result** runs the checks at once (BUG-251, #b-verify, #v-receipt). On a phone, "Check
++// your email" and a used or expired link put the icon 16 pixels below the header and the text 16
++// from the sides (BUG-47, #v-check, #v-confirm-expired). Escape closes every dialog (REQ-14 AC5).
++
++const technics = "Technics SL-1200 MK2";
++const shots = "../.pod/screenshots/STR-78";
++// `before` while the code is as it was, `after` once this story is built.
++const when = process.env.STR78_SHOTS ?? "after";
++
++test.use({ timezoneId: "America/New_York" });
++
++/** Runs a statement on the tests' own database, and returns the first value of a query. */
++function sql(statement: string) {
++  const code =
++    "import os, psycopg, sys\n" +
++    'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++    "row = done.fetchone() if done.description else None\n" +
++    "print(row[0] if row else '')";
++  return execFileSync(
++    "uv",
++    [
++      "run",
++      "--quiet",
++      "--directory",
++      "../api",
++      "python",
++      "-c",
++      code,
++      statement,
++    ],
++    { encoding: "utf8" },
++  ).trim();
++}
++
++/** The receipt code of bid `bid` on lot `lot`. */
++const codeOf = (lot: number, bid: number) =>
++  sql(
++    `SELECT bids.receipt_code FROM bids JOIN auctions ON auctions.id = bids.auction_id
++       JOIN listings ON listings.id = auctions.listing_id
++       WHERE listings.lot_number = ${lot} AND bids.sequence = ${bid}`,
++  );
++
++async function box(locator: Locator) {
++  const found = await locator.boundingBox();
++  expect(found, "the element is on the screen").not.toBeNull();
++  return found!;
++}
++
++/** A colour token's value as the browser computes it, from styles/tokens.css. */
++function token(page: Page, name: string) {
++  return page.evaluate((name) => {
++    const probe = document.createElement("span");
++    probe.style.setProperty("background-color", `var(${name})`);
++    document.body.append(probe);
++    const value = getComputedStyle(probe).backgroundColor;
++    probe.remove();
++    return value;
++  }, name);
++}
++
++const background = (locator: Locator) =>
++  locator.evaluate((element) => getComputedStyle(element).backgroundColor);
++
++/** Each width, in light and dark, with a screenshot of 1280 and 390 in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, "desktop"],
++    [390, "phone"],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 });
++    for (const colorScheme of ["dark", "light"] as const) {
++      await page.emulateMedia({ colorScheme });
++      if (when === "after") await checkScreen(page);
++    }
++    await page.screenshot({
++      path: `${shots}/${when}-${name}-${label}.png`,
++      fullPage: true,
++    });
++  }
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++const noClose = (dialog: Locator) =>
++  expect(
++    dialog.getByRole("button", { name: "Close", exact: true }),
++  ).toHaveCount(0);
++
++test.beforeEach(() => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++});
++
++test.describe("Checking the result", () => {
++  const checking = (page: Page) =>
++    page.getByRole("dialog", { name: "Checking the result" });
++
++  /** Opens lot 1254 and chooses Verify result, with the saved log held back. Gives its release. */
++  async function startSlow(page: Page) {
++    let release = () => {};
++    const held = new Promise<void>((resolve) => (release = resolve));
++    await page.route("**/api/auctions/*/log/file", async (route) => {
++      await held;
++      await route.continue();
++    });
++    await page.goto("/lots/1254");
++    await page.waitForLoadState("networkidle");
++    await page
++      .getByRole("dialog", { name: technics })
++      .getByRole("button", { name: "Verify result" })
++      .click();
++    await expect(checking(page)).toBeVisible();
++    return release;
++  }
++
++  test("a slow log at 1280 and 390: no close button, and the running line in a grey panel", async ({
++    page,
++  }) => {
++    const release = await startSlow(page);
++    const dialog = checking(page);
++    const running = dialog.getByRole("status");
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 900 });
++      await noClose(dialog);
++      await expect(running).toContainText("Running the checks in your browser");
++      expect(await background(running)).toBe(await token(page, "--soft"));
++      // The spinner sits inside the panel, on its left, as v-checking draws it.
++      const panel = await box(running);
++      const spinner = await box(
++        running.locator('[aria-hidden="true"]').first(),
++      );
++      expect(spinner.x).toBeGreaterThanOrEqual(panel.x + 12);
++      expect(spinner.y).toBeGreaterThan(panel.y);
++      expect(spinner.y + spinner.height).toBeLessThan(panel.y + panel.height);
++      // The panel spans the dialog's text column.
++      const about = await box(dialog.getByText(`${technics} · Lot 1254`));
++      expect(Math.abs(panel.x - about.x)).toBeLessThan(1);
++    }
++    await checkScreens(page, "checking");
++    release();
++    await expect(
++      page.getByRole("dialog", { name: "Result verified" }),
++    ).toBeVisible();
++  });
++
++  test("Escape while checking closes it, and no result follows", async ({
++    page,
++  }) => {
++    const release = await startSlow(page);
++    await page.keyboard.press("Escape");
++    await expect(checking(page)).toHaveCount(0);
++    const answered = page.waitForResponse("**/api/auctions/*/log/file");
++    release();
++    await answered;
++    await page.waitForTimeout(500);
++    await expect(
++      page.getByRole("dialog", { name: /Result verified|Check failed/ }),
++    ).toHaveCount(0);
++  });
++
++  test("in the dark setting the panel is the dark grey token", async ({
++    page,
++  }) => {
++    await page.emulateMedia({ colorScheme: "dark" });
++    const release = await startSlow(page);
++    const running = checking(page).getByRole("status");
++    const soft = await token(page, "--soft");
++    expect(soft).not.toBe(await token(page, "--bg"));
++    expect(await background(running)).toBe(soft);
++    release();
++  });
++});
++
++test.describe("the seller’s dialogs", () => {
++  test.beforeEach(async ({ context, baseURL }) => {
++    await signIn(context, baseURL!, "theo@example.com");
++  });
++
++  test("“Cancel this listing?” has no close button at 1280 and 390, and Escape closes it", async ({
++    page,
++  }) => {
++    await page.goto("/my-listings");
++    await page.waitForLoadState("networkidle");
++    const row = page
++      .getByRole("main")
++      .getByRole("listitem")
++      .filter({ hasText: "1982 Masi Gran Criterium" });
++    const confirm = page.getByRole("dialog", { name: "Cancel this listing?" });
++    await row.getByRole("button", { name: "Cancel" }).click();
++    await expect(confirm).toBeVisible();
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 900 });
++      await noClose(confirm);
++      await expect(
++        confirm.getByRole("button", { name: "Keep listing" }),
++      ).toBeVisible();
++    }
++    await checkScreens(page, "cancel");
++    await page.keyboard.press("Escape");
++    await expect(confirm).toHaveCount(0);
++    expect(
++      sql(
++        "SELECT a.status FROM auctions a JOIN listings l ON l.id = a.listing_id WHERE l.lot_number = 1312",
++      ),
++    ).toBe("scheduled");
++
++    await row.getByRole("button", { name: "Cancel" }).click();
++    await confirm.getByRole("button", { name: "Keep listing" }).click();
++    await expect(confirm).toHaveCount(0);
++  });
++
++  test("“Your listing is published” has no close button at 1280 and 390; Escape and See my listings close it", async ({
++    page,
++  }) => {
++    const published = page.getByRole("dialog", {
++      name: "Your listing is published",
++    });
++    async function publish() {
++      await page.goto("/sell");
++      sql(
++        "UPDATE listings SET title = 'Leica M6 Classic', description = '1986 body in black chrome.', " +
++          "category = 'Cameras', location = 'Minneapolis, MN', starting_price_cents = 242500, " +
++          "length_days = 3, starts_at = date_trunc('minute', now()) + interval '2 days' WHERE status = 'draft'",
++      );
++      sql(
++        "INSERT INTO listing_photos (listing_id, position, upload_key, checked_at, small_key, " +
++          "medium_key, large_key) SELECT draft.id, 1, 'uploads/test-' || draft.id, now(), small_key, medium_key, " +
++          "large_key FROM listings draft, listing_photos JOIN listings lot ON lot.id = listing_id " +
++          "WHERE draft.status = 'draft' AND lot.lot_number = 1268",
++      );
++      await page.reload();
++      await page.waitForLoadState("networkidle");
++      await page
++        .getByRole("main")
++        .getByRole("button", { name: "Preview" })
++        .click();
++      await page
++        .getByRole("dialog")
++        .getByRole("button", { name: "Publish" })
++        .click();
++      await expect(published).toBeVisible();
++    }
++
++    await publish();
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 900 });
++      await noClose(published);
++      await expect(
++        published.getByRole("link", { name: "See my listings" }),
++      ).toBeVisible();
++    }
++    await checkScreens(page, "published");
++    await page.keyboard.press("Escape");
++    await expect(published).toHaveCount(0);
++
++    await publish();
++    await published.getByRole("link", { name: "See my listings" }).click();
++    await expect(page).toHaveURL(/\/my-listings$/);
++    await expect(published).toHaveCount(0);
++  });
++});
++
++test.describe("Verify a bid", () => {
++  const field = (page: Page) =>
++    page.getByRole("textbox", { name: "Receipt code" });
++  const found = (page: Page) =>
++    page.getByRole("dialog", { name: "Receipt found" });
++
++  async function enter(page: Page, code: string) {
++    await page.goto("/verify");
++    await page.waitForLoadState("networkidle");
++    await field(page).fill(code);
++    await page.getByRole("button", { name: "Check receipt" }).click();
++    await expect(found(page)).toBeVisible();
++  }
++
++  test("the column is 472 pixels wide at 1280, and fills the page at 390", async ({
++    page,
++    context,
++    baseURL,
++  }) => {
++    await signIn(context, baseURL!, "priya@example.com");
++    await page.goto("/verify");
++    await page.waitForLoadState("networkidle");
++    const column = page.getByRole("main").locator("form");
++    const heading = page.getByRole("heading", {
++      name: "Verify a bid",
++      level: 1,
++    });
++    await page.setViewportSize({ width: 1280, height: 900 });
++    expect(Math.round((await box(column)).width)).toBe(472);
++    expect(Math.round((await box(heading)).x)).toBe(
++      Math.round((await box(column)).x),
++    );
++    await page.setViewportSize({ width: 390, height: 900 });
++    const narrow = await box(column);
++    expect(Math.round(narrow.x)).toBe(16);
++    expect(Math.round(narrow.width)).toBe(390 - 32);
++    await checkScreens(page, "verify");
++  });
++
++  test("a Technics code shows the code only in its marked entry, at 1280 and 390", async ({
++    page,
++  }) => {
++    const code = codeOf(1254, 9);
++    await enter(page, code);
++    const dialog = found(page);
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 900 });
++      // The one element with the code's test id is the marked entry's, not a copy box.
++      await expect(dialog.getByTestId("receipt-code")).toHaveCount(1);
++      await expect(dialog.getByRole("button", { name: /^Copy/ })).toHaveCount(
++        0,
++      );
++      const marked = dialog
++        .getByRole("list", { name: "Its place in the bid log" })
++        .getByRole("listitem")
++        .filter({ hasText: "This receipt" });
++      await expect(marked).toContainText(code);
++      await expect(marked.getByTestId("receipt-code")).toHaveText(code);
++      // The code appears once in the dialog: in the marked entry.
++      await expect(dialog.getByText(code, { exact: true })).toHaveCount(1);
++    }
++    await checkScreens(page, "closed-receipt");
++  });
++
++  test("its Verify result runs the checks at once, with no lot dialog", async ({
++    page,
++  }) => {
++    await enter(page, codeOf(1254, 9));
++    let release = () => {};
++    const held = new Promise<void>((resolve) => (release = resolve));
++    await page.route("**/api/auctions/*/log/file", async (route) => {
++      await held;
++      await route.continue();
++    });
++    await found(page).getByRole("button", { name: "Verify result" }).click();
++    const checking = page.getByRole("dialog", { name: "Checking the result" });
++    await expect(checking).toBeVisible();
++    await expect(checking).toContainText(`${technics} · Lot 1254`);
++    await noClose(checking);
++    release();
++    const result = page.getByRole("dialog", { name: "Result verified" });
++    await expect(result).toBeVisible();
++    await expect(result).toContainText(/Winner\s*Bidder 4/);
++    await expect(result).toContainText(/Final price\s*\$780/);
++    await expect(
++      result.getByRole("list", { name: "Checks" }).getByRole("listitem"),
++    ).toHaveCount(5);
++    await expect(result).not.toContainText("Fail");
++    await expect(page.getByRole("dialog", { name: technics })).toHaveCount(0);
++    await expect(page).toHaveURL(/\/verify$/);
++    await checkScreens(page, "receipt-verified");
++  });
++
++  test("a live receipt keeps its copy box", async ({ page }) => {
++    const code = codeOf(1308, 12);
++    await enter(page, code);
++    const dialog = found(page);
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 900 });
++      await expect(dialog.getByTestId("receipt-code")).toHaveText(code);
++      await expect(dialog.getByRole("button", { name: /^Copy/ })).toBeVisible();
++      await expect(
++        dialog.getByRole("button", { name: "Verify result" }),
++      ).toHaveCount(0);
++    }
++    await checkScreens(page, "live-receipt");
++  });
++});
++
++test.describe("the email link pages at 390", () => {
++  const main = (page: Page) => page.getByRole("main");
++
++  /** The icon 16 pixels below the header, and the heading and text 16 from each side. */
++  async function expectPhoneSpacing(
++    page: Page,
++    heading: RegExp,
++    sentence: RegExp,
++  ) {
++    await page.setViewportSize({ width: 390, height: 900 });
++    const header = await box(page.getByRole("banner"));
++    const icon = await box(main(page).locator("svg").first());
++    expect(Math.round(icon.y - (header.y + header.height))).toBe(16);
++    for (const text of [
++      main(page).getByRole("heading", { name: heading }),
++      main(page).getByText(sentence),
++    ]) {
++      const shown = await box(text);
++      expect(Math.round(shown.x)).toBe(16);
++      expect(Math.round(390 - (shown.x + shown.width))).toBe(16);
++    }
++  }
++
++  test.beforeEach(() => {
++    sql(
++      "UPDATE users SET email_confirmed_at = NULL WHERE email = 'priya@example.com'",
++    );
++  });
++
++  test("“Check your email”", async ({ page, context, baseURL }) => {
++    await signIn(context, baseURL!, "priya@example.com");
++    await page.goto("/check-email");
++    await page.waitForLoadState("networkidle");
++    await expect(
++      main(page).getByRole("heading", { name: "Check your email" }),
++    ).toBeVisible();
++    await expectPhoneSpacing(page, /^Check your email$/, /^We sent a link to /);
++    await checkScreens(page, "check-email");
++  });
++
++  test("a used or expired confirmation link", async ({ page }) => {
++    const token = "expired-str-78";
++    const hash = createHash("sha256").update(token).digest("hex");
++    sql(
++      `INSERT INTO account_tokens (kind, token_hash, user_id, expires_at)
++       SELECT 'confirm_email', '${hash}', id, now() - interval '1 hour'
++       FROM users WHERE email = 'priya@example.com'`,
++    );
++    await page.goto(`/confirm-email?token=${token}`);
++    await page.waitForLoadState("networkidle");
++    const heading = /^This link won.t work$/;
++    await expect(
++      main(page).getByRole("heading", { name: heading }),
++    ).toBeVisible();
++    await expectPhoneSpacing(
++      page,
++      heading,
++      /^This confirmation link has been used or has expired/,
++    );
++    await checkScreens(page, "confirm-expired");
++  });
++});
+diff --git a/web/lib/api/lots.ts b/web/lib/api/lots.ts
+index b909d68..0921f53 100644
+--- a/web/lib/api/lots.ts
++++ b/web/lib/api/lots.ts
+@@ -55,3 +55,8 @@ export async function getLot(apiUrl: string, cookie: string, number: string): Pr
+     cause: error,
+   })
+ }
++
++/** The lot with this number, as the API shows it to the person asking. From the browser. */
++export function findLot(number: number): Promise<Answer<LotOut>> {
++  return call((options) => readLot({ ...options, path: { lot_number: number } }))
++}
