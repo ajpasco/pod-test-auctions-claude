@@ -14,6 +14,11 @@
   color: var(--on-night);
 }
 
+/* The banner's place while it loads: its size, and nothing drawn (BUG-119). */
+.space {
+  visibility: hidden;
+}
+
 /* The subject sits on the right, clear of the copy. */
 .photo {
   position: absolute;
