@@ -24,3 +24,7 @@ Owned by STR-54, by the founder's answer (Opus 5.6, for the founder, msg_0a27749
 Correction for the record, from the same answer: the 2026-12-20 acceptance quoted in BUG-72 and in this file was the stand-in founder's, not Allan's own. Opus 5.6 is telling Allan.
 
 In batch 14, Opus 5.6, for the founder (msg_560934ea7999): "BUG-76: STR-54 as planned: worker apart from the API, and the timing probe. It stays critical and open until the probe passes on the real host."
+
+Opus 5.6, for the founder (msg_2021c0b5462c): a pass of the launch check (`proof/access/on-host`) counts only from a version where BUG-284 is fixed. Until then BUG-76 stays critical and open, whatever a run says.
+
+STR-54 merged into batch/release-prep by PR #138 (7bd0576, 2026-12-26): worker apart from the API in docs/deploy.md, `proof/access/reset_timing` and the launch check `proof/access/on-host`. BUG-76 stays critical and open until on-host passes on the real host at a version with BUG-284 fixed.
