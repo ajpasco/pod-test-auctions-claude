@@ -135,7 +135,8 @@ async def test_a_closed_auction_gets_one_commit_and_the_page_links_to_it(
 
     done = await run_tasks(sessions, publishing(lot))
 
-    assert [(task, status) for task, _, status in done] == [
+    # The sweep also runs, as each minute, and sends the close's emails.
+    assert [(task, status) for task, _, status in done if task == "publish_log"] == [
         ("publish_log", "succeeded")
     ]
     (commit,) = commits(stand_in, repo)
