@@ -1,5 +1,8 @@
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { request, type WebSocketRoute } from '@playwright/test'
+import { formatPrice } from '../lib/format.ts'
 import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -484,4 +487,200 @@ test('a visitor who selects a heart is asked to sign in, and nothing is saved', 
   // Watchlist itself asks for sign-in.
   await open(page, '/watchlist')
   await expect(page).toHaveURL(/\/sign-in$/)
+})
+
+/**
+ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
+ * second before the one numbered below it, and all before every sample lot, so the copies come
+ * first when the soonest ending lead.
+ */
+function addCopies(seller: string, count: number) {
+  pythonCode(`
+import asyncio
+from datetime import timedelta
+from sqlalchemy import func, select
+from app.auctions import scheduling
+from app.db.engine import make_engine, make_sessions
+from app.db.models import Auction, Listing, ListingPhoto, User
+from app.settings import get_settings
+
+async def main():
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    sessions = make_sessions(engine)
+    async with sessions() as db:
+        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
+        photo = await db.scalar(
+            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
+            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
+        )
+        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
+        for n in range(1, ${count} + 1):
+            listing = Listing(
+                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
+                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
+                status="published", published_at=func.now(),
+            )
+            db.add(listing)
+            await db.flush()
+            db.add(ListingPhoto(
+                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
+                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
+            ))
+            auction = await scheduling.schedule(db, listing)
+            auction.ends_at = soonest - timedelta(seconds=n)
+            await db.commit()
+    await engine.dispose()
+
+asyncio.run(main())
+`)
+}
+
+function pythonCode(code: string) {
+  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
+}
+
+// STR-63: Watchlist follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
+test.describe('24 a page, followed live', () => {
+  const root = new URL('../../', import.meta.url).pathname
+  // Tries come at growing waits, so a return can take a few seconds.
+  const back = { timeout: 15_000 }
+
+  /** The sample's live lots, ending soonest first, as Watchlist orders them. */
+  function soonest(count: number): number[] {
+    const code =
+      'import os, psycopg, sys\n' +
+      'rows = psycopg.connect(os.environ["DATABASE_URL"]).execute(' +
+      '"SELECT lot_number FROM listings JOIN auctions ON auctions.listing_id = listings.id ' +
+      "WHERE auctions.status = 'live' ORDER BY ends_at, auctions.id LIMIT %s\", (int(sys.argv[1]),)).fetchall()\n" +
+      'print(" ".join(str(row[0]) for row in rows))'
+    const out = execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, String(count)], {
+      encoding: 'utf8',
+    })
+    return out.trim().split(' ').map(Number)
+  }
+
+
+
+  /** Priya watches these lots. */
+  function watchAll(lots: number[]) {
+    sql(
+      `INSERT INTO watches (user_id, auction_id)
+       SELECT users.id, auctions.id FROM users, auctions JOIN listings ON listings.id = auctions.listing_id
+       WHERE users.email = 'priya@example.com' AND lot_number IN (${lots.join(', ')})`,
+    )
+  }
+
+  /** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
+  async function bid(baseURL: string, email: string, lot: number, dollars: number) {
+    const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
+    const api = await request.newContext({
+      baseURL,
+      extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
+    })
+    const { csrf_token } = await (await api.get('/api/session')).json()
+    const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
+    const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
+      headers: { 'X-CSRF-Token': csrf_token },
+      data: { maximum_cents: dollars * 100, client_token: randomUUID() },
+    })
+    expect(answer.status(), await answer.text()).toBe(201)
+    const now: { price_cents: number; bid_count: number; title: string } = await (
+      await api.get(`/api/lots/${lot}`)
+    ).json()
+    await api.dispose()
+    return now
+  }
+
+  const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
+  const pager = (page: Page) => main(page).getByRole('navigation', { name: 'Pages' })
+
+  /** The page's live connection, through a switch that can cut it and let it back. */
+  async function cuttable(page: Page) {
+    let cut = false
+    const open: WebSocketRoute[] = []
+    await page.routeWebSocket(/\/ws$/, (socket) => {
+      if (cut) {
+        void socket.close()
+        return
+      }
+      const server = socket.connectToServer()
+      socket.onMessage((message) => server.send(message))
+      server.onMessage((message) => socket.send(message))
+      open.push(socket)
+    })
+    return {
+      async cut() {
+        cut = true
+        for (const socket of open.splice(0)) await socket.close()
+      },
+      restore() {
+        cut = false
+      },
+    }
+  }
+
+  test.beforeEach(async ({ context, baseURL }) => {
+    await signIn(context, baseURL!, 'priya@example.com')
+  })
+
+  test('30 watched lots: 24 on the first page and 6 on the next, with previous and next', async ({ page }) => {
+    addCopies('theo@example.com', 24)
+    const lots = soonest(30)
+    watchAll(lots)
+    await open(page, '/watchlist')
+    await expect(cards(page)).toHaveCount(24)
+    await expect(pager(page)).toContainText('Page 1 of 2')
+    await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
+    await pager(page).getByRole('link', { name: 'Next' }).click()
+    await expect(page).toHaveURL(/\/watchlist\?page=2$/)
+    await expect(cards(page)).toHaveCount(6)
+    await expect(pager(page)).toContainText('Page 2 of 2')
+    await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
+    await pager(page).getByRole('link', { name: 'Previous' }).click()
+    await expect(page).toHaveURL(/\/watchlist(\?page=1)?$/)
+    await expect(cards(page)).toHaveCount(24)
+  })
+
+  test('a bid on a lot on the second page changes its price and bid count within a second', async ({
+    page,
+    baseURL,
+  }) => {
+    addCopies('theo@example.com', 24)
+    const lots = soonest(30)
+    watchAll(lots)
+    const frames: string[] = []
+    page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
+    await open(page, '/watchlist?page=2')
+    await expect(cards(page)).toHaveCount(6)
+    // The Leica, a sample lot, ends after the 24 copies and two more.
+    const lot = lots[27]!
+    await expect.poll(() => frames.some((frame) => JSON.parse(frame).lot_number === lot)).toBe(true)
+    // The second page follows its own six lots, and none of the first page's.
+    expect(frames.some((frame) => JSON.parse(frame).lot_number === lots[0])).toBe(false)
+
+    const now = await bid(baseURL!, 'garage@example.com', lot, 1_000_000)
+    const shown = card(page, now.title)
+    await expect(shown).toContainText(formatPrice(now.price_cents), { timeout: 1000 })
+    await expect(shown).toContainText(bids(now.bid_count), { timeout: 1000 })
+  })
+
+  test('the connection drops: prices are marked as last known, then caught up', async ({ page, baseURL }) => {
+    const lots = soonest(3)
+    watchAll(lots)
+    const live = await cuttable(page)
+    await open(page, '/watchlist')
+    await expect(cards(page)).toHaveCount(3)
+    await expect(main(page).getByText(/Last known/)).toHaveCount(0)
+
+    await live.cut()
+    await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
+    await expect(cards(page).filter({ hasText: 'Last known' })).toHaveCount(3)
+    const now = await bid(baseURL!, 'garage@example.com', lots[0]!, 1_000_000)
+    live.restore()
+
+    await expect(card(page, now.title)).toContainText(formatPrice(now.price_cents), back)
+    await expect(card(page, now.title)).toContainText(bids(now.bid_count))
+    await expect(main(page).getByText(/Last known/)).toHaveCount(0)
+    await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
+  })
 })
