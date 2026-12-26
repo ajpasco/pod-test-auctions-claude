@@ -6,7 +6,7 @@ import { loadSampleData, signIn } from "./support/session.ts";
 
 // STR-49: an admin finds an account, and suspends or restores it with a reason
 // (docs/mockup.html#a-accounts, #a-suspend, #a-restore). A suspended person can sign in and pay,
-// but can't bid, sell or rate (REQ-11 AC6). Emails show in the normal typeface (BUG-5).
+// but can't bid, sell or rate (REQ-11 AC6). Emails show in the monospaced face (STR-75).
 
 const root = new URL("../../", import.meta.url).pathname;
 const shots = "../.pod/screenshots/STR-49";
@@ -137,12 +137,22 @@ test("an admin finds accounts by part of a name or by email, and the term is in 
   await search(page, "lindq");
   await expect(rows(page)).toHaveCount(1);
   await expect(row(page, THEO)).toBeVisible();
-  // BUG-5: the email is in the normal typeface, not the one for receipt codes.
+  // The email is in the monospaced face, as a-accounts draws it (STR-75; Opus 5.6 for the founder,
+  // msg_8202a9b08cab, under the founder's mockup rule of 2026-12-25).
   const font = (text: string) =>
     main(page)
       .getByText(text, { exact: true })
       .evaluate((element) => getComputedStyle(element).fontFamily);
-  expect(await font("theo@example.com")).toBe(await font(THEO));
+  const mono = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.fontFamily = "var(--mono)";
+    document.body.append(probe);
+    const family = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    return family;
+  });
+  expect(await font("theo@example.com")).toBe(mono);
+  expect(await font(THEO)).not.toBe(mono);
   await checkScreens(page, "after-accounts");
 
   await search(page, "PRIYA@example.com");
