@@ -2,6 +2,7 @@
 
 Severity: low
 Category: prd
+Status: fixed
 
 Found by: .pod/reports/STR-21-review-20261220T155857Z.md, finding 3
 
