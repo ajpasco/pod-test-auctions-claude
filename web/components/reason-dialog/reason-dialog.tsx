@@ -63,7 +63,8 @@ export function ReasonDialog<Data>({
         <TextArea
           label="Reason"
           rows={3}
-          hint={`${hint} Leave out names and emails.`}
+          // It stays after an error, as the mockup's a-remove draws it (BUG-228).
+          lastingHint={`${hint} Leave out names and emails.`}
           error={fieldError}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
