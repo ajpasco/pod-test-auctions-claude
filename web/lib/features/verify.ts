@@ -6,4 +6,5 @@ export const verify: Feature = {
   place: 'main',
   audience: 'everyone',
   ready: true,
+  icon: 'shield',
 }

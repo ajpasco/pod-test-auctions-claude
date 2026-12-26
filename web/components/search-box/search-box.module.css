@@ -1,14 +1,16 @@
-/* The box and the icon each push the header's other controls to its end. */
+/* The box and the icon each push the header's other controls to its end. From 961 pixels the box
+   fills the room the navigation leaves, up to 360 pixels (REQ-29 AC7). */
 .box {
   display: flex;
+  flex: 0 1 360px;
   align-items: center;
   gap: 8px;
-  width: 220px;
+  min-width: 0;
   margin-left: auto;
-  padding: 0 16px;
-  border: 1px solid var(--edge);
+  padding: 0 12px 0 16px;
+  border: 1px solid var(--soft);
   border-radius: var(--radius-pill);
-  background: var(--bg);
+  background: var(--soft);
 }
 
 .box:focus-within {
@@ -30,9 +32,33 @@
   opacity: 1;
 }
 
+/* The "/" hint at the field's right (REQ-29 AC5). */
+.key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-key);
+  background: var(--bg);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--size-label);
+  font-weight: 500;
+}
+
 .opener {
   display: none;
   margin-left: auto;
+}
+
+/* Between 741 and 960 pixels the navigation is in the menu, so the box keeps to 240. */
+@media (max-width: 960px) {
+  .box {
+    flex-basis: 240px;
+  }
 }
 
 /* Below 741 pixels the icon opens the box, on a line of its own under the header's controls. */
@@ -51,5 +77,9 @@
     flex-basis: 100%;
     width: 100%;
     margin: 4px 0 0;
+  }
+
+  .key {
+    display: none;
   }
 }

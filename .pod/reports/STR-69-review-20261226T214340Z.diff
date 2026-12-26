@@ -1,0 +1,1228 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.gqtx1LEvQT/policy/AGENTS.md", Rules for all work)
+
+### 9a11ba8 Add the STR-69 tests: the header as the founder drew it
+One test per matrix row in web/e2e/header.spec.ts, and the menu's first
+entry and the shield in web/tests/features.test.ts.
+
+Tests: STR-69
+Test-change: STR-1 add the STR-69 menu test to features.test.ts
+
+Why: only a test is added to web/tests/features.test.ts, for the header's first entry "Auctions", the shield on Verify a bid and Sell for signed-in users only; no line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/web/e2e/header.spec.ts b/web/e2e/header.spec.ts
+new file mode 100644
+index 0000000..803d57c
+--- /dev/null
++++ b/web/e2e/header.spec.ts
+@@ -0,0 +1,275 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-69: the header as the founder drew it (REQ-29, docs/mockup.html #b-browse and #b-menu).
++const shots = new URL('../../.pod/screenshots/STR-69/', import.meta.url).pathname
++
++const header = (page: Page) => page.getByRole('banner')
++const logo = (page: Page) => header(page).getByRole('link', { name: 'Lotline', exact: true })
++const nav = (page: Page) => header(page).getByRole('navigation', { name: 'Main' })
++const searchField = (page: Page) => header(page).getByRole('searchbox')
++const searchForm = (page: Page) => header(page).getByRole('search')
++const searchIcon = (page: Page) => header(page).getByRole('button', { name: 'Search', exact: true })
++const account = (page: Page) => header(page).getByRole('button', { name: /^Profile menu/ })
++const menuButton = (page: Page) => header(page).getByRole('button', { name: 'Menu', exact: true })
++const menu = (page: Page) => page.getByRole('navigation', { name: 'Menu' })
++
++const box = async (where: Locator) => (await where.boundingBox())!
++
++/** The box of an element's own words, leaving out an icon beside them. */
++const wordsBox = (where: Locator) =>
++  where.evaluate((element) => {
++    const range = document.createRange()
++    const words = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())!
++    range.selectNodeContents(words)
++    const { x, y, width, height } = range.getBoundingClientRect()
++    return { x, y, width, height }
++  })
++
++/** A colour token from styles/tokens.css, as the browser computes it in the current setting. */
++const token = (page: Page, name: string) =>
++  page.evaluate((variable) => {
++    const probe = document.createElement('span')
++    probe.style.color = `var(${variable})`
++    document.body.append(probe)
++    const colour = getComputedStyle(probe).color
++    probe.remove()
++    return colour
++  }, name)
++
++const style = (where: Locator, property: string) =>
++  where.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property)
++
++async function open(page: Page, width: number, path = '/') {
++  await page.setViewportSize({ width, height: 800 })
++  await page.goto(path)
++  await page.waitForLoadState('networkidle')
++}
++
++/** The mark is a drawing before the name, shown, and its words are about 28 pixels and bold. */
++async function expectLogo(page: Page, link: Locator, size: number) {
++  const mark = link.locator('svg').first()
++  await expect(mark).toBeVisible()
++  await expect(mark).toHaveAttribute('aria-hidden', 'true')
++  const [drawn, words] = [await box(mark), await wordsBox(link)]
++  expect(drawn.x + drawn.width).toBeLessThanOrEqual(words.x)
++  expect(drawn.width).toBeGreaterThan(20)
++  expect(parseFloat(await style(link, 'font-size'))).toBeCloseTo(size, 0)
++  expect(Number(await style(link, 'font-weight'))).toBeGreaterThanOrEqual(700)
++  // The mark is the brand's red.
++  const fill = await mark.evaluate((svg) => getComputedStyle(svg.querySelector('path')!).fill)
++  expect(fill).toBe(await token(page, '--brand'))
++}
++
++test.beforeAll(() => {
++  loadSampleData()
++  execFileSync('../bin/sample-admin')
++})
++
++test('at 1,200 pixels the logo is about 28 pixels, Auctions comes first and search is up to 360 wide', async ({ page }) => {
++  await open(page, 1200)
++  await expectLogo(page, logo(page), 28)
++  await expect(nav(page).getByRole('link').first()).toHaveText('Auctions')
++  await expect(nav(page).getByRole('link', { name: 'Auctions' })).toHaveAttribute('href', '/')
++  // A visitor's short navigation leaves room for the widest search.
++  const field = await box(searchForm(page))
++  expect(field.width).toBeCloseTo(360, 0)
++  // It sits after the navigation, against the icons at the end.
++  const [links, signInButton] = [await box(nav(page)), await box(header(page).getByRole('link', { name: 'Sign in' }))]
++  expect(field.x).toBeGreaterThanOrEqual(links.x + links.width)
++  expect(signInButton.x - (field.x + field.width)).toBeCloseTo(8, 0)
++  await checkScreen(page)
++})
++
++test('from 961 pixels search fills the space between the navigation and the icons', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  for (const width of [1440, 1200, 961]) {
++    await open(page, width)
++    const [field, links, person] = [await box(searchForm(page)), await box(nav(page)), await box(account(page))]
++    expect(field.width, `at ${width}`).toBeLessThanOrEqual(360.5)
++    expect(field.x, `at ${width}`).toBeGreaterThanOrEqual(links.x + links.width)
++    // Against the icons; where it is narrower than 360 it takes all the room the navigation leaves.
++    expect(person.x - (field.x + field.width), `at ${width}`).toBeLessThanOrEqual(9)
++    if (field.width < 359.5) expect(field.x - (links.x + links.width), `at ${width}`).toBeLessThanOrEqual(9)
++    await checkScreen(page)
++  }
++})
++
++test('at 390 pixels the logo still shows, and the search icon opens the field with the cursor in it', async ({ page }) => {
++  await open(page, 390)
++  await expectLogo(page, logo(page), 22)
++  await expect(logo(page)).toHaveText('Lotline')
++  await expect(searchField(page)).toBeHidden()
++  await searchIcon(page).click()
++  await expect(searchField(page)).toBeVisible()
++  await expect(searchField(page)).toBeFocused()
++  await checkScreen(page)
++})
++
++test('a screen reader hears "Lotline" on the logo and nothing of the search hint', async ({ page }) => {
++  await open(page, 1200)
++  await expect(logo(page)).toHaveAccessibleName('Lotline')
++  const hint = searchForm(page).locator('kbd')
++  await expect(hint).toBeVisible()
++  await expect(hint).toHaveText('/')
++  await expect(hint).toHaveAttribute('aria-hidden', 'true')
++  // The hint sits at the field's right.
++  const [field, shown] = [await box(searchField(page)), await box(hint)]
++  expect(shown.x).toBeGreaterThan(field.x + field.width / 2)
++  await expect(searchField(page)).toHaveAccessibleName('Search auctions')
++})
++
++test("the current page's red underline sits on the header's bottom rule", async ({ page }) => {
++  for (const path of ['/', '/verify']) {
++    await open(page, 1200, path)
++    const current = nav(page).locator('[aria-current="page"]')
++    await expect(current).toHaveCount(1)
++    const [link, top] = [await box(current), await box(header(page))]
++    // The header's rule is its last pixel; the link ends right on it.
++    expect(link.y + link.height, path).toBeCloseTo(top.y + top.height - 1, 0)
++    const brand = await token(page, '--brand')
++    const underline = await current.evaluate((element) => {
++      const { boxShadow, borderBottomColor, borderBottomWidth, borderBottomStyle } = getComputedStyle(element)
++      return { boxShadow, border: borderBottomStyle === 'solid' && borderBottomWidth === '2px' ? borderBottomColor : '' }
++    })
++    const shadowRed = underline.boxShadow.includes(brand) && /inset/.test(underline.boxShadow) && /-2px/.test(underline.boxShadow)
++    expect(shadowRed || underline.border === brand, path).toBe(true)
++  }
++})
++
++test('Verify a bid has the shield before its name, in the header and the menu', async ({ page }) => {
++  await open(page, 1200)
++  const verify = nav(page).getByRole('link', { name: 'Verify a bid' })
++  for (const link of [verify]) {
++    await expect(link).toHaveAccessibleName('Verify a bid')
++    const shield = link.locator('svg')
++    await expect(shield).toHaveCount(1)
++    await expect(shield).toHaveAttribute('aria-hidden', 'true')
++    expect((await box(shield)).x + (await box(shield)).width).toBeLessThanOrEqual((await wordsBox(link)).x)
++  }
++  // No other entry has an icon.
++  await expect(nav(page).locator('a:not([href="/verify"]) svg')).toHaveCount(0)
++  await open(page, 390)
++  await menuButton(page).click()
++  const inMenu = menu(page).getByRole('link', { name: 'Verify a bid' })
++  await expect(inMenu).toHaveAccessibleName('Verify a bid')
++  await expect(inMenu.locator('svg')).toHaveCount(1)
++  expect((await box(inMenu.locator('svg'))).x + 18).toBeLessThanOrEqual((await wordsBox(inMenu)).x)
++  await expect(menu(page).getByRole('link').first()).toHaveText('Auctions')
++  await checkScreen(page)
++})
++
++test('Sell is in the navigation for a signed-in user only', async ({ page, context, baseURL }) => {
++  await open(page, 1200)
++  await expect(nav(page).getByRole('link')).toHaveText(['Auctions', 'Verify a bid'])
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, 1200)
++  await expect(nav(page).getByRole('link')).toHaveText(['Auctions', 'Watchlist', 'My bids', 'Verify a bid', 'Sell'])
++})
++
++test('pressing "/" on the page puts the cursor in search', async ({ page }) => {
++  await open(page, 1200)
++  await page.locator('body').click({ position: { x: 600, y: 400 } })
++  await page.keyboard.press('/')
++  await expect(searchField(page)).toBeFocused()
++  // The key moved the cursor and typed nothing.
++  await expect(searchField(page)).toHaveValue('')
++  // On a phone it opens the field first.
++  await open(page, 390)
++  await page.keyboard.press('/')
++  await expect(searchField(page)).toBeVisible()
++  await expect(searchField(page)).toBeFocused()
++  await expect(searchField(page)).toHaveValue('')
++})
++
++test('"/" in a text field, or with Ctrl, Cmd or Alt held, moves nothing', async ({ page }) => {
++  await open(page, 1200)
++  await page.getByRole('button', { name: 'Filters' }).click()
++  const lowest = page.getByLabel('Lowest price')
++  await lowest.focus()
++  await page.keyboard.press('/')
++  await expect(lowest).toBeFocused()
++  // The search field itself takes the character too.
++  await searchField(page).fill('a')
++  await page.keyboard.press('/')
++  await expect(searchField(page)).toHaveValue('a/')
++
++  const first = nav(page).getByRole('link', { name: 'Auctions' })
++  for (const key of ['Control+/', 'Meta+/', 'Alt+/']) {
++    await first.focus()
++    await page.keyboard.press(key)
++    await expect(first, key).toBeFocused()
++  }
++})
++
++test('the account button shows the initials and a down arrow, in a 44-pixel target', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  for (const width of [1200, 390]) {
++    await open(page, width)
++    await expect(account(page)).toHaveAccessibleName('Profile menu, Priya Raman')
++    const initials = account(page).getByText('PR', { exact: true })
++    await expect(initials).toBeVisible()
++    const arrow = account(page).locator('svg')
++    await expect(arrow).toHaveCount(1)
++    await expect(arrow).toBeVisible()
++    await expect(arrow).toHaveAttribute('aria-hidden', 'true')
++    const [letters, drawn, target] = [await box(initials), await box(arrow), await box(account(page))]
++    expect(drawn.x, `at ${width}`).toBeGreaterThanOrEqual(letters.x + letters.width - 0.5)
++    expect(target.height, `at ${width}`).toBeGreaterThanOrEqual(44)
++    expect(target.width, `at ${width}`).toBeGreaterThanOrEqual(44)
++    // The initials keep their dark circle.
++    expect(letters.width).toBeCloseTo(44, 0)
++    await account(page).click()
++    await expect(menu(page)).toBeVisible()
++    await page.keyboard.press('Escape')
++    await checkScreen(page)
++  }
++})
++
++test('an admin page has the same logo', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'admin@example.com')
++  for (const [width, size] of [[1200, 28], [390, 22]] as const) {
++    await open(page, width, '/admin/invites')
++    const adminLogo = header(page).getByRole('link', { name: 'Lotline admin' })
++    await expectLogo(page, adminLogo, size)
++    await checkScreen(page)
++  }
++})
++
++test('in the dark setting every new colour comes from the tokens', async ({ page, context, baseURL }) => {
++  await page.emulateMedia({ colorScheme: 'dark' })
++  await open(page, 1200)
++  const hint = searchForm(page).locator('kbd')
++  expect(await style(hint, 'color')).toBe(await token(page, '--muted'))
++  expect(await style(hint, 'border-top-color')).toBe(await token(page, '--line'))
++  expect(await style(hint, 'background-color')).toBe(await token(page, '--bg'))
++  expect(await style(searchForm(page), 'background-color')).toBe(await token(page, '--soft'))
++  await expectLogo(page, logo(page), 28)
++  await checkScreen(page)
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, 1200)
++  expect(await style(account(page).locator('svg'), 'color')).toBe(await token(page, '--text'))
++  await checkScreen(page)
++})
++
++test('the header as drawn, light and dark, at 1,280 and 390 pixels', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    for (const width of [1280, 390]) {
++      await open(page, width)
++      await checkScreen(page)
++      const name = colorScheme === 'light' ? `after-${width}` : `after-${width}-dark`
++      await page.screenshot({ path: `${shots}${name}.png` })
++    }
++  }
++  await open(page, 390)
++  await menuButton(page).click()
++  await page.screenshot({ path: `${shots}after-menu-390.png` })
++  await page.keyboard.press('Escape')
++  await page.setViewportSize({ width: 390, height: 800 })
++  await searchIcon(page).click()
++  await page.screenshot({ path: `${shots}after-search-open-390.png` })
++})
+diff --git a/web/tests/features.test.ts b/web/tests/features.test.ts
+index 378d4bc..98ea637 100644
+--- a/web/tests/features.test.ts
++++ b/web/tests/features.test.ts
+@@ -42,3 +42,20 @@ test('an address can depend on who is signed in', () => {
+   const own: Feature = { ...ready, audience: 'signed-in', href: (account) => `/people/${account}` }
+   assert.deepEqual(menu([own], 'main', person), [{ label: 'Ready', href: '/people/7' }])
+ })
++
++test('the header starts with Auctions, and Verify a bid carries the shield (STR-69)', async () => {
++  const { features } = await import('../lib/features/index.ts')
++  const visitor = menu(features, 'main', null)
++  assert.deepEqual(visitor[0], { label: 'Auctions', href: '/' })
++  assert.deepEqual(
++    visitor.find(({ label }) => label === 'Verify a bid'),
++    { label: 'Verify a bid', href: '/verify', icon: 'shield' },
++  )
++  // Only Verify a bid has an icon.
++  assert.deepEqual(
++    menu(features, 'main', person).filter((item) => 'icon' in item).map(({ label }) => label),
++    ['Verify a bid'],
++  )
++  assert.equal(visitor.some(({ label }) => label === 'Sell'), false)
++  assert.equal(menu(features, 'main', person).some(({ label }) => label === 'Sell'), true)
++})
+
+### 2dfd079 The header's first link reads "Auctions" in the browse test (REQ-29 AC3)
+Test-change: STR-15 the header's first link is now "Auctions", not "Live auctions"
+
+Why: REQ-29 AC3 renames the first navigation item to "Auctions"; the test still looked the link up by its old name "Live auctions". Only the name in the lookup changes, made exact so "Auctions" cannot match another link. The check that the link is marked as the current page stays; nothing is removed or loosened.
+To pass as written: the browse feature's label left as "Live auctions" in web/lib/features/browse.ts. That code is wrong because it breaks REQ-29 AC3 and STR-69's matrix row "Auctions first".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/browse.spec.ts b/web/e2e/browse.spec.ts
+index 0f0e6b6..919a0ce 100644
+--- a/web/e2e/browse.spec.ts
++++ b/web/e2e/browse.spec.ts
+@@ -113,7 +113,7 @@ test.beforeEach(() => {
+ test('anyone sees the live auctions, ending soonest first', async ({ page, context, baseURL }) => {
+   await page.goto('/')
+   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Live auctions')
+-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live auctions' }))
++  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Auctions', exact: true }))
+     .toHaveAttribute('aria-current', 'page')
+   await expect(cards(page).getByRole('heading')).toHaveText([
+     '1971 Rolex Submariner 1680',
+
+## All commits and the whole change
+
+9a11ba8 Add the STR-69 tests: the header as the founder drew it
+One test per matrix row in web/e2e/header.spec.ts, and the menu's first
+entry and the shield in web/tests/features.test.ts.
+
+Tests: STR-69
+Test-change: STR-1 add the STR-69 menu test to features.test.ts
+
+Why: only a test is added to web/tests/features.test.ts, for the header's first entry "Auctions", the shield on Verify a bid and Sell for signed-in users only; no line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2dfd079 The header's first link reads "Auctions" in the browse test (REQ-29 AC3)
+Test-change: STR-15 the header's first link is now "Auctions", not "Live auctions"
+
+Why: REQ-29 AC3 renames the first navigation item to "Auctions"; the test still looked the link up by its old name "Live auctions". Only the name in the lookup changes, made exact so "Auctions" cannot match another link. The check that the link is marked as the current page stays; nothing is removed or loosened.
+To pass as written: the browse feature's label left as "Live auctions" in web/lib/features/browse.ts. That code is wrong because it breaks REQ-29 AC3 and STR-69's matrix row "Auctions first".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2d50ddf Draw the header as the founder did (STR-69)
+The red "L" mark before "Lotline" at 28 pixels (22 on a phone), here and
+on admin pages; "Auctions" first; the shield on Verify a bid in the header
+and the menu; the current page's underline on the header's rule; a "/"
+hint in a search field that fills up to 360 pixels; one document listener
+that puts the cursor in search on "/"; a down arrow after the initials.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+26ae229 Add the STR-69 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/web/components/admin-header/admin-header.tsx b/web/components/admin-header/admin-header.tsx
+index 09eb2d2..d4ba106 100644
+--- a/web/components/admin-header/admin-header.tsx
++++ b/web/components/admin-header/admin-header.tsx
+@@ -1,4 +1,4 @@
+-import Link from 'next/link'
++import { Logo } from '@/components/site-header/logo'
+ import { NavLinks } from '@/components/site-header/nav-links'
+ import styles from '@/components/site-header/site-header.module.css'
+ import { SiteMenu } from '@/components/site-menu/site-menu'
+@@ -13,9 +13,7 @@ export function AdminHeader({ session }: { session: SessionOut }) {
+   const all = [...links, { label: 'Back to auctions', href: '/' }]
+   return (
+     <header className={styles.header}>
+-      <Link href="/" className={styles.logo}>
+-        Lotline admin
+-      </Link>
++      <Logo>Lotline admin</Logo>
+       <nav className={styles.nav} aria-label="Admin">
+         <NavLinks items={links} />
+       </nav>
+diff --git a/web/components/icon/icon.tsx b/web/components/icon/icon.tsx
+index dd6456d..0322e8b 100644
+--- a/web/components/icon/icon.tsx
++++ b/web/components/icon/icon.tsx
+@@ -34,6 +34,8 @@ const shapes = {
+   shirt: <path d="M8.5 4 4 6.5l2 4 2-1V20h8V9.5l2 1 2-4L15.5 4a3.5 3.5 0 0 1-7 0z" />,
+   car: <path d="M4 15.5v-3l2-4.5h12l2 4.5v3zM4 15.5V18h3v-2.5m10 0V18h3v-2.5M6.5 12.5h11" />,
+   note: <><path d="M9.5 17.5v-12l9-2v12" /><circle cx="7" cy="17.5" r="2.5" /><circle cx="16" cy="15.5" r="2.5" /></>,
++  // Verify a bid, in the header and the menu (REQ-29 AC4).
++  shield: <><path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z" /><path d="m9 12 2.2 2.2L15.5 10" /></>,
+   more: <><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></>,
+ } satisfies Record<string, ReactNode>
+ 
+diff --git a/web/components/icon/logo-mark.module.css b/web/components/icon/logo-mark.module.css
+new file mode 100644
+index 0000000..b03b5f2
+--- /dev/null
++++ b/web/components/icon/logo-mark.module.css
+@@ -0,0 +1,14 @@
++.mark {
++  display: block;
++  flex: none;
++  width: 34px;
++  height: 28px;
++  fill: var(--brand);
++}
++
++@media (max-width: 670px) {
++  .mark {
++    width: 28px;
++    height: 23px;
++  }
++}
+diff --git a/web/components/icon/logo-mark.tsx b/web/components/icon/logo-mark.tsx
+new file mode 100644
+index 0000000..fee7b4d
+--- /dev/null
++++ b/web/components/icon/logo-mark.tsx
+@@ -0,0 +1,11 @@
++import styles from './logo-mark.module.css'
++
++/** The red slanted "L" before the Lotline name (REQ-29 AC1), drawn in docs/mockup.html. */
++export function LogoMark() {
++  return (
++    <svg className={styles.mark} viewBox="0 0 34 28" aria-hidden="true">
++      <path d="M8 0h7.5L10 19h17.5l-2.5 9H0z" />
++      <path d="M20 0h7.5l-3.6 12.5h-7.5z" />
++    </svg>
++  )
++}
+diff --git a/web/components/search-box/search-box.module.css b/web/components/search-box/search-box.module.css
+index 3b892f1..bea7cc4 100644
+--- a/web/components/search-box/search-box.module.css
++++ b/web/components/search-box/search-box.module.css
+@@ -1,14 +1,16 @@
+-/* The box and the icon each push the header's other controls to its end. */
++/* The box and the icon each push the header's other controls to its end. From 961 pixels the box
++   fills the room the navigation leaves, up to 360 pixels (REQ-29 AC7). */
+ .box {
+   display: flex;
++  flex: 0 1 360px;
+   align-items: center;
+   gap: 8px;
+-  width: 220px;
++  min-width: 0;
+   margin-left: auto;
+-  padding: 0 16px;
+-  border: 1px solid var(--edge);
++  padding: 0 12px 0 16px;
++  border: 1px solid var(--soft);
+   border-radius: var(--radius-pill);
+-  background: var(--bg);
++  background: var(--soft);
+ }
+ 
+ .box:focus-within {
+@@ -30,11 +32,35 @@
+   opacity: 1;
+ }
+ 
++/* The "/" hint at the field's right (REQ-29 AC5). */
++.key {
++  display: grid;
++  flex: none;
++  place-items: center;
++  min-width: 24px;
++  height: 24px;
++  padding: 0 6px;
++  border: 1px solid var(--line);
++  border-radius: var(--radius-key);
++  background: var(--bg);
++  color: var(--muted);
++  font-family: var(--mono);
++  font-size: var(--size-label);
++  font-weight: 500;
++}
++
+ .opener {
+   display: none;
+   margin-left: auto;
+ }
+ 
++/* Between 741 and 960 pixels the navigation is in the menu, so the box keeps to 240. */
++@media (max-width: 960px) {
++  .box {
++    flex-basis: 240px;
++  }
++}
++
+ /* Below 741 pixels the icon opens the box, on a line of its own under the header's controls. */
+ @media (max-width: 740px) {
+   .opener {
+@@ -52,4 +78,8 @@
+     width: 100%;
+     margin: 4px 0 0;
+   }
++
++  .key {
++    display: none;
++  }
+ }
+diff --git a/web/components/search-box/search-box.tsx b/web/components/search-box/search-box.tsx
+index 697744d..d557b8a 100644
+--- a/web/components/search-box/search-box.tsx
++++ b/web/components/search-box/search-box.tsx
+@@ -10,7 +10,7 @@ import styles from './search-box.module.css'
+ /**
+  * The header's search. On the catalog a search keeps to the view being browsed and its filters;
+  * elsewhere it opens the catalog's first view. From 741 pixels it is a box; below that, an icon
+- * opens the box under the header.
++ * opens the box under the header. Pressing "/" outside a field puts the cursor in it (REQ-29 AC6).
+  */
+ export function SearchBox() {
+   const pathname = usePathname()
+@@ -29,7 +29,8 @@ function Box({ view }: { view: View }) {
+   const [arrived, setArrived] = useState(view.search)
+   // Open on a narrow screen while there is a search to show, so that it stays in sight.
+   const [isOpen, setOpen] = useState(view.search !== '')
+-  const [isOpened, setOpened] = useState(false)
++  // Counts the times the box was opened to be typed in, so each one puts the cursor in it.
++  const [focusings, setFocusings] = useState(0)
+   const { label, hint } = searchHint(view)
+ 
+   // A search arriving in the address, after Back or Clear filters too, shows in the box. What was
+@@ -40,17 +41,31 @@ function Box({ view }: { view: View }) {
+     if (text === sent) {
+       setText(view.search)
+       setOpen(view.search !== '')
+-      setOpened(false)
+     }
+   }
+ 
+   useEffect(() => {
+-    if (isOpened) input.current?.focus()
+-  }, [isOpened])
++    if (focusings > 0) input.current?.focus()
++  }, [focusings])
++
++  // One listener on the document. The key stays with a field, with a modifier key, and inside an
++  // open dialog. It cannot be turned off yet: a known WCAG 2.1.4 departure (BUG-198).
++  useEffect(() => {
++    const press = (event: KeyboardEvent) => {
++      if (event.key !== '/' || event.defaultPrevented) return
++      if (event.ctrlKey || event.metaKey || event.altKey) return
++      if (isField(event.target) || document.querySelector('dialog:modal')) return
++      event.preventDefault()
++      setOpen(true)
++      setFocusings((count) => count + 1)
++    }
++    document.addEventListener('keydown', press)
++    return () => document.removeEventListener('keydown', press)
++  }, [])
+ 
+   function toggle() {
+     setOpen(!isOpen)
+-    setOpened(!isOpen)
++    if (!isOpen) setFocusings(focusings + 1)
+   }
+ 
+   function submit(event: FormEvent<HTMLFormElement>) {
+@@ -85,7 +100,16 @@ function Box({ view }: { view: View }) {
+           value={text}
+           onChange={(event) => setText(event.target.value)}
+         />
++        <kbd className={styles.key} aria-hidden="true">
++          /
++        </kbd>
+       </form>
+     </>
+   )
+ }
++
++/** Whether the key belongs to what has focus: a text field, a list or editable text. */
++function isField(target: EventTarget | null) {
++  if (!(target instanceof HTMLElement)) return false
++  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
++}
+diff --git a/web/components/site-header/logo.tsx b/web/components/site-header/logo.tsx
+new file mode 100644
+index 0000000..81dcac2
+--- /dev/null
++++ b/web/components/site-header/logo.tsx
+@@ -0,0 +1,14 @@
++import Link from 'next/link'
++import type { ReactNode } from 'react'
++import { LogoMark } from '@/components/icon/logo-mark'
++import styles from './site-header.module.css'
++
++/** The mark and the name, linking home. The mark is a decoration, so the link's name is the words. */
++export function Logo({ children = 'Lotline' }: { children?: ReactNode }) {
++  return (
++    <Link href="/" className={styles.logo}>
++      <LogoMark />
++      {children}
++    </Link>
++  )
++}
+diff --git a/web/components/site-header/nav-links.tsx b/web/components/site-header/nav-links.tsx
+index ac4efb6..920d22a 100644
+--- a/web/components/site-header/nav-links.tsx
++++ b/web/components/site-header/nav-links.tsx
+@@ -2,13 +2,15 @@
+ 
+ import Link from 'next/link'
+ import { usePathname } from 'next/navigation'
++import { Icon } from '@/components/icon/icon'
+ import type { MenuItem } from '@/lib/features/menu'
+ 
+ /** One link for each entry, with the page being shown marked as the current one. */
+ export function NavLinks({ items, onChoose }: { items: MenuItem[]; onChoose?: () => void }) {
+   const path = usePathname()
+-  return items.map(({ label, href }) => (
++  return items.map(({ label, href, icon }) => (
+     <Link key={label} href={href} aria-current={path === href ? 'page' : undefined} onClick={onChoose}>
++      {icon && <Icon name={icon} />}
+       {label}
+     </Link>
+   ))
+diff --git a/web/components/site-header/site-header.module.css b/web/components/site-header/site-header.module.css
+index 8c0943b..5e45ff9 100644
+--- a/web/components/site-header/site-header.module.css
++++ b/web/components/site-header/site-header.module.css
+@@ -11,15 +11,20 @@
+ .logo {
+   display: flex;
+   align-items: center;
++  gap: 8px;
+   min-height: 44px;
+   margin-right: 16px;
+-  font-size: var(--size-lead);
++  font-size: var(--size-wordmark);
+   font-weight: 700;
++  letter-spacing: -0.02em;
+   text-decoration: none;
+ }
+ 
++/* The links run the header's full height, so the current one's underline sits on its bottom rule. */
+ .nav {
+   display: flex;
++  flex: 1;
++  align-self: stretch;
+   gap: 8px;
+ }
+ 
+@@ -27,14 +32,19 @@
+   display: flex;
+   align-items: center;
+   justify-content: center;
++  gap: 6px;
+   min-width: 44px;
+-  min-height: 44px;
+   padding: 2px 8px 0;
+   border-bottom: 2px solid transparent;
+   text-decoration: none;
+   white-space: nowrap;
+ }
+ 
++.nav a svg {
++  width: 18px;
++  height: 18px;
++}
++
+ .nav a:hover {
+   text-decoration: underline;
+ }
+@@ -80,4 +90,8 @@
+     min-height: 67px;
+     padding-block: 11px;
+   }
++
++  .logo {
++    font-size: var(--size-wordmark-small);
++  }
+ }
+diff --git a/web/components/site-header/site-header.tsx b/web/components/site-header/site-header.tsx
+index 9000823..3bc4fb4 100644
+--- a/web/components/site-header/site-header.tsx
++++ b/web/components/site-header/site-header.tsx
+@@ -1,4 +1,3 @@
+-import Link from 'next/link'
+ import { headers } from 'next/headers'
+ import { ButtonLink } from '@/components/button/button'
+ import { SearchBox } from '@/components/search-box/search-box'
+@@ -9,6 +8,7 @@ import { env } from '@/lib/env'
+ import { features as allFeatures } from '@/lib/features'
+ import type { Feature } from '@/lib/features/feature'
+ import { menu } from '@/lib/features/menu'
++import { Logo } from './logo'
+ import { NavLinks } from './nav-links'
+ import styles from './site-header.module.css'
+ 
+@@ -16,7 +16,7 @@ import styles from './site-header.module.css'
+ const signIn = { label: 'Sign in', href: '/sign-in' }
+ 
+ /**
+- * The top of every page: the Lotline name, the features that are ready, the search and who is signed
++ * The top of every page: the Lotline mark and name, the features that are ready, the search and who is signed
+  * in.
+  */
+ export async function SiteHeader({ features = allFeatures }: { features?: readonly Feature[] }) {
+@@ -31,9 +31,7 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
+   return (
+     <header className={styles.header}>
+       <WatchAccount accountId={session?.account_id ?? null} />
+-      <Link href="/" className={styles.logo}>
+-        Lotline
+-      </Link>
++      <Logo />
+       {main.length > 0 && (
+         <nav className={styles.nav} aria-label="Main">
+           <NavLinks items={main} />
+diff --git a/web/components/site-menu/site-menu.module.css b/web/components/site-menu/site-menu.module.css
+index 02436af..03e41db 100644
+--- a/web/components/site-menu/site-menu.module.css
++++ b/web/components/site-menu/site-menu.module.css
+@@ -31,6 +31,15 @@
+   background: var(--soft);
+ }
+ 
++.menu a {
++  gap: 8px;
++}
++
++.menu a svg {
++  width: 18px;
++  height: 18px;
++}
++
+ .menu a[aria-current] {
+   font-weight: 600;
+ }
+@@ -46,18 +55,34 @@
+   cursor: progress;
+ }
+ 
++/* The initials, then a down arrow (REQ-29 AC8). */
++.account {
++  display: flex;
++  align-items: center;
++  gap: 2px;
++  min-height: 44px;
++  padding: 0;
++  border: 0;
++  background: none;
++  color: var(--text);
++  cursor: pointer;
++}
++
++.account svg {
++  width: 18px;
++  height: 18px;
++}
++
+ .person {
+   display: grid;
++  flex: none;
+   place-items: center;
+   width: 44px;
+   height: 44px;
+-  padding: 0;
+-  border: 0;
+   border-radius: var(--radius-pill);
+   background: var(--night);
+   color: var(--on-night);
+   font-weight: 600;
+-  cursor: pointer;
+ }
+ 
+ /* Read aloud and not shown. */
+diff --git a/web/components/site-menu/site-menu.tsx b/web/components/site-menu/site-menu.tsx
+index f11fc50..477fc3b 100644
+--- a/web/components/site-menu/site-menu.tsx
++++ b/web/components/site-menu/site-menu.tsx
+@@ -3,6 +3,7 @@
+ import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+ import { IconButton } from '@/components/button/icon-button'
+ import { holdFocus } from '@/components/dialog/hold-focus'
++import { Icon } from '@/components/icon/icon'
+ import { NavLinks } from '@/components/site-header/nav-links'
+ import type { MenuItem } from '@/lib/features/menu'
+ import { SignOut } from './sign-out'
+@@ -10,7 +11,7 @@ import styles from './site-menu.module.css'
+ 
+ interface Props {
+   items: MenuItem[]
+-  /** With a name, the button is that person's initials instead of the menu icon. */
++  /** With a name, the button is that person's initials and a down arrow instead of the menu icon. */
+   name?: string
+   /** The signed-in person's, to sign out with. */
+   csrfToken?: string
+@@ -51,8 +52,11 @@ export function SiteMenu({ items, name, csrfToken }: Props) {
+   return (
+     <div ref={frame} onKeyDown={press}>
+       {name ? (
+-        <button type="button" {...opener} className={styles.person}>
+-          <span aria-hidden="true">{initials(name)}</span>
++        <button type="button" {...opener} className={styles.account}>
++          <span className={styles.person} aria-hidden="true">
++            {initials(name)}
++          </span>
++          <Icon name="chev" />
+           <span className={styles.spoken}>Profile menu, {name}</span>
+         </button>
+       ) : (
+diff --git a/web/e2e/browse.spec.ts b/web/e2e/browse.spec.ts
+index 0f0e6b6..919a0ce 100644
+--- a/web/e2e/browse.spec.ts
++++ b/web/e2e/browse.spec.ts
+@@ -113,7 +113,7 @@ test.beforeEach(() => {
+ test('anyone sees the live auctions, ending soonest first', async ({ page, context, baseURL }) => {
+   await page.goto('/')
+   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Live auctions')
+-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live auctions' }))
++  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Auctions', exact: true }))
+     .toHaveAttribute('aria-current', 'page')
+   await expect(cards(page).getByRole('heading')).toHaveText([
+     '1971 Rolex Submariner 1680',
+diff --git a/web/e2e/header.spec.ts b/web/e2e/header.spec.ts
+new file mode 100644
+index 0000000..803d57c
+--- /dev/null
++++ b/web/e2e/header.spec.ts
+@@ -0,0 +1,275 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-69: the header as the founder drew it (REQ-29, docs/mockup.html #b-browse and #b-menu).
++const shots = new URL('../../.pod/screenshots/STR-69/', import.meta.url).pathname
++
++const header = (page: Page) => page.getByRole('banner')
++const logo = (page: Page) => header(page).getByRole('link', { name: 'Lotline', exact: true })
++const nav = (page: Page) => header(page).getByRole('navigation', { name: 'Main' })
++const searchField = (page: Page) => header(page).getByRole('searchbox')
++const searchForm = (page: Page) => header(page).getByRole('search')
++const searchIcon = (page: Page) => header(page).getByRole('button', { name: 'Search', exact: true })
++const account = (page: Page) => header(page).getByRole('button', { name: /^Profile menu/ })
++const menuButton = (page: Page) => header(page).getByRole('button', { name: 'Menu', exact: true })
++const menu = (page: Page) => page.getByRole('navigation', { name: 'Menu' })
++
++const box = async (where: Locator) => (await where.boundingBox())!
++
++/** The box of an element's own words, leaving out an icon beside them. */
++const wordsBox = (where: Locator) =>
++  where.evaluate((element) => {
++    const range = document.createRange()
++    const words = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())!
++    range.selectNodeContents(words)
++    const { x, y, width, height } = range.getBoundingClientRect()
++    return { x, y, width, height }
++  })
++
++/** A colour token from styles/tokens.css, as the browser computes it in the current setting. */
++const token = (page: Page, name: string) =>
++  page.evaluate((variable) => {
++    const probe = document.createElement('span')
++    probe.style.color = `var(${variable})`
++    document.body.append(probe)
++    const colour = getComputedStyle(probe).color
++    probe.remove()
++    return colour
++  }, name)
++
++const style = (where: Locator, property: string) =>
++  where.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property)
++
++async function open(page: Page, width: number, path = '/') {
++  await page.setViewportSize({ width, height: 800 })
++  await page.goto(path)
++  await page.waitForLoadState('networkidle')
++}
++
++/** The mark is a drawing before the name, shown, and its words are about 28 pixels and bold. */
++async function expectLogo(page: Page, link: Locator, size: number) {
++  const mark = link.locator('svg').first()
++  await expect(mark).toBeVisible()
++  await expect(mark).toHaveAttribute('aria-hidden', 'true')
++  const [drawn, words] = [await box(mark), await wordsBox(link)]
++  expect(drawn.x + drawn.width).toBeLessThanOrEqual(words.x)
++  expect(drawn.width).toBeGreaterThan(20)
++  expect(parseFloat(await style(link, 'font-size'))).toBeCloseTo(size, 0)
++  expect(Number(await style(link, 'font-weight'))).toBeGreaterThanOrEqual(700)
++  // The mark is the brand's red.
++  const fill = await mark.evaluate((svg) => getComputedStyle(svg.querySelector('path')!).fill)
++  expect(fill).toBe(await token(page, '--brand'))
++}
++
++test.beforeAll(() => {
++  loadSampleData()
++  execFileSync('../bin/sample-admin')
++})
++
++test('at 1,200 pixels the logo is about 28 pixels, Auctions comes first and search is up to 360 wide', async ({ page }) => {
++  await open(page, 1200)
++  await expectLogo(page, logo(page), 28)
++  await expect(nav(page).getByRole('link').first()).toHaveText('Auctions')
++  await expect(nav(page).getByRole('link', { name: 'Auctions' })).toHaveAttribute('href', '/')
++  // A visitor's short navigation leaves room for the widest search.
++  const field = await box(searchForm(page))
++  expect(field.width).toBeCloseTo(360, 0)
++  // It sits after the navigation, against the icons at the end.
++  const [links, signInButton] = [await box(nav(page)), await box(header(page).getByRole('link', { name: 'Sign in' }))]
++  expect(field.x).toBeGreaterThanOrEqual(links.x + links.width)
++  expect(signInButton.x - (field.x + field.width)).toBeCloseTo(8, 0)
++  await checkScreen(page)
++})
++
++test('from 961 pixels search fills the space between the navigation and the icons', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  for (const width of [1440, 1200, 961]) {
++    await open(page, width)
++    const [field, links, person] = [await box(searchForm(page)), await box(nav(page)), await box(account(page))]
++    expect(field.width, `at ${width}`).toBeLessThanOrEqual(360.5)
++    expect(field.x, `at ${width}`).toBeGreaterThanOrEqual(links.x + links.width)
++    // Against the icons; where it is narrower than 360 it takes all the room the navigation leaves.
++    expect(person.x - (field.x + field.width), `at ${width}`).toBeLessThanOrEqual(9)
++    if (field.width < 359.5) expect(field.x - (links.x + links.width), `at ${width}`).toBeLessThanOrEqual(9)
++    await checkScreen(page)
++  }
++})
++
++test('at 390 pixels the logo still shows, and the search icon opens the field with the cursor in it', async ({ page }) => {
++  await open(page, 390)
++  await expectLogo(page, logo(page), 22)
++  await expect(logo(page)).toHaveText('Lotline')
++  await expect(searchField(page)).toBeHidden()
++  await searchIcon(page).click()
++  await expect(searchField(page)).toBeVisible()
++  await expect(searchField(page)).toBeFocused()
++  await checkScreen(page)
++})
++
++test('a screen reader hears "Lotline" on the logo and nothing of the search hint', async ({ page }) => {
++  await open(page, 1200)
++  await expect(logo(page)).toHaveAccessibleName('Lotline')
++  const hint = searchForm(page).locator('kbd')
++  await expect(hint).toBeVisible()
++  await expect(hint).toHaveText('/')
++  await expect(hint).toHaveAttribute('aria-hidden', 'true')
++  // The hint sits at the field's right.
++  const [field, shown] = [await box(searchField(page)), await box(hint)]
++  expect(shown.x).toBeGreaterThan(field.x + field.width / 2)
++  await expect(searchField(page)).toHaveAccessibleName('Search auctions')
++})
++
++test("the current page's red underline sits on the header's bottom rule", async ({ page }) => {
++  for (const path of ['/', '/verify']) {
++    await open(page, 1200, path)
++    const current = nav(page).locator('[aria-current="page"]')
++    await expect(current).toHaveCount(1)
++    const [link, top] = [await box(current), await box(header(page))]
++    // The header's rule is its last pixel; the link ends right on it.
++    expect(link.y + link.height, path).toBeCloseTo(top.y + top.height - 1, 0)
++    const brand = await token(page, '--brand')
++    const underline = await current.evaluate((element) => {
++      const { boxShadow, borderBottomColor, borderBottomWidth, borderBottomStyle } = getComputedStyle(element)
++      return { boxShadow, border: borderBottomStyle === 'solid' && borderBottomWidth === '2px' ? borderBottomColor : '' }
++    })
++    const shadowRed = underline.boxShadow.includes(brand) && /inset/.test(underline.boxShadow) && /-2px/.test(underline.boxShadow)
++    expect(shadowRed || underline.border === brand, path).toBe(true)
++  }
++})
++
++test('Verify a bid has the shield before its name, in the header and the menu', async ({ page }) => {
++  await open(page, 1200)
++  const verify = nav(page).getByRole('link', { name: 'Verify a bid' })
++  for (const link of [verify]) {
++    await expect(link).toHaveAccessibleName('Verify a bid')
++    const shield = link.locator('svg')
++    await expect(shield).toHaveCount(1)
++    await expect(shield).toHaveAttribute('aria-hidden', 'true')
++    expect((await box(shield)).x + (await box(shield)).width).toBeLessThanOrEqual((await wordsBox(link)).x)
++  }
++  // No other entry has an icon.
++  await expect(nav(page).locator('a:not([href="/verify"]) svg')).toHaveCount(0)
++  await open(page, 390)
++  await menuButton(page).click()
++  const inMenu = menu(page).getByRole('link', { name: 'Verify a bid' })
++  await expect(inMenu).toHaveAccessibleName('Verify a bid')
++  await expect(inMenu.locator('svg')).toHaveCount(1)
++  expect((await box(inMenu.locator('svg'))).x + 18).toBeLessThanOrEqual((await wordsBox(inMenu)).x)
++  await expect(menu(page).getByRole('link').first()).toHaveText('Auctions')
++  await checkScreen(page)
++})
++
++test('Sell is in the navigation for a signed-in user only', async ({ page, context, baseURL }) => {
++  await open(page, 1200)
++  await expect(nav(page).getByRole('link')).toHaveText(['Auctions', 'Verify a bid'])
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, 1200)
++  await expect(nav(page).getByRole('link')).toHaveText(['Auctions', 'Watchlist', 'My bids', 'Verify a bid', 'Sell'])
++})
++
++test('pressing "/" on the page puts the cursor in search', async ({ page }) => {
++  await open(page, 1200)
++  await page.locator('body').click({ position: { x: 600, y: 400 } })
++  await page.keyboard.press('/')
++  await expect(searchField(page)).toBeFocused()
++  // The key moved the cursor and typed nothing.
++  await expect(searchField(page)).toHaveValue('')
++  // On a phone it opens the field first.
++  await open(page, 390)
++  await page.keyboard.press('/')
++  await expect(searchField(page)).toBeVisible()
++  await expect(searchField(page)).toBeFocused()
++  await expect(searchField(page)).toHaveValue('')
++})
++
++test('"/" in a text field, or with Ctrl, Cmd or Alt held, moves nothing', async ({ page }) => {
++  await open(page, 1200)
++  await page.getByRole('button', { name: 'Filters' }).click()
++  const lowest = page.getByLabel('Lowest price')
++  await lowest.focus()
++  await page.keyboard.press('/')
++  await expect(lowest).toBeFocused()
++  // The search field itself takes the character too.
++  await searchField(page).fill('a')
++  await page.keyboard.press('/')
++  await expect(searchField(page)).toHaveValue('a/')
++
++  const first = nav(page).getByRole('link', { name: 'Auctions' })
++  for (const key of ['Control+/', 'Meta+/', 'Alt+/']) {
++    await first.focus()
++    await page.keyboard.press(key)
++    await expect(first, key).toBeFocused()
++  }
++})
++
++test('the account button shows the initials and a down arrow, in a 44-pixel target', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  for (const width of [1200, 390]) {
++    await open(page, width)
++    await expect(account(page)).toHaveAccessibleName('Profile menu, Priya Raman')
++    const initials = account(page).getByText('PR', { exact: true })
++    await expect(initials).toBeVisible()
++    const arrow = account(page).locator('svg')
++    await expect(arrow).toHaveCount(1)
++    await expect(arrow).toBeVisible()
++    await expect(arrow).toHaveAttribute('aria-hidden', 'true')
++    const [letters, drawn, target] = [await box(initials), await box(arrow), await box(account(page))]
++    expect(drawn.x, `at ${width}`).toBeGreaterThanOrEqual(letters.x + letters.width - 0.5)
++    expect(target.height, `at ${width}`).toBeGreaterThanOrEqual(44)
++    expect(target.width, `at ${width}`).toBeGreaterThanOrEqual(44)
++    // The initials keep their dark circle.
++    expect(letters.width).toBeCloseTo(44, 0)
++    await account(page).click()
++    await expect(menu(page)).toBeVisible()
++    await page.keyboard.press('Escape')
++    await checkScreen(page)
++  }
++})
++
++test('an admin page has the same logo', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'admin@example.com')
++  for (const [width, size] of [[1200, 28], [390, 22]] as const) {
++    await open(page, width, '/admin/invites')
++    const adminLogo = header(page).getByRole('link', { name: 'Lotline admin' })
++    await expectLogo(page, adminLogo, size)
++    await checkScreen(page)
++  }
++})
++
++test('in the dark setting every new colour comes from the tokens', async ({ page, context, baseURL }) => {
++  await page.emulateMedia({ colorScheme: 'dark' })
++  await open(page, 1200)
++  const hint = searchForm(page).locator('kbd')
++  expect(await style(hint, 'color')).toBe(await token(page, '--muted'))
++  expect(await style(hint, 'border-top-color')).toBe(await token(page, '--line'))
++  expect(await style(hint, 'background-color')).toBe(await token(page, '--bg'))
++  expect(await style(searchForm(page), 'background-color')).toBe(await token(page, '--soft'))
++  await expectLogo(page, logo(page), 28)
++  await checkScreen(page)
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, 1200)
++  expect(await style(account(page).locator('svg'), 'color')).toBe(await token(page, '--text'))
++  await checkScreen(page)
++})
++
++test('the header as drawn, light and dark, at 1,280 and 390 pixels', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    for (const width of [1280, 390]) {
++      await open(page, width)
++      await checkScreen(page)
++      const name = colorScheme === 'light' ? `after-${width}` : `after-${width}-dark`
++      await page.screenshot({ path: `${shots}${name}.png` })
++    }
++  }
++  await open(page, 390)
++  await menuButton(page).click()
++  await page.screenshot({ path: `${shots}after-menu-390.png` })
++  await page.keyboard.press('Escape')
++  await page.setViewportSize({ width: 390, height: 800 })
++  await searchIcon(page).click()
++  await page.screenshot({ path: `${shots}after-search-open-390.png` })
++})
+diff --git a/web/lib/features/browse.ts b/web/lib/features/browse.ts
+index c0c19cb..5d56ea3 100644
+--- a/web/lib/features/browse.ts
++++ b/web/lib/features/browse.ts
+@@ -1,7 +1,7 @@
+ import type { Feature } from './feature.ts'
+ 
+ export const browse: Feature = {
+-  label: 'Live auctions',
++  label: 'Auctions',
+   href: '/',
+   place: 'main',
+   audience: 'everyone',
+diff --git a/web/lib/features/feature.ts b/web/lib/features/feature.ts
+index 9e1c9d5..0383d25 100644
+--- a/web/lib/features/feature.ts
++++ b/web/lib/features/feature.ts
+@@ -10,6 +10,8 @@ export interface Feature {
+   place: 'main' | 'profile' | 'admin'
+   /** Whom it is shown to. The API decides what each person may do. */
+   audience: 'everyone' | 'signed-in' | 'admins'
++  /** An icon before the label, in the header and the menu (REQ-29 AC4). */
++  icon?: 'shield'
+   /** Its story sets this to true. Until then it is in no menu and its page answers 404. */
+   ready: boolean
+ }
+diff --git a/web/lib/features/menu.ts b/web/lib/features/menu.ts
+index 0aad6c0..1c4007d 100644
+--- a/web/lib/features/menu.ts
++++ b/web/lib/features/menu.ts
+@@ -3,6 +3,7 @@ import type { Feature, Viewer } from './feature.ts'
+ export interface MenuItem {
+   label: string
+   href: string
++  icon?: Feature['icon']
+ }
+ 
+ /** The entries of one menu that are ready and meant for this person, in the order given. */
+@@ -11,11 +12,12 @@ export function menu(
+   place: Feature['place'],
+   viewer: Viewer,
+ ): MenuItem[] {
+-  return features.flatMap(({ label, href, audience, ...feature }) => {
++  return features.flatMap(({ label, href, audience, icon, ...feature }) => {
+     if (!feature.ready || feature.place !== place) return []
+     if (audience !== 'everyone' && !viewer) return []
+     if (audience === 'admins' && !viewer?.isAdmin) return []
+-    if (typeof href === 'string') return [{ label, href }]
+-    return viewer ? [{ label, href: href(viewer.accountId) }] : []
++    const shown = icon ? { label, icon } : { label }
++    if (typeof href === 'string') return [{ ...shown, href }]
++    return viewer ? [{ ...shown, href: href(viewer.accountId) }] : []
+   })
+ }
+diff --git a/web/lib/features/verify.ts b/web/lib/features/verify.ts
+index 7039dd6..7824650 100644
+--- a/web/lib/features/verify.ts
++++ b/web/lib/features/verify.ts
+@@ -6,4 +6,5 @@ export const verify: Feature = {
+   place: 'main',
+   audience: 'everyone',
+   ready: true,
++  icon: 'shield',
+ }
+diff --git a/web/styles/tokens.css b/web/styles/tokens.css
+index 12e453c..83fbbf2 100644
+--- a/web/styles/tokens.css
++++ b/web/styles/tokens.css
+@@ -48,6 +48,9 @@
+   --size-label: 12px;
+   /* The red live icon after the "Live auctions" heading (REQ-28 AC1). */
+   --size-heading-icon: 26px;
++  /* The header's "Lotline", and on a phone (REQ-29 AC2). */
++  --size-wordmark: 28px;
++  --size-wordmark-small: 22px;
+   /* The Filters panel, wider than 740 pixels (REQ-28 AC3). */
+   --width-filters: 380px;
+ 
+@@ -57,6 +60,8 @@
+   --radius-pill: 999px;
+   --radius-round: 50%;
+   --radius-dot: 3px;
++  /* The search field's "/" hint (REQ-29 AC5). */
++  --radius-key: 6px;
+   --lift: 0 16px 48px rgb(0 0 0 / 0.24);
+   /* The banner's arrows: a fine light outline. */
+   --outline-fine: inset 0 0 0 1px rgb(255 255 255 / 0.6);
+diff --git a/web/tests/features.test.ts b/web/tests/features.test.ts
+index 378d4bc..98ea637 100644
+--- a/web/tests/features.test.ts
++++ b/web/tests/features.test.ts
+@@ -42,3 +42,20 @@ test('an address can depend on who is signed in', () => {
+   const own: Feature = { ...ready, audience: 'signed-in', href: (account) => `/people/${account}` }
+   assert.deepEqual(menu([own], 'main', person), [{ label: 'Ready', href: '/people/7' }])
+ })
++
++test('the header starts with Auctions, and Verify a bid carries the shield (STR-69)', async () => {
++  const { features } = await import('../lib/features/index.ts')
++  const visitor = menu(features, 'main', null)
++  assert.deepEqual(visitor[0], { label: 'Auctions', href: '/' })
++  assert.deepEqual(
++    visitor.find(({ label }) => label === 'Verify a bid'),
++    { label: 'Verify a bid', href: '/verify', icon: 'shield' },
++  )
++  // Only Verify a bid has an icon.
++  assert.deepEqual(
++    menu(features, 'main', person).filter((item) => 'icon' in item).map(({ label }) => label),
++    ['Verify a bid'],
++  )
++  assert.equal(visitor.some(({ label }) => label === 'Sell'), false)
++  assert.equal(menu(features, 'main', person).some(({ label }) => label === 'Sell'), true)
++})

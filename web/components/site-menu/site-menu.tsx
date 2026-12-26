@@ -3,6 +3,7 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { IconButton } from '@/components/button/icon-button'
 import { holdFocus } from '@/components/dialog/hold-focus'
+import { Icon } from '@/components/icon/icon'
 import { NavLinks } from '@/components/site-header/nav-links'
 import type { MenuItem } from '@/lib/features/menu'
 import { SignOut } from './sign-out'
@@ -10,7 +11,7 @@ import styles from './site-menu.module.css'
 
 interface Props {
   items: MenuItem[]
-  /** With a name, the button is that person's initials instead of the menu icon. */
+  /** With a name, the button is that person's initials and a down arrow instead of the menu icon. */
   name?: string
   /** The signed-in person's, to sign out with. */
   csrfToken?: string
@@ -51,8 +52,11 @@ export function SiteMenu({ items, name, csrfToken }: Props) {
   return (
     <div ref={frame} onKeyDown={press}>
       {name ? (
-        <button type="button" {...opener} className={styles.person}>
-          <span aria-hidden="true">{initials(name)}</span>
+        <button type="button" {...opener} className={styles.account}>
+          <span className={styles.person} aria-hidden="true">
+            {initials(name)}
+          </span>
+          <Icon name="chev" />
           <span className={styles.spoken}>Profile menu, {name}</span>
         </button>
       ) : (

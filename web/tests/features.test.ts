@@ -42,3 +42,20 @@ test('an address can depend on who is signed in', () => {
   const own: Feature = { ...ready, audience: 'signed-in', href: (account) => `/people/${account}` }
   assert.deepEqual(menu([own], 'main', person), [{ label: 'Ready', href: '/people/7' }])
 })
+
+test('the header starts with Auctions, and Verify a bid carries the shield (STR-69)', async () => {
+  const { features } = await import('../lib/features/index.ts')
+  const visitor = menu(features, 'main', null)
+  assert.deepEqual(visitor[0], { label: 'Auctions', href: '/' })
+  assert.deepEqual(
+    visitor.find(({ label }) => label === 'Verify a bid'),
+    { label: 'Verify a bid', href: '/verify', icon: 'shield' },
+  )
+  // Only Verify a bid has an icon.
+  assert.deepEqual(
+    menu(features, 'main', person).filter((item) => 'icon' in item).map(({ label }) => label),
+    ['Verify a bid'],
+  )
+  assert.equal(visitor.some(({ label }) => label === 'Sell'), false)
+  assert.equal(menu(features, 'main', person).some(({ label }) => label === 'Sell'), true)
+})

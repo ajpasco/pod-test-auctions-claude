@@ -31,6 +31,15 @@
   background: var(--soft);
 }
 
+.menu a {
+  gap: 8px;
+}
+
+.menu a svg {
+  width: 18px;
+  height: 18px;
+}
+
 .menu a[aria-current] {
   font-weight: 600;
 }
@@ -46,18 +55,34 @@
   cursor: progress;
 }
 
+/* The initials, then a down arrow (REQ-29 AC8). */
+.account {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.account svg {
+  width: 18px;
+  height: 18px;
+}
+
 .person {
   display: grid;
+  flex: none;
   place-items: center;
   width: 44px;
   height: 44px;
-  padding: 0;
-  border: 0;
   border-radius: var(--radius-pill);
   background: var(--night);
   color: var(--on-night);
   font-weight: 600;
-  cursor: pointer;
 }
 
 /* Read aloud and not shown. */
