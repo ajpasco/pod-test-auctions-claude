@@ -5,6 +5,7 @@ import { SiteMenu } from '@/components/site-menu/site-menu'
 import type { SessionOut } from '@/lib/api/generated/types.gen'
 import { features } from '@/lib/features'
 import { menu } from '@/lib/features/menu'
+import own from './admin-header.module.css'
 
 /** The top of every admin page. It looks like the site's header and has the admin pages' links. */
 export function AdminHeader({ session }: { session: SessionOut }) {
@@ -17,7 +18,7 @@ export function AdminHeader({ session }: { session: SessionOut }) {
       <nav className={styles.nav} aria-label="Admin">
         <NavLinks items={links} />
       </nav>
-      <div className={styles.end}>
+      <div className={`${styles.end} ${own.end}`}>
         <div className={styles.menu}>
           <SiteMenu items={all} csrfToken={session.csrf_token} />
         </div>
