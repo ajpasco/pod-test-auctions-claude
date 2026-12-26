@@ -116,6 +116,13 @@ async function expectStatus(page: Page, words: string) {
   await expect(tag.locator("svg")).toHaveCount(1);
 }
 
+/** Unpaid is the word alone, as b-unpaid and s-order-unpaid draw it (BUG-280, REQ-14 AC7). */
+async function expectWordOnly(page: Page, words: string) {
+  const tag = main(page).getByText(words, { exact: true });
+  await expect(tag).toBeVisible();
+  await expect(tag.locator("svg")).toHaveCount(0);
+}
+
 test.beforeEach(() => {
   truncate("users, rate_limits CASCADE");
   loadSampleData();
@@ -312,13 +319,13 @@ test("each status has its words for the buyer and the seller", async ({
 
   sql(`UPDATE orders SET status = 'unpaid', paid_at = NULL`);
   await open(buyer, address);
-  await expectStatus(buyer, "Unpaid");
+  await expectWordOnly(buyer, "Unpaid");
   await expect(main(buyer)).toContainText(
     `The 48 hours to pay ended on ${payBy}. This order can’t be paid now. Admins can see how many orders an account left unpaid.`,
   );
   await checkScreens(buyer, "buyer-unpaid");
   await open(seller, address);
-  await expectStatus(seller, "Unpaid");
+  await expectWordOnly(seller, "Unpaid");
   await expect(main(seller)).toContainText(
     "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again.",
   );

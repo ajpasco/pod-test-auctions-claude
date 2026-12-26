@@ -85,11 +85,26 @@
   }
 }
 
-/* Short and narrow, as on a 360 by 640 phone with the bid form open, the place and three buttons
-   do not fit between the heart and close. The place goes, and the photo's description still says
-   which photo it is (BUG-147, REQ-14 AC4). */
+/* Short and narrow, as on a 320 by 568, 360 by 640 or 375 by 667 phone with the bid form open, the
+   place and three buttons do not fit in one row between the heart and Close, each 44 pixels and 8
+   in from a top corner. The three buttons keep the row, centred between them (148 of the 160 pixels
+   a 272 pixel photo leaves). The place goes to the foot of the photo's left side, smaller, under
+   the heart, so it still shows (REQ-14 AC4, BUG-281) and overlaps nothing (BUG-147). */
 @container lot-photo (height < 112px) and (width < 340px) {
+  .bar {
+    top: 0;
+    right: 56px;
+    bottom: 0;
+    left: 56px;
+    translate: none;
+  }
+
   .place {
-    display: none;
+    position: absolute;
+    bottom: 4px;
+    left: -48px;
+    padding: 2px 6px;
+    font-size: var(--size-label);
+    line-height: 1.5;
   }
 }

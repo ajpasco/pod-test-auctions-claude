@@ -54,6 +54,8 @@ export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
   const { data, hash } = entry
   const time = number(entry.kind === 'opened' ? data.starts : data.time)
   const marked = mark ? `${styles.entry} ${styles.mark}` : receipt ? `${styles.entry} ${styles.receipt}` : styles.entry
+  const end =
+    revealed && typeof data.seal === 'string' ? <Maximum revealed={revealed} sealed={data.seal} /> : detail(entry)
   return (
     <li className={marked} data-marked={mark}>
       {receipt && !mark && (
@@ -68,14 +70,16 @@ export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
           </Tag>
         </span>
       )}
-      <span>{what(entry)}</span>
-      <span className={styles.end}>
-        {revealed && typeof data.seal === 'string' ? (
-          <Maximum revealed={revealed} sealed={data.seal} />
-        ) : (
-          detail(entry)
-        )}
-      </span>
+      {/* With nothing at its right, what happened takes the whole line, so "Cancelled · Removed by an
+          admin" fits one line at 390, as b-cancelled draws it. The code stays on the left (BUG-289). */}
+      {end === null ? (
+        <span className={styles.all}>{what(entry)}</span>
+      ) : (
+        <>
+          <span>{what(entry)}</span>
+          <span className={styles.end}>{end}</span>
+        </>
+      )}
       <span className={styles.code}>
         {entry.kind === 'bid' ? receiptCode(number(data.bid) ?? 0, hash) : hash.slice(0, 12)}
       </span>
