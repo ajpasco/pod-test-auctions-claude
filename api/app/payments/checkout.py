@@ -30,7 +30,9 @@ async def start(db: AsyncSession, order_id: int, user: User) -> str:
     tabs share it, and a new one is made only once it has expired. None is made after the
     deadline. The order's row lock keeps a second tab waiting until the first has its session,
     and Stripe's library gives its own retries an idempotency key. None is made, and no page
-    read, while payments are stopped (REQ-8 AC10)."""
+    read, while payments are stopped (REQ-8 AC10). Only the buyer is told payments are stopped,
+    and Stripe is asked nothing before the user is known to be the buyer (BUG-309)."""
+    await settle.buyers_order(db, order_id, user, lock=False)
     await account.ensure(db)
     order = await settle.buyers_order(db, order_id, user)
     if order.status == "paid":
