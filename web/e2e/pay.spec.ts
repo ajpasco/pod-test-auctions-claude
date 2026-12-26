@@ -11,6 +11,10 @@ const shots = "../.pod/screenshots/STR-44";
 const goodCard = "4242 4242 4242 4242";
 const declinedCard = "4000 0000 0000 0002";
 const didNotGoThrough = "The payment didn’t go through. Try again.";
+// Card data in stored text: "4242" with no letter or digit touching either side, or the full
+// card number, so a timestamp's microseconds or a random id that holds 4242 doesn't count (BUG-300,
+// the rule BUG-235 set).
+const cardText = /(?<![A-Za-z0-9])4242(?![A-Za-z0-9])|4242424242424242/;
 
 test.use({ timezoneId: "America/New_York" });
 
@@ -186,7 +190,19 @@ test("a good test card shows Confirming, then Paid, with one email to each side"
     `SELECT row_to_json(orders)::text FROM orders WHERE id = ${technicsOrder()}`,
   )[0]!;
   expect(kept).toMatch(/"stripe_session_id":"cs_/);
-  expect(kept).not.toContain("4242");
+  expect(kept).not.toMatch(cardText);
+});
+
+test("the card-data check catches card details but not chance digits", () => {
+  for (const found of [
+    '{"last4": "4242"}',
+    "4242 4242 4242 4242",
+    "4242424242424242",
+  ]) {
+    expect(found).toMatch(cardText);
+  }
+  expect('"paid_at":"2026-12-26T11:20:47.742429+00:00"').not.toMatch(cardText);
+  expect('"paid_at":"2026-12-26T11:20:47.984242+00:00"').not.toMatch(cardText);
 });
 
 test("a declined card, and leaving the payment page, keep the order waiting with the message", async ({
