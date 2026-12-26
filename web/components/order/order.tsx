@@ -13,7 +13,11 @@ import { Confirming, PayButton, paymentsStopped, usePayment } from "./pay";
 
 type Status = Order["status"];
 
-/** Each status in words, with an icon, because colour alone never shows it (REQ-14 AC7). */
+/**
+ * Each status in words, because colour alone never shows it (REQ-14 AC7). Paid and Awaiting
+ * payment have an icon too; Unpaid is the word alone, as b-unpaid and s-order-unpaid draw it
+ * (BUG-280).
+ */
 const tags = {
   awaiting_payment: (
     <Tag kind="warning" icon="clock">
@@ -25,11 +29,7 @@ const tags = {
       Paid
     </Tag>
   ),
-  unpaid: (
-    <Tag kind="bad" icon="x">
-      Unpaid
-    </Tag>
-  ),
+  unpaid: <Tag kind="bad">Unpaid</Tag>,
 } satisfies Record<Status, unknown>;
 
 /**
