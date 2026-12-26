@@ -26,7 +26,7 @@ set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 : "${PROOF_RESET_API:?Set PROOF_RESET_API to the address of the API on the host.}"
 : "${PROOF_RESET_ORIGIN:?Set PROOF_RESET_ORIGIN to the address of the front end on the host.}"
-: "${DATABASE_URL:?Set DATABASE_URL to the host's database.}"
+: "${DATABASE_URL:?Set DATABASE_URL to the database of the host.}"
 
 bin/setup --tools >/dev/null
 # shellcheck source=bin/tools.sh
