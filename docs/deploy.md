@@ -12,6 +12,10 @@ Lotline is three processes from one commit, sharing one PostgreSQL 19 database:
 
 Run one process in each copy of the API. The front end is public at `APP_HOST` and the API at `API_HOST`, both over HTTPS. The front end passes `/api` calls to the API at `API_INTERNAL_URL`.
 
+Run the worker on its own computer, or with its own share of the processor that no API copy uses, such as a CPU limit or reservation of its own (BUG-76). The worker sends a password reset email 1 to 6 seconds after the request, and only when the email has an account. Sharing a processor with the API, that work could slow the requests beside it and show which emails have accounts.
+
+Have the host start each process again whenever it stops. The worker stops when it cannot write to the database, for example while the database is read-only, and does not start again by itself.
+
 ## Settings
 
 Every setting below is required. A process that lacks one it needs does not start, and names it. Never set `APP_ENV` or `LOCAL_SERVICES_URL` in production. Keep values in the host's secret store, not in a file in the repository.
@@ -99,6 +103,7 @@ The founder signs each item before launch (REQ-16 AC11, D-18):
 - [ ] `bin/verify-all` passes against production: the separate verifier passes the saved log of every closed auction.
 - [ ] Staging and production are kept apart: separate databases, settings, `SEAL_KEY`s, buckets and fingerprint repositories, and no production data in staging.
 - [ ] The deployment is set up for 99.5% uptime: two API copies, health checks that count only an exact 200, alerts within 5 minutes, and a tested rollback.
+- [ ] A password reset request does not show whether an email has an account on the first real host (BUG-76): before launch, while nobody else uses it, run `proof/access/on-host` from another computer with the host's `DATABASE_URL`, `PROOF_RESET_API` and `PROOF_RESET_ORIGIN` set, as the script's first lines say. It needs none of the app's secrets. `DATABASE_URL` must reach the database from that computer, and its user must own the database and its tables. It turns the database read-only, then makes the queue refuse jobs, then stops it replying, for about 16 minutes each, about 70 minutes in all. If it stops part way, run the statements its first lines give to put the database back. Commit the result file it writes to `proof/results/access/`. BUG-76 stays open until this passes.
 - [ ] A replaced Stripe key still reads older payment pages (REQ-8 AC10): in the real sandbox, open a payment page, replace `STRIPE_SECRET_KEY` with a new key for the same account, restart, and check that the order still reads that page's session. Until this passes, AC10's part about older payment pages is unproven.
 
 Signed: ____________________  Date: ____________
