@@ -2,7 +2,7 @@
 Requirements: REQ-11, REQ-9, REQ-14
 Visible: yes
 Product: yes
-Files: web/components/admin-accounts/**, web/components/remove-rating/**, web/components/reason-dialog/**, web/components/dialog/**, web/e2e/admin-drawn.spec.ts
+Files: web/components/admin-accounts/**, web/components/remove-rating/**, web/components/reason-dialog/**, web/components/dialog/**, web/e2e/admin-drawn.spec.ts, web/e2e/admin-accounts.spec.ts
 ## What
 - BUG-270: on [Accounts](../docs/mockup.html#a-accounts) at 390, each account's status tag and **Suspend** or **Restore** start at the left content edge, lined up with the avatar, on the line under the name. Every email is in the monospaced face.
 - BUG-262: each avatar on Accounts is black with white initials, as a-accounts draws it.
@@ -25,7 +25,7 @@ The admin header's logo, bell and menu (STR-69, STR-70), and "Lotline admin" wra
 Needs STR-2, STR-48, STR-49, STR-50, STR-73 and STR-74.
 Closes BUG-270, BUG-262, BUG-265 and BUG-222: each bug gets its own `Status: fixed` when this story merges.
 QA: for each bug, capture the app and the mockup at 1280 and 390 and cite both paths.
-No locked test changes: `web/e2e/admin-accounts.spec.ts:193` takes the last "Close" button, and `web/e2e/admin-ratings.spec.ts:55` finds the list by its name. New tests go in `web/e2e/admin-drawn.spec.ts`.
+One locked test change is allowed (founder, msg_8202a9b08cab): STR-49's typeface check at `web/e2e/admin-accounts.spec.ts:140-144` now expects the monospaced face, as a-accounts draws it. Its commit has a `Test-change: STR-49` trailer, a true Why line and a To pass as written line (AGENTS.md). No other locked line changes: `web/e2e/admin-accounts.spec.ts:193` takes the last "Close" button, and `web/e2e/admin-ratings.spec.ts:55` finds the list by its name. New tests go in `web/e2e/admin-drawn.spec.ts`.
 It builds after STR-73, which adds the `--mono` token (BUG-95) the emails use, and after STR-74, which also changes `reason-dialog`. This story gives the shared dialog a way to leave out its close button; STR-78 reuses it.
 Accounts rows have no thumbnail, so BUG-197's slip about badges under one does not apply.
 For the founder: the earlier choice to keep BUG-222's close button was a stand-in's, not yours, so this story removes it as drawn. Say if you want it kept.
