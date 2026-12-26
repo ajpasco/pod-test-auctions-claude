@@ -32,10 +32,10 @@ export function RemoveRating({ found, path, csrfToken }: Props) {
   const [removed, setRemoved] = useState(false)
   return (
     <>
-      <h2 id="ratings">Ratings</h2>
       {removed && <Message kind="good">The rating is removed.</Message>}
       {found.ratings.length > 0 && (
-        <ul aria-labelledby="ratings">
+        // No heading, as a-rating draws it; the list keeps its name (BUG-265).
+        <ul aria-label="Ratings">
           {found.ratings.map((rating) => (
             <li key={rating.id} className={styles.rating}>
               <div className={styles.what}>
