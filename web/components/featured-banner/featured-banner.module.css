@@ -152,8 +152,10 @@
   background: var(--glass-hover);
 }
 
-/* Keyboard focus shows light on the dark banner, in both settings (REQ-14 AC7, BUG-211). */
-.banner :focus-visible {
+/* Keyboard focus shows light on the dark banner, in both settings (REQ-14 AC7, BUG-211). Not in a
+   dialog the banner opens, such as the heart's sign-in question: that sits on --bg and keeps the
+   page's outline (BUG-293). */
+.banner :focus-visible:not(dialog *) {
   outline-color: var(--on-night);
 }
 
