@@ -48,13 +48,17 @@ const textBox = (where: Locator) =>
     return { x, y, width, height }
   })
 
-/** How many lines the text takes. */
+/** How many lines the text takes: its words only, not an icon beside them. */
 const lines = (where: Locator) =>
   where.evaluate((element) => {
-    const range = document.createRange()
-    range.selectNodeContents(element)
-    return new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)))
-      .size
+    const tops = new Set<number>()
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      for (const rect of range.getClientRects()) if (rect.width > 0) tops.add(Math.round(rect.bottom))
+    }
+    return tops.size
   })
 
 async function open(page: Page, address: string) {
@@ -274,12 +278,30 @@ test('on My listings the scheduled bicycle shows no bid count, and its time on o
 
 const idOf = (email: string) => sql(`SELECT id FROM users WHERE email = '${email}'`)
 
+/** Sells a lot of Theo's to `buyer`, paid, so the sample ratings of his sales load. */
+function sell(lot: number, buyer: string, paidOn: string) {
+  sql(
+    `WITH sold AS (UPDATE auctions SET status = 'sold', current_price_cents = 78000, bid_count = 9
+       FROM listings WHERE listings.id = listing_id AND lot_number = ${lot}
+       RETURNING auctions.id, listings.seller_id)
+     INSERT INTO orders (auction_id, buyer_id, seller_id, final_price_cents, fee_cents,
+         seller_amount_cents, status, pay_by_at, paid_at)
+       SELECT sold.id, ${idOf(buyer)}, seller_id, 78000, 3900, 74100, 'paid',
+         timestamptz '${paidOn}' + interval '1 day', timestamptz '${paidOn}'
+       FROM sold`,
+  )
+}
+
 const avatar = (page: Page) => page.getByRole('main').locator('span[aria-hidden="true"]').first()
 
 // BUG-103
 test('a profile has a dark avatar with white initials, a semibold rating line and grey captions', async ({
   page,
 }) => {
+  sell(1309, 'maximiliana.f@example.com', '2026-11-20T17:00Z')
+  sell(1310, 'priya@example.com', '2026-12-10T17:00Z')
+  // The sample ratings are given on the sample sales.
+  loadSampleData()
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await open(page, `/profiles/${idOf('theo@example.com')}`)
