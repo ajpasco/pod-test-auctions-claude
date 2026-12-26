@@ -30,3 +30,6 @@ Opening, extension and close entries in the lot, which stay in the full log.
 ## Notes
 Needs STR-16, STR-28, STR-29 and STR-32.
 The list loads its first page again when the lot's live bid count or status changes.
+
+Open bugs this story settles (both files: "Goes with STR-65"): BUG-144 (low) and BUG-151 (medium), where Review bid falls below a short phone's screen. REQ-24 AC4 puts the bid history before the bid form on phones, and `docs/prd.md:296-300` accepts Review bid below the first phone screen. QA checks both at the sizes in their files. Each gets `Status: fixed` when this story merges, or a note saying what remains.
+It builds after STR-79, which changes `web/components/lot-dialog/**` and `web/components/bid-log/log-entry.tsx` too.
