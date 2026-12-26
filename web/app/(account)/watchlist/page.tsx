@@ -8,9 +8,13 @@ import { env } from '@/lib/env'
 
 export const metadata: Metadata = { title: 'Watchlist · Lotline' }
 
-export default async function WatchlistPage() {
+interface Props {
+  searchParams: Promise<{ page?: string | string[] }>
+}
+
+export default async function WatchlistPage({ searchParams }: Props) {
   const cookie = (await headers()).get('cookie') ?? ''
-  const watches = await getWatches(env().API_INTERNAL_URL, cookie)
+  const watches = await getWatches(env().API_INTERNAL_URL, cookie, Number((await searchParams).page ?? 1))
   if (!watches) redirect('/sign-in')
   return (
     <>

@@ -9,16 +9,21 @@ import { env } from '@/lib/env'
 
 export const metadata: Metadata = { title: 'My listings · Lotline' }
 
-export default async function MyListingsPage() {
+interface Props {
+  searchParams: Promise<{ page?: string | string[] }>
+}
+
+export default async function MyListingsPage({ searchParams }: Props) {
   const cookie = (await headers()).get('cookie') ?? ''
   const session = await getSession(env().API_INTERNAL_URL, cookie)
   if (!session) redirect('/sign-in')
-  const { listings, now } = await getMyListings(env().API_INTERNAL_URL, cookie)
+  const asked = Number((await searchParams).page ?? 1)
+  const { listings, now, page, pages } = await getMyListings(env().API_INTERNAL_URL, cookie, asked)
   return (
     <>
       <SiteHeader />
       <main>
-        <MyListings listings={listings} now={now} csrfToken={session.csrf_token} />
+        <MyListings listings={listings} now={now} page={page} pages={pages} csrfToken={session.csrf_token} />
       </main>
     </>
   )

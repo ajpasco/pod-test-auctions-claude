@@ -1,11 +1,13 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ButtonLink } from '@/components/button/button'
 import { Countdown } from '@/components/countdown/countdown'
 import { EmptyState } from '@/components/empty-state/empty-state'
-import { useLive, useOwnStanding } from '@/components/live-provider/live-provider'
+import { useLive, useOwnStanding, useReconnecting } from '@/components/live-provider/live-provider'
+import { Reconnecting } from '@/components/live-provider/reconnecting'
+import { Pager } from '@/components/pager/pager'
 import { Tag } from '@/components/tag/tag'
 import type { MyBidOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
@@ -51,13 +53,21 @@ interface Props {
   bids: MyBidOut[]
   /** When the server read them. */
   now: number
+  page: number
+  pages: number
 }
 
-/** Every lot the person bid on, or the way to the live auctions (REQ-7 AC5, AC6). */
-export function MyBids({ bids, now }: Props) {
+/** The address of a page of My bids. */
+const pageAddress = (page: number) => (page === 1 ? '/my-bids' : `/my-bids?page=${page}`)
+
+/** One page of the lots the person bid on, 24 a page, or the way to the live auctions (REQ-7 AC5,
+ * AC6, REQ-21 AC2). */
+export function MyBids({ bids, now, page, pages }: Props) {
+  const reconnecting = useReconnecting() && bids.some((bid) => statuses[bid.standing] === 'live')
   return (
     <div className={styles.middle}>
       <h1 className={styles.title}>My bids</h1>
+      {reconnecting && <Reconnecting />}
       {bids.length === 0 ? (
         <EmptyState icon="clock" text="You haven't bid yet.">
           <ButtonLink kind="primary" href="/">
@@ -71,6 +81,7 @@ export function MyBids({ bids, now }: Props) {
           ))}
         </ul>
       )}
+      <Pager page={page} pages={pages} href={pageAddress} />
     </div>
   )
 }
@@ -94,12 +105,23 @@ function Row({ bid, now }: { bid: MyBidOut; now: number }) {
   )
   const lot = useLive(read)
   const own = useOwnStanding(bid.lot_number)
+  // The last standing the live connection gave. A lot that closes loses its standing at once, and
+  // keeps showing this one, not the page's first reading, until the page is read again.
+  const [lastOwn, setLastOwn] = useState(own)
+  if (own && own !== lastOwn) setLastOwn(own)
   const isOpen = lot.status === 'live'
   const hasClosed = read.status === 'live' && !isOpen
   useEffect(() => {
     if (hasClosed) router.refresh()
   }, [hasClosed, router])
-  const standing: Standing = lot.status === 'cancelled' ? 'cancelled' : isOpen ? (own ?? bid.standing) : bid.standing
+  const standing: Standing =
+    lot.status === 'cancelled'
+      ? 'cancelled'
+      : isOpen || hasClosed
+        ? (own ?? lastOwn ?? bid.standing)
+        : bid.standing
+  // Until the connection is back, a live lot's price is the last known one (REQ-5 AC2).
+  const lastKnown = useReconnecting() && isOpen
   const maximum = formatPrice(bid.maximum_cents)
   return (
     <li className={styles.row}>
@@ -115,6 +137,7 @@ function Row({ bid, now }: { bid: MyBidOut; now: number }) {
             `Your maximum ${maximum}`
           ) : (
             <>
+              {lastKnown && 'Last known · '}
               {formatPrice(lot.price_cents)} · your maximum {maximum}
               {isOpen && (
                 <>

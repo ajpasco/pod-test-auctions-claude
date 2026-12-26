@@ -5,7 +5,9 @@ import { ButtonLink } from '@/components/button/button'
 import { CancelListing } from '@/components/cancel-listing/cancel-listing'
 import { Countdown } from '@/components/countdown/countdown'
 import { EmptyState } from '@/components/empty-state/empty-state'
-import { useLive } from '@/components/live-provider/live-provider'
+import { useLive, useReconnecting } from '@/components/live-provider/live-provider'
+import { Reconnecting } from '@/components/live-provider/reconnecting'
+import { Pager } from '@/components/pager/pager'
 import { StatusTag } from '@/components/tag/status-tag'
 import type { MyListingOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
@@ -21,12 +23,19 @@ interface Props {
   listings: MyListingOut[]
   /** When the server read them. */
   now: number
+  page: number
+  pages: number
   /** The session's, for cancelling. */
   csrfToken: string
 }
 
-/** Every listing a seller published, or the way to a first one. */
-export function MyListings({ listings, now, csrfToken }: Props) {
+/** The address of a page of My listings. */
+const pageAddress = (page: number) => (page === 1 ? '/my-listings' : `/my-listings?page=${page}`)
+
+/** One page of the listings a seller published, 24 a page, or the way to a first one (REQ-2 AC6,
+ * REQ-21 AC2). */
+export function MyListings({ listings, now, page, pages, csrfToken }: Props) {
+  const reconnecting = useReconnecting() && listings.some((listing) => listing.status === 'live')
   const sell = (
     <ButtonLink kind="primary" href="/sell">
       Sell an item
@@ -38,6 +47,7 @@ export function MyListings({ listings, now, csrfToken }: Props) {
         <h1>My listings</h1>
         {listings.length > 0 && sell}
       </div>
+      {reconnecting && <Reconnecting />}
       {listings.length === 0 ? (
         <EmptyState icon="plus" text="You haven't listed anything yet.">
           {sell}
@@ -49,6 +59,7 @@ export function MyListings({ listings, now, csrfToken }: Props) {
           ))}
         </ul>
       )}
+      <Pager page={page} pages={pages} href={pageAddress} />
     </div>
   )
 }
@@ -64,6 +75,11 @@ function Row({
   csrfToken: string
 }) {
   const listing = useLive(first)
+  // Until the connection is back, a live lot's price is the last known one (REQ-5 AC2).
+  const lastKnown = useReconnecting() && listing.status === 'live'
+  // A Scheduled listing shows no bid count (REQ-2 AC6, BUG-82), nor once it opens on this page,
+  // until its first bid.
+  const showsBids = listing.status !== 'scheduled' && !(first.status === 'scheduled' && listing.bid_count === 0)
   return (
     <li className={styles.row}>
       <img src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
@@ -75,8 +91,9 @@ function Row({
         </h2>
         {/* A Scheduled listing shows no bid count (REQ-2 AC6, BUG-82). */}
         <p>
+          {lastKnown && 'Last known · '}
           {formatPrice(listing.price_cents)}
-          {listing.status !== 'scheduled' && ` · ${listing.bid_count} ${listing.bid_count === 1 ? 'bid' : 'bids'}`}
+          {showsBids && ` · ${listing.bid_count} ${listing.bid_count === 1 ? 'bid' : 'bids'}`}
           <When listing={listing} now={now} />
         </p>
       </div>

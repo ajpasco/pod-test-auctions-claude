@@ -1125,6 +1125,18 @@ export type MyBidOut = {
  */
 export type MyBidsOut = {
     /**
+     * Page
+     */
+    page: number | null;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Total
+     */
+    total: number;
+    /**
      * Bids
      */
     bids: Array<MyBidOut>;
@@ -1187,6 +1199,18 @@ export type MyListingOut = {
  * MyListingsOut
  */
 export type MyListingsOut = {
+    /**
+     * Page
+     */
+    page: number | null;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Total
+     */
+    total: number;
     /**
      * Listings
      */
@@ -1760,6 +1784,18 @@ export type VersionOut = {
  * WatchesOut
  */
 export type WatchesOut = {
+    /**
+     * Page
+     */
+    page: number | null;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Total
+     */
+    total: number;
     /**
      * Lots
      */
@@ -3057,7 +3093,12 @@ export type ReadMeResponse = ReadMeResponses[keyof ReadMeResponses];
 export type ReadMyBidsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number | null;
+    };
     url: '/api/my-bids';
 };
 
@@ -3084,7 +3125,12 @@ export type ReadMyBidsResponse = ReadMyBidsResponses[keyof ReadMyBidsResponses];
 export type ReadMyListingsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number | null;
+    };
     url: '/api/my-listings';
 };
 
@@ -3525,7 +3571,12 @@ export type ReceiveStripeEventResponse = ReceiveStripeEventResponses[keyof Recei
 export type ReadWatchesData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number | null;
+    };
     url: '/api/watches';
 };
 

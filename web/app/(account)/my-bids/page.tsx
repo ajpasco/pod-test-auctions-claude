@@ -8,15 +8,19 @@ import { env } from '@/lib/env'
 
 export const metadata: Metadata = { title: 'My bids · Lotline' }
 
-export default async function MyBidsPage() {
+interface Props {
+  searchParams: Promise<{ page?: string | string[] }>
+}
+
+export default async function MyBidsPage({ searchParams }: Props) {
   const cookie = (await headers()).get('cookie') ?? ''
-  const read = await getMyBids(env().API_INTERNAL_URL, cookie)
+  const read = await getMyBids(env().API_INTERNAL_URL, cookie, Number((await searchParams).page ?? 1))
   if (!read) redirect('/sign-in')
   return (
     <>
       <SiteHeader />
       <main>
-        <MyBids bids={read.bids} now={read.now} />
+        <MyBids bids={read.bids} now={read.now} page={read.page} pages={read.pages} />
       </main>
     </>
   )

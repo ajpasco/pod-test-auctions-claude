@@ -376,11 +376,17 @@ export const readMe = <ThrowOnError extends boolean = false>(options?: Options<R
 
 /**
  * Read My Bids
+ *
+ * The lots the person bid on, 24 a page. Without `page`, every one, as the last release's
+ * front end asks (REQ-21 AC3).
  */
 export const readMyBids = <ThrowOnError extends boolean = false>(options?: Options<ReadMyBidsData, ThrowOnError>): RequestResult<ReadMyBidsResponses, ReadMyBidsErrors, ThrowOnError> => (options?.client ?? client).get<ReadMyBidsResponses, ReadMyBidsErrors, ThrowOnError>({ url: '/api/my-bids', ...options });
 
 /**
  * Read My Listings
+ *
+ * The listings the person published, 24 a page. Without `page`, every one, as the last
+ * release's front end asks (REQ-21 AC3).
  */
 export const readMyListings = <ThrowOnError extends boolean = false>(options?: Options<ReadMyListingsData, ThrowOnError>): RequestResult<ReadMyListingsResponses, ReadMyListingsErrors, ThrowOnError> => (options?.client ?? client).get<ReadMyListingsResponses, ReadMyListingsErrors, ThrowOnError>({ url: '/api/my-listings', ...options });
 
@@ -519,7 +525,8 @@ export const receiveStripeEvent = <ThrowOnError extends boolean = false>(options
 /**
  * Read Watches
  *
- * Every lot the person watches, closed and cancelled ones too.
+ * The lots the person watches, closed and cancelled ones too, 24 a page. Without `page`,
+ * every one, as the last release's front end asks (REQ-21 AC3).
  */
 export const readWatches = <ThrowOnError extends boolean = false>(options?: Options<ReadWatchesData, ThrowOnError>): RequestResult<ReadWatchesResponses, ReadWatchesErrors, ThrowOnError> => (options?.client ?? client).get<ReadWatchesResponses, ReadWatchesErrors, ThrowOnError>({ url: '/api/watches', ...options });
 
