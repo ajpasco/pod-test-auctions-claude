@@ -21,9 +21,11 @@ class _Parts(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.parts: list[dict[str, str]] = []
+        self.closed = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         found = dict(attrs)
+        self.closed = False
         self.parts.append(
             {
                 "tag": tag,
@@ -33,8 +35,12 @@ class _Parts(HTMLParser):
             }
         )
 
+    def handle_endtag(self, tag: str) -> None:
+        # What follows an end tag is not the text of the element before it.
+        self.closed = True
+
     def handle_data(self, data: str) -> None:
-        if self.parts:
+        if self.parts and not self.closed:
             self.parts[-1]["text"] += data
 
 
