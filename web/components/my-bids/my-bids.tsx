@@ -55,6 +55,8 @@ interface Props {
   now: number
   page: number
   pages: number
+  /** Every lot on every page. */
+  total: number
 }
 
 /** The address of a page of My bids. */
@@ -62,13 +64,13 @@ const pageAddress = (page: number) => (page === 1 ? '/my-bids' : `/my-bids?page=
 
 /** One page of the lots the person bid on, 24 a page, or the way to the live auctions (REQ-7 AC5,
  * AC6, REQ-21 AC2). */
-export function MyBids({ bids, now, page, pages }: Props) {
+export function MyBids({ bids, now, page, pages, total }: Props) {
   const reconnecting = useReconnecting() && bids.some((bid) => statuses[bid.standing] === 'live')
   return (
     <div className={styles.middle}>
       <h1 className={styles.title}>My bids</h1>
       {reconnecting && <Reconnecting />}
-      {bids.length === 0 ? (
+      {total === 0 ? (
         <EmptyState icon="clock" text="You haven't bid yet.">
           <ButtonLink kind="primary" href="/">
             See live auctions

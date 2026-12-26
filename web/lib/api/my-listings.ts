@@ -8,6 +8,8 @@ interface Read {
   now: number
   page: number
   pages: number
+  /** Every lot on every page. */
+  total: number
 }
 
 /**
@@ -23,7 +25,7 @@ export async function getMyListings(apiUrl: string, cookie: string, page: number
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000),
   })
-  if (data) return { listings: data.listings, now: Date.now(), page: data.page ?? page, pages: data.pages }
+  if (data) return { listings: data.listings, now: Date.now(), page: data.page ?? page, pages: data.pages, total: data.total }
   throw new Error(`The API did not give the listings: ${response?.status ?? 'no answer'}`, {
     cause: error,
   })

@@ -25,6 +25,8 @@ interface Props {
   now: number
   page: number
   pages: number
+  /** Every listing on every page. */
+  total: number
   /** The session's, for cancelling. */
   csrfToken: string
 }
@@ -34,7 +36,7 @@ const pageAddress = (page: number) => (page === 1 ? '/my-listings' : `/my-listin
 
 /** One page of the listings a seller published, 24 a page, or the way to a first one (REQ-2 AC6,
  * REQ-21 AC2). */
-export function MyListings({ listings, now, page, pages, csrfToken }: Props) {
+export function MyListings({ listings, now, page, pages, total, csrfToken }: Props) {
   const reconnecting = useReconnecting() && listings.some((listing) => listing.status === 'live')
   const sell = (
     <ButtonLink kind="primary" href="/sell">
@@ -45,10 +47,10 @@ export function MyListings({ listings, now, page, pages, csrfToken }: Props) {
     <div className={styles.middle}>
       <div className={styles.bar}>
         <h1>My listings</h1>
-        {listings.length > 0 && sell}
+        {total > 0 && sell}
       </div>
       {reconnecting && <Reconnecting />}
-      {listings.length === 0 ? (
+      {total === 0 ? (
         <EmptyState icon="plus" text="You haven't listed anything yet.">
           {sell}
         </EmptyState>

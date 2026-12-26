@@ -8,6 +8,8 @@ interface Read {
   now: number
   page: number
   pages: number
+  /** Every lot on every page. */
+  total: number
 }
 
 /**
@@ -23,7 +25,7 @@ export async function getMyBids(apiUrl: string, cookie: string, page: number): P
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000),
   })
-  if (data) return { bids: data.bids, now: Date.now(), page: data.page ?? page, pages: data.pages }
+  if (data) return { bids: data.bids, now: Date.now(), page: data.page ?? page, pages: data.pages, total: data.total }
   if (response?.status === 401) return null
   throw new Error(`The API did not give the bids: ${response?.status ?? 'no answer'}`, { cause: error })
 }

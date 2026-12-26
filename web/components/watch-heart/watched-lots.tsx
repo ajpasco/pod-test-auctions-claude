@@ -18,13 +18,15 @@ const pageAddress = (page: number) => (page === 1 ? '/watchlist' : `/watchlist?p
 export function WatchedLots({ watches }: { watches: WatchesOut }) {
   const stillWatched = useStillWatched(watches.lots)
   const lots = watches.lots.filter((lot) => stillWatched.has(lot.auction_id))
+  // The empty state is for a person who watches nothing, not for an empty page of a longer list.
+  const total = watches.total - (watches.lots.length - lots.length)
   // While the connection is down, the cards mark their prices as the last known (REQ-5 AC2).
   const reconnecting = useReconnecting() && lots.some((lot) => lot.status === 'live')
   return (
     <>
       <h1 className={styles.title}>Watchlist</h1>
       {reconnecting && <Reconnecting />}
-      {lots.length === 0 ? (
+      {total === 0 ? (
         <EmptyState icon="heart" text="Nothing saved yet. Select the heart on a lot to watch it.">
           <ButtonLink kind="primary" href="/">
             See live auctions
