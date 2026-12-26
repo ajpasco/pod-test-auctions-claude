@@ -356,6 +356,10 @@ Asked, through the architect session and Opus 5.6 (msg_866dcff91794), "Should th
 
 > Allan (16:33 EST): yes to both.  i am leaving for an hour
 
+Asked, through the architect session and Opus 5.6 (msg_1515d66c56f4), whether BUG-277 (high, deploy: the kit's release path runs `./release merge` from the new commit, so the pre-migration backup can fail; about 5% likely) can stay open until before the first release.
+
+> Allan (19:28 EST): for 2 lets make it low priority.  since its 5% chance
+
 ## Summary
 
 Lotline is an invite-only web app for auctions that end fairly and that anyone can check. Sellers list items. Bidders set a private maximum and the app bids for them, with the price updating live. A bid in the last two minutes extends the auction. After the close, anyone can confirm from the public bid log that no bid was changed and that the winner and price followed the rules. Prices are in US dollars, and payments run only in a payment provider's test mode, so no real money moves.
