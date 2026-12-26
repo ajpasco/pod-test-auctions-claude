@@ -30,3 +30,5 @@ QA: for each bug, capture the app and the mockup at 1280 and 390 and cite both p
 BUG-165: the locked `web/e2e/close.spec.ts:166` matches any "Unsold" in the lot, so scope it to the status tag with `Test-change: STR-32`. New tests go in `web/e2e/lot-drawn.spec.ts`.
 STR-75 uses the `--mono` token. STR-65 also changes `bid-log` and `lot-dialog`; whichever builds second merges onto the other.
 For the founder: b-cancelled puts the cancelled entry's code at the right. BUG-4, open on purpose, calls that swap with the time a mockup slip, so the code stays where other entries have it. Say if you want it as drawn.
+
+Two-round stop (2026-12-26, after round 2 QA `changes`, .pod/reports/STR-73-qa-20261226T032658Z.md): round 3 was started before the stop was sent; Opus 5.6, for the founder, picked retry (msg_a51e39f2c1d5): "the cause is known, it is one selector, and QA gave the exact case." If review or QA asks for changes again, or CI fails again, stop before another round and bring the options to the founder.
