@@ -1,5 +1,6 @@
+/* One column, 472 pixels at most, as the mockup's b-verify draws it (BUG-251). */
 .page {
-  max-width: 560px;
+  max-width: 472px;
   margin-inline: auto;
 }
 

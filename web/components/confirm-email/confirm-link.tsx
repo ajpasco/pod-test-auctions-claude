@@ -66,12 +66,12 @@ export function ConfirmLink({ token, csrfToken }: Props) {
   return (
     <div aria-live="polite">
       {stage === 'confirming' && (
-        <EmptyState icon="mail" title="Confirming your email" text="This takes a moment." />
+        <EmptyState fills icon="mail" title="Confirming your email" text="This takes a moment." />
       )}
       {stage === 'failed' && (
         <>
           <Message kind="bad">{problem}</Message>
-          <EmptyState icon="mail" title="Confirm your email" text="We couldn't check your link just now.">
+          <EmptyState fills icon="mail" title="Confirm your email" text="We couldn't check your link just now.">
             <Button
               kind="primary"
               onClick={() => {
@@ -89,6 +89,7 @@ export function ConfirmLink({ token, csrfToken }: Props) {
         <>
           {problem && <Message kind="bad">{problem}</Message>}
           <EmptyState
+            fills
             icon="clock"
             title="This link won't work"
             text="This confirmation link has been used or has expired. Links work once, for 24 hours."
@@ -102,6 +103,7 @@ export function ConfirmLink({ token, csrfToken }: Props) {
       {stage === 'asked' && (
         // It cannot say whether the link was real, or whose it was.
         <EmptyState
+          fills
           icon="mail"
           title="Check your email"
           text="If this link was for an account, a new one is on its way. Open it within 24 hours."
