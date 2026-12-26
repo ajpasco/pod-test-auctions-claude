@@ -180,7 +180,8 @@ test('with the lowest price above the highest, the message runs under both price
     await expect(lowest).toHaveAttribute('aria-invalid', 'true')
     await expect(lowest).toHaveAccessibleDescription('Enter a lowest price below the highest.')
     const [low, high, said] = [await box(lowest), await box(highest), await box(message)]
-    expect(Math.round(high.y), `${width}: the prices side by side`).toBe(Math.round(low.y))
+    if (width === 1280) expect(Math.round(high.y), `${width}: the prices side by side`).toBe(Math.round(low.y))
+    else expect(high.y, `${width}: the highest price under the lowest`).toBeGreaterThanOrEqual(low.y + low.height)
     // From under the lowest price's left edge to under the highest price's right edge.
     expect(Math.abs(said.x - low.x), `${width}: left`).toBeLessThanOrEqual(1)
     expect(Math.abs(said.x + said.width - (high.x + high.width)), `${width}: right`).toBeLessThanOrEqual(1)
