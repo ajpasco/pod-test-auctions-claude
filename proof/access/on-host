@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Runs the reset timing probe (proof/access/reset_timing.py, BUG-76) against a real host, the
+# launch checklist's step in docs/deploy.md, and writes its result to proof/results/access/.
+#
+# Run it from a computer that is not the host, with the host's own settings in the environment,
+# as the API reads them, and:
+#   PROOF_RESET_API     the API's address, such as https://api.example.com
+#   PROOF_RESET_ORIGIN  the front end's address, such as https://example.com
+#   PROOF_RESET_ROUNDS  optional: rounds of each kind in each condition (16)
+# DATABASE_URL's user must own the tables and be allowed ALTER SYSTEM, which the read-only fault
+# uses. Each fault holds the whole app for about 4 minutes, so run it before launch, while nobody
+# else uses the host. The accounts it adds are named "Reset ...".
+# Exits 0 when the probe passes and 1 when it fails. The result file's path prints last.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+: "${PROOF_RESET_API:?Set PROOF_RESET_API to the address of the API on the host.}"
+: "${PROOF_RESET_ORIGIN:?Set PROOF_RESET_ORIGIN to the address of the front end on the host.}"
+: "${DATABASE_URL:?Set the settings of the host, DATABASE_URL among them.}"
+
+bin/setup --tools >/dev/null
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+# The proof setup's own addresses, which the probe does not use on a host.
+export PROOF_API1_PORT=${PROOF_API1_PORT:-9} PROOF_API2_PORT=${PROOF_API2_PORT:-9}
+export LOCAL_SERVICES_URL=${LOCAL_SERVICES_URL:-http://127.0.0.1:9}
+export PROOF_PROJECT=${PROOF_PROJECT:-unused}
+
+commit=$(git rev-parse HEAD)
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+output=$(mktemp)
+trap 'rm -f "$output"' EXIT
+outcome=Pass
+(cd api && PYTHONPATH=.:../proof/support:../proof/access uv run --quiet python ../proof/access/reset_timing.py) 2>&1 |
+    tee "$output" || outcome=Fail
+
+mkdir -p proof/results/access
+result=proof/results/access/$stamp-host-${commit:0:7}.md
+{
+    printf "# Reset timing on a host\n\n"
+    printf "date: %s\n" "${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z"
+    printf "commit: %s\n" "$commit"
+    printf "host: %s\n" "$PROOF_RESET_API"
+    printf "result: %s\n" "$([[ $outcome == Pass ]] && printf pass || printf fail)"
+    printf "command: proof/access/on-host\n"
+    printf "\n## reset_timing: %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$outcome" "$(cat "$output")"
+} >"$result"
+printf "Result: %s\n" "$result"
+[[ $outcome == Pass ]]

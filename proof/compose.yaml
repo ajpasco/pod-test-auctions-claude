@@ -113,9 +113,11 @@ services:
     depends_on: *api-needs
     healthcheck: *api-health
 
+  # Its own share of the processor, as docs/deploy.md asks (BUG-76).
   worker:
     <<: *api
     command: ["python", "-m", "app.worker"]
+    cpus: 1
     depends_on: *api-needs
 
   web1:
