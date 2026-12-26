@@ -20,4 +20,4 @@ Batch 5 (STR-18, STR-19) built and tested the category row, the price fields and
 
 Fixed by STR-49, PR #124 (901098c, 2026-12-25): emails on the Accounts page use the normal typeface, and the e2e test checks it.
 
-The a-accounts item came from a design check; the approved mockup now decides it, so STR-75 sets Accounts emails in the monospaced face (founder, msg_8202a9b08cab). This bug stays fixed.
+The a-accounts item came from a design check; the approved mockup now decides it, so STR-75 sets Accounts emails in the monospaced face (Opus 5.6 for the founder, msg_8202a9b08cab, under the founder's mockup rule of 2026-12-25). This bug stays fixed.
