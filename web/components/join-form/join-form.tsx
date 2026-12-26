@@ -41,50 +41,52 @@ export function JoinForm({ token }: { token: string }) {
 
   function field(
     name: keyof typeof empty,
-    { hint, ...input }: Omit<ComponentProps<typeof TextField>, 'value' | 'onChange' | 'error'>,
+    input: Omit<ComponentProps<typeof TextField>, 'value' | 'onChange' | 'error'>,
   ) {
-    const error = refusal?.fields[name]
     return (
       <TextField
         {...input}
-        // The message takes the hint's place.
-        hint={error ? undefined : hint}
-        error={error}
+        error={refusal?.fields[name]}
         value={typed[name]}
         onChange={(event) => setTyped({ ...typed, [name]: event.target.value })}
       />
     )
   }
 
+  const fieldErrors = !!refusal && Object.keys(empty).some((name) => name in refusal.fields)
   return (
-    // The API's messages show beside the fields, not the browser's own.
-    <form onSubmit={submit} noValidate>
-      {refusal && !Object.keys(empty).some((name) => name in refusal.fields) && (
-        <Message kind="bad">{refusal.message}</Message>
+    <>
+      {/* It goes while the fields show errors, as the mockup's v-join-errors draws it (BUG-38). */}
+      {!fieldErrors && (
+        <p className={styles.invited}>You&apos;ve been invited to bid and sell on Lotline.</p>
       )}
-      {field('display_name', {
-        label: 'Display name',
-        hint: '2 to 30 letters, numbers or spaces. Everyone can see it.',
-        autoComplete: 'nickname',
-        maxLength: 30,
-      })}
-      {field('email', { label: 'Email', type: 'email', autoComplete: 'email' })}
-      {field('password', {
-        label: 'Password',
-        hint: 'At least 12 characters.',
-        type: 'password',
-        autoComplete: 'new-password',
-      })}
-      {field('password_again', {
-        label: 'Password again',
-        type: 'password',
-        autoComplete: 'new-password',
-      })}
-      <div className={styles.actions}>
-        <Button type="submit" kind="primary" wide busy={busy}>
-          Create account
-        </Button>
-      </div>
-    </form>
+      {/* The API's messages show beside the fields, not the browser's own. */}
+      <form onSubmit={submit} noValidate>
+        {refusal && !fieldErrors && <Message kind="bad">{refusal.message}</Message>}
+        {field('display_name', {
+          label: 'Display name',
+          hint: '2 to 30 letters, numbers or spaces. Everyone can see it.',
+          autoComplete: 'nickname',
+          maxLength: 30,
+        })}
+        {field('email', { label: 'Email', type: 'email', autoComplete: 'email' })}
+        {field('password', {
+          label: 'Password',
+          hint: 'At least 12 characters.',
+          type: 'password',
+          autoComplete: 'new-password',
+        })}
+        {field('password_again', {
+          label: 'Password again',
+          type: 'password',
+          autoComplete: 'new-password',
+        })}
+        <div className={styles.actions}>
+          <Button type="submit" kind="primary" wide busy={busy}>
+            Create account
+          </Button>
+        </div>
+      </form>
+    </>
   )
 }

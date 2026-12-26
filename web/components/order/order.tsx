@@ -74,6 +74,7 @@ export function OrderView({
       ) : (
         <Buyer
           order={order}
+          failed={payment === "failed"}
           csrfToken={csrfToken}
           problem={problem}
           onProblem={setProblem}
@@ -85,11 +86,14 @@ export function OrderView({
 
 function Buyer({
   order,
+  failed,
   csrfToken,
   problem,
   onProblem,
 }: {
   order: Extract<Order, { role: "buyer" }>;
+  /** The buyer came back from the provider's page without paying. */
+  failed: boolean;
   csrfToken: string;
   problem?: string;
   onProblem: (message: string) => void;
@@ -103,9 +107,27 @@ function Buyer({
       <div className={styles.notice}>
         <Message kind="bad" icon="clock">
           The 48 hours to pay ended on <LocalTime time={order.pay_by_at} />.
-          This order can’t be paid now, and admins can see it.
+          This order can’t be paid now. Admins can see how many orders an
+          account left unpaid.
         </Message>
       </div>
+    );
+  }
+  if (failed && !order.payments_stopped) {
+    // Back from a declined or abandoned payment: one line, the message and Pay
+    // (docs/mockup.html#b-declined, BUG-221).
+    return (
+      <>
+        <p className={styles.sub}>
+          Final price {price} · pay by <LocalTime time={order.pay_by_at} />
+        </p>
+        <PayButton
+          order={order}
+          csrfToken={csrfToken}
+          problem={problem}
+          onProblem={onProblem}
+        />
+      </>
     );
   }
   return (
