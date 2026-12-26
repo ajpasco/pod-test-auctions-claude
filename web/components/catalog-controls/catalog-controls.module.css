@@ -102,42 +102,37 @@
   outline-offset: 2px;
 }
 
-/* The Filters dialog. Above 740 pixels it opens in place, below the Filters button at the right,
-   with the mockup's spacing (REQ-28 AC7). */
-@media (min-width: 741px) {
-  .tools > .panel {
-    --inset: 20px;
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    left: auto;
-    z-index: 20;
-    width: var(--width-filters);
-    max-width: none;
-    margin: 0;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-medium);
-  }
-
-  .tools > .panel > h2 {
-    padding: var(--inset) var(--inset) 0;
-    font-size: var(--size-lead);
-  }
-
-  .tools > .panel > h2 + div {
-    padding-top: 0;
-  }
+/* The Filters panel, hung from the Filters button at every width with the mockup's spacing, as
+   b-filter-error draws it (REQ-28 AC7, BUG-292). The 740 block below only widens it, so no width
+   falls between two layouts (BUG-257). */
+.tools > .panel {
+  --inset: 20px;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  z-index: 20;
+  width: var(--width-filters);
+  max-width: none;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-medium);
 }
 
-/* At 740 and below it opens over the page, as wide as the page's content, as the mockup draws it.
-   Placed here and not by its being modal, it is already in place when the width changes. */
+.tools > .panel > h2 {
+  padding: var(--inset) var(--inset) 0;
+  font-size: var(--size-lead);
+}
+
+.tools > .panel > h2 + div {
+  padding-top: 0;
+}
+
+/* At 740 and below it spans the content width, hung from the line that holds Filters. */
 @media (max-width: 740px) {
   .tools > .panel {
-    position: fixed;
-    inset: 0;
-    width: calc(100% - 2 * var(--gutter));
-    max-width: none;
-    margin: auto;
+    left: 0;
+    width: auto;
   }
 }
 
