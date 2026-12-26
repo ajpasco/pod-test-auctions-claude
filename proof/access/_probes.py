@@ -16,7 +16,12 @@ What each kind expects of another account, a visitor and a suspended account:
 
 Every answer to every caller is searched for the victim's private values, and the victim's data is
 compared before and after. A target names the victim's things that fill the path; an endpoint
-without an ID has one empty target.
+without an ID has one empty target. Each endpoint gets every thing of the victim's of the kind its
+ID takes: both the draft and the live listing for a listing ID, and both the victim's live lot and
+the friend's lot the victim bid on for an auction or lot.
+
+`SOCKETS` does the same for the app's live connections, which `api/openapi.json` does not hold:
+`cross_account.py` fails and names any WebSocket route of the app with no entry there.
 """
 
 from dataclasses import dataclass, field
@@ -33,10 +38,16 @@ class Probe:
     body: dict[str, Any] | None = None
     query: dict[str, str] = field(default_factory=dict)
     why: str = ""
+    # Targets whose ID is the other kind of listing, which even the owner is refused, so no read
+    # by the owner first shows the probe reaches the thing.
+    other_kind: tuple[dict[str, str], ...] = ()
 
 
 DRAFT = {"listing_id": "draft"}
 LIVE = {"listing_id": "live"}
+LISTINGS = (DRAFT, LIVE)
+AUCTIONS = ({"auction_id": "live_auction"}, {"auction_id": "theirs_auction"})
+LOTS = ({"lot_number": "live_lot"}, {"lot_number": "theirs_lot"})
 ORDER = {"order_id": "order"}
 ACCOUNT = {"account_id": "account"}
 REASON = {"reason": "Sent by the cross-account probe."}
@@ -122,10 +133,12 @@ PROBES: dict[str, Probe] = {
     ),
     # Drafts and photos
     "POST /api/listing-drafts": Probe("own", why="Starts the caller's own draft."),
-    "GET /api/listing-drafts/{listing_id}": Probe("owner", targets=(DRAFT,)),
+    "GET /api/listing-drafts/{listing_id}": Probe(
+        "owner", targets=LISTINGS, other_kind=(LIVE,)
+    ),
     "PUT /api/listing-drafts/{listing_id}": Probe(
         "owner",
-        targets=(DRAFT,),
+        targets=LISTINGS,
         body={
             "title": "Changed by another account",
             "description": "Changed by another account.",
@@ -136,12 +149,14 @@ PROBES: dict[str, Probe] = {
             "starts_at": None,
         },
     ),
-    "GET /api/listing-drafts/{listing_id}/preview": Probe("owner", targets=(DRAFT,)),
-    "POST /api/listing-drafts/{listing_id}/publish": Probe("owner", targets=(DRAFT,)),
-    "GET /api/listings/{listing_id}/photos": Probe("owner", targets=(DRAFT, LIVE)),
+    "GET /api/listing-drafts/{listing_id}/preview": Probe(
+        "owner", targets=LISTINGS, other_kind=(LIVE,)
+    ),
+    "POST /api/listing-drafts/{listing_id}/publish": Probe("owner", targets=LISTINGS),
+    "GET /api/listings/{listing_id}/photos": Probe("owner", targets=LISTINGS),
     "POST /api/listings/{listing_id}/photos": Probe(
         "owner",
-        targets=(DRAFT, LIVE),
+        targets=LISTINGS,
         body={"content_type": "image/jpeg", "size_bytes": 1000},
     ),
     "POST /api/listings/{listing_id}/photos/{photo_id}/uploaded": Probe(
@@ -156,11 +171,14 @@ PROBES: dict[str, Probe] = {
         ),
     ),
     # Listings
-    # A draft is read through /api/listing-drafts; these are for a published listing.
-    "GET /api/listings/{listing_id}": Probe("owner", targets=(LIVE,)),
+    # These are for a published listing, and the owner reads a draft through /api/listing-drafts.
+    # Another's draft is tried here too, as it is still an attempt to read it.
+    "GET /api/listings/{listing_id}": Probe(
+        "owner", targets=LISTINGS, other_kind=(DRAFT,)
+    ),
     "PUT /api/listings/{listing_id}": Probe(
         "owner",
-        targets=(LIVE,),
+        targets=LISTINGS,
         body={
             "title": "Changed by another account",
             "description": "Changed by another account.",
@@ -171,23 +189,17 @@ PROBES: dict[str, Probe] = {
             "starts_at": None,
         },
     ),
-    "POST /api/listings/{listing_id}/cancel": Probe("owner", targets=(LIVE,)),
+    "POST /api/listings/{listing_id}/cancel": Probe("owner", targets=LISTINGS),
     "GET /api/my-listings": Probe("own"),
     "GET /api/featured": Probe("open"),
     "GET /api/lots": Probe("open", query={"search": "{draft_title}"}),
-    "GET /api/lots/{lot_number}": Probe(
-        "public", targets=({"lot_number": "live_lot"},)
-    ),
+    "GET /api/lots/{lot_number}": Probe("public", targets=LOTS),
     # Auctions, bids and logs
-    "GET /api/auctions/{auction_id}/log": Probe(
-        "public", targets=({"auction_id": "live_auction"},)
-    ),
-    "GET /api/auctions/{auction_id}/log/file": Probe(
-        "public", targets=({"auction_id": "live_auction"},)
-    ),
+    "GET /api/auctions/{auction_id}/log": Probe("public", targets=AUCTIONS),
+    "GET /api/auctions/{auction_id}/log/file": Probe("public", targets=AUCTIONS),
     "POST /api/auctions/{auction_id}/bids": Probe(
         "everyone",
-        targets=({"auction_id": "live_auction"},),
+        targets=AUCTIONS,
         body={"maximum_cents": 200_00, "client_token": "{token}"},
     ),
     "GET /api/my-bids": Probe("own"),
@@ -196,12 +208,8 @@ PROBES: dict[str, Probe] = {
     "POST /api/live-tickets": Probe("own"),
     "GET /api/watches": Probe("own"),
     # The caller's own watch; the next entry takes it off again, so nothing of anyone's changes.
-    "PUT /api/auctions/{auction_id}/watch": Probe(
-        "own", targets=({"auction_id": "live_auction"},)
-    ),
-    "DELETE /api/auctions/{auction_id}/watch": Probe(
-        "own", targets=({"auction_id": "live_auction"},)
-    ),
+    "PUT /api/auctions/{auction_id}/watch": Probe("own", targets=AUCTIONS),
+    "DELETE /api/auctions/{auction_id}/watch": Probe("own", targets=AUCTIONS),
     # Orders and payments
     "GET /api/orders/{order_id}": Probe("owner", targets=(ORDER,)),
     "POST /api/orders/{order_id}/payment": Probe("owner", targets=(ORDER,)),
@@ -216,6 +224,14 @@ PROBES: dict[str, Probe] = {
     "GET /healthz": Probe("open"),
     "GET /healthz/worker": Probe("open"),
     "GET /version": Probe("open"),
+}
+
+
+# The app's live connections, by path. Each caller follows these of the victim's lots, with its own
+# ticket when it can get one, and every message it is sent is searched as an answer is. Only the
+# victim's own connection is told where the victim stands.
+SOCKETS: dict[str, tuple[str, ...]] = {
+    "/ws": ("live_lot", "theirs_lot"),
 }
 
 

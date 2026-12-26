@@ -15,12 +15,21 @@ worker runs apart from the API, in its own container with its own share of the p
 
 Expected: every answer is the same for both, and for no measure do the two differ by more than
 chance (a two-sided Mann-Whitney test, p at least the `least_p` of expected.json). The table of
-medians and of how often a known email took longer is printed for the founder. 50,000 finished
-jobs are put in the queue's table first, as for BUG-72's QA.
+medians and of how often a known email took longer, with its 95% range, is printed for the
+founder, with the smallest lean the run's rounds can show. 50,000 finished jobs are put in the
+queue's table first, as for BUG-72's QA.
 
-PROOF_RESET_ROUNDS changes the rounds of each kind in each condition, for a longer run on a host.
-`proof/access/on-host` runs it against a real host instead (docs/deploy.md, launch checklist): then
-PROOF_RESET_API is the API's address, PROOF_RESET_ORIGIN the front end's, and no jobs are added.
+Every address, with an account or without, is at Postmark's blackhole domain, which takes mail and
+delivers none, so a host's real Postmark sends nothing that bounces. The accounts are written
+straight to the database and the app's settings are never read, so on a host the probe needs only
+DATABASE_URL and the two addresses.
+
+PROOF_RESET_ROUNDS changes the rounds of each kind in each condition. `proof/access/on-host` runs
+it against a real host instead (docs/deploy.md, launch checklist): then PROOF_RESET_API is the
+API's address, PROOF_RESET_ORIGIN the front end's, no jobs are added, and the rounds are
+`host_rounds_per_kind`, as many as BUG-72's QA ran.
+
+If a run stops during a fault, `UNDO` puts the database back; the probe prints it first.
 """
 
 import asyncio
@@ -37,12 +46,30 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.exc import DBAPIError
-from stage import RUN, Account, Proof, Stack, proof
+from stage import RUN, Proof, Stack, proof
+
+from app.db.models import User
 
 HERE = Path(__file__).parent
 ASK = "/api/password-resets"
+# Postmark accepts mail to this address, with any tag after the +, and delivers none.
+BLACKHOLE = "test+{}@blackhole.postmarkapp.com"
+# What puts the database back after a run that stopped during a fault. Each is safe to run again.
+UNDO = (
+    "SET default_transaction_read_only = off",
+    "ALTER DATABASE {database} RESET default_transaction_read_only",
+    "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs",
+    "DROP FUNCTION IF EXISTS proof_refuse_job()",
+)
+# Ends every other connection of this user to this database, so that each is opened again with the
+# database's setting. Pools replace them, and the API's live listener connects again.
+RECONNECT = (
+    "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity"
+    " WHERE datname = current_database() AND usename = current_user"
+    " AND pid <> pg_backend_pid()"
+)
 
 
 def expected() -> dict[str, Any]:
@@ -54,12 +81,33 @@ def expected() -> dict[str, Any]:
 
 async def psql(stack: Stack, *statements: str) -> None:
     """Runs each statement on its own, outside a transaction, as the app's database user, which
-    owns the tables. ALTER SYSTEM also needs a superuser or its grant."""
+    owns the database and its tables."""
     engine = stack.sessions.kw["bind"]
     async with engine.connect() as connection:
         alone = await connection.execution_options(isolation_level="AUTOCOMMIT")
         for statement in statements:
             await alone.execute(text(statement))
+
+
+async def database_name(stack: Stack) -> str:
+    async with stack.sessions() as db:
+        found = await db.scalar(text("SELECT quote_ident(current_database())"))
+    return str(found)
+
+
+async def known_email(stack: Stack, n: str) -> str:
+    """The email of a new account with a confirmed email, as a person who signed up has."""
+    email = BLACKHOLE.format(f"reset-{n}-{RUN}")
+    async with stack.sessions() as db:
+        db.add(
+            User(
+                email=email,
+                display_name=f"Reset {n} {RUN}",
+                email_confirmed_at=func.now(),
+            )
+        )
+        await db.commit()
+    return email
 
 
 # The faults. Each is started, the rounds run, and then it is ended.
@@ -72,22 +120,27 @@ async def healthy(stack: Stack) -> AsyncIterator[None]:
 
 @asynccontextmanager
 async def database_cannot_write(stack: Stack) -> AsyncIterator[None]:
-    """Every new transaction is read-only, in every open connection too, as on a standby."""
-    await psql(
-        stack,
-        "ALTER SYSTEM SET default_transaction_read_only = on",
-        "SELECT pg_reload_conf()",
-    )
-    await asyncio.sleep(2)
-    try:
-        yield
-    finally:
-        await psql(
-            stack,
-            "ALTER SYSTEM RESET default_transaction_read_only",
-            "SELECT pg_reload_conf()",
+    """Every transaction is read-only, as on a standby: the database's own setting, which its
+    owner may change on a managed host too, and every other connection opened again under it. One
+    connection, opened before, stays writable to put it back."""
+    database = await database_name(stack)
+    engine = stack.sessions.kw["bind"]
+    async with engine.connect() as connection:
+        keeper = await connection.execution_options(isolation_level="AUTOCOMMIT")
+        await keeper.execute(
+            text(f"ALTER DATABASE {database} SET default_transaction_read_only = on")
         )
+        await keeper.execute(text(RECONNECT))
         await asyncio.sleep(2)
+        try:
+            yield
+        finally:
+            await keeper.execute(
+                text(f"ALTER DATABASE {database} RESET default_transaction_read_only")
+            )
+            # The connections opened during the fault are read-only for as long as they last.
+            await keeper.execute(text(RECONNECT))
+    await asyncio.sleep(2)
 
 
 @asynccontextmanager
@@ -103,9 +156,7 @@ async def queue_refuses(stack: Stack) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        await psql(
-            stack, "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs"
-        )
+        await psql(stack, *UNDO[2:])
 
 
 @asynccontextmanager
@@ -173,16 +224,43 @@ async def test_write(stack: Stack) -> str:
 def p_value(a: list[float], b: list[float]) -> float:
     """Two-sided Mann-Whitney U test, by its normal approximation with ties counted half."""
     u = sum((x > y) + 0.5 * (x == y) for x in a for y in b)
-    n, m = len(a), len(b)
-    mean = n * m / 2
-    spread = math.sqrt(n * m * (n + m + 1) / 12)
-    z = (abs(u - mean) - 0.5) / spread if spread else 0.0
-    return math.erfc(max(z, 0.0) / math.sqrt(2))
+    return p_from_u(u, len(a), len(b))
 
 
 def longer(a: list[float], b: list[float]) -> float:
     """How often a value of `a` is above one of `b`; 50% is chance."""
     return sum((x > y) + 0.5 * (x == y) for x in a for y in b) / (len(a) * len(b))
+
+
+def longer_range(a: list[float], b: list[float]) -> tuple[float, float]:
+    """The 95% range of `longer`, by Hanley and McNeil's standard error."""
+    share, n, m = longer(a, b), len(a), len(b)
+    q1, q2 = share / (2 - share), 2 * share**2 / (1 + share)
+    error = math.sqrt(
+        max(
+            share * (1 - share) + (n - 1) * (q1 - share**2) + (m - 1) * (q2 - share**2),
+            0.0,
+        )
+        / (n * m)
+    )
+    return max(share - 1.96 * error, 0.0), min(share + 1.96 * error, 1.0)
+
+
+def smallest_lean(n: int, m: int, least_p: float) -> float:
+    """The smallest share of `longer` that `p_value` finds below `least_p`, with n and m rounds."""
+    for half_steps in range(n * m, 2 * n * m + 1):
+        u = half_steps / 2
+        if p_from_u(u, n, m) < least_p:
+            return u / (n * m)
+    return 1.0
+
+
+def p_from_u(u: float, n: int, m: int) -> float:
+    """p_value's result for a count `u` of pairs in which `a` is higher, ties counted half."""
+    mean = n * m / 2
+    spread = math.sqrt(n * m * (n + m + 1) / 12)
+    z = (abs(u - mean) - 0.5) / spread if spread else 0.0
+    return math.erfc(max(z, 0.0) / math.sqrt(2))
 
 
 async def timed(call: Awaitable[httpx.Response]) -> tuple[float, httpx.Response | None]:
@@ -239,13 +317,23 @@ MEASURES = {
 
 async def reset_timing(proof: Proof, stack: Stack) -> None:
     want = expected()
-    rounds = int(os.environ.get("PROOF_RESET_ROUNDS") or want["rounds_per_kind"])
     # One API copy, as a person's requests to the same address would mostly reach, or the host's.
     on_host = bool(os.environ.get("PROOF_RESET_API"))
     api = os.environ.get("PROOF_RESET_API") or stack.api_copies[0]
+    rounds = int(
+        os.environ.get("PROOF_RESET_ROUNDS")
+        or want["host_rounds_per_kind" if on_host else "rounds_per_kind"]
+    )
     proof.note(
         f"{rounds} rounds of each kind in each of {len(FAULTS)} conditions, against {api},"
-        f" {want['gap_seconds']} seconds apart."
+        f" {want['gap_seconds']} seconds apart. With this many, a difference is found once an"
+        " email with an account takes longer in at least"
+        f" {100 * smallest_lean(rounds, rounds, want['least_p']):.0f}% of pairs."
+    )
+    database = await database_name(stack)
+    proof.note(
+        "Should the run stop during a fault, these put the database back, as its owner:\n"
+        + "\n".join(f"{each.format(database=database)};" for each in UNDO)
     )
     if not on_host:
         await psql(
@@ -257,8 +345,8 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
             "VACUUM ANALYZE procrastinate_jobs",
         )
     # Every known account is made first: while the database cannot write, nothing can be added.
-    known: dict[str, list[Account]] = {
-        fault: [await stack.account(f"Reset {i}-{n}") for n in range(rounds)]
+    known: dict[str, list[str]] = {
+        fault: [await known_email(stack, f"{i}-{n}") for n in range(rounds)]
         for i, fault in enumerate(FAULTS)
     }
     shuffle = random.Random(RUN)
@@ -272,9 +360,9 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
             proof.check(f"{fault}: a test write", SIGNS[fault], await test_write(stack))
             for kind in order:
                 email = (
-                    next(accounts).email
+                    next(accounts)
                     if kind == "known"
-                    else f"nobody.{secrets.token_hex(5)}.{RUN}@example.com"
+                    else BLACKHOLE.format(f"nobody-{secrets.token_hex(5)}-{RUN}")
                 )
                 results[kind].append(await round_(stack, api, email, want))
 
@@ -293,11 +381,12 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
             a = [r[key] for r in results["known"]]
             b = [r[key] for r in results["unknown"]]
             p = p_value(a, b)
+            low, high = longer_range(a, b)
             proof.note(
                 f"{fault}, {measure}: median {statistics.median(a):.2f} ms with an account,"
                 f" {statistics.median(b):.2f} ms without; with an account took longer"
-                f" {100 * longer(a, b):.0f}% of the time (50% is chance), p = {p:.4f},"
-                f" {len(a)} and {len(b)} rounds"
+                f" {100 * longer(a, b):.0f}% of the time (95% range {100 * low:.0f} to"
+                f" {100 * high:.0f}%; 50% is chance), p = {p:.4f}, {len(a)} and {len(b)} rounds"
             )
             proof.check(
                 f"{fault}, {measure}: no clear difference (p at least {want['least_p']})",

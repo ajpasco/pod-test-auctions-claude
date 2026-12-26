@@ -4,6 +4,7 @@
   },
   "reset_timing": {
     "rounds_per_kind": 16,
+    "host_rounds_per_kind": 65,
     "gap_seconds": 7.6,
     "late_from_seconds": 1,
     "late_to_seconds": 6.6,

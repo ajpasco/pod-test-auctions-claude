@@ -10,8 +10,15 @@ Expected: everything of the victim's that is not public is refused, every admin 
 refused, public listings stay readable, no answer to them holds the victim's private values (the
 resized copies' addresses included), and the victim's data is the same afterwards. An endpoint of
 `api/openapi.json` with no probe fails the run and is named.
+
+The live connection, `/ws`, is probed the same way (`SOCKETS` in `_probes.py`): each caller follows
+the victim's live lot and the friend's lot the victim bid on, with its own ticket when it can get
+one. No message it is sent may say where anyone stands or hold the victim's private values. The
+victim's own connection, followed first, is told they lead, so the probe is shown to reach it. A
+WebSocket route of the app with no entry there fails the run and is named.
 """
 
+import asyncio
 import json
 import secrets
 from dataclasses import dataclass
@@ -21,9 +28,12 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
-from _probes import PROBES, Probe, endpoints, missing
+from _probes import PROBES, SOCKETS, Probe, endpoints, missing
 from sqlalchemy import func, text
 from stage import ROOT, RUN, Account, Proof, Stack, proof
+from starlette.routing import WebSocketRoute
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
 
 from app.accounts import csrf
 from app.accounts.sessions import hash_token
@@ -219,6 +229,8 @@ async def victim_with_everything(proof: Proof, stack: Stack) -> Victim:
             "live_photo": str(live_photo),
             "live_auction": str(live.auction_id),
             "live_lot": str(live.number),
+            "theirs_auction": str(theirs.auction_id),
+            "theirs_lot": str(theirs.number),
             "order": str(order_id),
             "rating": str(rating_id),
             "receipt": receipt,
@@ -296,6 +308,9 @@ async def snapshot(stack: Stack, victim: Victim) -> dict[str, Any]:
         "bids": "SELECT count(*) AS row FROM log_entries e JOIN auctions a"
         " ON a.id = e.auction_id JOIN listings l ON l.id = a.listing_id"
         " WHERE l.seller_id = :me",
+        "own bids": "SELECT to_jsonb(b) AS row FROM bids b JOIN auction_bidders n"
+        " ON n.auction_id = b.auction_id AND n.bidder_number = b.bidder_number"
+        " WHERE n.user_id = :me ORDER BY b.id",
     }
     for name, query in tables.items():
         seen[name] = json.dumps(
@@ -343,6 +358,112 @@ async def call(
 
 def leaks(victim: Victim, text_: str) -> list[str]:
     return [what for what, value in victim.secrets.items() if value and value in text_]
+
+
+async def follow(
+    stack: Stack, path: str, lots: list[int], headers: dict[str, str]
+) -> tuple[list[str], str]:
+    """Opens the live connection as a page of the app would, follows `lots` with a ticket made for
+    `headers`' session when it gets one, and returns the messages sent within a few seconds of the
+    first, with how the ticket went."""
+    ticket = None
+    made = "no account"
+    if "Cookie" in headers:
+        answer = await stack.http.post(f"{stack.api}/api/live-tickets", headers=headers)
+        made = f"ticket answered {answer.status_code}"
+        if answer.status_code == 201:
+            ticket = answer.json()["ticket"]
+    messages: list[str] = []
+    address = stack.api.replace("http", "ws", 1) + path
+    try:
+        async with connect(
+            address, additional_headers={"Origin": stack.web}, open_timeout=10
+        ) as socket:
+            await socket.send(json.dumps({"lots": lots, "ticket": ticket}))
+            while True:
+                waited = 10 if len(messages) < len(lots) else 2
+                try:
+                    message = await asyncio.wait_for(socket.recv(), waited)
+                except TimeoutError:
+                    break
+                messages.append(str(message))
+    except (WebSocketException, OSError) as error:
+        messages.append(repr(error))
+    return messages, made
+
+
+def socket_routes(routes: list[Any], prefix: str = "") -> list[str]:
+    """The path of every WebSocket route, inside included routers too."""
+    found = []
+    for route in routes:
+        router = getattr(route, "original_router", None)
+        if router is not None:
+            found += socket_routes(router.routes, prefix + router.prefix)
+        elif isinstance(route, WebSocketRoute):
+            found.append(prefix + route.path)
+    return found
+
+
+async def live_connections(
+    proof: Proof, stack: Stack, victim: Victim, callers: list[Caller]
+) -> None:
+    from app.main import app
+
+    routes = sorted(socket_routes(app.routes))
+    proof.note(f"The app's live connections: {routes}")
+    proof.check(
+        "live connections of the app with no probe",
+        [],
+        [path for path in routes if path not in SOCKETS],
+    )
+    proof.check(
+        "probes of live connections the app no longer has",
+        [],
+        [path for path in SOCKETS if path not in routes],
+    )
+    for path, things in SOCKETS.items():
+        lots = [int(victim.things[thing]) for thing in things]
+        shown = f"{path} following " + ", ".join(
+            f"{victim.things[thing]} ({thing})" for thing in things
+        )
+
+        def standings(messages: list[str]) -> dict[int, str | None]:
+            found: dict[int, str | None] = {}
+            for message in messages:
+                try:
+                    lot = json.loads(message)
+                except ValueError:
+                    continue
+                if isinstance(lot, dict) and "lot_number" in lot:
+                    found[lot["lot_number"]] = lot.get("standing")
+            return found
+
+        messages, made = await follow(stack, path, lots, victim.account.headers)
+        proof.note(f"{shown} as the victim: {made}, {len(messages)} messages")
+        proof.check(
+            f"{shown} as the victim: where the victim stands on each",
+            {
+                lot: "leading" if thing == "theirs_lot" else None
+                for lot, thing in zip(lots, things, strict=True)
+            },
+            standings(messages),
+        )
+        for caller in callers:
+            messages, made = await follow(
+                stack, path, lots, await fresh_headers(stack, caller.account)
+            )
+            what = f"{shown} as {caller.name}"
+            proof.note(f"{what}: {made}, {len(messages)} messages")
+            proof.check(
+                f"{what}: every lot's public state and no one's standing",
+                dict.fromkeys(lots),
+                standings(messages),
+            )
+            proof.check(
+                f"{what}: the victim's private values in the messages",
+                [],
+                leaks(victim, "\n".join(messages)),
+            )
 
 
 async def cross_account(proof: Proof, stack: Stack) -> None:
@@ -393,7 +514,11 @@ async def cross_account(proof: Proof, stack: Stack) -> None:
             # Each read is first made by whoever may make it, so a refusal is not a broken probe. It
             # reaches the thing: not refused, and no server error. A draft with an upload not yet
             # checked is answered 422 by preview, which is the owner's own answer.
-            if method == "GET" and probe.kind in ("owner", "admin"):
+            if (
+                method == "GET"
+                and probe.kind in ("owner", "admin")
+                and target not in probe.other_kind
+            ):
                 rightful = (
                     victim.account.headers
                     if probe.kind == "owner"
@@ -446,6 +571,7 @@ async def cross_account(proof: Proof, stack: Stack) -> None:
     pages = [
         "/",
         f"/lots/{victim.things['live_lot']}",
+        f"/lots/{victim.things['theirs_lot']}",
         f"/profiles/{victim.things['account']}",
         f"/orders/{victim.things['order']}",
         f"/my-listings/{victim.things['draft']}/edit",
@@ -467,6 +593,8 @@ async def cross_account(proof: Proof, stack: Stack) -> None:
             proof.check(
                 f"{what}: the victim's private values in it", [], leaks(victim, body)
             )
+
+    await live_connections(proof, stack, victim, callers)
 
     # The resized copies open by their exact address only (REQ-2 AC4); the victim is given it.
     seen = await stack.http.get(
