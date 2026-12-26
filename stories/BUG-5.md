@@ -21,3 +21,5 @@ Batch 5 (STR-18, STR-19) built and tested the category row, the price fields and
 Fixed by STR-49, PR #124 (901098c, 2026-12-25): emails on the Accounts page use the normal typeface, and the e2e test checks it.
 
 The a-accounts item came from a design check; the approved mockup now decides it, so STR-75 sets Accounts emails in the monospaced face (Opus 5.6 for the founder, msg_8202a9b08cab, under the founder's mockup rule of 2026-12-25). This bug stays fixed.
+
+Batch review finding 1 (.pod/reports/release-prep-batch-review-20261226T162101Z.md): Allan accepted this locked-test change at the batch 14 merge on 2026-12-26, "lets just accept" (relayed by Opus 5.6, msg_a75809c86f26), answering a question that named it with the other two: the monospaced emails on the admin Accounts page (BUG-5, STR-75), the phone Filters panel that is no longer a pop-up (BUG-292) and the Unpaid tag without its icon (BUG-280).
