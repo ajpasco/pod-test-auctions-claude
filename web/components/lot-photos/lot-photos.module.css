@@ -56,8 +56,8 @@
   white-space: nowrap;
 }
 
+/* No border, so the buttons sit 8px apart, as the mockup's v-lot draws them (BUG-148). */
 .round {
-  border: 1px solid var(--edge);
   border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--text);
@@ -82,5 +82,14 @@
 
   .place {
     margin-right: 0;
+  }
+}
+
+/* Short and narrow, as on a 360 by 640 phone with the bid form open, the place and three buttons
+   do not fit between the heart and close. The place goes, and the photo's description still says
+   which photo it is (BUG-147, REQ-14 AC4). */
+@container lot-photo (height < 112px) and (width < 340px) {
+  .place {
+    display: none;
   }
 }

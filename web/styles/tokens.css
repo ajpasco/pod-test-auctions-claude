@@ -34,6 +34,8 @@
   --dot-on-night: rgb(255 255 255 / 0.55);
 
   --font: var(--font-geist), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Receipt codes and fingerprints (REQ-10 AC6). */
+  --mono: var(--font-geist-mono), ui-monospace, Menlo, Consolas, monospace;
   --size-hero: 58px;
   --size-title: 32px;
   /* The lot's figures where its side is narrow, so a countdown with seconds fits (REQ-26). */
