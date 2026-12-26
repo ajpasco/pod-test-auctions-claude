@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { expect, type Locator, type Page, test } from '@playwright/test'
+import { request } from '@playwright/test'
 import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -362,4 +364,74 @@ test('every receipt code is in Geist Mono: in bid logs, a receipt and on Verify 
   await shoot(page, 'verify')
   await page.setViewportSize({ width: 390, height: 900 })
   await shoot(page, 'verify')
+})
+
+/** Priya bids on `lot` through the API, enough to lead it. */
+async function bidAsPriya(baseURL: string, lot: number) {
+  const token = execFileSync('bin/sample-session', ['priya@example.com'], { cwd: root, encoding: 'utf8' }).trim()
+  const api = await request.newContext({
+    baseURL,
+    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
+  })
+  const { csrf_token } = await (await api.get('/api/session')).json()
+  const { auction_id, price_cents, increment_cents } = await (await api.get(`/api/lots/${lot}`)).json()
+  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
+    headers: { 'X-CSRF-Token': csrf_token },
+    data: { maximum_cents: price_cents + 10 * increment_cents, client_token: randomUUID() },
+  })
+  expect(answer.status(), await answer.text()).toBe(201)
+  await api.dispose()
+}
+
+test.describe('signed in, with classic scrollbars drawn', () => {
+  // The page's own policy refuses an added style, which only this check needs.
+  test.use({ bypassCSP: true })
+
+  test('at 360 by 640, with the bid form open, no photo control overlaps', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    // Standing on another lot, Priya's notices sit in the open dialog too, after its scrolling part.
+    await bidAsPriya(baseURL!, 1302)
+    await signIn(context, baseURL!, 'priya@example.com')
+    await page.setViewportSize({ width: 360, height: 640 })
+    await open(page, '/lots/1308')
+    await expect(page.locator('dialog').getByRole('region', { name: 'Notices' })).toBeAttached()
+    await page.addStyleTag({
+      content: '*::-webkit-scrollbar { width: 15px } *::-webkit-scrollbar-thumb { background: gray }',
+    })
+    const lot = lotDialog(page, porsche)
+    await expect(lot.getByRole('button', { name: 'Review bid' })).toBeVisible()
+    const photo = await box(lot.getByRole('img', { name: /photo 1 of 4/ }))
+    expect(photo.height).toBeLessThan(112)
+    const controls = [
+      lot.getByRole('button', { name: /^(Watch|Stop watching) / }),
+      page.getByRole('button', { name: 'Close', exact: true }),
+      lot.getByRole('button', { name: 'Zoom photo', exact: true }),
+      lot.getByRole('button', { name: 'Previous photo', exact: true }),
+      lot.getByRole('button', { name: 'Next photo', exact: true }),
+    ]
+    const place = lot.getByText('1 of 4', { exact: true })
+    // The place, where it shows, is kept clear of them too.
+    if (await place.isVisible()) controls.push(place)
+    const boxes = []
+    for (const control of controls) {
+      await expect(control).toBeVisible()
+      const found = await box(control)
+      const name = (await control.getAttribute('aria-label')) ?? 'place'
+      expect(found.x, name).toBeGreaterThanOrEqual(photo.x)
+      expect(found.x + found.width, name).toBeLessThanOrEqual(photo.x + photo.width + 0.5)
+      expect(found.y, name).toBeGreaterThanOrEqual(photo.y)
+      expect(found.y + found.height, name).toBeLessThanOrEqual(photo.y + photo.height + 0.5)
+      boxes.push({ name, ...found })
+    }
+    const overlaps = []
+    for (const [at, a] of boxes.entries()) {
+      for (const b of boxes.slice(at + 1)) if (!apart(a, b)) overlaps.push(`${a.name} overlaps ${b.name}`)
+    }
+    expect(overlaps).toEqual([])
+    await page.screenshot({ path: `${shots}after-360x640-scrollbar-signed-in.png` })
+    await checkScreen(page)
+  })
 })
