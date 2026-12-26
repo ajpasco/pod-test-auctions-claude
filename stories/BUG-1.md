@@ -2,6 +2,7 @@
 
 Severity: medium
 Category: visual
+Status: fixed
 
 Found by: .pod/reports/product-design-check-20261219T163446Z.md (unsure, from the mockup)
 

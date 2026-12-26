@@ -7,16 +7,18 @@ The published proof tests of REQ-17. Each one's script and results are published
 ```
 proof/run auctions              # every auction proof
 proof/run auctions rush seller  # only those named
+proof/run payments              # the repeated payment event
+proof/run access                # the cross-account probes and the reset timing probe
 ```
 
-It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; a run takes about ten.
+It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; the auction run takes about ten, the payment run about six and the access run about twenty.
 
 ## The setup
 
 [compose.yaml](compose.yaml) is a production-like setup for tests only, not a deploy setting:
 
 - two API copies and two front ends (`next build`, then `next start`), behind one load balancer (nginx) that shares requests and WebSocket connections between the copies;
-- one worker, with its closer loop and Procrastinate tasks;
+- one worker, with its closer loop and Procrastinate tasks, on its own share of the processor (one CPU), as [docs/deploy.md](../docs/deploy.md) asks;
 - PostgreSQL 19, migrated with `alembic upgrade heads` as at a first deploy;
 - the stand-ins of `api/local/` for Postmark, R2, Stripe and Sentry, so no real service is called.
 
@@ -39,8 +41,32 @@ The expected values are in [auctions/expected.json](auctions/expected.json). Cha
 uv run --directory api pytest ../proof/support/test_run.py
 ```
 
+## The payment proofs
+
+REQ-17 AC4. Each sells a lot with one bid at its starting price, takes the buyer's card on the stand-in's payment page, then sends one `checkout.session.completed` event, signed with the webhook secret as Stripe signs it. The stand-in's own event goes to this computer's `API_HOST` and reaches nothing, so the order waits for the proof's, which is checked first.
+
+| Test | What it does | Expected |
+| --- | --- | --- |
+| [repeated](payments/repeated.py) | Sends the same event three times, one after another, through the load balancer, for a $123.50 sale | Stored once, the order paid once, one payment email each to the buyer and the seller, and a fee of $6.18 (5%, the half cent rounded up) and $117.32 owed, adding up to the price on the order and in the seller's email |
+| [together](payments/together.py) | Sends three copies at the same moment, to each API copy and through the load balancer, for a $200.10 sale | The same: once, with $10.01 and $190.09 |
+
+The expected values are in [payments/expected.json](payments/expected.json). [payments/test_run.py](payments/test_run.py) runs both on a fresh clone, and breaks the fee on purpose to see the run fail and name it.
+
+## The access proofs
+
+REQ-17 AC6, REQ-16 and BUG-76.
+
+| Test | What it does | Expected |
+| --- | --- | --- |
+| [cross_account](access/cross_account.py) | Gives one account a draft with a resized photo and an upload not yet checked, a live listing, a paid and rated order, a bid on another's lot, a watch and its own email settings. Then calls every endpoint of `api/openapi.json` with each of that account's IDs of the kind the endpoint takes (a draft and a live listing for each listing ID, its own lot and the lot it bid on for each lot) as another account, a visitor and a suspended account, follows both lots on the live connection `/ws`, and opens the pages of the front end that show them | Everything not public is refused, with 401, 403 or 404; every admin endpoint is refused; the public lot, its log, the profile and the receipt stay readable; no answer holds the account's email, the draft's title or description, its uploads or its resized copies' addresses, or the bid's maximum (D-19 b); no live message says where anyone stands, while the account's own says it leads; and the account's data reads the same afterwards |
+| [reset_timing](access/reset_timing.py) | Asks for a reset link, in shuffled rounds, for emails with and without an account, healthy and while the database cannot write, the queue refuses jobs and the queue never replies. Times the answer, the next request, and the requests 1 to 6.6 seconds after | The same answer for both, and no measure telling them apart more than chance (Mann-Whitney, p at least 0.001). The medians and how often an email with an account took longer, with its 95% range, are printed, with the smallest lean the rounds can show: 16 rounds of each kind here show only a lean of 84% or more, the 65 on a host one of 67% or more |
+
+[access/_probes.py](access/_probes.py) holds one probe for each endpoint of `api/openapi.json`, with what each kind of caller should get. An endpoint with no probe, or a probe with no endpoint, fails `cross_account` and is named, so a new endpoint cannot be missed. The same goes for the app's WebSocket routes, which `api/openapi.json` does not hold, and `_probes.py`'s `SOCKETS`; the run also checks that `api/openapi.json` matches the code under test. [access/test_run.py](access/test_run.py) checks that, and runs both on a fresh clone. [access/test_measures.py](access/test_measures.py) shows the timing check finds a 70% lean at a host's rounds, and [access/test_on_host.py](access/test_on_host.py) runs `on-host` against the proof setup with none of the app's settings.
+
+`reset_timing` must also pass on the first real host before launch (BUG-76): [access/on-host](access/on-host) runs it there, as the launch checklist in [docs/deploy.md](../docs/deploy.md#launch-checklist) says. It needs only `DATABASE_URL` and the two addresses, never the app's secrets, and its addresses send no mail. Its faults turn the host's database read-only, with the database's own setting, and hold its queue, so it runs only while nobody else uses the host; it puts them back, and its first lines say how to if it stops part way. The worker stops while the database is read-only; the proof setup's is started again afterwards, as a host's must be.
+
 ## Results
 
-Each run writes `results/auctions/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
+Each run writes `results/<suite>/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
 
-The other REQ-17 tests (payment events, cross-account probes, load, search, backup restore, rollback and the security scans) are not here yet.
+The other REQ-17 tests (load, search, backup restore, rollback and the security scans) are not here yet.
