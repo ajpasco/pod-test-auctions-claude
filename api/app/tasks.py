@@ -17,6 +17,7 @@ from app.listings import due as listings
 from app.listings import photos
 from app.log import due as log
 from app.log import publishing
+from app.log.errors import CopyNotPublished, TokenRefused
 from app.notify import due as notify
 from app.notify import sending
 from app.notify.errors import NotSent
@@ -129,10 +130,19 @@ async def check_photo(context: JobContext, photo_id: int) -> None:
         await photos.check(db, photo_id)
 
 
-@app.task(name="publish_log", pass_context=True)
+# The same hour of tries. GitHub being down is reported only when the last one fails. A refused
+# token is reported on the first, and the waiting retries keep the sweep from starting another.
+_PUBLISH_AGAIN = RetryStrategy(
+    max_attempts=5,
+    exponential_wait=5,
+    retry_exceptions=[CopyNotPublished, TokenRefused],
+)
+
+
+@app.task(name="publish_log", pass_context=True, retry=_PUBLISH_AGAIN)
 async def publish_log(context: JobContext, auction_id: int) -> None:
     async with _sessions(context)() as db:
-        await publishing.publish(db, auction_id)
+        await publishing.publish(db, auction_id, first_try=context.job.attempts == 0)
 
 
 @app.task(name="settle_payment", pass_context=True)
