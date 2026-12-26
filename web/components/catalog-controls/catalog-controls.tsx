@@ -114,14 +114,14 @@ export function CatalogControls({ view, heading, after }: Props) {
   }, [isOpen])
 
   // Focus that lands on a control under the open panel, from Tab, Shift+Tab or anywhere else,
-  // closes it, so the focus can be seen (BUG-297). Its 3-pixel outline, 2 pixels out, counts. What
+  // closes it, so the focus can be seen (BUG-297). Its 3-pixel outline, 3 pixels out, counts. What
   // was typed stays, for the panel to show when it opens again.
   useEffect(() => {
     if (!isOpen) return
     function landed({ target }: FocusEvent) {
       const panel = document.getElementById(panelId)
       if (!panel || !(target instanceof Element) || panel.contains(target)) return
-      const [over, under, ring] = [panel.getBoundingClientRect(), target.getBoundingClientRect(), 5]
+      const [over, under, ring] = [panel.getBoundingClientRect(), target.getBoundingClientRect(), 6]
       const covered =
         under.left - ring < over.right &&
         over.left < under.right + ring &&
