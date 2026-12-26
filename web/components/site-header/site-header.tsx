@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { headers } from 'next/headers'
 import { ButtonLink } from '@/components/button/button'
 import { SearchBox } from '@/components/search-box/search-box'
@@ -9,6 +8,7 @@ import { env } from '@/lib/env'
 import { features as allFeatures } from '@/lib/features'
 import type { Feature } from '@/lib/features/feature'
 import { menu } from '@/lib/features/menu'
+import { Logo } from './logo'
 import { NavLinks } from './nav-links'
 import styles from './site-header.module.css'
 
@@ -16,7 +16,7 @@ import styles from './site-header.module.css'
 const signIn = { label: 'Sign in', href: '/sign-in' }
 
 /**
- * The top of every page: the Lotline name, the features that are ready, the search and who is signed
+ * The top of every page: the Lotline mark and name, the features that are ready, the search and who is signed
  * in.
  */
 export async function SiteHeader({ features = allFeatures }: { features?: readonly Feature[] }) {
@@ -31,9 +31,7 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
   return (
     <header className={styles.header}>
       <WatchAccount accountId={session?.account_id ?? null} />
-      <Link href="/" className={styles.logo}>
-        Lotline
-      </Link>
+      <Logo />
       {main.length > 0 && (
         <nav className={styles.nav} aria-label="Main">
           <NavLinks items={main} />

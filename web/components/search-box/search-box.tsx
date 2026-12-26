@@ -10,7 +10,7 @@ import styles from './search-box.module.css'
 /**
  * The header's search. On the catalog a search keeps to the view being browsed and its filters;
  * elsewhere it opens the catalog's first view. From 741 pixels it is a box; below that, an icon
- * opens the box under the header.
+ * opens the box under the header. Pressing "/" outside a field puts the cursor in it (REQ-29 AC6).
  */
 export function SearchBox() {
   const pathname = usePathname()
@@ -29,7 +29,8 @@ function Box({ view }: { view: View }) {
   const [arrived, setArrived] = useState(view.search)
   // Open on a narrow screen while there is a search to show, so that it stays in sight.
   const [isOpen, setOpen] = useState(view.search !== '')
-  const [isOpened, setOpened] = useState(false)
+  // Counts the times the box was opened to be typed in, so each one puts the cursor in it.
+  const [focusings, setFocusings] = useState(0)
   const { label, hint } = searchHint(view)
 
   // A search arriving in the address, after Back or Clear filters too, shows in the box. What was
@@ -40,17 +41,31 @@ function Box({ view }: { view: View }) {
     if (text === sent) {
       setText(view.search)
       setOpen(view.search !== '')
-      setOpened(false)
     }
   }
 
   useEffect(() => {
-    if (isOpened) input.current?.focus()
-  }, [isOpened])
+    if (focusings > 0) input.current?.focus()
+  }, [focusings])
+
+  // One listener on the document. The key stays with a field, with a modifier key, and inside an
+  // open dialog. It cannot be turned off yet: a known WCAG 2.1.4 departure (BUG-198).
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.defaultPrevented) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (isField(event.target) || document.querySelector('dialog:modal')) return
+      event.preventDefault()
+      setOpen(true)
+      setFocusings((count) => count + 1)
+    }
+    document.addEventListener('keydown', press)
+    return () => document.removeEventListener('keydown', press)
+  }, [])
 
   function toggle() {
     setOpen(!isOpen)
-    setOpened(!isOpen)
+    if (!isOpen) setFocusings(focusings + 1)
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -85,7 +100,16 @@ function Box({ view }: { view: View }) {
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
+        <kbd className={styles.key} aria-hidden="true">
+          /
+        </kbd>
       </form>
     </>
   )
+}
+
+/** Whether the key belongs to what has focus: a text field, a list or editable text. */
+function isField(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }

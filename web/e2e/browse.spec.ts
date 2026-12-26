@@ -113,7 +113,7 @@ test.beforeEach(() => {
 test('anyone sees the live auctions, ending soonest first', async ({ page, context, baseURL }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Live auctions')
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live auctions' }))
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Auctions', exact: true }))
     .toHaveAttribute('aria-current', 'page')
   await expect(cards(page).getByRole('heading')).toHaveText([
     '1971 Rolex Submariner 1680',

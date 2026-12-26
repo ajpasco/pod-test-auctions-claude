@@ -34,6 +34,8 @@ const shapes = {
   shirt: <path d="M8.5 4 4 6.5l2 4 2-1V20h8V9.5l2 1 2-4L15.5 4a3.5 3.5 0 0 1-7 0z" />,
   car: <path d="M4 15.5v-3l2-4.5h12l2 4.5v3zM4 15.5V18h3v-2.5m10 0V18h3v-2.5M6.5 12.5h11" />,
   note: <><path d="M9.5 17.5v-12l9-2v12" /><circle cx="7" cy="17.5" r="2.5" /><circle cx="16" cy="15.5" r="2.5" /></>,
+  // Verify a bid, in the header and the menu (REQ-29 AC4).
+  shield: <><path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z" /><path d="m9 12 2.2 2.2L15.5 10" /></>,
   more: <><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></>,
 } satisfies Record<string, ReactNode>
 
