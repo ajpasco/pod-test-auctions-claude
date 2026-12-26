@@ -117,6 +117,8 @@ test("a live listing is cancelled, and its log ends with the cancellation", asyn
   );
   await askToCancel(page);
   await confirm(page).getByRole("button", { name: "Cancel listing" }).click();
+  // The dialog sits in the row and says "will show as Cancelled" (BUG-301).
+  await expect(confirm(page)).toBeHidden();
   await expect(bikeRow(page)).toContainText("Cancelled");
 
   await page.goto("/lots/1312");
