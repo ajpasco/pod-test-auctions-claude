@@ -2,9 +2,9 @@
 Requirements: REQ-32, REQ-16
 Visible: no
 Product: no
-Files: release.config, bin/backup, api/tests/test_scripts.py, api/tests/ops/test_backup.py, README.md, docs/deploy.md
+Files: bin/backup, api/tests/test_scripts.py, api/tests/ops/test_backup.py, README.md, docs/deploy.md
 ## What
-- `release.config` sets `release.migrations=**/*`, so `./release merge` takes a backup, and waits until it is stored, before every release that changes any file.
+- `release.config` already sets `release.migrations=**/*` (deb9592), so `./release merge` takes a backup, and waits until it is stored, before every release that changes any file. This story reads that line and does not change the file.
 - A release that changes no file takes no backup and deploys nothing new.
 - `bin/backup` exits with an error when the dump is not stored, so `./release` stops before merging.
 - The README and `docs/deploy.md` say that every release now needs the production database and R2 settings on the computer that runs it.
@@ -22,4 +22,5 @@ Testing `./release` itself, a kit file: that a failed backup stops the merge is 
 | `bin/backup` when the dump is stored | works | Names the stored file and exits 0 |
 ## Notes
 Needs STR-52.
+`release.config` is the founder's file and is not in this story's Files (Opus 5.6 for the founder, msg_93bf48d9fb1d, under the founder's delegation of 2026-12-24: "Only the founder changes that file."). If the build finds it must change, it stops and says so.
 The tests read the pattern from `release.config` and run, in a scratch repository, the comparison `./release` makes: `git diff --quiet <last release> <main> -- ':(top,glob)<pattern>'`.
