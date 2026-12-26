@@ -683,4 +683,29 @@ test.describe('24 a page, followed live', () => {
     await expect(main(page).getByText(/Last known/)).toHaveCount(0)
     await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
   })
+
+  test('unwatching the only lot on the second page leaves the pager, not the empty state', async ({ page }) => {
+    addCopies('theo@example.com', 24)
+    watchAll(soonest(25))
+    await open(page, '/watchlist?page=2')
+    await expect(cards(page)).toHaveCount(1)
+    const title = (await cards(page).getByRole('heading').textContent())!
+    await stopButton(card(page, title), title).click()
+    await expect(cards(page)).toHaveCount(0)
+    await expect(main(page)).not.toContainText(empty)
+    await expect(pager(page)).toContainText('Page 2 of 2')
+    await pager(page).getByRole('link', { name: 'Previous' }).click()
+    await expect(cards(page)).toHaveCount(24)
+  })
+
+  test('a page past the last goes to the last page, never the empty state', async ({ page }) => {
+    addCopies('theo@example.com', 24)
+    watchAll(soonest(30))
+    await open(page, '/watchlist?page=3')
+    await expect(page).toHaveURL(/\/watchlist\?page=2$/)
+    await expect(cards(page)).toHaveCount(6)
+    await expect(pager(page)).toContainText('Page 2 of 2')
+    await expect(main(page)).not.toContainText(empty)
+  })
+
 })

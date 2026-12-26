@@ -486,3 +486,14 @@ test('the connection drops: prices are marked as last known, then caught up', as
   await expect(main(page).getByText(/Last known/)).toHaveCount(0)
   await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
 })
+
+test('a page past the last goes to the last page, never the empty state', async ({ browser, baseURL }) => {
+  addCopies('theo@example.com', 24)
+  bidOnMany('many.bids@example.com', 30)
+  const page = await pageFor(browser, baseURL!, 'many.bids@example.com')
+  await open(page, '/my-bids?page=3')
+  await expect(page).toHaveURL(/\/my-bids\?page=2$/)
+  await expect(rows(page)).toHaveCount(6)
+  await expect(pager(page)).toContainText('Page 2 of 2')
+  await expect(main(page)).not.toContainText("You haven't bid yet.")
+})

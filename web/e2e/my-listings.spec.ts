@@ -421,3 +421,13 @@ test('the connection drops: prices are marked as last known, then caught up', as
   await expect(page.getByRole('main').getByText(/Last known/)).toHaveCount(0)
   await expect(page.getByRole('main').getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
 })
+
+test('a page past the last goes to the last page, never the empty state', async ({ page, context, baseURL }) => {
+  addCopies('theo@example.com', 24)
+  await signIn(context, baseURL!, 'theo@example.com')
+  await page.goto('/my-listings?page=3')
+  await expect(page).toHaveURL(/\/my-listings\?page=2$/)
+  await expect(rows(page)).toHaveCount(13)
+  await expect(pager(page)).toContainText('Page 2 of 2')
+  await expect(page.getByRole('main')).not.toContainText(nothingYet)
+})
