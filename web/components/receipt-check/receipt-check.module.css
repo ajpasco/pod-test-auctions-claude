@@ -15,7 +15,9 @@
   margin-top: 20px;
 }
 
+/* Receipt codes, typed or saved, are monospaced, as the mockup's b-verify draws them. */
 .form input {
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -61,6 +63,7 @@
 
 .code {
   color: var(--muted);
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
