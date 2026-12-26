@@ -172,7 +172,7 @@ test('a Technics code: two passes, and the entry marked in its log', async ({ pa
   await expect(marked).toContainText('$790')
   await expect(marked).toContainText(code)
   await expect(dialog.getByRole('button', { name: 'View bid log' })).toBeVisible()
-  await expect(dialog.getByRole('link', { name: 'Verify result' })).toHaveAttribute('href', '/lots/1254')
+  await expect(dialog.getByRole('button', { name: 'Verify result' })).toBeVisible()
   await checkScreens(page, 'closed-receipt')
 })
 

@@ -24,6 +24,7 @@ export default async function CheckEmailPage() {
         <EmptyState
           icon="mail"
           title="Check your email"
+          fills
           text={`We sent a link to ${email}. Open it within 24 hours to confirm your email.`}
         >
           <SendAgain csrfToken={session.csrf_token} />

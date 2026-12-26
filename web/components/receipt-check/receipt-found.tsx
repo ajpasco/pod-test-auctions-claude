@@ -4,7 +4,7 @@ import { type ReactNode, useMemo, useState } from 'react'
 import { LocalTime } from '@/components/admin-log/local-time'
 import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
 import { LogEntry, revealedBids } from '@/components/bid-log/log-entry'
-import { Button, ButtonLink } from '@/components/button/button'
+import { Button } from '@/components/button/button'
 import { CopyCode } from '@/components/copy-code/copy-code'
 import { Countdown } from '@/components/countdown/countdown'
 import { Dialog } from '@/components/dialog/dialog'
@@ -12,7 +12,9 @@ import { useLive } from '@/components/live-provider/live-provider'
 import { Message } from '@/components/message/message'
 import { SaveLog } from '@/components/save-log/save-log'
 import { Tag } from '@/components/tag/tag'
+import { VerifyChecks } from '@/components/verify-result/verify-result'
 import type { LogEntryOut, ReceiptOut } from '@/lib/api/generated/types.gen'
+import { findLot } from '@/lib/api/lots'
 import { formatPrice } from '@/lib/format'
 import type { Checked } from './receipt-check'
 import styles from './receipt-found.module.css'
@@ -32,12 +34,14 @@ interface Props {
 
 /**
  * "Receipt found": what the checks in this browser found for the code. For a closed auction, the
- * fingerprint and seal checks, whether the bid won and its place in the log; for a live one, its
- * number, time, fingerprint check and time to close, with other maximums sealed (REQ-10 AC6, AC8).
+ * fingerprint and seal checks, whether the bid won and its place in the log, which holds the code;
+ * for a live one, its number, time, fingerprint check, time to close and the code to copy, with
+ * other maximums sealed (REQ-10 AC6, AC8).
  */
 export function ReceiptFound({ checked, onClose }: Props) {
   const { receipt, log, verdict, now } = checked
   const [reading, setReading] = useState(false)
+  const [verifying, setVerifying] = useState(false)
   // The status and end follow the lot live, as the lot's own do (rule 23). The receipt shows no
   // price or bid count, so those two are only there for the live state's shape.
   const given = useMemo(() => ({ ...receipt, price_cents: 0, bid_count: 0 }), [receipt])
@@ -48,6 +52,16 @@ export function ReceiptFound({ checked, onClose }: Props) {
   if (reading) {
     // The log shown is the copy the checks read (BUG-181).
     return <BidLogDialog lot={lot} file={log} onClose={() => setReading(false)} />
+  }
+  if (verifying) {
+    // The result's checks run here at once, without opening the lot, as v-receipt goes (BUG-251).
+    return (
+      <VerifyChecks
+        about={`${receipt.title} · Lot ${receipt.lot_number}`}
+        load={() => findLot(receipt.lot_number)}
+        onClose={() => setVerifying(false)}
+      />
+    )
   }
   return (
     <Dialog title="Receipt found" onClose={onClose}>
@@ -89,13 +103,15 @@ export function ReceiptFound({ checked, onClose }: Props) {
         </div>
       )}
       {closed && verdict.seq !== null && <Place entries={log.entries} seq={verdict.seq} />}
-      <CopyCode label="Receipt code" code={receipt.code} />
+      {/* A closed receipt's code is in its marked entry, as v-receipt draws it, so the copy box is
+          for the others, and for an entry the log does not hold. */}
+      {(!closed || verdict.seq === null) && <CopyCode label="Receipt code" code={receipt.code} />}
       <div className={styles.actions}>
         <Button kind={closed ? 'primary' : 'secondary'} onClick={() => setReading(true)}>
           View bid log
         </Button>
         {closed ? (
-          <ButtonLink href={`/lots/${receipt.lot_number}`}>Verify result</ButtonLink>
+          <Button onClick={() => setVerifying(true)}>Verify result</Button>
         ) : (
           <SaveLog auctionId={receipt.auction_id} lotNumber={receipt.lot_number} checked={log} />
         )}
