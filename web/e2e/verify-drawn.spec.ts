@@ -234,7 +234,7 @@ test.describe("the seller’s dialogs", () => {
       );
       sql(
         "INSERT INTO listing_photos (listing_id, position, upload_key, checked_at, small_key, " +
-          "medium_key, large_key) SELECT draft.id, 1, 'uploads/test', now(), small_key, medium_key, " +
+          "medium_key, large_key) SELECT draft.id, 1, 'uploads/test-' || draft.id, now(), small_key, medium_key, " +
           "large_key FROM listings draft, listing_photos JOIN listings lot ON lot.id = listing_id " +
           "WHERE draft.status = 'draft' AND lot.lot_number = 1268",
       );
@@ -317,7 +317,8 @@ test.describe("Verify a bid", () => {
     const dialog = found(page);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(dialog.getByTestId("receipt-code")).toHaveCount(0);
+      // The one element with the code's test id is the marked entry's, not a copy box.
+      await expect(dialog.getByTestId("receipt-code")).toHaveCount(1);
       await expect(dialog.getByRole("button", { name: /^Copy/ })).toHaveCount(
         0,
       );
@@ -326,6 +327,7 @@ test.describe("Verify a bid", () => {
         .getByRole("listitem")
         .filter({ hasText: "This receipt" });
       await expect(marked).toContainText(code);
+      await expect(marked.getByTestId("receipt-code")).toHaveText(code);
       // The code appears once in the dialog: in the marked entry.
       await expect(dialog.getByText(code, { exact: true })).toHaveCount(1);
     }
