@@ -3,7 +3,7 @@ import { Suspense } from 'react'
 import { ButtonLink } from '@/components/button/button'
 import { Catalog, CatalogClear, CatalogHeading, CatalogLoading, CatalogTitle } from '@/components/catalog/catalog'
 import { CatalogControls } from '@/components/catalog-controls/catalog-controls'
-import { Featured, showsFeatured } from '@/components/featured-banner/featured'
+import { Featured, FeaturedSpace, showsFeatured } from '@/components/featured-banner/featured'
 import { lotsQuery, readView, viewHref } from '@/components/catalog-controls/view'
 import { Message } from '@/components/message/message'
 import { getFeatured } from '@/lib/api/featured'
@@ -44,8 +44,9 @@ export default async function BrowsePage({ searchParams }: Props) {
           )}
         </div>
       )}
+      {/* Its place is held while it loads, so the page below does not move when it comes (BUG-119). */}
       {featured && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<FeaturedSpace />}>
           <Featured found={featured} />
         </Suspense>
       )}
