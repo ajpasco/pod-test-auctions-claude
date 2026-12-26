@@ -297,17 +297,18 @@ function inGeistMono(where: Locator) {
   return where.evaluate(async (element) => {
     await document.fonts.ready
     const { fontFamily, fontWeight, fontSize } = getComputedStyle(element)
-    const token = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim()
-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--font-geist-mono').trim()
-    const first = fontFamily.split(',')[0].trim()
-    const loaded = [...document.fonts].some(
-      (face) => face.status === 'loaded' && face.family.replaceAll(/['"]/g, '') === first.replaceAll(/['"]/g, ''),
-    )
+    // A custom property keeps the quotes around each name, and font-family drops some of them.
+    const unquoted = (names: string) => names.replaceAll(/['"]/g, '').trim()
+    const token = unquoted(getComputedStyle(document.documentElement).getPropertyValue('--mono'))
+    const mono = unquoted(getComputedStyle(document.documentElement).getPropertyValue('--font-geist-mono'))
+    const family = unquoted(fontFamily)
+    const first = family.split(',')[0].trim()
+    const loaded = [...document.fonts].some((face) => face.status === 'loaded' && unquoted(face.family) === first)
     const canvas = document.createElement('canvas').getContext('2d')!
     canvas.font = `${fontWeight} ${fontSize} ${fontFamily}`
     const widths = new Set(['0000', '1111', 'ffff', '----'].map((text) => canvas.measureText(text).width))
     return {
-      fromToken: mono !== '' && token.startsWith(mono) && fontFamily.startsWith(mono),
+      fromToken: mono !== '' && token.startsWith(mono) && family.startsWith(mono),
       loaded,
       even: widths.size === 1,
     }
