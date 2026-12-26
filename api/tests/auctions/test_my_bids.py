@@ -1,22 +1,29 @@
 """My bids: every lot the person bid on, where they stand, their own maximum and the price
 (REQ-7 AC5, AC6)."""
 
+import time
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions import bidding, closing, scheduling
-from app.db.models import Auction, Listing, ListingPhoto, User
+from app.db.models import Auction, Bid, Listing, ListingPhoto, User
 from app.settings import get_settings
 from tests.auctions.test_extension import ends_in
+from tests.live import test_live
+from tests.live.test_own_status import page, ticket_for, until
 from tests.support.accounts import add_user, sign_in
 
 pytestmark = pytest.mark.anyio
+
+# An API copy in this process, for the live connection.
+copy = test_live.copy
 
 
 async def publish(db: AsyncSession, seller: User, number: int) -> Auction:
@@ -266,3 +273,116 @@ async def test_a_visitor_is_asked_to_sign_in(
     response = await client.get("/api/my-bids")
     assert (response.status_code, response.json()["code"]) == (401, "not_signed_in")
     assert "bids" not in response.json()
+
+
+# STR-63: 24 a page (REQ-21 AC2), every lot without `page` for one release (REQ-21 AC3), and live
+# standing for the 100 ending soonest (REQ-21 AC5).
+
+
+async def bids_page(
+    client: AsyncClient, db: AsyncSession, user: User, number: int
+) -> dict[str, Any]:
+    response = await client.get(
+        "/api/my-bids", headers=await sign_in(db, user), params={"page": number}
+    )
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def lots(found: list[dict[str, Any]]) -> list[int]:
+    return [each["lot_number"] for each in found]
+
+
+async def bid_on_many(
+    db: AsyncSession, seller: User, bidder: User, count: int
+) -> list[int]:
+    """`count` live lots the bidder leads, each ending a minute after the one before. Returns
+    their numbers, ending soonest first."""
+    numbers = [5000 + n for n in range(1, count + 1)]
+    for n, number in enumerate(numbers, start=1):
+        auction = await publish(db, seller, number)
+        await bid(db, auction, bidder, 120_00)
+        # Placed long ago, as far as the limit of 20 bids a minute counts.
+        await db.execute(
+            update(Bid)
+            .where(Bid.auction_id == auction.id)
+            .values(accepted_at=Bid.accepted_at - timedelta(minutes=2))
+        )
+        await ends_in(db, auction.id, timedelta(hours=1, minutes=n))
+    return numbers
+
+
+async def test_30_lots_make_24_on_the_first_page_and_6_on_the_next(
+    client: AsyncClient, db: AsyncSession, theo: User, priya: User
+) -> None:
+    numbers = await bid_on_many(db, theo, priya, 30)
+    first = await bids_page(client, db, priya, 1)
+    second = await bids_page(client, db, priya, 2)
+    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
+    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
+    assert lots(first["bids"]) == numbers[:24]
+    assert lots(second["bids"]) == numbers[24:]
+
+
+async def test_without_a_page_every_lot_is_there(
+    client: AsyncClient, db: AsyncSession, theo: User, priya: User
+) -> None:
+    numbers = await bid_on_many(db, theo, priya, 30)
+    assert lots(await my_bids(client, db, priya)) == numbers
+
+
+async def test_a_page_past_the_last_is_empty_with_the_right_total(
+    client: AsyncClient, db: AsyncSession, theo: User, priya: User
+) -> None:
+    await bid_on_many(db, theo, priya, 30)
+    past = await bids_page(client, db, priya, 3)
+    assert (past["bids"], past["page"], past["pages"], past["total"]) == ([], 3, 2, 30)
+
+
+async def test_a_page_counts_only_this_accounts_lots(
+    client: AsyncClient, db: AsyncSession, theo: User, priya: User, sam: User
+) -> None:
+    await bid_on_many(db, theo, priya, 30)
+    await bid(db, await publish(db, theo, 3001), sam, 120_00)
+    mine = await bids_page(client, db, sam, 1)
+    assert (lots(mine["bids"]), mine["total"], mine["pages"]) == ([3001], 1, 1)
+
+
+async def test_a_bidder_with_101_live_lots_hears_about_the_100_ending_soonest(
+    copy: FastAPI,
+    client: AsyncClient,
+    db: AsyncSession,
+    theo: User,
+    priya: User,
+    sam: User,
+) -> None:
+    numbers = await bid_on_many(db, theo, priya, 101)
+    async with page(await ticket_for(client, db, priya)) as viewer:
+        heard: set[int] = set()
+        end = time.monotonic() + 5
+        while len(heard) < 100 and (left := end - time.monotonic()) > 0:
+            message = await viewer.next(left)
+            assert message.get("standing") == "leading"
+            heard.add(message["lot_number"])
+        assert heard == set(numbers[:100])
+
+        # Outbid on the one ending last: nothing comes, as it is not followed.
+        latest = (await lots_by_number(db))[numbers[100]]
+        await bid(db, latest, sam, 200_00)
+        assert await viewer.all_for(0.5) == []
+
+        # Outbid on the one ending soonest: the notice comes within a second.
+        soonest = (await lots_by_number(db))[numbers[0]]
+        await bid(db, soonest, sam, 200_00)
+        message = await until(viewer, numbers[0], "outbid")
+        assert message["title"] == f"Lot {numbers[0]}"
+
+
+async def lots_by_number(db: AsyncSession) -> dict[int, Auction]:
+    rows = await db.execute(
+        select(Listing.lot_number, Auction).join(
+            Auction, Auction.listing_id == Listing.id
+        )
+    )
+    return {number: auction for number, auction in rows if number is not None}
