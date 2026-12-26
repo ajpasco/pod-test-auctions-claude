@@ -178,7 +178,7 @@ test('when the API is down, the page says so and can be tried again', async ({ p
   // Passes calls on to the API, except those for the listings while it is down.
   let down = true
   const api = createServer(async (request, response) => {
-    if (down && request.url === '/api/my-listings') return response.destroy()
+    if (down && request.url?.split('?')[0] === '/api/my-listings') return response.destroy()
     const answer = await fetch(`${process.env.API_INTERNAL_URL}${request.url}`, {
       headers: { cookie: request.headers.cookie ?? '' },
     })
