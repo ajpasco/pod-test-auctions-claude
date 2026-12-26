@@ -2,6 +2,9 @@
   display: block;
   width: 100%;
   height: 100%;
+  /* Its own corners, as the place may lie past the photo's foot (BUG-294). */
+  border-radius: inherit;
+  overflow: hidden;
   object-fit: cover;
 }
 
@@ -106,5 +109,20 @@
     padding: 2px 6px;
     font-size: var(--size-label);
     line-height: 1.5;
+  }
+}
+
+/* Lower still, the 48 pixel photo a bidder who is winning or outbid, or sees Reconnecting, gets on
+   those phones, leaves no room under the heart, and no row between the heart and Close holds the
+   place and three 44 pixel buttons. The place goes just under the photo's foot, centred between the
+   heart and Close, which reach 4 pixels past it, in the 20 pixel gap above the lot's details, so it
+   still shows (REQ-14 AC4, BUG-281) and overlaps nothing (BUG-147, BUG-294). */
+@container lot-photo (height < 78px) and (width < 340px) {
+  .place {
+    top: calc(100% + 1px);
+    bottom: auto;
+    left: 50%;
+    padding-block: 0;
+    translate: -50% 0;
   }
 }

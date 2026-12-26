@@ -129,6 +129,8 @@
 
   .lot:has(form):has(.side > [role='status']) .photo {
     max-height: max(48px, 90dvh - 600px);
+    /* At its lowest the photo's place ("1 of 4") lies just under it (lot-photos, BUG-294). */
+    overflow: visible;
   }
 }
 
