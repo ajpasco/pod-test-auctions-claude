@@ -129,7 +129,7 @@ test("once published, the final fingerprint sits beside Compare with the public 
     "sold",
     4,
     780_00,
-    300_00,
+    400_00,
   ]);
   const bids = copy.entries.filter(
     (entry: { kind: string }) => entry.kind === "bid",
