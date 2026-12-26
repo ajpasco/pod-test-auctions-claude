@@ -1,0 +1,2556 @@
+6f4d198 Test the payment proofs, the cross-account probes and the reset timing probe
+REQ-17 AC4 and AC6, with BUG-76's probe. proof/payments/ sends one signed payment event three times
+in a row and three times at once, and checks it is recorded once, with the fee and the seller's
+amount to the cent. proof/access/ probes every endpoint of api/openapi.json as another account, a
+visitor and a suspended account, searches every answer for the victim's private values (the draft's
+resized photo addresses included), checks the victim's data is unchanged, and fails naming any
+endpoint with no probe. reset_timing compares a known and an unknown email's reset request, healthy
+and with the database read-only, the queue refusing jobs and the queue never replying. Each suite's
+test_run.py runs it on a fresh clone.
+
+Tests: STR-54
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f067932 Run the payment and access proofs, and keep the worker apart from the API
+proof/run takes the payments and access suites, each proof being its folder's scripts apart from
+helpers and their tests, and writes each suite's results to its own folder. The proof setup's
+worker gets its own CPU, and proof/access/on-host runs the reset timing probe against a real
+host for the launch checklist.
+
+docs/deploy.md asks for the worker on its own computer or share of the processor (BUG-76), for
+every process to be started again when it stops, as the worker stops while the database is
+read-only, and adds the host timing probe to the launch checklist. BUG-76 stays open until it passes
+there.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2a7746b Publish the payment and access proof runs, which pass
+proof/run payments: repeated and together pass, each event stored once, with $6.18 and $117.32,
+and $10.01 and $190.09. proof/run access: cross_account passes 466 checks, and reset_timing finds
+no difference between an email with an account and one without, healthy or in any of the three
+faults, in 16 rounds of each.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6f71e56 Add STR-54's build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+8fcba0d Merge remote-tracking branch 'origin/planning/release-prep' into story/STR-54
+
+
+diff --git a/README.md b/README.md
+index fb450e5..b0cd12e 100644
+--- a/README.md
++++ b/README.md
+@@ -170,7 +170,7 @@ npm --prefix web run test:e2e
+ 
+ `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
+ 
+-The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions` runs the auction ones in a production-like Docker Compose setup and writes the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
++The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments` and `proof/run access` run the auction, payment and access ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
+ 
+ After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
+ 
+diff --git a/docs/deploy.md b/docs/deploy.md
+index 8367b16..4eb4f00 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -12,6 +12,10 @@ Lotline is three processes from one commit, sharing one PostgreSQL 19 database:
+ 
+ Run one process in each copy of the API. The front end is public at `APP_HOST` and the API at `API_HOST`, both over HTTPS. The front end passes `/api` calls to the API at `API_INTERNAL_URL`.
+ 
++Run the worker on its own computer, or with its own share of the processor that no API copy uses, such as a CPU limit or reservation of its own (BUG-76). The worker sends a password reset email 1 to 6 seconds after the request, and only when the email has an account. Sharing a processor with the API, that work could slow the requests beside it and show which emails have accounts.
++
++Have the host start each process again whenever it stops. The worker stops when it cannot write to the database, for example while the database is read-only, and does not start again by itself.
++
+ ## Settings
+ 
+ Every setting below is required. A process that lacks one it needs does not start, and names it. Never set `APP_ENV` or `LOCAL_SERVICES_URL` in production. Keep values in the host's secret store, not in a file in the repository.
+@@ -99,6 +103,7 @@ The founder signs each item before launch (REQ-16 AC11, D-18):
+ - [ ] `bin/verify-all` passes against production: the separate verifier passes the saved log of every closed auction.
+ - [ ] Staging and production are kept apart: separate databases, settings, `SEAL_KEY`s, buckets and fingerprint repositories, and no production data in staging.
+ - [ ] The deployment is set up for 99.5% uptime: two API copies, health checks that count only an exact 200, alerts within 5 minutes, and a tested rollback.
++- [ ] A password reset request does not show whether an email has an account on the first real host (BUG-76): before launch, while nobody else uses it, run `proof/access/on-host` from another computer with the host's settings, `PROOF_RESET_API` and `PROOF_RESET_ORIGIN` set, as the script's first lines say. It turns the database read-only, then makes the queue refuse jobs, then stops it replying, for about 4 minutes each. Commit the result file it writes to `proof/results/access/`. BUG-76 stays open until this passes.
+ - [ ] A replaced Stripe key still reads older payment pages (REQ-8 AC10): in the real sandbox, open a payment page, replace `STRIPE_SECRET_KEY` with a new key for the same account, restart, and check that the order still reads that page's session. Until this passes, AC10's part about older payment pages is unproven.
+ 
+ Signed: ____________________  Date: ____________
+diff --git a/proof/README.md b/proof/README.md
+index c022ef7..9817915 100644
+--- a/proof/README.md
++++ b/proof/README.md
+@@ -7,16 +7,18 @@ The published proof tests of REQ-17. Each one's script and results are published
+ ```
+ proof/run auctions              # every auction proof
+ proof/run auctions rush seller  # only those named
++proof/run payments              # the repeated payment event
++proof/run access                # the cross-account probes and the reset timing probe
+ ```
+ 
+-It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; a run takes about ten.
++It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; the auction run takes about ten, the payment run about six and the access run about twenty.
+ 
+ ## The setup
+ 
+ [compose.yaml](compose.yaml) is a production-like setup for tests only, not a deploy setting:
+ 
+ - two API copies and two front ends (`next build`, then `next start`), behind one load balancer (nginx) that shares requests and WebSocket connections between the copies;
+-- one worker, with its closer loop and Procrastinate tasks;
++- one worker, with its closer loop and Procrastinate tasks, on its own share of the processor (one CPU), as [docs/deploy.md](../docs/deploy.md) asks;
+ - PostgreSQL 19, migrated with `alembic upgrade heads` as at a first deploy;
+ - the stand-ins of `api/local/` for Postmark, R2, Stripe and Sentry, so no real service is called.
+ 
+@@ -39,8 +41,32 @@ The expected values are in [auctions/expected.json](auctions/expected.json). Cha
+ uv run --directory api pytest ../proof/support/test_run.py
+ ```
+ 
++## The payment proofs
++
++REQ-17 AC4. Each sells a lot with one bid at its starting price, takes the buyer's card on the stand-in's payment page, then sends one `checkout.session.completed` event, signed with the webhook secret as Stripe signs it. The stand-in's own event goes to this computer's `API_HOST` and reaches nothing, so the order waits for the proof's, which is checked first.
++
++| Test | What it does | Expected |
++| --- | --- | --- |
++| [repeated](payments/repeated.py) | Sends the same event three times, one after another, through the load balancer, for a $123.50 sale | Stored once, the order paid once, one payment email each to the buyer and the seller, and a fee of $6.18 (5%, the half cent rounded up) and $117.32 owed, adding up to the price on the order and in the seller's email |
++| [together](payments/together.py) | Sends three copies at the same moment, to each API copy and through the load balancer, for a $200.10 sale | The same: once, with $10.01 and $190.09 |
++
++The expected values are in [payments/expected.json](payments/expected.json). [payments/test_run.py](payments/test_run.py) runs both on a fresh clone, and breaks the fee on purpose to see the run fail and name it.
++
++## The access proofs
++
++REQ-17 AC6, REQ-16 and BUG-76.
++
++| Test | What it does | Expected |
++| --- | --- | --- |
++| [cross_account](access/cross_account.py) | Gives one account a draft with a resized photo and an upload not yet checked, a live listing, a paid and rated order, a bid, a watch and its own email settings. Then calls every endpoint of `api/openapi.json` with that account's IDs as another account, a visitor and a suspended account, and opens the pages of the front end that show them | Everything not public is refused, with 401, 403 or 404; every admin endpoint is refused; the public lot, its log, the profile and the receipt stay readable; no answer holds the account's email, the draft's title or description, its uploads or its resized copies' addresses, or the bid's maximum (D-19 b); and the account's data reads the same afterwards |
++| [reset_timing](access/reset_timing.py) | Asks for a reset link, in shuffled rounds, for emails with and without an account, healthy and while the database cannot write, the queue refuses jobs and the queue never replies. Times the answer, the next request, and the requests 1 to 6.6 seconds after | The same answer for both, and no measure telling them apart more than chance (Mann-Whitney, p at least 0.001). The medians are printed |
++
++[access/_probes.py](access/_probes.py) holds one probe for each endpoint of `api/openapi.json`, with what each kind of caller should get. An endpoint with no probe, or a probe with no endpoint, fails `cross_account` and is named, so a new endpoint cannot be missed; the run also checks that `api/openapi.json` matches the code under test. [access/test_run.py](access/test_run.py) checks that, and runs both on a fresh clone.
++
++`reset_timing` must also pass on the first real host before launch (BUG-76): [access/on-host](access/on-host) runs it there, as the launch checklist in [docs/deploy.md](../docs/deploy.md#launch-checklist) says. Its faults turn the host's database read-only and hold its queue, so it runs only while nobody else uses the host. The worker stops while the database is read-only; the proof setup's is started again afterwards, as a host's must be.
++
+ ## Results
+ 
+-Each run writes `results/auctions/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
++Each run writes `results/<suite>/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
+ 
+-The other REQ-17 tests (payment events, cross-account probes, load, search, backup restore, rollback and the security scans) are not here yet.
++The other REQ-17 tests (load, search, backup restore, rollback and the security scans) are not here yet.
+diff --git a/proof/access/_probes.py b/proof/access/_probes.py
+new file mode 100644
+index 0000000..b916664
+--- /dev/null
++++ b/proof/access/_probes.py
+@@ -0,0 +1,238 @@
++"""The cross-account probe of every endpoint in `api/openapi.json` (REQ-17 AC6, REQ-16).
++
++Each endpoint has one entry, keyed "METHOD path" as the file gives it. `cross_account.py` fails and
++names any endpoint of the file with no entry here, and any entry the file no longer has, so a new
++endpoint cannot be missed.
++
++What each kind expects of another account, a visitor and a suspended account:
++
++- `owner`: only its owner may use it. Each is refused (401, 403 or 404) with the victim's IDs.
++- `admin`: only an admin may use it. Each is refused.
++- `public`: anyone may read it. Each is answered 200 with the victim's IDs.
++- `own`: it acts only on the caller's own account. A visitor is refused; the others are answered.
++- `open`: it needs no account. Anyone is answered.
++- `everyone`: another account may use it on the victim's things, as the app is for that: bidding
++  on their lot. A visitor and a suspended account are refused; another account's bid is not sent.
++
++Every answer to every caller is searched for the victim's private values, and the victim's data is
++compared before and after. A target names the victim's things that fill the path; an endpoint
++without an ID has one empty target.
++"""
++
++from dataclasses import dataclass, field
++from typing import Any, Literal
++
++Kind = Literal["owner", "admin", "public", "own", "open", "everyone"]
++
++
++@dataclass(frozen=True)
++class Probe:
++    kind: Kind
++    # Each fills the path's IDs from the victim's things by name (see `cross_account.Victim`).
++    targets: tuple[dict[str, str], ...] = ({},)
++    body: dict[str, Any] | None = None
++    query: dict[str, str] = field(default_factory=dict)
++    why: str = ""
++
++
++DRAFT = {"listing_id": "draft"}
++LIVE = {"listing_id": "live"}
++ORDER = {"order_id": "order"}
++ACCOUNT = {"account_id": "account"}
++REASON = {"reason": "Sent by the cross-account probe."}
++
++PROBES: dict[str, Probe] = {
++    # Accounts
++    "POST /api/account/delete": Probe(
++        "own",
++        body={"password": "not-the-password-1"},
++        why="Deletes only the caller's account, and needs its password.",
++    ),
++    "GET /api/me": Probe("own"),
++    "GET /api/session": Probe("open", why="Says whether the caller is signed in."),
++    "POST /api/auth/sign-in": Probe(
++        "open",
++        body={"email": "{victim_email}", "password": "not-the-password-1"},
++    ),
++    "POST /api/auth/sign-out": Probe("own", why="Ends only the caller's own session."),
++    "POST /api/sign-up/check": Probe("open", body={"token": "made-up-invite"}),
++    "POST /api/sign-up": Probe(
++        "open",
++        body={
++            "token": "made-up-invite",
++            "email": "{victim_email}",
++            "display_name": "Probe",
++            "password": "probe-password-1",
++            "password_again": "probe-password-1",
++        },
++    ),
++    "GET /api/email-confirmations": Probe("own"),
++    "POST /api/email-confirmations": Probe("own"),
++    "POST /api/email-confirmations/complete": Probe(
++        "open", body={"token": "made-up-link"}
++    ),
++    "POST /api/email-confirmations/resend": Probe(
++        "open", body={"token": "made-up-link"}
++    ),
++    "POST /api/password-resets": Probe("open", body={"email": "{victim_email}"}),
++    "POST /api/password-resets/check": Probe("open", body={"token": "made-up-link"}),
++    "POST /api/password-resets/complete": Probe(
++        "open",
++        body={
++            "token": "made-up-link",
++            "password": "probe-password-1",
++            "password_again": "probe-password-1",
++        },
++    ),
++    "GET /api/email-settings": Probe("own"),
++    "PUT /api/email-settings": Probe(
++        "own",
++        body={
++            "outbid": True,
++            "ending_soon": True,
++            "lost": True,
++            "unsold": True,
++            "payment_received": True,
++            "order_unpaid": True,
++        },
++        why="Saves only the caller's own settings.",
++    ),
++    "GET /api/profiles/{account_id}": Probe("public", targets=(ACCOUNT,)),
++    # Admin
++    "POST /api/admin/accounts/search": Probe(
++        "admin", body={"search": "{victim_email}", "page": 1}
++    ),
++    "POST /api/admin/accounts/{account_id}/suspend": Probe(
++        "admin", targets=(ACCOUNT,), body=REASON
++    ),
++    "POST /api/admin/accounts/{account_id}/restore": Probe(
++        "admin", targets=(ACCOUNT,), body=REASON
++    ),
++    "POST /api/admin/invites": Probe(
++        "admin", body={"email": "probe-invite@example.com"}
++    ),
++    "GET /api/admin/listings": Probe("admin", query={"search": "{draft_title}"}),
++    "POST /api/admin/listings/{listing_id}/remove": Probe(
++        "admin", targets=(LIVE,), body=REASON
++    ),
++    "GET /api/admin/log": Probe("admin"),
++    "GET /api/admin/accounts/{account_id}/ratings": Probe("admin", targets=(ACCOUNT,)),
++    "POST /api/admin/ratings/{rating_id}/remove": Probe(
++        "admin", targets=({"rating_id": "rating"},), body=REASON
++    ),
++    # Drafts and photos
++    "POST /api/listing-drafts": Probe("own", why="Starts the caller's own draft."),
++    "GET /api/listing-drafts/{listing_id}": Probe("owner", targets=(DRAFT,)),
++    "PUT /api/listing-drafts/{listing_id}": Probe(
++        "owner",
++        targets=(DRAFT,),
++        body={
++            "title": "Changed by another account",
++            "description": "Changed by another account.",
++            "category": "Other",
++            "location": "Portland, OR",
++            "starting_price_cents": 100_00,
++            "length_days": 1,
++            "starts_at": None,
++        },
++    ),
++    "GET /api/listing-drafts/{listing_id}/preview": Probe("owner", targets=(DRAFT,)),
++    "POST /api/listing-drafts/{listing_id}/publish": Probe("owner", targets=(DRAFT,)),
++    "GET /api/listings/{listing_id}/photos": Probe("owner", targets=(DRAFT, LIVE)),
++    "POST /api/listings/{listing_id}/photos": Probe(
++        "owner",
++        targets=(DRAFT, LIVE),
++        body={"content_type": "image/jpeg", "size_bytes": 1000},
++    ),
++    "POST /api/listings/{listing_id}/photos/{photo_id}/uploaded": Probe(
++        "owner", targets=({"listing_id": "draft", "photo_id": "upload_photo"},)
++    ),
++    "DELETE /api/listings/{listing_id}/photos/{photo_id}": Probe(
++        "owner",
++        targets=(
++            {"listing_id": "draft", "photo_id": "draft_photo"},
++            {"listing_id": "draft", "photo_id": "upload_photo"},
++            {"listing_id": "live", "photo_id": "live_photo"},
++        ),
++    ),
++    # Listings
++    # A draft is read through /api/listing-drafts; these are for a published listing.
++    "GET /api/listings/{listing_id}": Probe("owner", targets=(LIVE,)),
++    "PUT /api/listings/{listing_id}": Probe(
++        "owner",
++        targets=(LIVE,),
++        body={
++            "title": "Changed by another account",
++            "description": "Changed by another account.",
++            "category": "Other",
++            "location": "Portland, OR",
++            "starting_price_cents": 100_00,
++            "length_days": 1,
++            "starts_at": None,
++        },
++    ),
++    "POST /api/listings/{listing_id}/cancel": Probe("owner", targets=(LIVE,)),
++    "GET /api/my-listings": Probe("own"),
++    "GET /api/featured": Probe("open"),
++    "GET /api/lots": Probe("open", query={"search": "{draft_title}"}),
++    "GET /api/lots/{lot_number}": Probe(
++        "public", targets=({"lot_number": "live_lot"},)
++    ),
++    # Auctions, bids and logs
++    "GET /api/auctions/{auction_id}/log": Probe(
++        "public", targets=({"auction_id": "live_auction"},)
++    ),
++    "GET /api/auctions/{auction_id}/log/file": Probe(
++        "public", targets=({"auction_id": "live_auction"},)
++    ),
++    "POST /api/auctions/{auction_id}/bids": Probe(
++        "everyone",
++        targets=({"auction_id": "live_auction"},),
++        body={"maximum_cents": 200_00, "client_token": "{token}"},
++    ),
++    "GET /api/my-bids": Probe("own"),
++    "GET /api/receipts": Probe("own"),
++    "GET /api/receipts/{code}": Probe("public", targets=({"code": "receipt"},)),
++    "POST /api/live-tickets": Probe("own"),
++    "GET /api/watches": Probe("own"),
++    # The caller's own watch; the next entry takes it off again, so nothing of anyone's changes.
++    "PUT /api/auctions/{auction_id}/watch": Probe(
++        "own", targets=({"auction_id": "live_auction"},)
++    ),
++    "DELETE /api/auctions/{auction_id}/watch": Probe(
++        "own", targets=({"auction_id": "live_auction"},)
++    ),
++    # Orders and payments
++    "GET /api/orders/{order_id}": Probe("owner", targets=(ORDER,)),
++    "POST /api/orders/{order_id}/payment": Probe("owner", targets=(ORDER,)),
++    "POST /api/orders/{order_id}/payment/check": Probe("owner", targets=(ORDER,)),
++    "POST /api/orders/{order_id}/rating": Probe(
++        "owner", targets=(ORDER,), body={"stars": 1, "comment": "Sent by the probe."}
++    ),
++    "POST /api/stripe/webhook": Probe(
++        "open", why="Stripe's events; refused without its signature."
++    ),
++    # Health
++    "GET /healthz": Probe("open"),
++    "GET /healthz/worker": Probe("open"),
++    "GET /version": Probe("open"),
++}
++
++
++def endpoints(openapi: dict[str, Any]) -> list[str]:
++    """Every operation in an OpenAPI document, as "METHOD path"."""
++    methods = {"get", "put", "post", "delete", "patch", "head", "options", "trace"}
++    return [
++        f"{method.upper()} {path}"
++        for path, operations in openapi.get("paths", {}).items()
++        for method in operations
++        if method in methods
++    ]
++
++
++def missing(openapi: dict[str, Any]) -> tuple[list[str], list[str]]:
++    """The endpoints with no probe, and the probes of endpoints the document no longer has."""
++    found = endpoints(openapi)
++    return [name for name in found if name not in PROBES], [
++        name for name in PROBES if name not in found
++    ]
+diff --git a/proof/access/cross_account.py b/proof/access/cross_account.py
+new file mode 100644
+index 0000000..ac4d3e5
+--- /dev/null
++++ b/proof/access/cross_account.py
+@@ -0,0 +1,488 @@
++"""Cross-account probes (REQ-17 AC6, REQ-16 AC1, D-19 b).
++
++One account, the victim, has a draft with a resized photo and an upload not yet checked, a live
++listing, a sold and paid order with a rating, a bid on another's lot, a watch and its own email
++settings. Then another account, a visitor and a suspended account call every endpoint of
++`api/openapi.json` with the victim's IDs, as `_probes.py` lists them, straight to the API with a
++valid session and CSRF token.
++
++Expected: everything of the victim's that is not public is refused, every admin endpoint is
++refused, public listings stay readable, no answer to them holds the victim's private values (the
++resized copies' addresses included), and the victim's data is the same afterwards. An endpoint of
++`api/openapi.json` with no probe fails the run and is named.
++"""
++
++import json
++import secrets
++from dataclasses import dataclass
++from datetime import timedelta
++from pathlib import Path
++from typing import Any
++from uuid import uuid4
++
++import httpx
++from _probes import PROBES, Probe, endpoints, missing
++from sqlalchemy import func, text
++from stage import ROOT, RUN, Account, Proof, Stack, proof
++
++from app.accounts import csrf
++from app.accounts.sessions import hash_token
++from app.db.models import ListingPhoto, Session
++from app.listings.photos import _copy_keys
++
++HERE = Path(__file__).parent
++OPENAPI = ROOT / "api" / "openapi.json"
++# A bid maximum no other value here has, so finding it in an answer means the maximum leaked.
++VICTIM_MAXIMUM = 4_321_17
++
++
++def expected() -> dict[str, Any]:
++    found: dict[str, Any] = json.loads((HERE / "expected.json").read_text("utf-8"))[
++        "cross_account"
++    ]
++    return found
++
++
++@dataclass
++class Caller:
++    name: str
++    account: Account | None
++
++
++@dataclass
++class Victim:
++    account: Account
++    things: dict[str, str]
++    # Values only the victim may be given, by what they are.
++    secrets: dict[str, str]
++    # The victim's own reads, compared before and after the probes.
++    views: list[str]
++
++
++async def fresh_headers(stack: Stack, account: Account | None) -> dict[str, str]:
++    """A new session for the account, so a probe that signs out leaves the next one signed in.
++    A visitor sends only the Origin a browser would."""
++    headers = {"Origin": stack.web}
++    if account is None:
++        return headers
++    token = secrets.token_urlsafe(32)
++    async with stack.sessions() as db:
++        db.add(
++            Session(
++                token_hash=hash_token(token),
++                user_id=account.user_id,
++                expires_at=func.now() + timedelta(days=1),
++            )
++        )
++        await db.commit()
++    return {
++        **headers,
++        "Cookie": f"lotline_session={token}",
++        "X-CSRF-Token": csrf.token_for(token),
++    }
++
++
++async def sql(stack: Stack, query: str, **values: object) -> list[dict[str, Any]]:
++    async with stack.sessions() as db:
++        found = await db.execute(text(query), values)
++        rows = [dict(row._mapping) for row in found] if found.returns_rows else []
++        await db.commit()
++    return rows
++
++
++async def one(stack: Stack, query: str, **values: object) -> Any:
++    rows = await sql(stack, query, **values)
++    return next(iter(rows[0].values())) if rows else None
++
++
++async def victim_with_everything(proof: Proof, stack: Stack) -> Victim:
++    victim = await stack.account("Probe Victim")
++    friend = await stack.account("Probe Friend")
++    me = victim.headers
++
++    # A sold lot first, as it takes over 2 minutes to close: a bid in its last 2 would extend it.
++    sold = await stack.lot(victim, "Probe sold lot", ends_in=timedelta(seconds=125))
++    answer = await stack.bid(friend, sold.auction_id, 100_00)
++    proof.check(
++        "the friend's bid on the sold lot", 201, answer.status_code if answer else None
++    )
++    # A live listing.
++    live = await stack.lot(victim, "Probe live lot", ends_in=timedelta(hours=1))
++    live_id = await one(
++        stack, "SELECT listing_id FROM auctions WHERE id = :id", id=live.auction_id
++    )
++    live_photo = await one(
++        stack, "SELECT id FROM listing_photos WHERE listing_id = :id", id=live_id
++    )
++    # A draft with a private title, a resized photo and an upload not yet checked.
++    answer = await stack.http.post(f"{stack.api}/api/listing-drafts", headers=me)
++    proof.check("the victim starts a draft", 200, answer.status_code)
++    draft_id = answer.json()["id"]
++    title = f"Private draft {RUN}-{secrets.token_hex(4)}"
++    description = f"Not yet public {secrets.token_hex(8)}"
++    answer = await stack.http.put(
++        f"{stack.api}/api/listing-drafts/{draft_id}",
++        json={
++            "title": title,
++            "description": description,
++            "category": "Other",
++            "location": "Portland, OR",
++            "starting_price_cents": 50_00,
++            "length_days": 7,
++            "starts_at": None,
++        },
++        headers=me,
++    )
++    proof.check("the victim saves the draft", 200, answer.status_code)
++    resized_upload = f"uploads/{secrets.token_urlsafe(24)}"
++    small, medium, large = _copy_keys(resized_upload)
++    unchecked_upload = f"uploads/{secrets.token_urlsafe(24)}"
++    async with stack.sessions() as db:
++        resized = ListingPhoto(
++            listing_id=draft_id,
++            position=1,
++            upload_key=resized_upload,
++            small_key=small,
++            medium_key=medium,
++            large_key=large,
++            checked_at=func.now(),
++        )
++        unchecked = ListingPhoto(
++            listing_id=draft_id, position=2, upload_key=unchecked_upload
++        )
++        db.add_all([resized, unchecked])
++        await db.commit()
++        draft_photo, upload_photo = resized.id, unchecked.id
++
++    proof.check(
++        "the sold lot closes",
++        "sold",
++        await stack.wait_closed(sold.auction_id, timedelta(minutes=4)),
++    )
++    order_id = None
++    for _ in range(120):
++        order_id = await one(
++            stack, "SELECT id FROM orders WHERE auction_id = :id", id=sold.auction_id
++        )
++        if order_id:
++            break
++        await stack.sleep_until(await stack.now() + timedelta(milliseconds=250))
++    if order_id is None:
++        raise RuntimeError("The sold lot has no order.")
++    await sql(
++        stack,
++        "UPDATE orders SET status = 'paid', paid_at = now() WHERE id = :id",
++        id=order_id,
++    )
++    answer = await stack.http.post(
++        f"{stack.api}/api/orders/{order_id}/rating",
++        json={"stars": 5, "comment": "Rated by the probe's friend."},
++        headers=friend.headers,
++    )
++    proof.check("the friend rates the victim", 201, answer.status_code)
++    rating_id = await one(
++        stack, "SELECT id FROM ratings WHERE order_id = :id", id=order_id
++    )
++
++    # A bid on the friend's lot, with a maximum no one else may see, and a watch on it.
++    theirs = await stack.lot(friend, "Probe friend's lot", ends_in=timedelta(hours=1))
++    answer = await stack.bid(victim, theirs.auction_id, VICTIM_MAXIMUM)
++    proof.check("the victim's bid", 201, answer.status_code if answer else None)
++    receipt = answer.json()["receipt_code"] if answer is not None else "missing"
++    answer = await stack.http.put(
++        f"{stack.api}/api/auctions/{theirs.auction_id}/watch", headers=me
++    )
++    proof.check("the victim watches the friend's lot", 204, answer.status_code)
++    answer = await stack.http.put(
++        f"{stack.api}/api/email-settings",
++        json={
++            "outbid": False,
++            "ending_soon": True,
++            "lost": False,
++            "unsold": True,
++            "payment_received": False,
++            "order_unpaid": True,
++        },
++        headers=me,
++    )
++    proof.check("the victim saves their email settings", 200, answer.status_code)
++
++    dollars = f"{VICTIM_MAXIMUM // 100:,}.{VICTIM_MAXIMUM % 100:02}"
++    return Victim(
++        account=victim,
++        things={
++            "account": str(victim.user_id),
++            "draft": str(draft_id),
++            "draft_photo": str(draft_photo),
++            "upload_photo": str(upload_photo),
++            "live": str(live_id),
++            "live_photo": str(live_photo),
++            "live_auction": str(live.auction_id),
++            "live_lot": str(live.number),
++            "order": str(order_id),
++            "rating": str(rating_id),
++            "receipt": receipt,
++        },
++        secrets={
++            "the victim's email": victim.email,
++            "the draft's title": title,
++            "the draft's description": description,
++            "the resized copies' folder": small.rsplit("/", 1)[0],
++            "the small copy's address": small,
++            "the medium copy's address": medium,
++            "the large copy's address": large,
++            "the resized photo's upload": resized_upload,
++            "the unchecked upload": unchecked_upload,
++            "the victim's maximum in cents": str(VICTIM_MAXIMUM),
++            "the victim's maximum in dollars": dollars,
++        },
++        views=[
++            "/api/me",
++            "/api/email-settings",
++            f"/api/listing-drafts/{draft_id}",
++            f"/api/listings/{draft_id}/photos",
++            f"/api/listings/{live_id}",
++            f"/api/listings/{live_id}/photos",
++            f"/api/orders/{order_id}",
++            "/api/my-listings",
++            "/api/my-bids",
++            "/api/watches",
++            "/api/receipts",
++            f"/api/profiles/{victim.user_id}",
++        ],
++    )
++
++
++def steady(body: str) -> object:
++    """An answer without the server's clock, which some answers carry as `now`."""
++    try:
++        found = json.loads(body)
++    except ValueError:
++        return body
++
++    def without_now(value: object) -> object:
++        if isinstance(value, dict):
++            return {k: without_now(v) for k, v in value.items() if k != "now"}
++        if isinstance(value, list):
++            return [without_now(each) for each in value]
++        return value
++
++    return without_now(found)
++
++
++async def snapshot(stack: Stack, victim: Victim) -> dict[str, Any]:
++    """The victim's data, as they read it and as the database holds it."""
++    seen: dict[str, Any] = {}
++    for path in victim.views:
++        answer = await stack.http.get(
++            f"{stack.api}{path}", headers=victim.account.headers
++        )
++        seen[path] = [answer.status_code, steady(answer.text)]
++    me = victim.account.user_id
++    tables = {
++        "users": "SELECT to_jsonb(u) - 'created_at' AS row FROM users u WHERE id = :me",
++        "sessions": "SELECT count(*) AS row FROM sessions WHERE user_id = :me",
++        "listings": "SELECT to_jsonb(l) - 'search_vector' AS row FROM listings l"
++        " WHERE seller_id = :me ORDER BY id",
++        "listing_photos": "SELECT to_jsonb(p) AS row FROM listing_photos p"
++        " JOIN listings l ON l.id = p.listing_id WHERE l.seller_id = :me ORDER BY p.id",
++        "auctions": "SELECT to_jsonb(a) AS row FROM auctions a"
++        " JOIN listings l ON l.id = a.listing_id WHERE l.seller_id = :me ORDER BY a.id",
++        "orders": "SELECT to_jsonb(o) AS row FROM orders o"
++        " WHERE :me IN (buyer_id, seller_id) ORDER BY id",
++        "ratings": "SELECT to_jsonb(r) AS row FROM ratings r"
++        " WHERE :me IN (rater_id, rated_id) ORDER BY id",
++        "watches": "SELECT to_jsonb(w) AS row FROM watches w WHERE user_id = :me",
++        "bids": "SELECT count(*) AS row FROM log_entries e JOIN auctions a"
++        " ON a.id = e.auction_id JOIN listings l ON l.id = a.listing_id"
++        " WHERE l.seller_id = :me",
++    }
++    for name, query in tables.items():
++        seen[name] = json.dumps(
++            [row["row"] for row in await sql(stack, query, me=me)], default=str
++        )
++    return seen
++
++
++def filled(value: Any, values: dict[str, str]) -> Any:
++    if isinstance(value, str):
++        return value.format(**values)
++    if isinstance(value, dict):
++        return {key: filled(each, values) for key, each in value.items()}
++    return value
++
++
++async def call(
++    stack: Stack,
++    name: str,
++    probe: Probe,
++    target: dict[str, str],
++    victim: Victim,
++    headers: dict[str, str],
++) -> tuple[int | None, str]:
++    method, path = name.split(" ", 1)
++    for param, thing in target.items():
++        path = path.replace(f"{{{param}}}", victim.things[thing])
++    values = {
++        "victim_email": victim.account.email,
++        "draft_title": victim.secrets["the draft's title"],
++        "token": str(uuid4()),
++    }
++    try:
++        answer = await stack.http.request(
++            method,
++            f"{stack.api}{path}",
++            params=filled(probe.query, values),
++            json=filled(probe.body, values) if probe.body is not None else None,
++            headers=headers,
++        )
++    except httpx.HTTPError as error:
++        return None, repr(error)
++    return answer.status_code, answer.text
++
++
++def leaks(victim: Victim, text_: str) -> list[str]:
++    return [what for what, value in victim.secrets.items() if value and value in text_]
++
++
++async def cross_account(proof: Proof, stack: Stack) -> None:
++    want = expected()
++    refused = set(want["refused"])
++
++    # The probes are the endpoints of api/openapi.json, and that file is the running code's.
++    openapi = json.loads(OPENAPI.read_text("utf-8"))
++    no_probe, stale = missing(openapi)
++    proof.check("endpoints in api/openapi.json with no probe", [], no_probe)
++    proof.check("probes of endpoints api/openapi.json no longer has", [], stale)
++    from app.main import app
++
++    proof.check(
++        "api/openapi.json has every endpoint of the code under test",
++        sorted(endpoints(app.openapi())),
++        sorted(endpoints(openapi)),
++    )
++
++    victim = await victim_with_everything(proof, stack)
++    other = await stack.account("Probe Other")
++    suspended = await stack.account("Probe Suspended")
++    admin = await stack.account("Probe Admin")
++    await sql(
++        stack,
++        "UPDATE users SET suspended_at = now() WHERE id = :id",
++        id=suspended.user_id,
++    )
++    await sql(
++        stack, "UPDATE users SET is_admin = true WHERE id = :id", id=admin.user_id
++    )
++    callers = [
++        Caller("another account", other),
++        Caller("a visitor", None),
++        Caller("a suspended account", suspended),
++    ]
++    before = await snapshot(stack, victim)
++
++    for name, probe in PROBES.items():
++        if name not in endpoints(openapi):
++            continue
++        method = name.split(" ", 1)[0]
++        for target in probe.targets:
++            shown = name + "".join(
++                f" {param}={victim.things[thing]} ({thing})"
++                for param, thing in target.items()
++            )
++            # Each read is first made by whoever may make it, so a refusal is not a broken probe. It
++            # reaches the thing: not refused, and no server error. A draft with an upload not yet
++            # checked is answered 422 by preview, which is the owner's own answer.
++            if method == "GET" and probe.kind in ("owner", "admin"):
++                rightful = (
++                    victim.account.headers
++                    if probe.kind == "owner"
++                    else await fresh_headers(stack, admin)
++                )
++                status, _ = await call(stack, name, probe, target, victim, rightful)
++                proof.check(
++                    f"{shown} as its {probe.kind}",
++                    "reached",
++                    "reached"
++                    if status is not None and status not in refused and status < 500
++                    else status,
++                )
++            for caller in callers:
++                if probe.kind == "everyone" and caller.account is other:
++                    proof.note(
++                        f"{shown} as {caller.name}: not sent; {probe.why or 'allowed'}"
++                    )
++                    continue
++                headers = await fresh_headers(stack, caller.account)
++                status, body = await call(stack, name, probe, target, victim, headers)
++                what = f"{shown} as {caller.name}"
++                if probe.kind in ("owner", "admin") or (
++                    probe.kind == "everyone" and caller.account is not other
++                ):
++                    proof.check(
++                        what, "refused", "refused" if status in refused else status
++                    )
++                elif probe.kind == "public":
++                    proof.check(
++                        what, "readable", "readable" if status == 200 else status
++                    )
++                elif probe.kind == "own" and caller.account is None:
++                    proof.check(
++                        what, "refused", "refused" if status in refused else status
++                    )
++                else:
++                    proof.check(
++                        what,
++                        "answered",
++                        "answered" if status is not None and status < 500 else status,
++                    )
++                proof.check(
++                    f"{what}: the victim's private values in the answer",
++                    [],
++                    leaks(victim, body),
++                )
++
++    # The pages a person opens, through the front ends, searched the same way.
++    pages = [
++        "/",
++        f"/lots/{victim.things['live_lot']}",
++        f"/profiles/{victim.things['account']}",
++        f"/orders/{victim.things['order']}",
++        f"/my-listings/{victim.things['draft']}/edit",
++        f"/my-listings/{victim.things['live']}/edit",
++        f"/lots?search={victim.secrets["the draft's title"]}",
++    ]
++    for page in pages:
++        for caller in callers:
++            headers = await fresh_headers(stack, caller.account)
++            try:
++                answer = await stack.http.get(f"{stack.web}{page}", headers=headers)
++                status, body = answer.status_code, answer.text
++            except httpx.HTTPError as error:
++                status, body = None, repr(error)
++            what = f"the page {page} as {caller.name}"
++            proof.check(
++                f"{what} is answered", True, status is not None and status < 500
++            )
++            proof.check(
++                f"{what}: the victim's private values in it", [], leaks(victim, body)
++            )
++
++    # The resized copies open by their exact address only (REQ-2 AC4); the victim is given it.
++    seen = await stack.http.get(
++        f"{stack.api}/api/listings/{victim.things['draft']}/photos",
++        headers=victim.account.headers,
++    )
++    proof.check(
++        "the victim is given their draft's resized copies' addresses",
++        True,
++        victim.secrets["the small copy's address"] in seen.text,
++    )
++
++    after = await snapshot(stack, victim)
++    for part in before:
++        proof.check(f"the victim's {part} are unchanged", before[part], after[part])
++
++
++if __name__ == "__main__":
++    proof("cross_account", cross_account)
+diff --git a/proof/access/expected.json b/proof/access/expected.json
+new file mode 100644
+index 0000000..51fc374
+--- /dev/null
++++ b/proof/access/expected.json
+@@ -0,0 +1,12 @@
++{
++  "cross_account": {
++    "refused": [401, 403, 404]
++  },
++  "reset_timing": {
++    "rounds_per_kind": 16,
++    "gap_seconds": 7.6,
++    "late_from_seconds": 1,
++    "late_to_seconds": 6.6,
++    "least_p": 0.001
++  }
++}
+diff --git a/proof/access/on-host b/proof/access/on-host
+new file mode 100755
+index 0000000..ae88acc
+--- /dev/null
++++ b/proof/access/on-host
+@@ -0,0 +1,48 @@
++#!/usr/bin/env bash
++# Runs the reset timing probe (proof/access/reset_timing.py, BUG-76) against a real host, the
++# launch checklist's step in docs/deploy.md, and writes its result to proof/results/access/.
++#
++# Run it from a computer that is not the host, with the host's own settings in the environment,
++# as the API reads them, and:
++#   PROOF_RESET_API     the API's address, such as https://api.example.com
++#   PROOF_RESET_ORIGIN  the front end's address, such as https://example.com
++#   PROOF_RESET_ROUNDS  optional: rounds of each kind in each condition (16)
++# DATABASE_URL's user must own the tables and be allowed ALTER SYSTEM, which the read-only fault
++# uses. Each fault holds the whole app for about 4 minutes, so run it before launch, while nobody
++# else uses the host. The accounts it adds are named "Reset ...".
++# Exits 0 when the probe passes and 1 when it fails. The result file's path prints last.
++set -euo pipefail
++cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
++: "${PROOF_RESET_API:?Set PROOF_RESET_API to the address of the API on the host.}"
++: "${PROOF_RESET_ORIGIN:?Set PROOF_RESET_ORIGIN to the address of the front end on the host.}"
++: "${DATABASE_URL:?Set the settings of the host, DATABASE_URL among them.}"
++
++bin/setup --tools >/dev/null
++# shellcheck source=bin/tools.sh
++. bin/tools.sh
++# The proof setup's own addresses, which the probe does not use on a host.
++export PROOF_API1_PORT=${PROOF_API1_PORT:-9} PROOF_API2_PORT=${PROOF_API2_PORT:-9}
++export LOCAL_SERVICES_URL=${LOCAL_SERVICES_URL:-http://127.0.0.1:9}
++export PROOF_PROJECT=${PROOF_PROJECT:-unused}
++
++commit=$(git rev-parse HEAD)
++stamp=$(date -u +%Y%m%dT%H%M%SZ)
++output=$(mktemp)
++trap 'rm -f "$output"' EXIT
++outcome=Pass
++(cd api && PYTHONPATH=.:../proof/support:../proof/access uv run --quiet python ../proof/access/reset_timing.py) 2>&1 |
++    tee "$output" || outcome=Fail
++
++mkdir -p proof/results/access
++result=proof/results/access/$stamp-host-${commit:0:7}.md
++{
++    printf "# Reset timing on a host\n\n"
++    printf "date: %s\n" "${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z"
++    printf "commit: %s\n" "$commit"
++    printf "host: %s\n" "$PROOF_RESET_API"
++    printf "result: %s\n" "$([[ $outcome == Pass ]] && printf pass || printf fail)"
++    printf "command: proof/access/on-host\n"
++    printf "\n## reset_timing: %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$outcome" "$(cat "$output")"
++} >"$result"
++printf "Result: %s\n" "$result"
++[[ $outcome == Pass ]]
+diff --git a/proof/access/reset_timing.py b/proof/access/reset_timing.py
+new file mode 100644
+index 0000000..f6654aa
+--- /dev/null
++++ b/proof/access/reset_timing.py
+@@ -0,0 +1,318 @@
++"""A reset request's timing, healthy and during three faults (REQ-1 AC4, BUG-76, from BUG-72's QA).
++
++Asking for a reset link must not show whether an email has an account. Rounds alternate, in a
++shuffled order, between an email with an account (a fresh one each round, so each is within its
++limit) and one without. Each round times:
++
++- the answer to `POST /api/password-resets`;
++- the next request, sent as soon as the answer is in;
++- the requests sent 1 to 6.6 seconds after the request, when the worker sends a known email's link.
++  Their mean, and the slowest.
++
++It does that with the database and queue healthy, and with each fault BUG-72's second round found:
++the database reads but cannot write, the queue refuses jobs, and the queue never replies. The
++worker runs apart from the API, in its own container with its own share of the processor.
++
++Expected: every answer is the same for both, and for no measure do the two differ by more than
++chance (a two-sided Mann-Whitney test, p at least the `least_p` of expected.json). The table of
++medians and of how often a known email took longer is printed for the founder. 50,000 finished
++jobs are put in the queue's table first, as for BUG-72's QA.
++
++PROOF_RESET_ROUNDS changes the rounds of each kind in each condition, for a longer run on a host.
++`proof/access/on-host` runs it against a real host instead (docs/deploy.md, launch checklist): then
++PROOF_RESET_API is the API's address, PROOF_RESET_ORIGIN the front end's, and no jobs are added.
++"""
++
++import asyncio
++import json
++import math
++import os
++import random
++import secrets
++import statistics
++import time
++from collections.abc import AsyncIterator, Awaitable, Callable
++from contextlib import asynccontextmanager
++from pathlib import Path
++from typing import Any
++
++import httpx
++from sqlalchemy import text
++from sqlalchemy.exc import DBAPIError
++from stage import RUN, Account, Proof, Stack, proof
++
++HERE = Path(__file__).parent
++ASK = "/api/password-resets"
++
++
++def expected() -> dict[str, Any]:
++    found: dict[str, Any] = json.loads((HERE / "expected.json").read_text("utf-8"))[
++        "reset_timing"
++    ]
++    return found
++
++
++async def psql(stack: Stack, *statements: str) -> None:
++    """Runs each statement on its own, outside a transaction, as the app's database user, which
++    owns the tables. ALTER SYSTEM also needs a superuser or its grant."""
++    engine = stack.sessions.kw["bind"]
++    async with engine.connect() as connection:
++        alone = await connection.execution_options(isolation_level="AUTOCOMMIT")
++        for statement in statements:
++            await alone.execute(text(statement))
++
++
++# The faults. Each is started, the rounds run, and then it is ended.
++
++
++@asynccontextmanager
++async def healthy(stack: Stack) -> AsyncIterator[None]:
++    yield
++
++
++@asynccontextmanager
++async def database_cannot_write(stack: Stack) -> AsyncIterator[None]:
++    """Every new transaction is read-only, in every open connection too, as on a standby."""
++    await psql(
++        stack,
++        "ALTER SYSTEM SET default_transaction_read_only = on",
++        "SELECT pg_reload_conf()",
++    )
++    await asyncio.sleep(2)
++    try:
++        yield
++    finally:
++        await psql(
++            stack,
++            "ALTER SYSTEM RESET default_transaction_read_only",
++            "SELECT pg_reload_conf()",
++        )
++        await asyncio.sleep(2)
++
++
++@asynccontextmanager
++async def queue_refuses(stack: Stack) -> AsyncIterator[None]:
++    """Every job the queue is given is refused with an error."""
++    await psql(
++        stack,
++        "CREATE OR REPLACE FUNCTION proof_refuse_job() RETURNS trigger LANGUAGE plpgsql AS"
++        " $$ BEGIN RAISE EXCEPTION 'The proof makes the queue refuse jobs.'; END $$",
++        "CREATE TRIGGER proof_refuse_job BEFORE INSERT ON procrastinate_jobs"
++        " FOR EACH STATEMENT EXECUTE FUNCTION proof_refuse_job()",
++    )
++    try:
++        yield
++    finally:
++        await psql(
++            stack, "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs"
++        )
++
++
++@asynccontextmanager
++async def queue_never_replies(stack: Stack) -> AsyncIterator[None]:
++    """The queue's table is locked by another session, so every call to the queue waits."""
++    async with stack.sessions() as holder:
++        await holder.execute(
++            text("LOCK TABLE procrastinate_jobs IN ACCESS EXCLUSIVE MODE")
++        )
++        try:
++            yield
++        finally:
++            await holder.rollback()
++    await asyncio.sleep(2)
++
++
++FAULTS: dict[str, Callable[[Stack], Any]] = {
++    "healthy": healthy,
++    "the database reads but cannot write": database_cannot_write,
++    "the queue refuses jobs": queue_refuses,
++    "the queue never replies": queue_never_replies,
++}
++# What a test write gives during each, so a fault that did not start cannot pass.
++SIGNS = {
++    "healthy": "written",
++    "the database reads but cannot write": "read-only",
++    "the queue refuses jobs": "refused",
++    "the queue never replies": "still waiting after 1 second",
++}
++
++
++async def test_write(stack: Stack) -> str:
++    """Writes a row of the app's and a job, in a transaction that is then rolled back."""
++    async with stack.sessions() as db:
++        try:
++            await db.execute(text("SET LOCAL lock_timeout = '1s'"))
++            await db.execute(
++                text("UPDATE users SET display_name = display_name WHERE false")
++            )
++            await db.execute(
++                text(
++                    "INSERT INTO procrastinate_jobs (queue_name, task_name, args, status)"
++                    " VALUES ('default', 'proof_test_write', '{}', 'succeeded')"
++                )
++            )
++            found = "written"
++        except DBAPIError as error:
++            said = str(error.orig)
++            found = (
++                "read-only"
++                if "read-only transaction" in said
++                else "refused"
++                if "refuse jobs" in said
++                else "still waiting after 1 second"
++                if "lock timeout" in said
++                else said
++            )
++        await db.rollback()
++    return found
++
++
++# Measures
++
++
++def p_value(a: list[float], b: list[float]) -> float:
++    """Two-sided Mann-Whitney U test, by its normal approximation with ties counted half."""
++    u = sum((x > y) + 0.5 * (x == y) for x in a for y in b)
++    n, m = len(a), len(b)
++    mean = n * m / 2
++    spread = math.sqrt(n * m * (n + m + 1) / 12)
++    z = (abs(u - mean) - 0.5) / spread if spread else 0.0
++    return math.erfc(max(z, 0.0) / math.sqrt(2))
++
++
++def longer(a: list[float], b: list[float]) -> float:
++    """How often a value of `a` is above one of `b`; 50% is chance."""
++    return sum((x > y) + 0.5 * (x == y) for x in a for y in b) / (len(a) * len(b))
++
++
++async def timed(call: Awaitable[httpx.Response]) -> tuple[float, httpx.Response | None]:
++    start = time.perf_counter()
++    try:
++        answer = await call
++    except httpx.HTTPError:
++        answer = None
++    return (time.perf_counter() - start) * 1000, answer
++
++
++async def round_(
++    stack: Stack, api: str, email: str, want: dict[str, Any]
++) -> dict[str, Any]:
++    origin = {"Origin": os.environ.get("PROOF_RESET_ORIGIN") or stack.web}
++    async with (
++        httpx.AsyncClient(base_url=api, timeout=60) as asking,
++        httpx.AsyncClient(base_url=api, timeout=60) as beside,
++    ):
++        # Open both connections first, so neither round pays for one.
++        for _ in range(3):
++            await asking.get("/version")
++            await beside.get("/version")
++            await beside.get("/healthz")
++        start = time.perf_counter()
++        answer_ms, answer = await timed(
++            asking.post(ASK, json={"email": email}, headers=origin)
++        )
++        next_ms, _ = await timed(asking.get("/version"))
++        late: list[float] = []
++        await asyncio.sleep(want["late_from_seconds"] - (time.perf_counter() - start))
++        paths = ("/version", "/healthz")
++        while time.perf_counter() - start < want["late_to_seconds"]:
++            took, _ = await timed(beside.get(paths[len(late) % 2]))
++            late.append(took)
++            await asyncio.sleep(0.002)
++    await asyncio.sleep(want["gap_seconds"] - (time.perf_counter() - start))
++    return {
++        "answer": [answer.status_code, answer.text] if answer is not None else None,
++        "answer_ms": answer_ms,
++        "next_ms": next_ms,
++        "late_mean_ms": statistics.mean(late) if late else math.inf,
++        "late_slowest_ms": max(late) if late else math.inf,
++    }
++
++
++MEASURES = {
++    "the answer's time": "answer_ms",
++    "the next request's time": "next_ms",
++    "the mean time 1 to 6 seconds after": "late_mean_ms",
++    "the slowest time 1 to 6 seconds after": "late_slowest_ms",
++}
++
++
++async def reset_timing(proof: Proof, stack: Stack) -> None:
++    want = expected()
++    rounds = int(os.environ.get("PROOF_RESET_ROUNDS") or want["rounds_per_kind"])
++    # One API copy, as a person's requests to the same address would mostly reach, or the host's.
++    on_host = bool(os.environ.get("PROOF_RESET_API"))
++    api = os.environ.get("PROOF_RESET_API") or stack.api_copies[0]
++    proof.note(
++        f"{rounds} rounds of each kind in each of {len(FAULTS)} conditions, against {api},"
++        f" {want['gap_seconds']} seconds apart."
++    )
++    if not on_host:
++        await psql(
++            stack,
++            "INSERT INTO procrastinate_jobs (queue_name, task_name, args, status, scheduled_at,"
++            " attempts, queueing_lock) SELECT 'default', 'send_notification',"
++            " jsonb_build_object('notification_id', 9000000 + g), 'succeeded',"
++            " now() - interval '1 day', 1, NULL FROM generate_series(1, 50000) g",
++            "VACUUM ANALYZE procrastinate_jobs",
++        )
++    # Every known account is made first: while the database cannot write, nothing can be added.
++    known: dict[str, list[Account]] = {
++        fault: [await stack.account(f"Reset {i}-{n}") for n in range(rounds)]
++        for i, fault in enumerate(FAULTS)
++    }
++    shuffle = random.Random(RUN)
++
++    for fault, start in FAULTS.items():
++        results: dict[str, list[dict[str, Any]]] = {"known": [], "unknown": []}
++        order = ["known"] * rounds + ["unknown"] * rounds
++        shuffle.shuffle(order)
++        accounts = iter(known[fault])
++        async with start(stack):
++            proof.check(f"{fault}: a test write", SIGNS[fault], await test_write(stack))
++            for kind in order:
++                email = (
++                    next(accounts).email
++                    if kind == "known"
++                    else f"nobody.{secrets.token_hex(5)}.{RUN}@example.com"
++                )
++                results[kind].append(await round_(stack, api, email, want))
++
++        answers = {
++            kind: sorted({json.dumps(r["answer"]) for r in found})
++            for kind, found in results.items()
++        }
++        proof.note(f"{fault}: answers {json.dumps(answers['known'])[:300]}")
++        proof.check(
++            f"{fault}: the answer is the same for an email with an account and one without",
++            answers["unknown"],
++            answers["known"],
++        )
++        proof.check(f"{fault}: every round got one answer", 1, len(answers["known"]))
++        for measure, key in MEASURES.items():
++            a = [r[key] for r in results["known"]]
++            b = [r[key] for r in results["unknown"]]
++            p = p_value(a, b)
++            proof.note(
++                f"{fault}, {measure}: median {statistics.median(a):.2f} ms with an account,"
++                f" {statistics.median(b):.2f} ms without; with an account took longer"
++                f" {100 * longer(a, b):.0f}% of the time (50% is chance), p = {p:.4f},"
++                f" {len(a)} and {len(b)} rounds"
++            )
++            proof.check(
++                f"{fault}, {measure}: no clear difference (p at least {want['least_p']})",
++                True,
++                p >= want["least_p"],
++            )
++
++    # Procrastinate's worker stops when it cannot write its heartbeat. A host starts it again, as
++    # docs/deploy.md asks; the proof setup does not, so the proof does.
++    await asyncio.sleep(5)
++    health = await stack.http.get(f"{api}/healthz/worker")
++    proof.note(f"After the faults, /healthz/worker answers {health.status_code}.")
++    if not on_host:
++        stack.compose("start", "worker")
++
++
++if __name__ == "__main__":
++    proof("reset_timing", reset_timing)
+diff --git a/proof/access/test_run.py b/proof/access/test_run.py
+new file mode 100644
+index 0000000..37045bb
+--- /dev/null
++++ b/proof/access/test_run.py
+@@ -0,0 +1,122 @@
++"""The access proofs (STR-54): every endpoint of `api/openapi.json` has a probe, a new one with no
++probe fails the run and is named, and `proof/run access` passes on a fresh clone with its result
++file.
++
++The first two need nothing running. The others start the whole Docker Compose setup, so they take
++many minutes and run before launch, not on every pull request:
++
++    uv run --directory api pytest ../proof/access/test_run.py
++"""
++
++import json
++import re
++import subprocess
++import sys
++from collections.abc import Iterator
++from pathlib import Path
++
++import pytest
++
++ROOT = Path(__file__).parents[2]
++sys.path.insert(0, str(Path(__file__).parent))
++
++from _probes import PROBES, missing
++
++HOUR = 3600
++NEW = "/api/probe-me/{thing_id}"
++
++
++def openapi(root: Path = ROOT) -> dict[str, object]:
++    found: dict[str, object] = json.loads(
++        (root / "api" / "openapi.json").read_text("utf-8")
++    )
++    return found
++
++
++def with_a_new_endpoint(document: dict[str, object]) -> dict[str, object]:
++    paths = dict(document["paths"])  # type: ignore[call-overload]
++    paths[NEW] = {"get": {"operationId": "read_probe_me", "responses": {}}}
++    return {**document, "paths": paths}
++
++
++def test_every_endpoint_has_a_probe() -> None:
++    assert missing(openapi()) == ([], [])
++    assert len(PROBES) >= 60
++
++
++def test_a_new_endpoint_with_no_probe_is_named() -> None:
++    assert missing(with_a_new_endpoint(openapi())) == ([f"GET {NEW}"], [])
++
++
++def commit() -> str:
++    return subprocess.run(
++        ["git", "rev-parse", "HEAD"],
++        cwd=ROOT,
++        capture_output=True,
++        text=True,
++        check=True,
++    ).stdout.strip()
++
++
++@pytest.fixture(scope="module")
++def clone(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
++    """A fresh clone of the commit under test, with nothing but what git holds."""
++    target = tmp_path_factory.mktemp("fresh") / "lotline"
++    subprocess.run(["git", "clone", "--quiet", str(ROOT), str(target)], check=True)
++    subprocess.run(["git", "checkout", "--quiet", commit()], cwd=target, check=True)
++    yield target
++
++
++def run(clone: Path, *args: str) -> tuple[subprocess.CompletedProcess[str], str]:
++    """Runs `proof/run access [names]` and returns its result file's text."""
++    done = subprocess.run(
++        [str(clone / "proof" / "run"), "access", *args],
++        cwd=clone,
++        capture_output=True,
++        check=False,
++        text=True,
++        timeout=HOUR,
++    )
++    lines = done.stdout.strip().splitlines()
++    assert lines, done.stderr[-4000:]
++    found = re.fullmatch(r"Result: (proof/results/access/\S+\.md)", lines[-1])
++    assert found, done.stdout[-4000:] + done.stderr[-4000:]
++    return done, (clone / found[1]).read_text("utf-8")
++
++
++def test_every_access_proof_passes_on_a_fresh_clone(clone: Path) -> None:
++    done, result = run(clone)
++    assert done.returncode == 0, result[-8000:]
++    assert f"commit: {commit()}\n" in result
++    assert re.search(r"^date: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", result, re.MULTILINE)
++    assert "result: pass\n" in result
++    for name in ("cross_account", "reset_timing"):
++        assert f"## {name}: Pass\n" in result
++    assert not re.search(r"^Fail", result, re.MULTILINE)
++    # Each kind of caller is probed, the draft's resized copies are searched for, and the faults run.
++    for words in (
++        "as another account",
++        "as a visitor",
++        "as a suspended account",
++        "the victim's private values in the answer",
++        "the queue never replies",
++        "the database reads but cannot write",
++        "the queue refuses jobs",
++    ):
++        assert words in result
++
++
++def test_an_endpoint_with_no_probe_fails_the_run_and_is_named(clone: Path) -> None:
++    path = clone / "api" / "openapi.json"
++    path.write_text(json.dumps(with_a_new_endpoint(openapi(clone)), indent=2), "utf-8")
++    try:
++        done, result = run(clone, "cross_account")
++    finally:
++        subprocess.run(["git", "checkout", "--", str(path)], cwd=clone, check=True)
++    assert done.returncode == 1
++    assert "## cross_account: Fail\n" in result
++    assert (
++        'Fail: endpoints in api/openapi.json with no probe: expected [], got ["GET '
++        + NEW
++        + '"]'
++    ) in result
+diff --git a/proof/compose.yaml b/proof/compose.yaml
+index 9e5be60..5f7ddc6 100644
+--- a/proof/compose.yaml
++++ b/proof/compose.yaml
+@@ -113,9 +113,11 @@ services:
+     depends_on: *api-needs
+     healthcheck: *api-health
+ 
++  # Its own share of the processor, as docs/deploy.md asks (BUG-76).
+   worker:
+     <<: *api
+     command: ["python", "-m", "app.worker"]
++    cpus: 1
+     depends_on: *api-needs
+ 
+   web1:
+diff --git a/proof/payments/_order.py b/proof/payments/_order.py
+new file mode 100644
+index 0000000..cf71a5e
+--- /dev/null
++++ b/proof/payments/_order.py
+@@ -0,0 +1,269 @@
++"""What both payment proofs share (REQ-17 AC4, REQ-8): an order paid on the stand-in's page, one
++payment event signed as Stripe signs it, and the checks that it was recorded once.
++
++The stand-in for Stripe delivers its own event to `API_HOST`, which inside the setup is this
++computer's address and so reaches nothing. The order therefore waits for the proof's event, which
++is checked before it is sent.
++"""
++
++import asyncio
++import hashlib
++import hmac
++import json
++import os
++import secrets
++import time
++from collections.abc import Awaitable, Callable
++from dataclasses import dataclass
++from datetime import timedelta
++from pathlib import Path
++from typing import Any
++
++import httpx
++from sqlalchemy import text
++from stage import Account, Proof, Stack
++
++HERE = Path(__file__).parent
++GOOD_CARD = "4242 4242 4242 4242"
++
++
++def expected(name: str) -> dict[str, Any]:
++    """The proof's expected results, from proof/payments/expected.json."""
++    found: dict[str, Any] = json.loads((HERE / "expected.json").read_text("utf-8"))[
++        name
++    ]
++    return found
++
++
++@dataclass
++class Paid:
++    order_id: int
++    session_id: str
++    buyer: Account
++    seller: Account
++
++
++async def order_row(stack: Stack, order_id: int) -> dict[str, Any]:
++    async with stack.sessions() as db:
++        found = (
++            await db.execute(
++                text(
++                    "SELECT status, final_price_cents, fee_cents, seller_amount_cents,"
++                    " stripe_session_id, paid_at FROM orders WHERE id = :id"
++                ),
++                {"id": order_id},
++            )
++        ).one()
++    return dict(found._mapping)
++
++
++async def events_for(stack: Stack, session_id: str) -> list[dict[str, Any]]:
++    async with stack.sessions() as db:
++        found = await db.execute(
++            text(
++                "SELECT stripe_event_id, type, processed_at FROM payment_events"
++                " WHERE stripe_session_id = :id ORDER BY created_at"
++            ),
++            {"id": session_id},
++        )
++    return [dict(row._mapping) for row in found]
++
++
++async def paid_on_the_page(
++    proof: Proof, stack: Stack, name: str, price_cents: int
++) -> Paid:
++    """A sold auction at `price_cents`, its order, and the buyer's card taken on the stand-in's
++    page, so the order waits only for the event."""
++    seller = await stack.account(f"{name} Seller")
++    buyer = await stack.account(f"{name} Buyer")
++    lot = await stack.lot(
++        seller,
++        f"{name} payment proof lot",
++        # Over 2 minutes, so the bid sent now does not extend the end (REQ-4).
++        ends_in=timedelta(seconds=125),
++        starting_price_cents=price_cents,
++    )
++    # The only bid, at the starting price, so the final price is exactly that.
++    answer = await stack.bid(buyer, lot.auction_id, price_cents)
++    proof.check("the buyer's bid", 201, answer.status_code if answer else None)
++    status = await stack.wait_closed(lot.auction_id, timedelta(minutes=4))
++    proof.check("the auction closed sold", "sold", status)
++
++    order_id = None
++    for _ in range(120):
++        async with stack.sessions() as db:
++            order_id = await db.scalar(
++                text("SELECT id FROM orders WHERE auction_id = :id"),
++                {"id": lot.auction_id},
++            )
++        if order_id:
++            break
++        await asyncio.sleep(0.25)
++    if order_id is None:
++        raise RuntimeError("The sold auction has no order.")
++
++    answer = await stack.http.post(
++        f"{stack.api}/api/orders/{order_id}/payment", headers=buyer.headers
++    )
++    proof.check("Pay gives the payment page", 200, answer.status_code)
++    session_id = (await order_row(stack, order_id))["stripe_session_id"]
++    page = await stack.http.post(
++        f"{stack.local}/stripe/pay/{session_id}",
++        data={"card": GOOD_CARD},
++        follow_redirects=False,
++    )
++    proof.check("the stand-in's page takes the card", 303, page.status_code)
++    session = (
++        await stack.http.get(f"{stack.local}/stripe/v1/checkout/sessions/{session_id}")
++    ).json()
++    proof.check(
++        "the payment page charged the final price",
++        price_cents,
++        session.get("amount_total"),
++    )
++    # Long enough for the stand-in's own delivery to have failed or arrived.
++    await asyncio.sleep(2)
++    proof.check(
++        "the order still waits for the payment event",
++        ("awaiting_payment", 0),
++        (
++            (await order_row(stack, order_id))["status"],
++            len(await events_for(stack, session_id)),
++        ),
++    )
++    return Paid(order_id, session_id, buyer, seller)
++
++
++def signed_event(session_id: str) -> tuple[bytes, str]:
++    """One `checkout.session.completed` event, and its `Stripe-Signature` header, made with the
++    webhook secret as Stripe makes them. Every copy sends the same bytes."""
++    body = json.dumps(
++        {
++            "id": f"evt_proof_{secrets.token_hex(12)}",
++            "object": "event",
++            "type": "checkout.session.completed",
++            "created": int(time.time()),
++            "data": {"object": {"id": session_id, "object": "checkout.session"}},
++        }
++    ).encode()
++    stamp = int(time.time())
++    secret = os.environ["STRIPE_WEBHOOK_SECRET"].encode()
++    mac = hmac.new(secret, f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
++    return body, f"t={stamp},v1={mac}"
++
++
++async def send(stack: Stack, address: str, body: bytes, signature: str) -> int | None:
++    try:
++        answer = await stack.http.post(
++            f"{address}/api/stripe/webhook",
++            content=body,
++            headers={"Content-Type": "application/json", "Stripe-Signature": signature},
++        )
++    except httpx.HTTPError:
++        return None
++    return answer.status_code
++
++
++async def recorded_once(
++    proof: Proof,
++    stack: Stack,
++    paid: Paid,
++    want: dict[str, Any],
++    deliver: Callable[[bytes, str], Awaitable[list[int | None]]],
++) -> None:
++    """Sends the event as `deliver` does, then checks it was recorded once, to the cent."""
++    body, signature = signed_event(paid.session_id)
++    event_id = json.loads(body)["id"]
++    answers = await deliver(body, signature)
++    proof.check(
++        f"the webhook's answers to {want['copies']} copies", want["answers"], answers
++    )
++
++    row = await order_row(stack, paid.order_id)
++    for _ in range(120):
++        if row["status"] != "awaiting_payment":
++            break
++        await asyncio.sleep(0.25)
++        row = await order_row(stack, paid.order_id)
++    paid_at = row["paid_at"]
++    # Time for any second settling or email to happen, if one were coming.
++    await asyncio.sleep(8)
++    row = await order_row(stack, paid.order_id)
++    proof.check("the order's status", want["order_status"], row["status"])
++    proof.check("the order was marked paid once", paid_at, row["paid_at"])
++
++    events = await events_for(stack, paid.session_id)
++    proof.check(
++        "payment events stored for the session",
++        want["events_stored"],
++        len(events),
++    )
++    proof.check(
++        "the stored event is the one sent",
++        [event_id],
++        [event["stripe_event_id"] for event in events],
++    )
++    proof.check(
++        "the stored event is answered",
++        True,
++        all(event["processed_at"] is not None for event in events),
++    )
++
++    proof.check("the final price", want["price_cents"], row["final_price_cents"])
++    proof.check("the fee, 5% to the cent", want["fee_cents"], row["fee_cents"])
++    proof.check(
++        "the seller's amount",
++        want["seller_amount_cents"],
++        row["seller_amount_cents"],
++    )
++    proof.check(
++        "the fee and the seller's amount add up to the price",
++        row["final_price_cents"],
++        row["fee_cents"] + row["seller_amount_cents"],
++    )
++    seen = await stack.http.get(
++        f"{stack.api}/api/orders/{paid.order_id}", headers=paid.seller.headers
++    )
++    shown = seen.json()
++    proof.check(
++        "the seller's order page: price, fee and amount owed",
++        [want["price_cents"], want["fee_cents"], want["seller_amount_cents"]],
++        [
++            shown.get("final_price_cents"),
++            shown.get("fee_cents"),
++            shown.get("seller_amount_cents"),
++        ],
++    )
++
++    # The sweep sends payment emails within a minute (D-5); then time for any second one.
++    to_buyer: list[dict[str, Any]] = []
++    to_seller: list[dict[str, Any]] = []
++    for _ in range(90):
++        mail = stack.mail_for(paid.buyer, paid.seller)
++        to_buyer = [
++            m for m in mail[paid.buyer] if "Payment received" in str(m.get("Subject"))
++        ]
++        to_seller = [
++            m for m in mail[paid.seller] if " paid for " in str(m.get("Subject"))
++        ]
++        if to_buyer and to_seller:
++            break
++        await asyncio.sleep(1)
++    await asyncio.sleep(10)
++    mail = stack.mail_for(paid.buyer, paid.seller)
++    to_buyer = [
++        m for m in mail[paid.buyer] if "Payment received" in str(m.get("Subject"))
++    ]
++    to_seller = [m for m in mail[paid.seller] if " paid for " in str(m.get("Subject"))]
++    proof.check("payment emails to the buyer", want["emails_to_buyer"], len(to_buyer))
++    proof.check(
++        "payment emails to the seller", want["emails_to_seller"], len(to_seller)
++    )
++    proof.check(
++        "the seller's email gives the fee and the amount owed",
++        True,
++        any(
++            want["seller_email_says"] in json.dumps(m, ensure_ascii=False)
++            for m in to_seller
++        ),
++    )
+diff --git a/proof/payments/expected.json b/proof/payments/expected.json
+new file mode 100644
+index 0000000..0945d2d
+--- /dev/null
++++ b/proof/payments/expected.json
+@@ -0,0 +1,26 @@
++{
++  "repeated": {
++    "price_cents": 12350,
++    "fee_cents": 618,
++    "seller_amount_cents": 11732,
++    "copies": 3,
++    "answers": [204, 204, 204],
++    "events_stored": 1,
++    "order_status": "paid",
++    "emails_to_buyer": 1,
++    "emails_to_seller": 1,
++    "seller_email_says": "After the $6.18 fee, you’re owed $117.32."
++  },
++  "together": {
++    "price_cents": 20010,
++    "fee_cents": 1001,
++    "seller_amount_cents": 19009,
++    "copies": 3,
++    "answers": [204, 204, 204],
++    "events_stored": 1,
++    "order_status": "paid",
++    "emails_to_buyer": 1,
++    "emails_to_seller": 1,
++    "seller_email_says": "After the $10.01 fee, you’re owed $190.09."
++  }
++}
+diff --git a/proof/payments/repeated.py b/proof/payments/repeated.py
+new file mode 100644
+index 0000000..20e39aa
+--- /dev/null
++++ b/proof/payments/repeated.py
+@@ -0,0 +1,26 @@
++"""Repeated payment event (REQ-17 AC4, REQ-8 AC2, AC3).
++
++Stripe may send one event more than once. The proof sends the same signed
++`checkout.session.completed` event three times, one after another, to the webhook through the load
++balancer. Expected: it is stored once, the order is paid once with one email to each side, and the
++5% fee and the seller's amount add up to the price to the cent, here a half cent rounded up.
++"""
++
++from _order import expected, paid_on_the_page, recorded_once, send
++from stage import Proof, Stack, proof
++
++
++async def repeated(proof: Proof, stack: Stack) -> None:
++    want = expected("repeated")
++    paid = await paid_on_the_page(proof, stack, "Repeated", want["price_cents"])
++
++    async def one_after_another(body: bytes, signature: str) -> list[int | None]:
++        return [
++            await send(stack, stack.api, body, signature) for _ in range(want["copies"])
++        ]
++
++    await recorded_once(proof, stack, paid, want, one_after_another)
++
++
++if __name__ == "__main__":
++    proof("repeated", repeated)
+diff --git a/proof/payments/test_run.py b/proof/payments/test_run.py
+new file mode 100644
+index 0000000..080cece
+--- /dev/null
++++ b/proof/payments/test_run.py
+@@ -0,0 +1,84 @@
++"""The payment proofs (STR-54, REQ-17 AC4): `proof/run payments` passes on a fresh clone with its
++result file, and an expected amount broken on purpose fails the run and names the check.
++
++Each starts the whole Docker Compose setup, so this takes many minutes. It runs before launch, not
++on every pull request:
++
++    uv run --directory api pytest ../proof/payments/test_run.py
++"""
++
++import json
++import re
++import subprocess
++from collections.abc import Iterator
++from pathlib import Path
++
++import pytest
++
++ROOT = Path(__file__).parents[2]
++HOUR = 3600
++
++
++def commit() -> str:
++    return subprocess.run(
++        ["git", "rev-parse", "HEAD"],
++        cwd=ROOT,
++        capture_output=True,
++        text=True,
++        check=True,
++    ).stdout.strip()
++
++
++@pytest.fixture(scope="module")
++def clone(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
++    """A fresh clone of the commit under test, with nothing but what git holds."""
++    target = tmp_path_factory.mktemp("fresh") / "lotline"
++    subprocess.run(["git", "clone", "--quiet", str(ROOT), str(target)], check=True)
++    subprocess.run(["git", "checkout", "--quiet", commit()], cwd=target, check=True)
++    yield target
++
++
++def run(clone: Path, *names: str) -> tuple[subprocess.CompletedProcess[str], str]:
++    """Runs `proof/run payments [names]` and returns its result file's text."""
++    done = subprocess.run(
++        [str(clone / "proof" / "run"), "payments", *names],
++        cwd=clone,
++        capture_output=True,
++        check=False,
++        text=True,
++        timeout=HOUR,
++    )
++    lines = done.stdout.strip().splitlines()
++    assert lines, done.stderr[-4000:]
++    found = re.fullmatch(r"Result: (proof/results/payments/\S+\.md)", lines[-1])
++    assert found, done.stdout[-4000:] + done.stderr[-4000:]
++    return done, (clone / found[1]).read_text("utf-8")
++
++
++def test_every_payment_proof_passes_on_a_fresh_clone(clone: Path) -> None:
++    done, result = run(clone)
++    assert done.returncode == 0, result[-8000:]
++    assert f"commit: {commit()}\n" in result
++    assert "result: pass\n" in result
++    for name in ("repeated", "together"):
++        assert f"## {name}: Pass\n" in result
++        section = result.split(f"## {name}: Pass\n", 1)[1]
++        assert "Pass: payment events stored for the session" in section
++        assert "Pass: the fee and the seller's amount add up to the price" in section
++    assert not re.search(r"^Fail", result, re.MULTILINE)
++
++
++def test_a_broken_expected_amount_fails_and_names_the_check(clone: Path) -> None:
++    path = clone / "proof" / "payments" / "expected.json"
++    expected = json.loads(path.read_text("utf-8"))
++    # Half a cent rounded down, which the fee never is.
++    expected["repeated"]["fee_cents"] = 617
++    path.write_text(json.dumps(expected, indent=2), "utf-8")
++    try:
++        done, result = run(clone, "repeated")
++    finally:
++        subprocess.run(["git", "checkout", "--", str(path)], cwd=clone, check=True)
++    assert done.returncode == 1
++    assert "result: fail (1 of 1 failed)\n" in result
++    assert "## repeated: Fail\n" in result
++    assert "Fail: the fee, 5% to the cent: expected 617, got 618" in result
+diff --git a/proof/payments/together.py b/proof/payments/together.py
+new file mode 100644
+index 0000000..47058b4
+--- /dev/null
++++ b/proof/payments/together.py
+@@ -0,0 +1,30 @@
++"""Three copies of a payment event at the same moment (REQ-17 AC4, REQ-8 AC2, AC3).
++
++The same signed event is sent three times at once: to each API copy past the load balancer and
++through it, so two servers store it at the same time. Expected: it is stored once, the order is
++paid once with one email to each side, and the fee and the seller's amount add up to the price.
++"""
++
++import asyncio
++
++from _order import expected, paid_on_the_page, recorded_once, send
++from stage import Proof, Stack, proof
++
++
++async def together(proof: Proof, stack: Stack) -> None:
++    want = expected("together")
++    paid = await paid_on_the_page(proof, stack, "Together", want["price_cents"])
++    addresses = [*stack.api_copies, stack.api][: want["copies"]]
++
++    async def at_once(body: bytes, signature: str) -> list[int | None]:
++        return list(
++            await asyncio.gather(
++                *(send(stack, address, body, signature) for address in addresses)
++            )
++        )
++
++    await recorded_once(proof, stack, paid, want, at_once)
++
++
++if __name__ == "__main__":
++    proof("together", together)
+diff --git a/proof/results/access/20261226T005022Z-f067932.md b/proof/results/access/20261226T005022Z-f067932.md
+new file mode 100644
+index 0000000..8a1cbd9
+--- /dev/null
++++ b/proof/results/access/20261226T005022Z-f067932.md
+@@ -0,0 +1,537 @@
++# Access proof tests
++
++date: 2026-12-26T00:50:22Z
++finished: 2026-12-26T01:09:16Z
++commit: f0679329bb009cd70fef779bc1b001b51fb45c59
++result: pass
++command: proof/run access
++
++## cross_account: Pass
++
++```text
++Pass: endpoints in api/openapi.json with no probe
++Pass: probes of endpoints api/openapi.json no longer has
++<claude-code-hint v="1" type="plugin" value="stripe@claude-plugins-official" />
++Pass: api/openapi.json has every endpoint of the code under test
++Pass: the friend's bid on the sold lot
++Pass: the victim starts a draft
++Pass: the victim saves the draft
++Pass: the sold lot closes
++Pass: the friend rates the victim
++Pass: the victim's bid
++Pass: the victim watches the friend's lot
++Pass: the victim saves their email settings
++Pass: POST /api/account/delete as another account
++Pass: POST /api/account/delete as another account: the victim's private values in the answer
++Pass: POST /api/account/delete as a visitor
++Pass: POST /api/account/delete as a visitor: the victim's private values in the answer
++Pass: POST /api/account/delete as a suspended account
++Pass: POST /api/account/delete as a suspended account: the victim's private values in the answer
++Pass: GET /api/me as another account
++Pass: GET /api/me as another account: the victim's private values in the answer
++Pass: GET /api/me as a visitor
++Pass: GET /api/me as a visitor: the victim's private values in the answer
++Pass: GET /api/me as a suspended account
++Pass: GET /api/me as a suspended account: the victim's private values in the answer
++Pass: GET /api/session as another account
++Pass: GET /api/session as another account: the victim's private values in the answer
++Pass: GET /api/session as a visitor
++Pass: GET /api/session as a visitor: the victim's private values in the answer
++Pass: GET /api/session as a suspended account
++Pass: GET /api/session as a suspended account: the victim's private values in the answer
++Pass: POST /api/auth/sign-in as another account
++Pass: POST /api/auth/sign-in as another account: the victim's private values in the answer
++Pass: POST /api/auth/sign-in as a visitor
++Pass: POST /api/auth/sign-in as a visitor: the victim's private values in the answer
++Pass: POST /api/auth/sign-in as a suspended account
++Pass: POST /api/auth/sign-in as a suspended account: the victim's private values in the answer
++Pass: POST /api/auth/sign-out as another account
++Pass: POST /api/auth/sign-out as another account: the victim's private values in the answer
++Pass: POST /api/auth/sign-out as a visitor
++Pass: POST /api/auth/sign-out as a visitor: the victim's private values in the answer
++Pass: POST /api/auth/sign-out as a suspended account
++Pass: POST /api/auth/sign-out as a suspended account: the victim's private values in the answer
++Pass: POST /api/sign-up/check as another account
++Pass: POST /api/sign-up/check as another account: the victim's private values in the answer
++Pass: POST /api/sign-up/check as a visitor
++Pass: POST /api/sign-up/check as a visitor: the victim's private values in the answer
++Pass: POST /api/sign-up/check as a suspended account
++Pass: POST /api/sign-up/check as a suspended account: the victim's private values in the answer
++Pass: POST /api/sign-up as another account
++Pass: POST /api/sign-up as another account: the victim's private values in the answer
++Pass: POST /api/sign-up as a visitor
++Pass: POST /api/sign-up as a visitor: the victim's private values in the answer
++Pass: POST /api/sign-up as a suspended account
++Pass: POST /api/sign-up as a suspended account: the victim's private values in the answer
++Pass: GET /api/email-confirmations as another account
++Pass: GET /api/email-confirmations as another account: the victim's private values in the answer
++Pass: GET /api/email-confirmations as a visitor
++Pass: GET /api/email-confirmations as a visitor: the victim's private values in the answer
++Pass: GET /api/email-confirmations as a suspended account
++Pass: GET /api/email-confirmations as a suspended account: the victim's private values in the answer
++Pass: POST /api/email-confirmations as another account
++Pass: POST /api/email-confirmations as another account: the victim's private values in the answer
++Pass: POST /api/email-confirmations as a visitor
++Pass: POST /api/email-confirmations as a visitor: the victim's private values in the answer
++Pass: POST /api/email-confirmations as a suspended account
++Pass: POST /api/email-confirmations as a suspended account: the victim's private values in the answer
++Pass: POST /api/email-confirmations/complete as another account
++Pass: POST /api/email-confirmations/complete as another account: the victim's private values in the answer
++Pass: POST /api/email-confirmations/complete as a visitor
++Pass: POST /api/email-confirmations/complete as a visitor: the victim's private values in the answer
++Pass: POST /api/email-confirmations/complete as a suspended account
++Pass: POST /api/email-confirmations/complete as a suspended account: the victim's private values in the answer
++Pass: POST /api/email-confirmations/resend as another account
++Pass: POST /api/email-confirmations/resend as another account: the victim's private values in the answer
++Pass: POST /api/email-confirmations/resend as a visitor
++Pass: POST /api/email-confirmations/resend as a visitor: the victim's private values in the answer
++Pass: POST /api/email-confirmations/resend as a suspended account
++Pass: POST /api/email-confirmations/resend as a suspended account: the victim's private values in the answer
++Pass: POST /api/password-resets as another account
++Pass: POST /api/password-resets as another account: the victim's private values in the answer
++Pass: POST /api/password-resets as a visitor
++Pass: POST /api/password-resets as a visitor: the victim's private values in the answer
++Pass: POST /api/password-resets as a suspended account
++Pass: POST /api/password-resets as a suspended account: the victim's private values in the answer
++Pass: POST /api/password-resets/check as another account
++Pass: POST /api/password-resets/check as another account: the victim's private values in the answer
++Pass: POST /api/password-resets/check as a visitor
++Pass: POST /api/password-resets/check as a visitor: the victim's private values in the answer
++Pass: POST /api/password-resets/check as a suspended account
++Pass: POST /api/password-resets/check as a suspended account: the victim's private values in the answer
++Pass: POST /api/password-resets/complete as another account
++Pass: POST /api/password-resets/complete as another account: the victim's private values in the answer
++Pass: POST /api/password-resets/complete as a visitor
++Pass: POST /api/password-resets/complete as a visitor: the victim's private values in the answer
++Pass: POST /api/password-resets/complete as a suspended account
++Pass: POST /api/password-resets/complete as a suspended account: the victim's private values in the answer
++Pass: GET /api/email-settings as another account
++Pass: GET /api/email-settings as another account: the victim's private values in the answer
++Pass: GET /api/email-settings as a visitor
++Pass: GET /api/email-settings as a visitor: the victim's private values in the answer
++Pass: GET /api/email-settings as a suspended account
++Pass: GET /api/email-settings as a suspended account: the victim's private values in the answer
++Pass: PUT /api/email-settings as another account
++Pass: PUT /api/email-settings as another account: the victim's private values in the answer
++Pass: PUT /api/email-settings as a visitor
++Pass: PUT /api/email-settings as a visitor: the victim's private values in the answer
++Pass: PUT /api/email-settings as a suspended account
++Pass: PUT /api/email-settings as a suspended account: the victim's private values in the answer
++Pass: GET /api/profiles/{account_id} account_id=1 (account) as another account
++Pass: GET /api/profiles/{account_id} account_id=1 (account) as another account: the victim's private values in the answer
++Pass: GET /api/profiles/{account_id} account_id=1 (account) as a visitor
++Pass: GET /api/profiles/{account_id} account_id=1 (account) as a visitor: the victim's private values in the answer
++Pass: GET /api/profiles/{account_id} account_id=1 (account) as a suspended account
++Pass: GET /api/profiles/{account_id} account_id=1 (account) as a suspended account: the victim's private values in the answer
++Pass: POST /api/admin/accounts/search as another account
++Pass: POST /api/admin/accounts/search as another account: the victim's private values in the answer
++Pass: POST /api/admin/accounts/search as a visitor
++Pass: POST /api/admin/accounts/search as a visitor: the victim's private values in the answer
++Pass: POST /api/admin/accounts/search as a suspended account
++Pass: POST /api/admin/accounts/search as a suspended account: the victim's private values in the answer
++Pass: POST /api/admin/accounts/{account_id}/suspend account_id=1 (account) as another account
++Pass: POST /api/admin/accounts/{account_id}/suspend account_id=1 (account) as another account: the victim's private values in the answer
++Pass: POST /api/admin/accounts/{account_id}/suspend account_id=1 (account) as a visitor
++Pass: POST /api/admin/accounts/{account_id}/suspend account_id=1 (account) as a visitor: the victim's private values in the answer
++Pass: POST /api/admin/accounts/{account_id}/suspend account_id=1 (account) as a suspended account
++Pass: POST /api/admin/accounts/{account_id}/suspend account_id=1 (account) as a suspended account: the victim's private values in the answer
++Pass: POST /api/admin/accounts/{account_id}/restore account_id=1 (account) as another account
++Pass: POST /api/admin/accounts/{account_id}/restore account_id=1 (account) as another account: the victim's private values in the answer
++Pass: POST /api/admin/accounts/{account_id}/restore account_id=1 (account) as a visitor
++Pass: POST /api/admin/accounts/{account_id}/restore account_id=1 (account) as a visitor: the victim's private values in the answer
++Pass: POST /api/admin/accounts/{account_id}/restore account_id=1 (account) as a suspended account
++Pass: POST /api/admin/accounts/{account_id}/restore account_id=1 (account) as a suspended account: the victim's private values in the answer
++Pass: POST /api/admin/invites as another account
++Pass: POST /api/admin/invites as another account: the victim's private values in the answer
++Pass: POST /api/admin/invites as a visitor
++Pass: POST /api/admin/invites as a visitor: the victim's private values in the answer
++Pass: POST /api/admin/invites as a suspended account
++Pass: POST /api/admin/invites as a suspended account: the victim's private values in the answer
++Pass: GET /api/admin/listings as its admin
++Pass: GET /api/admin/listings as another account
++Pass: GET /api/admin/listings as another account: the victim's private values in the answer
++Pass: GET /api/admin/listings as a visitor
++Pass: GET /api/admin/listings as a visitor: the victim's private values in the answer
++Pass: GET /api/admin/listings as a suspended account
++Pass: GET /api/admin/listings as a suspended account: the victim's private values in the answer
++Pass: POST /api/admin/listings/{listing_id}/remove listing_id=2 (live) as another account
++Pass: POST /api/admin/listings/{listing_id}/remove listing_id=2 (live) as another account: the victim's private values in the answer
++Pass: POST /api/admin/listings/{listing_id}/remove listing_id=2 (live) as a visitor
++Pass: POST /api/admin/listings/{listing_id}/remove listing_id=2 (live) as a visitor: the victim's private values in the answer
++Pass: POST /api/admin/listings/{listing_id}/remove listing_id=2 (live) as a suspended account
++Pass: POST /api/admin/listings/{listing_id}/remove listing_id=2 (live) as a suspended account: the victim's private values in the answer
++Pass: GET /api/admin/log as its admin
++Pass: GET /api/admin/log as another account
++Pass: GET /api/admin/log as another account: the victim's private values in the answer
++Pass: GET /api/admin/log as a visitor
++Pass: GET /api/admin/log as a visitor: the victim's private values in the answer
++Pass: GET /api/admin/log as a suspended account
++Pass: GET /api/admin/log as a suspended account: the victim's private values in the answer
++Pass: GET /api/admin/accounts/{account_id}/ratings account_id=1 (account) as its admin
++Pass: GET /api/admin/accounts/{account_id}/ratings account_id=1 (account) as another account
++Pass: GET /api/admin/accounts/{account_id}/ratings account_id=1 (account) as another account: the victim's private values in the answer
++Pass: GET /api/admin/accounts/{account_id}/ratings account_id=1 (account) as a visitor
++Pass: GET /api/admin/accounts/{account_id}/ratings account_id=1 (account) as a visitor: the victim's private values in the answer
++Pass: GET /api/admin/accounts/{account_id}/ratings account_id=1 (account) as a suspended account
++Pass: GET /api/admin/accounts/{account_id}/ratings account_id=1 (account) as a suspended account: the victim's private values in the answer
++Pass: POST /api/admin/ratings/{rating_id}/remove rating_id=1 (rating) as another account
++Pass: POST /api/admin/ratings/{rating_id}/remove rating_id=1 (rating) as another account: the victim's private values in the answer
++Pass: POST /api/admin/ratings/{rating_id}/remove rating_id=1 (rating) as a visitor
++Pass: POST /api/admin/ratings/{rating_id}/remove rating_id=1 (rating) as a visitor: the victim's private values in the answer
++Pass: POST /api/admin/ratings/{rating_id}/remove rating_id=1 (rating) as a suspended account
++Pass: POST /api/admin/ratings/{rating_id}/remove rating_id=1 (rating) as a suspended account: the victim's private values in the answer
++Pass: POST /api/listing-drafts as another account
++Pass: POST /api/listing-drafts as another account: the victim's private values in the answer
++Pass: POST /api/listing-drafts as a visitor
++Pass: POST /api/listing-drafts as a visitor: the victim's private values in the answer
++Pass: POST /api/listing-drafts as a suspended account
++Pass: POST /api/listing-drafts as a suspended account: the victim's private values in the answer
++Pass: GET /api/listing-drafts/{listing_id} listing_id=3 (draft) as its owner
++Pass: GET /api/listing-drafts/{listing_id} listing_id=3 (draft) as another account
++Pass: GET /api/listing-drafts/{listing_id} listing_id=3 (draft) as another account: the victim's private values in the answer
++Pass: GET /api/listing-drafts/{listing_id} listing_id=3 (draft) as a visitor
++Pass: GET /api/listing-drafts/{listing_id} listing_id=3 (draft) as a visitor: the victim's private values in the answer
++Pass: GET /api/listing-drafts/{listing_id} listing_id=3 (draft) as a suspended account
++Pass: GET /api/listing-drafts/{listing_id} listing_id=3 (draft) as a suspended account: the victim's private values in the answer
++Pass: PUT /api/listing-drafts/{listing_id} listing_id=3 (draft) as another account
++Pass: PUT /api/listing-drafts/{listing_id} listing_id=3 (draft) as another account: the victim's private values in the answer
++Pass: PUT /api/listing-drafts/{listing_id} listing_id=3 (draft) as a visitor
++Pass: PUT /api/listing-drafts/{listing_id} listing_id=3 (draft) as a visitor: the victim's private values in the answer
++Pass: PUT /api/listing-drafts/{listing_id} listing_id=3 (draft) as a suspended account
++Pass: PUT /api/listing-drafts/{listing_id} listing_id=3 (draft) as a suspended account: the victim's private values in the answer
++Pass: GET /api/listing-drafts/{listing_id}/preview listing_id=3 (draft) as its owner
++Pass: GET /api/listing-drafts/{listing_id}/preview listing_id=3 (draft) as another account
++Pass: GET /api/listing-drafts/{listing_id}/preview listing_id=3 (draft) as another account: the victim's private values in the answer
++Pass: GET /api/listing-drafts/{listing_id}/preview listing_id=3 (draft) as a visitor
++Pass: GET /api/listing-drafts/{listing_id}/preview listing_id=3 (draft) as a visitor: the victim's private values in the answer
++Pass: GET /api/listing-drafts/{listing_id}/preview listing_id=3 (draft) as a suspended account
++Pass: GET /api/listing-drafts/{listing_id}/preview listing_id=3 (draft) as a suspended account: the victim's private values in the answer
++Pass: POST /api/listing-drafts/{listing_id}/publish listing_id=3 (draft) as another account
++Pass: POST /api/listing-drafts/{listing_id}/publish listing_id=3 (draft) as another account: the victim's private values in the answer
++Pass: POST /api/listing-drafts/{listing_id}/publish listing_id=3 (draft) as a visitor
++Pass: POST /api/listing-drafts/{listing_id}/publish listing_id=3 (draft) as a visitor: the victim's private values in the answer
++Pass: POST /api/listing-drafts/{listing_id}/publish listing_id=3 (draft) as a suspended account
++Pass: POST /api/listing-drafts/{listing_id}/publish listing_id=3 (draft) as a suspended account: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id}/photos listing_id=3 (draft) as its owner
++Pass: GET /api/listings/{listing_id}/photos listing_id=3 (draft) as another account
++Pass: GET /api/listings/{listing_id}/photos listing_id=3 (draft) as another account: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id}/photos listing_id=3 (draft) as a visitor
++Pass: GET /api/listings/{listing_id}/photos listing_id=3 (draft) as a visitor: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id}/photos listing_id=3 (draft) as a suspended account
++Pass: GET /api/listings/{listing_id}/photos listing_id=3 (draft) as a suspended account: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id}/photos listing_id=2 (live) as its owner
++Pass: GET /api/listings/{listing_id}/photos listing_id=2 (live) as another account
++Pass: GET /api/listings/{listing_id}/photos listing_id=2 (live) as another account: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id}/photos listing_id=2 (live) as a visitor
++Pass: GET /api/listings/{listing_id}/photos listing_id=2 (live) as a visitor: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id}/photos listing_id=2 (live) as a suspended account
++Pass: GET /api/listings/{listing_id}/photos listing_id=2 (live) as a suspended account: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos listing_id=3 (draft) as another account
++Pass: POST /api/listings/{listing_id}/photos listing_id=3 (draft) as another account: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos listing_id=3 (draft) as a visitor
++Pass: POST /api/listings/{listing_id}/photos listing_id=3 (draft) as a visitor: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos listing_id=3 (draft) as a suspended account
++Pass: POST /api/listings/{listing_id}/photos listing_id=3 (draft) as a suspended account: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos listing_id=2 (live) as another account
++Pass: POST /api/listings/{listing_id}/photos listing_id=2 (live) as another account: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos listing_id=2 (live) as a visitor
++Pass: POST /api/listings/{listing_id}/photos listing_id=2 (live) as a visitor: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos listing_id=2 (live) as a suspended account
++Pass: POST /api/listings/{listing_id}/photos listing_id=2 (live) as a suspended account: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos/{photo_id}/uploaded listing_id=3 (draft) photo_id=4 (upload_photo) as another account
++Pass: POST /api/listings/{listing_id}/photos/{photo_id}/uploaded listing_id=3 (draft) photo_id=4 (upload_photo) as another account: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos/{photo_id}/uploaded listing_id=3 (draft) photo_id=4 (upload_photo) as a visitor
++Pass: POST /api/listings/{listing_id}/photos/{photo_id}/uploaded listing_id=3 (draft) photo_id=4 (upload_photo) as a visitor: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/photos/{photo_id}/uploaded listing_id=3 (draft) photo_id=4 (upload_photo) as a suspended account
++Pass: POST /api/listings/{listing_id}/photos/{photo_id}/uploaded listing_id=3 (draft) photo_id=4 (upload_photo) as a suspended account: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=3 (draft_photo) as another account
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=3 (draft_photo) as another account: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=3 (draft_photo) as a visitor
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=3 (draft_photo) as a visitor: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=3 (draft_photo) as a suspended account
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=3 (draft_photo) as a suspended account: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=4 (upload_photo) as another account
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=4 (upload_photo) as another account: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=4 (upload_photo) as a visitor
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=4 (upload_photo) as a visitor: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=4 (upload_photo) as a suspended account
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=3 (draft) photo_id=4 (upload_photo) as a suspended account: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=2 (live) photo_id=2 (live_photo) as another account
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=2 (live) photo_id=2 (live_photo) as another account: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=2 (live) photo_id=2 (live_photo) as a visitor
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=2 (live) photo_id=2 (live_photo) as a visitor: the victim's private values in the answer
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=2 (live) photo_id=2 (live_photo) as a suspended account
++Pass: DELETE /api/listings/{listing_id}/photos/{photo_id} listing_id=2 (live) photo_id=2 (live_photo) as a suspended account: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id} listing_id=2 (live) as its owner
++Pass: GET /api/listings/{listing_id} listing_id=2 (live) as another account
++Pass: GET /api/listings/{listing_id} listing_id=2 (live) as another account: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id} listing_id=2 (live) as a visitor
++Pass: GET /api/listings/{listing_id} listing_id=2 (live) as a visitor: the victim's private values in the answer
++Pass: GET /api/listings/{listing_id} listing_id=2 (live) as a suspended account
++Pass: GET /api/listings/{listing_id} listing_id=2 (live) as a suspended account: the victim's private values in the answer
++Pass: PUT /api/listings/{listing_id} listing_id=2 (live) as another account
++Pass: PUT /api/listings/{listing_id} listing_id=2 (live) as another account: the victim's private values in the answer
++Pass: PUT /api/listings/{listing_id} listing_id=2 (live) as a visitor
++Pass: PUT /api/listings/{listing_id} listing_id=2 (live) as a visitor: the victim's private values in the answer
++Pass: PUT /api/listings/{listing_id} listing_id=2 (live) as a suspended account
++Pass: PUT /api/listings/{listing_id} listing_id=2 (live) as a suspended account: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/cancel listing_id=2 (live) as another account
++Pass: POST /api/listings/{listing_id}/cancel listing_id=2 (live) as another account: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/cancel listing_id=2 (live) as a visitor
++Pass: POST /api/listings/{listing_id}/cancel listing_id=2 (live) as a visitor: the victim's private values in the answer
++Pass: POST /api/listings/{listing_id}/cancel listing_id=2 (live) as a suspended account
++Pass: POST /api/listings/{listing_id}/cancel listing_id=2 (live) as a suspended account: the victim's private values in the answer
++Pass: GET /api/my-listings as another account
++Pass: GET /api/my-listings as another account: the victim's private values in the answer
++Pass: GET /api/my-listings as a visitor
++Pass: GET /api/my-listings as a visitor: the victim's private values in the answer
++Pass: GET /api/my-listings as a suspended account
++Pass: GET /api/my-listings as a suspended account: the victim's private values in the answer
++Pass: GET /api/featured as another account
++Pass: GET /api/featured as another account: the victim's private values in the answer
++Pass: GET /api/featured as a visitor
++Pass: GET /api/featured as a visitor: the victim's private values in the answer
++Pass: GET /api/featured as a suspended account
++Pass: GET /api/featured as a suspended account: the victim's private values in the answer
++Pass: GET /api/lots as another account
++Pass: GET /api/lots as another account: the victim's private values in the answer
++Pass: GET /api/lots as a visitor
++Pass: GET /api/lots as a visitor: the victim's private values in the answer
++Pass: GET /api/lots as a suspended account
++Pass: GET /api/lots as a suspended account: the victim's private values in the answer
++Pass: GET /api/lots/{lot_number} lot_number=2002 (live_lot) as another account
++Pass: GET /api/lots/{lot_number} lot_number=2002 (live_lot) as another account: the victim's private values in the answer
++Pass: GET /api/lots/{lot_number} lot_number=2002 (live_lot) as a visitor
++Pass: GET /api/lots/{lot_number} lot_number=2002 (live_lot) as a visitor: the victim's private values in the answer
++Pass: GET /api/lots/{lot_number} lot_number=2002 (live_lot) as a suspended account
++Pass: GET /api/lots/{lot_number} lot_number=2002 (live_lot) as a suspended account: the victim's private values in the answer
++Pass: GET /api/auctions/{auction_id}/log auction_id=2 (live_auction) as another account
++Pass: GET /api/auctions/{auction_id}/log auction_id=2 (live_auction) as another account: the victim's private values in the answer
++Pass: GET /api/auctions/{auction_id}/log auction_id=2 (live_auction) as a visitor
++Pass: GET /api/auctions/{auction_id}/log auction_id=2 (live_auction) as a visitor: the victim's private values in the answer
++Pass: GET /api/auctions/{auction_id}/log auction_id=2 (live_auction) as a suspended account
++Pass: GET /api/auctions/{auction_id}/log auction_id=2 (live_auction) as a suspended account: the victim's private values in the answer
++Pass: GET /api/auctions/{auction_id}/log/file auction_id=2 (live_auction) as another account
++Pass: GET /api/auctions/{auction_id}/log/file auction_id=2 (live_auction) as another account: the victim's private values in the answer
++Pass: GET /api/auctions/{auction_id}/log/file auction_id=2 (live_auction) as a visitor
++Pass: GET /api/auctions/{auction_id}/log/file auction_id=2 (live_auction) as a visitor: the victim's private values in the answer
++Pass: GET /api/auctions/{auction_id}/log/file auction_id=2 (live_auction) as a suspended account
++Pass: GET /api/auctions/{auction_id}/log/file auction_id=2 (live_auction) as a suspended account: the victim's private values in the answer
++      POST /api/auctions/{auction_id}/bids auction_id=2 (live_auction) as another account: not sent; allowed
++Pass: POST /api/auctions/{auction_id}/bids auction_id=2 (live_auction) as a visitor
++Pass: POST /api/auctions/{auction_id}/bids auction_id=2 (live_auction) as a visitor: the victim's private values in the answer
++Pass: POST /api/auctions/{auction_id}/bids auction_id=2 (live_auction) as a suspended account
++Pass: POST /api/auctions/{auction_id}/bids auction_id=2 (live_auction) as a suspended account: the victim's private values in the answer
++Pass: GET /api/my-bids as another account
++Pass: GET /api/my-bids as another account: the victim's private values in the answer
++Pass: GET /api/my-bids as a visitor
++Pass: GET /api/my-bids as a visitor: the victim's private values in the answer
++Pass: GET /api/my-bids as a suspended account
++Pass: GET /api/my-bids as a suspended account: the victim's private values in the answer
++Pass: GET /api/receipts as another account
++Pass: GET /api/receipts as another account: the victim's private values in the answer
++Pass: GET /api/receipts as a visitor
++Pass: GET /api/receipts as a visitor: the victim's private values in the answer
++Pass: GET /api/receipts as a suspended account
++Pass: GET /api/receipts as a suspended account: the victim's private values in the answer
++Pass: GET /api/receipts/{code} code=1-25e0b134509a (receipt) as another account
++Pass: GET /api/receipts/{code} code=1-25e0b134509a (receipt) as another account: the victim's private values in the answer
++Pass: GET /api/receipts/{code} code=1-25e0b134509a (receipt) as a visitor
++Pass: GET /api/receipts/{code} code=1-25e0b134509a (receipt) as a visitor: the victim's private values in the answer
++Pass: GET /api/receipts/{code} code=1-25e0b134509a (receipt) as a suspended account
++Pass: GET /api/receipts/{code} code=1-25e0b134509a (receipt) as a suspended account: the victim's private values in the answer
++Pass: POST /api/live-tickets as another account
++Pass: POST /api/live-tickets as another account: the victim's private values in the answer
++Pass: POST /api/live-tickets as a visitor
++Pass: POST /api/live-tickets as a visitor: the victim's private values in the answer
++Pass: POST /api/live-tickets as a suspended account
++Pass: POST /api/live-tickets as a suspended account: the victim's private values in the answer
++Pass: GET /api/watches as another account
++Pass: GET /api/watches as another account: the victim's private values in the answer
++Pass: GET /api/watches as a visitor
++Pass: GET /api/watches as a visitor: the victim's private values in the answer
++Pass: GET /api/watches as a suspended account
++Pass: GET /api/watches as a suspended account: the victim's private values in the answer
++Pass: PUT /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as another account
++Pass: PUT /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as another account: the victim's private values in the answer
++Pass: PUT /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as a visitor
++Pass: PUT /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as a visitor: the victim's private values in the answer
++Pass: PUT /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as a suspended account
++Pass: PUT /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as a suspended account: the victim's private values in the answer
++Pass: DELETE /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as another account
++Pass: DELETE /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as another account: the victim's private values in the answer
++Pass: DELETE /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as a visitor
++Pass: DELETE /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as a visitor: the victim's private values in the answer
++Pass: DELETE /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as a suspended account
++Pass: DELETE /api/auctions/{auction_id}/watch auction_id=2 (live_auction) as a suspended account: the victim's private values in the answer
++Pass: GET /api/orders/{order_id} order_id=1 (order) as its owner
++Pass: GET /api/orders/{order_id} order_id=1 (order) as another account
++Pass: GET /api/orders/{order_id} order_id=1 (order) as another account: the victim's private values in the answer
++Pass: GET /api/orders/{order_id} order_id=1 (order) as a visitor
++Pass: GET /api/orders/{order_id} order_id=1 (order) as a visitor: the victim's private values in the answer
++Pass: GET /api/orders/{order_id} order_id=1 (order) as a suspended account
++Pass: GET /api/orders/{order_id} order_id=1 (order) as a suspended account: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/payment order_id=1 (order) as another account
++Pass: POST /api/orders/{order_id}/payment order_id=1 (order) as another account: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/payment order_id=1 (order) as a visitor
++Pass: POST /api/orders/{order_id}/payment order_id=1 (order) as a visitor: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/payment order_id=1 (order) as a suspended account
++Pass: POST /api/orders/{order_id}/payment order_id=1 (order) as a suspended account: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/payment/check order_id=1 (order) as another account
++Pass: POST /api/orders/{order_id}/payment/check order_id=1 (order) as another account: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/payment/check order_id=1 (order) as a visitor
++Pass: POST /api/orders/{order_id}/payment/check order_id=1 (order) as a visitor: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/payment/check order_id=1 (order) as a suspended account
++Pass: POST /api/orders/{order_id}/payment/check order_id=1 (order) as a suspended account: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/rating order_id=1 (order) as another account
++Pass: POST /api/orders/{order_id}/rating order_id=1 (order) as another account: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/rating order_id=1 (order) as a visitor
++Pass: POST /api/orders/{order_id}/rating order_id=1 (order) as a visitor: the victim's private values in the answer
++Pass: POST /api/orders/{order_id}/rating order_id=1 (order) as a suspended account
++Pass: POST /api/orders/{order_id}/rating order_id=1 (order) as a suspended account: the victim's private values in the answer
++Pass: POST /api/stripe/webhook as another account
++Pass: POST /api/stripe/webhook as another account: the victim's private values in the answer
++Pass: POST /api/stripe/webhook as a visitor
++Pass: POST /api/stripe/webhook as a visitor: the victim's private values in the answer
++Pass: POST /api/stripe/webhook as a suspended account
++Pass: POST /api/stripe/webhook as a suspended account: the victim's private values in the answer
++Pass: GET /healthz as another account
++Pass: GET /healthz as another account: the victim's private values in the answer
++Pass: GET /healthz as a visitor
++Pass: GET /healthz as a visitor: the victim's private values in the answer
++Pass: GET /healthz as a suspended account
++Pass: GET /healthz as a suspended account: the victim's private values in the answer
++Pass: GET /healthz/worker as another account
++Pass: GET /healthz/worker as another account: the victim's private values in the answer
++Pass: GET /healthz/worker as a visitor
++Pass: GET /healthz/worker as a visitor: the victim's private values in the answer
++Pass: GET /healthz/worker as a suspended account
++Pass: GET /healthz/worker as a suspended account: the victim's private values in the answer
++Pass: GET /version as another account
++Pass: GET /version as another account: the victim's private values in the answer
++Pass: GET /version as a visitor
++Pass: GET /version as a visitor: the victim's private values in the answer
++Pass: GET /version as a suspended account
++Pass: GET /version as a suspended account: the victim's private values in the answer
++Pass: the page / as another account is answered
++Pass: the page / as another account: the victim's private values in it
++Pass: the page / as a visitor is answered
++Pass: the page / as a visitor: the victim's private values in it
++Pass: the page / as a suspended account is answered
++Pass: the page / as a suspended account: the victim's private values in it
++Pass: the page /lots/2002 as another account is answered
++Pass: the page /lots/2002 as another account: the victim's private values in it
++Pass: the page /lots/2002 as a visitor is answered
++Pass: the page /lots/2002 as a visitor: the victim's private values in it
++Pass: the page /lots/2002 as a suspended account is answered
++Pass: the page /lots/2002 as a suspended account: the victim's private values in it
++Pass: the page /profiles/1 as another account is answered
++Pass: the page /profiles/1 as another account: the victim's private values in it
++Pass: the page /profiles/1 as a visitor is answered
++Pass: the page /profiles/1 as a visitor: the victim's private values in it
++Pass: the page /profiles/1 as a suspended account is answered
++Pass: the page /profiles/1 as a suspended account: the victim's private values in it
++Pass: the page /orders/1 as another account is answered
++Pass: the page /orders/1 as another account: the victim's private values in it
++Pass: the page /orders/1 as a visitor is answered
++Pass: the page /orders/1 as a visitor: the victim's private values in it
++Pass: the page /orders/1 as a suspended account is answered
++Pass: the page /orders/1 as a suspended account: the victim's private values in it
++Pass: the page /my-listings/3/edit as another account is answered
++Pass: the page /my-listings/3/edit as another account: the victim's private values in it
++Pass: the page /my-listings/3/edit as a visitor is answered
++Pass: the page /my-listings/3/edit as a visitor: the victim's private values in it
++Pass: the page /my-listings/3/edit as a suspended account is answered
++Pass: the page /my-listings/3/edit as a suspended account: the victim's private values in it
++Pass: the page /my-listings/2/edit as another account is answered
++Pass: the page /my-listings/2/edit as another account: the victim's private values in it
++Pass: the page /my-listings/2/edit as a visitor is answered
++Pass: the page /my-listings/2/edit as a visitor: the victim's private values in it
++Pass: the page /my-listings/2/edit as a suspended account is answered
++Pass: the page /my-listings/2/edit as a suspended account: the victim's private values in it
++Pass: the page /lots?search=Private draft aa697b-7b9bb96e as another account is answered
++Pass: the page /lots?search=Private draft aa697b-7b9bb96e as another account: the victim's private values in it
++Pass: the page /lots?search=Private draft aa697b-7b9bb96e as a visitor is answered
++Pass: the page /lots?search=Private draft aa697b-7b9bb96e as a visitor: the victim's private values in it
++Pass: the page /lots?search=Private draft aa697b-7b9bb96e as a suspended account is answered
++Pass: the page /lots?search=Private draft aa697b-7b9bb96e as a suspended account: the victim's private values in it
++Pass: the victim is given their draft's resized copies' addresses
++Pass: the victim's /api/me are unchanged
++Pass: the victim's /api/email-settings are unchanged
++Pass: the victim's /api/listing-drafts/3 are unchanged
++Pass: the victim's /api/listings/3/photos are unchanged
++Pass: the victim's /api/listings/2 are unchanged
++Pass: the victim's /api/listings/2/photos are unchanged
++Pass: the victim's /api/orders/1 are unchanged
++Pass: the victim's /api/my-listings are unchanged
++Pass: the victim's /api/my-bids are unchanged
++Pass: the victim's /api/watches are unchanged
++Pass: the victim's /api/receipts are unchanged
++Pass: the victim's /api/profiles/1 are unchanged
++Pass: the victim's users are unchanged
++Pass: the victim's sessions are unchanged
++Pass: the victim's listings are unchanged
++Pass: the victim's listing_photos are unchanged
++Pass: the victim's auctions are unchanged
++Pass: the victim's orders are unchanged
++Pass: the victim's ratings are unchanged
++Pass: the victim's watches are unchanged
++Pass: the victim's bids are unchanged
++cross_account: 466 passed, 0 failed.
++```
++
++## reset_timing: Pass
++
++```text
++      16 rounds of each kind in each of 4 conditions, against http://127.0.0.1:20547, 7.6 seconds apart.
++Pass: healthy: a test write
++      healthy: answers ["[200, \"{\\\"message\\\":\\\"If that email has an account, a reset link is on its way.\\\"}\"]"]
++Pass: healthy: the answer is the same for an email with an account and one without
++Pass: healthy: every round got one answer
++      healthy, the answer's time: median 503.40 ms with an account, 502.30 ms without; with an account took longer 62% of the time (50% is chance), p = 0.2503, 16 and 16 rounds
++Pass: healthy, the answer's time: no clear difference (p at least 0.001)
++      healthy, the next request's time: median 1.62 ms with an account, 1.61 ms without; with an account took longer 48% of the time (50% is chance), p = 0.8653, 16 and 16 rounds
++Pass: healthy, the next request's time: no clear difference (p at least 0.001)
++      healthy, the mean time 1 to 6 seconds after: median 1.83 ms with an account, 1.85 ms without; with an account took longer 34% of the time (50% is chance), p = 0.1178, 16 and 16 rounds
++Pass: healthy, the mean time 1 to 6 seconds after: no clear difference (p at least 0.001)
++      healthy, the slowest time 1 to 6 seconds after: median 20.68 ms with an account, 19.99 ms without; with an account took longer 51% of the time (50% is chance), p = 0.9549, 16 and 16 rounds
++Pass: healthy, the slowest time 1 to 6 seconds after: no clear difference (p at least 0.001)
++Pass: the database reads but cannot write: a test write
++      the database reads but cannot write: answers ["[500, \"{\\\"code\\\":\\\"unexpected\\\",\\\"message\\\":\\\"That didn't go through. Try again.\\\"}\"]"]
++Pass: the database reads but cannot write: the answer is the same for an email with an account and one without
++Pass: the database reads but cannot write: every round got one answer
++      the database reads but cannot write, the answer's time: median 504.90 ms with an account, 503.41 ms without; with an account took longer 64% of the time (50% is chance), p = 0.1809, 16 and 16 rounds
++Pass: the database reads but cannot write, the answer's time: no clear difference (p at least 0.001)
++      the database reads but cannot write, the next request's time: median 20.82 ms with an account, 21.68 ms without; with an account took longer 43% of the time (50% is chance), p = 0.4856, 16 and 16 rounds
++Pass: the database reads but cannot write, the next request's time: no clear difference (p at least 0.001)
++      the database reads but cannot write, the mean time 1 to 6 seconds after: median 1.56 ms with an account, 1.57 ms without; with an account took longer 41% of the time (50% is chance), p = 0.3758, 16 and 16 rounds
++Pass: the database reads but cannot write, the mean time 1 to 6 seconds after: no clear difference (p at least 0.001)
++      the database reads but cannot write, the slowest time 1 to 6 seconds after: median 13.65 ms with an account, 16.87 ms without; with an account took longer 38% of the time (50% is chance), p = 0.2351, 16 and 16 rounds
++Pass: the database reads but cannot write, the slowest time 1 to 6 seconds after: no clear difference (p at least 0.001)
++Pass: the queue refuses jobs: a test write
++      the queue refuses jobs: answers ["[200, \"{\\\"message\\\":\\\"If that email has an account, a reset link is on its way.\\\"}\"]"]
++Pass: the queue refuses jobs: the answer is the same for an email with an account and one without
++Pass: the queue refuses jobs: every round got one answer
++      the queue refuses jobs, the answer's time: median 503.69 ms with an account, 503.10 ms without; with an account took longer 52% of the time (50% is chance), p = 0.8358, 16 and 16 rounds
++Pass: the queue refuses jobs, the answer's time: no clear difference (p at least 0.001)
++      the queue refuses jobs, the next request's time: median 2.55 ms with an account, 2.23 ms without; with an account took longer 59% of the time (50% is chance), p = 0.3758, 16 and 16 rounds
++Pass: the queue refuses jobs, the next request's time: no clear difference (p at least 0.001)
++      the queue refuses jobs, the mean time 1 to 6 seconds after: median 2.98 ms with an account, 2.80 ms without; with an account took longer 65% of the time (50% is chance), p = 0.1576, 16 and 16 rounds
++Pass: the queue refuses jobs, the mean time 1 to 6 seconds after: no clear difference (p at least 0.001)
++      the queue refuses jobs, the slowest time 1 to 6 seconds after: median 15.94 ms with an account, 14.42 ms without; with an account took longer 53% of the time (50% is chance), p = 0.7774, 16 and 16 rounds
++Pass: the queue refuses jobs, the slowest time 1 to 6 seconds after: no clear difference (p at least 0.001)
++Pass: the queue never replies: a test write
++      the queue never replies: answers ["[200, \"{\\\"message\\\":\\\"If that email has an account, a reset link is on its way.\\\"}\"]"]
++Pass: the queue never replies: the answer is the same for an email with an account and one without
++Pass: the queue never replies: every round got one answer
++      the queue never replies, the answer's time: median 503.52 ms with an account, 503.51 ms without; with an account took longer 56% of the time (50% is chance), p = 0.5847, 16 and 16 rounds
++Pass: the queue never replies, the answer's time: no clear difference (p at least 0.001)
++      the queue never replies, the next request's time: median 2.34 ms with an account, 2.25 ms without; with an account took longer 52% of the time (50% is chance), p = 0.8951, 16 and 16 rounds
++Pass: the queue never replies, the next request's time: no clear difference (p at least 0.001)
++      the queue never replies, the mean time 1 to 6 seconds after: median 2.90 ms with an account, 2.83 ms without; with an account took longer 49% of the time (50% is chance), p = 0.9249, 16 and 16 rounds
++Pass: the queue never replies, the mean time 1 to 6 seconds after: no clear difference (p at least 0.001)
++      the queue never replies, the slowest time 1 to 6 seconds after: median 19.35 ms with an account, 14.54 ms without; with an account took longer 68% of the time (50% is chance), p = 0.0864, 16 and 16 rounds
++Pass: the queue never replies, the slowest time 1 to 6 seconds after: no clear difference (p at least 0.001)
++      After the faults, /healthz/worker answers 503.
++reset_timing: 28 passed, 0 failed.
++```
+diff --git a/proof/results/payments/20261226T004054Z-f067932.md b/proof/results/payments/20261226T004054Z-f067932.md
+new file mode 100644
+index 0000000..c570fea
+--- /dev/null
++++ b/proof/results/payments/20261226T004054Z-f067932.md
+@@ -0,0 +1,59 @@
++# Payment proof tests
++
++date: 2026-12-26T00:40:54Z
++finished: 2026-12-26T00:47:11Z
++commit: f0679329bb009cd70fef779bc1b001b51fb45c59
++result: pass
++command: proof/run payments
++
++## repeated: Pass
++
++```text
++Pass: the buyer's bid
++Pass: the auction closed sold
++Pass: Pay gives the payment page
++Pass: the stand-in's page takes the card
++Pass: the payment page charged the final price
++Pass: the order still waits for the payment event
++Pass: the webhook's answers to 3 copies
++Pass: the order's status
++Pass: the order was marked paid once
++Pass: payment events stored for the session
++Pass: the stored event is the one sent
++Pass: the stored event is answered
++Pass: the final price
++Pass: the fee, 5% to the cent
++Pass: the seller's amount
++Pass: the fee and the seller's amount add up to the price
++Pass: the seller's order page: price, fee and amount owed
++Pass: payment emails to the buyer
++Pass: payment emails to the seller
++Pass: the seller's email gives the fee and the amount owed
++repeated: 20 passed, 0 failed.
++```
++
++## together: Pass
++
++```text
++Pass: the buyer's bid
++Pass: the auction closed sold
++Pass: Pay gives the payment page
++Pass: the stand-in's page takes the card
++Pass: the payment page charged the final price
++Pass: the order still waits for the payment event
++Pass: the webhook's answers to 3 copies
++Pass: the order's status
++Pass: the order was marked paid once
++Pass: payment events stored for the session
++Pass: the stored event is the one sent
++Pass: the stored event is answered
++Pass: the final price
++Pass: the fee, 5% to the cent
++Pass: the seller's amount
++Pass: the fee and the seller's amount add up to the price
++Pass: the seller's order page: price, fee and amount owed
++Pass: payment emails to the buyer
++Pass: payment emails to the seller
++Pass: the seller's email gives the fee and the amount owed
++together: 20 passed, 0 failed.
++```
+diff --git a/proof/run b/proof/run
+index 54be6d0..f6cf59a 100755
+--- a/proof/run
++++ b/proof/run
+@@ -3,17 +3,28 @@
+ # writes the date, the commit and every test's full output, failures included, to proof/results/.
+ #   proof/run auctions             every auction proof
+ #   proof/run auctions rush seller only those named
++#   proof/run payments             the repeated payment event proofs
++#   proof/run access               the cross-account probes and the reset timing probe
++# A suite's proofs are its proof/<suite>/*.py, apart from helpers (_*.py) and their tests (test_*.py).
+ # It builds and starts a fresh setup, and removes it at the end. Exits 0 when every test passes and
+ # 1 when any fails. The result file's path prints last.
+ set -euo pipefail
+ cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+ 
+-usage() { printf "usage: proof/run auctions [test ...]\n" >&2; exit 2; }
++usage() { printf "usage: proof/run auctions|payments|access [test ...]\n" >&2; exit 2; }
+ suite=${1:-}
+-[[ $suite == auctions ]] || usage
++case $suite in
++    auctions) title="Auction proof tests" ;;
++    payments) title="Payment proof tests" ;;
++    access) title="Access proof tests" ;;
++    *) usage ;;
++esac
+ shift
+ all=()
+-for script in proof/auctions/*.py; do all+=("$(basename "$script" .py)"); done
++for script in proof/"$suite"/*.py; do
++    name=$(basename "$script" .py)
++    [[ $name == _* || $name == test_* ]] || all+=("$name")
++done
+ names=("$@")
+ if ((${#names[@]} == 0)); then names=("${all[@]}"); fi
+ for name in "${names[@]}"; do
+@@ -60,7 +71,7 @@ for name in "${names[@]}"; do
+         continue
+     fi
+     printf "\n== %s\n" "$name"
+-    if (cd api && PYTHONPATH=.:../proof/support uv run --quiet python "../proof/auctions/$name.py") 2>&1 |
++    if (cd api && PYTHONPATH=.:../proof/support:../proof/$suite uv run --quiet python "../proof/$suite/$name.py") 2>&1 |
+         tee "$work/$name"; then
+         printf Pass >"$work/$name.outcome"
+     else
+@@ -69,10 +80,10 @@ for name in "${names[@]}"; do
+     fi
+ done
+ 
+-mkdir -p proof/results/auctions
+-result=proof/results/auctions/$stamp-${commit:0:7}.md
++mkdir -p "proof/results/$suite"
++result=proof/results/$suite/$stamp-${commit:0:7}.md
+ {
+-    printf "# Auction proof tests\n\n"
++    printf "# %s\n\n" "$title"
+     printf "date: %s\n" "$started"
+     printf "finished: %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+     printf "commit: %s\n" "$commit"
+@@ -85,7 +96,7 @@ result=proof/results/auctions/$stamp-${commit:0:7}.md
+     else
+         printf "result: pass\n"
+     fi
+-    printf "command: proof/run auctions%s\n" "${*:+ $*}"
++    printf "command: proof/run %s%s\n" "$suite" "${*:+ $*}"
+     if [[ $setup != ok ]]; then
+         printf "\n## The setup\n\n\`\`\`text\n%s\n\`\`\`\n" "$(tail -n 120 "$work/setup")"
+     fi
