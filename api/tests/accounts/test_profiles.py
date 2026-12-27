@@ -380,6 +380,7 @@ async def test_drafts_and_bids_are_left_out_and_there_is_no_email(
                 "status": "sold",
                 "price_cents": 780_00,
                 "bid_count": 9,
+                "ends_at": "2026-10-06T12:00:00Z",
             },
             {
                 "lot_number": cancelled_number,
@@ -388,6 +389,7 @@ async def test_drafts_and_bids_are_left_out_and_there_is_no_email(
                 "status": "cancelled",
                 "price_cents": 60_00,
                 "bid_count": 0,
+                "ends_at": "2026-10-05T12:00:00Z",
             },
         ],
     }
@@ -417,3 +419,121 @@ async def test_an_unknown_or_deleted_account_is_not_found(
         "code": "account_not_found",
         "message": "There's no such account.",
     }
+
+
+# STR-64: a profile's listings follow live, 24 a page (REQ-21 AC1, REQ-15 AC1).
+
+
+async def listed(db: AsyncSession, seller: User, count: int) -> list[int]:
+    """`count` live listings by `seller`, an hour apart: their lot numbers, newest first."""
+    numbers = []
+    for hour in range(count):
+        auction = await publish(
+            db, seller, "live", 100_00 + hour, hour, START + timedelta(hours=hour)
+        )
+        numbers.append(await lot_number(db, auction))
+    return numbers[::-1]
+
+
+async def test_30_listings_come_24_on_the_first_page_and_6_on_the_next(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    theo = await add_user(db, "Theo Lindqvist")
+    newest_first = await listed(db, theo, 30)
+
+    first = (await client.get(f"/api/profiles/{theo.id}", params={"page": 1})).json()
+    second = (await client.get(f"/api/profiles/{theo.id}", params={"page": 2})).json()
+
+    assert [each["lot_number"] for each in first["listings"]] == newest_first[:24]
+    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
+    assert [each["lot_number"] for each in second["listings"]] == newest_first[24:]
+    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
+    # The rest of the profile is the same on every page.
+    assert first["display_name"] == second["display_name"] == "Theo Lindqvist"
+
+
+async def test_a_page_past_the_last_is_empty_with_the_right_total(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    theo = await add_user(db, "Theo Lindqvist")
+    await listed(db, theo, 3)
+
+    answer = (await client.get(f"/api/profiles/{theo.id}", params={"page": 5})).json()
+
+    assert answer["listings"] == []
+    assert (answer["page"], answer["pages"], answer["total"]) == (5, 1, 3)
+
+
+async def test_without_page_every_listing_comes_as_before(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """For one release, so a front end rolled back by one release keeps working (REQ-21 AC3)."""
+    theo = await add_user(db, "Theo Lindqvist")
+    newest_first = await listed(db, theo, 30)
+
+    answer = await profile(client, theo)
+
+    assert [each["lot_number"] for each in answer["listings"]] == newest_first
+    for paging in ("page", "pages", "total"):
+        assert paging not in answer
+
+
+async def test_each_listing_has_its_end(client: AsyncClient, db: AsyncSession) -> None:
+    theo = await add_user(db, "Theo Lindqvist")
+    auction = await publish(db, theo, "live", published_at=START)
+
+    for params in ({}, {"page": 1}):
+        response = await client.get(f"/api/profiles/{theo.id}", params=params)
+        (listing,) = response.json()["listings"]
+        assert datetime.fromisoformat(listing["ends_at"]) == auction.ends_at
+
+
+async def test_a_page_holds_no_draft_and_nothing_kept_from_everyone(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """The privacy table: no email, no unpaid count, no rating's writer, no bid or maximum."""
+    theo = await add_user(db, "Theo Lindqvist")
+    priya = await add_user(db, "Priya Raman")
+    db.add(Listing(seller_id=theo.id, title="Half-written draft"))
+    await db.commit()
+    now = await db.scalar(select(func.now()))
+    assert now
+    live = await publish(db, theo, "live", 45_00, 0, now - timedelta(hours=1))
+    await bidding.place(db, live.id, priya.id, 300_00, uuid4())
+    await db.commit()
+    await rate(db, priya, theo, 5, "Packed beautifully.", START)
+    await sale(db, priya, theo, "unpaid")
+
+    response = await client.get(f"/api/profiles/{theo.id}", params={"page": 1})
+
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert set(answer) == {
+        "account_id",
+        "display_name",
+        "average_stars",
+        "rating_count",
+        "comments",
+        "listings",
+        "page",
+        "pages",
+        "total",
+    }
+    # The live lot and the one sold to make the rating; the unpaid order is Priya's sale to Theo.
+    assert answer["total"] == 2
+    assert all(
+        set(each)
+        == {
+            "lot_number",
+            "title",
+            "photo",
+            "status",
+            "price_cents",
+            "bid_count",
+            "ends_at",
+        }
+        for each in answer["listings"]
+    )
+    text = response.text
+    for kept in ("Half-written draft", "@", "Priya Raman", "maximum", "unpaid"):
+        assert kept not in text

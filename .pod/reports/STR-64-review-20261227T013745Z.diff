@@ -1,0 +1,1557 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.IwS25ACaEb/policy/AGENTS.md", Rules for all work)
+
+### d44b512 STR-64 tests: a profile's listings follow live, 24 a page
+API: `page` gives 24 listings with `page`, `pages` and `total`; a page past the last is empty
+with the right total; without `page` every listing comes as before, with no paging fields; each
+listing has `ends_at`; a page holds no draft and nothing the privacy table keeps from everyone.
+Browser: a bid changes a listing's price and count within a second for a visitor and a member, a
+close turns it Sold or Unsold, 30 listings page 24 and 6, a countdown under a day ticks, and a
+dropped connection marks prices last known, then catches up.
+
+Tests: STR-64
+Test-change: STR-46 adds STR-64's tests to test_profiles.py and profile.spec.ts, and `ends_at` to the whole answer test_drafts_and_bids_are_left_out_and_there_is_no_email expects
+Why: lines are only added to these two files; none is removed or changed. The two added lines in test_drafts_and_bids_are_left_out_and_there_is_no_email put each listing's `ends_at` into the whole answer it expects, which tightens that test and loosens no check: it still compares the whole answer, so a draft, bid, maximum or email would still fail it.
+To pass as written: a listing without `ends_at` passes the old whole-answer check unchanged, and that is wrong because STR-64 requires "A profile's listings gain `ends_at`" (the new test_each_listing_has_its_end fails on it), and the time left cannot tick without it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/accounts/test_profiles.py b/api/tests/accounts/test_profiles.py
+index 536befb..514226e 100644
+--- a/api/tests/accounts/test_profiles.py
++++ b/api/tests/accounts/test_profiles.py
+@@ -380,6 +380,7 @@ async def test_drafts_and_bids_are_left_out_and_there_is_no_email(
+                 "status": "sold",
+                 "price_cents": 780_00,
+                 "bid_count": 9,
++                "ends_at": "2026-10-06T12:00:00Z",
+             },
+             {
+                 "lot_number": cancelled_number,
+@@ -388,6 +389,7 @@ async def test_drafts_and_bids_are_left_out_and_there_is_no_email(
+                 "status": "cancelled",
+                 "price_cents": 60_00,
+                 "bid_count": 0,
++                "ends_at": "2026-10-05T12:00:00Z",
+             },
+         ],
+     }
+@@ -417,3 +419,113 @@ async def test_an_unknown_or_deleted_account_is_not_found(
+         "code": "account_not_found",
+         "message": "There's no such account.",
+     }
++
++
++# STR-64: a profile's listings follow live, 24 a page (REQ-21 AC1, REQ-15 AC1).
++
++
++async def listed(db: AsyncSession, seller: User, count: int) -> list[int]:
++    """`count` live listings by `seller`, an hour apart: their lot numbers, newest first."""
++    numbers = []
++    for hour in range(count):
++        auction = await publish(
++            db, seller, "live", 100_00 + hour, hour, START + timedelta(hours=hour)
++        )
++        numbers.append(await lot_number(db, auction))
++    return numbers[::-1]
++
++
++async def test_30_listings_come_24_on_the_first_page_and_6_on_the_next(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    newest_first = await listed(db, theo, 30)
++
++    first = (await client.get(f"/api/profiles/{theo.id}", params={"page": 1})).json()
++    second = (await client.get(f"/api/profiles/{theo.id}", params={"page": 2})).json()
++
++    assert [each["lot_number"] for each in first["listings"]] == newest_first[:24]
++    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
++    assert [each["lot_number"] for each in second["listings"]] == newest_first[24:]
++    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
++    # The rest of the profile is the same on every page.
++    assert first["display_name"] == second["display_name"] == "Theo Lindqvist"
++
++
++async def test_a_page_past_the_last_is_empty_with_the_right_total(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    await listed(db, theo, 3)
++
++    answer = (await client.get(f"/api/profiles/{theo.id}", params={"page": 5})).json()
++
++    assert answer["listings"] == []
++    assert (answer["page"], answer["pages"], answer["total"]) == (5, 1, 3)
++
++
++async def test_without_page_every_listing_comes_as_before(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    """For one release, so a front end rolled back by one release keeps working (REQ-21 AC3)."""
++    theo = await add_user(db, "Theo Lindqvist")
++    newest_first = await listed(db, theo, 30)
++
++    answer = await profile(client, theo)
++
++    assert [each["lot_number"] for each in answer["listings"]] == newest_first
++    for paging in ("page", "pages", "total"):
++        assert paging not in answer
++
++
++async def test_each_listing_has_its_end(client: AsyncClient, db: AsyncSession) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    auction = await publish(db, theo, "live", published_at=START)
++
++    for params in ({}, {"page": 1}):
++        response = await client.get(f"/api/profiles/{theo.id}", params=params)
++        (listing,) = response.json()["listings"]
++        assert datetime.fromisoformat(listing["ends_at"]) == auction.ends_at
++
++
++async def test_a_page_holds_no_draft_and_nothing_kept_from_everyone(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    """The privacy table: no email, no unpaid count, no rating's writer, no bid or maximum."""
++    theo = await add_user(db, "Theo Lindqvist")
++    priya = await add_user(db, "Priya Raman")
++    db.add(Listing(seller_id=theo.id, title="Half-written draft"))
++    await db.commit()
++    now = await db.scalar(select(func.now()))
++    assert now
++    live = await publish(db, theo, "live", 45_00, 0, now - timedelta(hours=1))
++    await bidding.place(db, live.id, priya.id, 300_00, uuid4())
++    await db.commit()
++    await rate(db, priya, theo, 5, "Packed beautifully.", START)
++    await sale(db, priya, theo, "unpaid")
++
++    response = await client.get(f"/api/profiles/{theo.id}", params={"page": 1})
++
++    assert response.status_code == 200, response.text
++    answer = response.json()
++    assert set(answer) == {
++        "account_id",
++        "display_name",
++        "average_stars",
++        "rating_count",
++        "comments",
++        "listings",
++        "page",
++        "pages",
++        "total",
++    }
++    # The live lot and the one sold to make the rating; the unpaid order is Priya's sale to Theo.
++    assert answer["total"] == 2
++    assert all(
++        set(each)
++        == {"lot_number", "title", "photo", "status", "price_cents", "bid_count", "ends_at"}
++        for each in answer["listings"]
++    )
++    text = response.text
++    for kept in ("Half-written draft", "@", "Priya Raman", "maximum", "unpaid"):
++        assert kept not in text
+diff --git a/web/e2e/profile.spec.ts b/web/e2e/profile.spec.ts
+index f11bc46..f74382c 100644
+--- a/web/e2e/profile.spec.ts
++++ b/web/e2e/profile.spec.ts
+@@ -1,5 +1,8 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { randomUUID } from 'node:crypto'
++import { type Locator, request, type WebSocketRoute } from '@playwright/test'
++import { formatPrice } from '../lib/format.ts'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -259,3 +262,273 @@ test('a comment names no writer, even one whose account is deleted', async ({ pa
+     expect(answer).not.toContain(told)
+   }
+ })
++
++// STR-64: a profile's listings follow live, 24 a page (REQ-21 AC1, REQ-5 AC1, AC2).
++
++const root = new URL('../../', import.meta.url).pathname
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++const leica = 'Leica M6 Classic'
++const listingsPart = (page: Page) => main(page).getByRole('region', { name: 'Listings' })
++const pager = (page: Page) => listingsPart(page).getByRole('navigation', { name: 'Pages' })
++const row = (page: Page, title: string) =>
++  listings(page).filter({ has: page.getByRole('link', { name: title, exact: true }) })
++const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
++
++function python(code: string) {
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++/** The account ID of this email, as in its profile's address. */
++function accountOf(email: string) {
++  return python(
++    'import os, psycopg; print(psycopg.connect(os.environ["DATABASE_URL"]).execute(' +
++      `"SELECT id FROM users WHERE email = '${email}'").fetchone()[0])`,
++  )
++}
++
++/** Opens the profile of this email's account and waits until the page has settled. */
++async function openProfile(page: Page, email: string) {
++  await page.goto(`/profiles/${accountOf(email)}`)
++  await page.waitForLoadState('networkidle')
++}
++
++/** The live messages the page receives. */
++function heard(page: Page) {
++  const frames: string[] = []
++  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
++  return async (lot: number) => {
++    await expect.poll(() => frames.some((frame) => JSON.parse(frame).lot_number === lot)).toBe(true)
++  }
++}
++
++/**
++ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now and without
++ * bids. Each ends a second before the one numbered below it, and all before every sample lot.
++ */
++function addCopies(seller: string, count: number) {
++  python(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
++        for n in range(1, ${count} + 1):
++            listing = Listing(
++                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
++                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            auction.ends_at = soonest - timedelta(seconds=n)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Moves these lots' end to this far from now, such as '6 seconds'. */
++function endIn(lots: number[], interval: string) {
++  sql(
++    `UPDATE auctions SET ends_at = now() + interval '${interval}'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number IN (${lots.join(', ')})`,
++  )
++}
++
++/** What the worker's loop does each quarter second, until these lots have closed. */
++function closeWhenDue(lots: number[]) {
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await closing.close_due(sessions)
++        async with sessions() as db:
++            statuses = set(await db.scalars(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number.in_(${JSON.stringify(lots)}))
++            ))
++        if "live" not in statuses:
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
++async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  const now: { price_cents: number; bid_count: number } = await (await api.get(`/api/lots/${lot}`)).json()
++  await api.dispose()
++  return now
++}
++
++/** The page's live connection, through a switch that can cut it and let it back. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    const server = socket.connectToServer()
++    socket.onMessage((message) => server.send(message))
++    server.onMessage((message) => socket.send(message))
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++/** A countdown under a day, as 02h 59m 58s, that changes within a couple of seconds. */
++async function expectTicking(time: Locator) {
++  const underADay = /^\d\dh \d\dm \d\ds$/
++  await expect(time).toHaveText(underADay)
++  const first = await time.textContent()
++  await expect.poll(() => time.textContent(), { timeout: 2500 }).not.toBe(first)
++  await expect(time).toHaveText(underADay)
++}
++
++// The same live updates for a visitor and for a signed-in member (REQ-21 AC1).
++for (const viewer of ['visitor', 'signed-in member'] as const) {
++  test(`a bid on one of the profile's live listings changes its price and bid count within a second, for a ${viewer}`, async ({
++    page,
++    context,
++    baseURL,
++  }) => {
++    if (viewer === 'signed-in member') await signIn(context, baseURL!, 'maximiliana.f@example.com')
++    const hears = heard(page)
++    await openProfile(page, 'theo@example.com')
++    await expect(row(page, leica)).toContainText('$2,875 · 19 bids')
++    await hears(1268)
++
++    const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
++
++    await expect(row(page, leica)).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, {
++      timeout: 1000,
++    })
++  })
++}
++
++test('a listing closes while the profile is open: Sold or Unsold', async ({ page }) => {
++  addCopies('theo@example.com', 1)
++  endIn([1268, 9001], '6 seconds')
++  const hears = heard(page)
++  await openProfile(page, 'theo@example.com')
++  await hears(1268)
++  await hears(9001)
++  await expect(row(page, leica).getByText('Live', { exact: true })).toBeVisible()
++  await expect(row(page, 'Leica copy 1').getByText('Live', { exact: true })).toBeVisible()
++
++  closeWhenDue([1268, 9001])
++
++  await expect(row(page, leica).getByText('Sold', { exact: true })).toBeVisible({ timeout: 1000 })
++  await expect(row(page, 'Leica copy 1').getByText('Unsold', { exact: true })).toBeVisible({ timeout: 1000 })
++  // A closed listing has no time left.
++  await expect(row(page, leica).locator('time')).toHaveCount(0)
++})
++
++test('30 listings: 24 on the first page and 6 on the next, with previous and next', async ({ page }) => {
++  sql(
++    `INSERT INTO users (email, display_name, email_confirmed_at)
++     VALUES ('many.lots@example.com', 'Many Lots', now())`,
++  )
++  addCopies('many.lots@example.com', 30)
++  await openProfile(page, 'many.lots@example.com')
++
++  await expect(listings(page)).toHaveCount(24)
++  await expect(pager(page)).toContainText('Page 1 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Next' }).click()
++  await expect(page).toHaveURL(/\/profiles\/\d+\?listings=2$/)
++  await expect(listings(page)).toHaveCount(6)
++  await expect(pager(page)).toContainText('Page 2 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
++  await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Many Lots')
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await checkScreen(page)
++  }
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await pager(page).getByRole('link', { name: 'Previous' }).click()
++  await expect(listings(page)).toHaveCount(24)
++})
++
++test('a live listing under a day from its end ticks each second', async ({ page }) => {
++  endIn([1268], '3 hours')
++  await openProfile(page, 'theo@example.com')
++
++  await expect(row(page, leica).getByRole('paragraph')).toHaveText(/^\$2,875 · 19 bids · \d\dh \d\dm \d\ds left$/)
++  await expectTicking(row(page, leica).locator('time'))
++})
++
++test('the connection drops: prices are marked as last known, then caught up', async ({ page, baseURL }) => {
++  const live = await cuttable(page)
++  const hears = heard(page)
++  await openProfile(page, 'theo@example.com')
++  await hears(1268)
++  await expect(row(page, leica)).toContainText('$2,875 · 19 bids')
++  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++
++  await live.cut()
++  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(row(page, leica)).toContainText('Last known · $2,875 · 19 bids')
++  // A closed listing's price is final, not last known.
++  await expect(row(page, 'Technics SL-1200 MK2')).not.toContainText('Last known')
++  const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
++  live.restore()
++
++  await expect(row(page, leica)).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, back)
++  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
++})
+
+### 1e26621 STR-64 tests: format the key set as ruff does
+Test-change: STR-64 ruff format splits one set literal over lines
+Why: `ruff format --check` in checks/lint refused the one-line set of listing keys in test_a_page_holds_no_draft_and_nothing_kept_from_everyone. The same seven keys are now on one line each; no check is removed or loosened, and the assertion is unchanged.
+To pass as written: no code is in question; the test already passes with 96b80e9. The file as written fails the lint step, which the role requires to pass, so it cannot stay as it was.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/accounts/test_profiles.py b/api/tests/accounts/test_profiles.py
+index 514226e..bf7da88 100644
+--- a/api/tests/accounts/test_profiles.py
++++ b/api/tests/accounts/test_profiles.py
+@@ -523,7 +523,15 @@ async def test_a_page_holds_no_draft_and_nothing_kept_from_everyone(
+     assert answer["total"] == 2
+     assert all(
+         set(each)
+-        == {"lot_number", "title", "photo", "status", "price_cents", "bid_count", "ends_at"}
++        == {
++            "lot_number",
++            "title",
++            "photo",
++            "status",
++            "price_cents",
++            "bid_count",
++            "ends_at",
++        }
+         for each in answer["listings"]
+     )
+     text = response.text
+
+## All commits and the whole change
+
+d44b512 STR-64 tests: a profile's listings follow live, 24 a page
+API: `page` gives 24 listings with `page`, `pages` and `total`; a page past the last is empty
+with the right total; without `page` every listing comes as before, with no paging fields; each
+listing has `ends_at`; a page holds no draft and nothing the privacy table keeps from everyone.
+Browser: a bid changes a listing's price and count within a second for a visitor and a member, a
+close turns it Sold or Unsold, 30 listings page 24 and 6, a countdown under a day ticks, and a
+dropped connection marks prices last known, then catches up.
+
+Tests: STR-64
+Test-change: STR-46 adds STR-64's tests to test_profiles.py and profile.spec.ts, and `ends_at` to the whole answer test_drafts_and_bids_are_left_out_and_there_is_no_email expects
+Why: lines are only added to these two files; none is removed or changed. The two added lines in test_drafts_and_bids_are_left_out_and_there_is_no_email put each listing's `ends_at` into the whole answer it expects, which tightens that test and loosens no check: it still compares the whole answer, so a draft, bid, maximum or email would still fail it.
+To pass as written: a listing without `ends_at` passes the old whole-answer check unchanged, and that is wrong because STR-64 requires "A profile's listings gain `ends_at`" (the new test_each_listing_has_its_end fails on it), and the time left cannot tick without it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+96b80e9 STR-64: a profile's listings follow live, 24 a page
+`GET /api/profiles/{id}` takes `page` and answers with 24 listings and the listings' `page`,
+`pages` and `total`; a page past the last is empty with the right total. Without `page` it still
+answers with every listing and no paging fields, for one release (REQ-21 AC3). Each listing gains
+`ends_at`.
+
+The profile page reads `?listings=` (the admin's ratings already take `?page=`) and shows
+components/pager/ under the listings. Each listing follows its lot through `useLive`: price, bid
+count, status and, for a live lot, the time left ticking. While the connection is down the page
+says Reconnecting and marks live prices as last known. A page past the last goes to the last.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1e26621 STR-64 tests: format the key set as ruff does
+Test-change: STR-64 ruff format splits one set literal over lines
+Why: `ruff format --check` in checks/lint refused the one-line set of listing keys in test_a_page_holds_no_draft_and_nothing_kept_from_everyone. The same seven keys are now on one line each; no check is removed or loosened, and the assertion is unchanged.
+To pass as written: no code is in question; the test already passes with 96b80e9. The file as written fails the lint step, which the role requires to pass, so it cannot stay as it was.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+289aa77 Add the STR-64 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+90d4a0f Merge remote-tracking branch 'origin/planning/live-lists' into story/STR-64
+
+
+diff --git a/api/app/accounts/profiles.py b/api/app/accounts/profiles.py
+index 161f2cb..39ce347 100644
+--- a/api/app/accounts/profiles.py
++++ b/api/app/accounts/profiles.py
+@@ -1,6 +1,7 @@
+ """What an account shows about itself, and what everyone can see of it (REQ-15 AC1, REQ-9 AC2)."""
+ 
+ from dataclasses import dataclass
++from datetime import datetime
+ 
+ from sqlalchemy import ColumnElement, Select, func, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from app.accounts.errors import AccountNotFound
+ from app.db.models import Auction, Listing, Order, Rating, User
+ from app.listings import photos
++from app.listings.browse import PAGE_SIZE
+ 
+ # The profile shows this many of the latest comments (REQ-9 AC2).
+ COMMENTS_SHOWN = 20
+@@ -56,6 +58,7 @@ class ProfileListing:
+     status: str
+     price_cents: int
+     bid_count: int
++    ends_at: datetime
+ 
+ 
+ @dataclass(frozen=True)
+@@ -68,15 +71,22 @@ class Profile:
+     unpaid_order_count: int | None
+     comments: list[Comment]
+     listings: list[ProfileListing]
++    # The listings' page asked for, of how many, and how many listings there are. All None when
++    # every listing was asked for at once, as the last release's front end asks (REQ-21 AC3).
++    page: int | None = None
++    pages: int | None = None
++    total: int | None = None
+ 
+ 
+ async def public_profile(
+-    db: AsyncSession, account_id: int, with_unpaid_count: bool
++    db: AsyncSession, account_id: int, with_unpaid_count: bool, page: int | None = None
+ ) -> Profile:
+     """What everyone can see of an account, and the count of orders it left unpaid when
+     `with_unpaid_count`: only an admin sees that, as a count that rises 48 hours after a close
+     would name that lot's winner (REQ-8 AC4). Only ratings received as a seller count, and a
+-    removed one counts nowhere. Raises AccountNotFound for an unknown or deleted account."""
++    removed one counts nowhere. The listings come 24 a page, or every one when `page` is None; a
++    page past the last is empty (REQ-21 AC1). Raises AccountNotFound for an unknown or deleted
++    account."""
+     user = await db.get(User, account_id)
+     if user is None or user.deleted_at is not None:
+         raise AccountNotFound
+@@ -94,6 +104,10 @@ async def public_profile(
+                 Order.buyer_id == account_id, Order.status == "unpaid"
+             )
+         )
++    total = pages = None
++    if page is not None:
++        total = await _listing_count(db, account_id)
++        pages = max(1, -(-total // PAGE_SIZE))
+     return Profile(
+         account_id=user.id,
+         display_name=user.display_name or "",
+@@ -101,7 +115,10 @@ async def public_profile(
+         rating_count=rating_count,
+         unpaid_order_count=(unpaid or 0) if with_unpaid_count else None,
+         comments=await _latest_comments(db, account_id),
+-        listings=await _listings(db, account_id),
++        listings=await _listings(db, account_id, page),
++        page=page,
++        pages=pages,
++        total=total,
+     )
+ 
+ 
+@@ -126,16 +143,32 @@ async def _latest_comments(db: AsyncSession, account_id: int) -> list[Comment]:
+     ]
+ 
+ 
+-async def _listings(db: AsyncSession, seller_id: int) -> list[ProfileListing]:
+-    """The seller's published listings, newest first. A draft has no auction, so it is not one."""
+-    rows = (
+-        await db.execute(
+-            select(Listing, Auction)
+-            .join(Auction, Auction.listing_id == Listing.id)
+-            .where(Listing.seller_id == seller_id)
+-            .order_by(Listing.published_at.desc(), Listing.id.desc())
++def _published[*Ts](query: Select[*Ts], seller_id: int) -> Select[*Ts]:
++    """The seller's published listings. A draft has no auction, so it is not one."""
++    return query.join(Auction, Auction.listing_id == Listing.id).where(
++        Listing.seller_id == seller_id
++    )
++
++
++async def _listing_count(db: AsyncSession, seller_id: int) -> int:
++    return (
++        await db.scalar(
++            _published(select(func.count()).select_from(Listing), seller_id)
+         )
+-    ).all()
++        or 0
++    )
++
++
++async def _listings(
++    db: AsyncSession, seller_id: int, page: int | None
++) -> list[ProfileListing]:
++    """The seller's published listings, newest first: this page's 24, or every one."""
++    query = _published(select(Listing, Auction), seller_id).order_by(
++        Listing.published_at.desc(), Listing.id.desc()
++    )
++    if page is not None:
++        query = query.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
++    rows = (await db.execute(query)).all()
+     first_photos = await photos.first_of(db, [listing.id for listing, _ in rows])
+     return [
+         ProfileListing(
+@@ -145,6 +178,7 @@ async def _listings(db: AsyncSession, seller_id: int) -> list[ProfileListing]:
+             status=auction.status,
+             price_cents=auction.current_price_cents,
+             bid_count=auction.bid_count,
++            ends_at=auction.ends_at,
+         )
+         for listing, auction in rows
+     ]
+diff --git a/api/app/routers/profiles.py b/api/app/routers/profiles.py
+index 7761540..133bcf4 100644
+--- a/api/app/routers/profiles.py
++++ b/api/app/routers/profiles.py
+@@ -5,16 +5,23 @@ from fastapi import APIRouter
+ from app.accounts import profiles
+ from app.dependencies import DbSession, Viewer
+ from app.schemas.fields import Id
++from app.schemas.pages import Page
+ from app.schemas.profiles import ProfileOut
+ 
+ public = APIRouter(prefix="/api/profiles", tags=["profiles"])
+ 
+ 
+ @public.get("/{account_id}")
+-async def read_profile(db: DbSession, viewer: Viewer, account_id: Id) -> ProfileOut:
++async def read_profile(
++    db: DbSession, viewer: Viewer, account_id: Id, page: Page | None = None
++) -> ProfileOut:
++    """An account's public profile, with its listings 24 a page. Without `page`, every listing,
++    as the last release's front end asks (REQ-21 AC3)."""
+     # Only an admin who is not suspended sees the unpaid count (REQ-8 AC4).
+     admin = viewer is not None and viewer.is_admin and viewer.suspended_at is None
+     return ProfileOut.model_validate(
+-        await profiles.public_profile(db, account_id, with_unpaid_count=admin),
++        await profiles.public_profile(
++            db, account_id, with_unpaid_count=admin, page=page
++        ),
+         from_attributes=True,
+     )
+diff --git a/api/app/schemas/profiles.py b/api/app/schemas/profiles.py
+index b900439..ab2cc2f 100644
+--- a/api/app/schemas/profiles.py
++++ b/api/app/schemas/profiles.py
+@@ -1,4 +1,4 @@
+-from pydantic import BaseModel, Field
++from pydantic import AwareDatetime, BaseModel, Field
+ 
+ from app.schemas.listing_photos import PhotoCopiesOut
+ from app.schemas.listings import ListingStatus
+@@ -20,6 +20,7 @@ class ProfileListingOut(BaseModel):
+     status: ListingStatus
+     price_cents: int
+     bid_count: int
++    ends_at: AwareDatetime
+ 
+ 
+ class ProfileOut(BaseModel):
+@@ -36,3 +37,8 @@ class ProfileOut(BaseModel):
+     )
+     comments: list[CommentOut]
+     listings: list[ProfileListingOut]
++    # The listings' page, of how many, and how many listings there are: only when a page was asked
++    # for. Without `page`, every listing comes and these are left out, as before (REQ-21 AC3).
++    page: int | None = Field(default=None, exclude_if=lambda page: page is None)
++    pages: int | None = Field(default=None, exclude_if=lambda pages: pages is None)
++    total: int | None = Field(default=None, exclude_if=lambda total: total is None)
+diff --git a/api/openapi.json b/api/openapi.json
+index 04165cf..6186b7a 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -2655,6 +2655,7 @@
+           "profiles"
+         ],
+         "summary": "Read Profile",
++        "description": "An account's public profile, with its listings 24 a page. Without `page`, every listing,\nas the last release's front end asks (REQ-21 AC3).",
+         "operationId": "read_profile",
+         "parameters": [
+           {
+@@ -2667,6 +2668,24 @@
+               "minimum": 1,
+               "title": "Account Id"
+             }
++          },
++          {
++            "name": "page",
++            "in": "query",
++            "required": false,
++            "schema": {
++              "anyOf": [
++                {
++                  "type": "integer",
++                  "maximum": 1000000,
++                  "minimum": 1
++                },
++                {
++                  "type": "null"
++                }
++              ],
++              "title": "Page"
++            }
+           }
+         ],
+         "responses": {
+@@ -5435,6 +5454,11 @@
+           "bid_count": {
+             "type": "integer",
+             "title": "Bid Count"
++          },
++          "ends_at": {
++            "type": "string",
++            "format": "date-time",
++            "title": "Ends At"
+           }
+         },
+         "type": "object",
+@@ -5444,7 +5468,8 @@
+           "photo",
+           "status",
+           "price_cents",
+-          "bid_count"
++          "bid_count",
++          "ends_at"
+         ],
+         "title": "ProfileListingOut"
+       },
+@@ -5497,6 +5522,39 @@
+             },
+             "type": "array",
+             "title": "Listings"
++          },
++          "page": {
++            "anyOf": [
++              {
++                "type": "integer"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Page"
++          },
++          "pages": {
++            "anyOf": [
++              {
++                "type": "integer"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Pages"
++          },
++          "total": {
++            "anyOf": [
++              {
++                "type": "integer"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Total"
+           }
+         },
+         "type": "object",
+diff --git a/api/tests/accounts/test_profiles.py b/api/tests/accounts/test_profiles.py
+index 536befb..bf7da88 100644
+--- a/api/tests/accounts/test_profiles.py
++++ b/api/tests/accounts/test_profiles.py
+@@ -380,6 +380,7 @@ async def test_drafts_and_bids_are_left_out_and_there_is_no_email(
+                 "status": "sold",
+                 "price_cents": 780_00,
+                 "bid_count": 9,
++                "ends_at": "2026-10-06T12:00:00Z",
+             },
+             {
+                 "lot_number": cancelled_number,
+@@ -388,6 +389,7 @@ async def test_drafts_and_bids_are_left_out_and_there_is_no_email(
+                 "status": "cancelled",
+                 "price_cents": 60_00,
+                 "bid_count": 0,
++                "ends_at": "2026-10-05T12:00:00Z",
+             },
+         ],
+     }
+@@ -417,3 +419,121 @@ async def test_an_unknown_or_deleted_account_is_not_found(
+         "code": "account_not_found",
+         "message": "There's no such account.",
+     }
++
++
++# STR-64: a profile's listings follow live, 24 a page (REQ-21 AC1, REQ-15 AC1).
++
++
++async def listed(db: AsyncSession, seller: User, count: int) -> list[int]:
++    """`count` live listings by `seller`, an hour apart: their lot numbers, newest first."""
++    numbers = []
++    for hour in range(count):
++        auction = await publish(
++            db, seller, "live", 100_00 + hour, hour, START + timedelta(hours=hour)
++        )
++        numbers.append(await lot_number(db, auction))
++    return numbers[::-1]
++
++
++async def test_30_listings_come_24_on_the_first_page_and_6_on_the_next(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    newest_first = await listed(db, theo, 30)
++
++    first = (await client.get(f"/api/profiles/{theo.id}", params={"page": 1})).json()
++    second = (await client.get(f"/api/profiles/{theo.id}", params={"page": 2})).json()
++
++    assert [each["lot_number"] for each in first["listings"]] == newest_first[:24]
++    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
++    assert [each["lot_number"] for each in second["listings"]] == newest_first[24:]
++    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
++    # The rest of the profile is the same on every page.
++    assert first["display_name"] == second["display_name"] == "Theo Lindqvist"
++
++
++async def test_a_page_past_the_last_is_empty_with_the_right_total(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    await listed(db, theo, 3)
++
++    answer = (await client.get(f"/api/profiles/{theo.id}", params={"page": 5})).json()
++
++    assert answer["listings"] == []
++    assert (answer["page"], answer["pages"], answer["total"]) == (5, 1, 3)
++
++
++async def test_without_page_every_listing_comes_as_before(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    """For one release, so a front end rolled back by one release keeps working (REQ-21 AC3)."""
++    theo = await add_user(db, "Theo Lindqvist")
++    newest_first = await listed(db, theo, 30)
++
++    answer = await profile(client, theo)
++
++    assert [each["lot_number"] for each in answer["listings"]] == newest_first
++    for paging in ("page", "pages", "total"):
++        assert paging not in answer
++
++
++async def test_each_listing_has_its_end(client: AsyncClient, db: AsyncSession) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    auction = await publish(db, theo, "live", published_at=START)
++
++    for params in ({}, {"page": 1}):
++        response = await client.get(f"/api/profiles/{theo.id}", params=params)
++        (listing,) = response.json()["listings"]
++        assert datetime.fromisoformat(listing["ends_at"]) == auction.ends_at
++
++
++async def test_a_page_holds_no_draft_and_nothing_kept_from_everyone(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    """The privacy table: no email, no unpaid count, no rating's writer, no bid or maximum."""
++    theo = await add_user(db, "Theo Lindqvist")
++    priya = await add_user(db, "Priya Raman")
++    db.add(Listing(seller_id=theo.id, title="Half-written draft"))
++    await db.commit()
++    now = await db.scalar(select(func.now()))
++    assert now
++    live = await publish(db, theo, "live", 45_00, 0, now - timedelta(hours=1))
++    await bidding.place(db, live.id, priya.id, 300_00, uuid4())
++    await db.commit()
++    await rate(db, priya, theo, 5, "Packed beautifully.", START)
++    await sale(db, priya, theo, "unpaid")
++
++    response = await client.get(f"/api/profiles/{theo.id}", params={"page": 1})
++
++    assert response.status_code == 200, response.text
++    answer = response.json()
++    assert set(answer) == {
++        "account_id",
++        "display_name",
++        "average_stars",
++        "rating_count",
++        "comments",
++        "listings",
++        "page",
++        "pages",
++        "total",
++    }
++    # The live lot and the one sold to make the rating; the unpaid order is Priya's sale to Theo.
++    assert answer["total"] == 2
++    assert all(
++        set(each)
++        == {
++            "lot_number",
++            "title",
++            "photo",
++            "status",
++            "price_cents",
++            "bid_count",
++            "ends_at",
++        }
++        for each in answer["listings"]
++    )
++    text = response.text
++    for kept in ("Half-written draft", "@", "Priya Raman", "maximum", "unpaid"):
++        assert kept not in text
+diff --git a/web/app/(public)/profiles/[account]/page.tsx b/web/app/(public)/profiles/[account]/page.tsx
+index cafbc78..943575d 100644
+--- a/web/app/(public)/profiles/[account]/page.tsx
++++ b/web/app/(public)/profiles/[account]/page.tsx
+@@ -1,7 +1,8 @@
+ import type { Metadata } from 'next'
+ import { headers } from 'next/headers'
+-import { notFound } from 'next/navigation'
++import { notFound, redirect } from 'next/navigation'
+ import { Profile } from '@/components/profile/profile'
++import { listingsPage } from '@/components/profile/listings-page'
+ import { RemoveRating } from '@/components/remove-rating/remove-rating'
+ import { getAdminRatings } from '@/lib/api/admin-ratings'
+ import { getProfile } from '@/lib/api/profiles'
+@@ -12,31 +13,35 @@ export const metadata: Metadata = { title: 'Profile · Lotline' }
+ 
+ interface Props {
+   params: Promise<{ account: string }>
+-  searchParams: Promise<{ page?: string | string[] }>
++  searchParams: Promise<{ page?: string | string[]; listings?: string | string[] }>
+ }
+ 
+ /**
+- * An account's public profile, under the site header (REQ-15 AC1). An admin who is not suspended
+- * also sees each rating's writer and can remove it (D-24); the API sends writers to nobody else.
++ * An account's public profile, under the site header (REQ-15 AC1), with its listings 24 a page
++ * (REQ-21 AC1). An admin who is not suspended also sees each rating's writer and can remove it
++ * (D-24); the API sends writers to nobody else.
+  */
+ export default async function ProfilePage({ params, searchParams }: Props) {
+   const cookie = (await headers()).get('cookie') ?? ''
+   const { account } = await params
+-  const profile = await getProfile(env().API_INTERNAL_URL, cookie, account)
+-  if (!profile) notFound()
++  const asked = await searchParams
++  // The API reads anything that is not a page number as the first page.
++  const read = await getProfile(env().API_INTERNAL_URL, cookie, account, Number(asked.listings ?? 1))
++  if (!read) notFound()
++  const { profile, now, page, pages, total } = read
++  // A page past the last, as from an old link after the list shrank, shows the last page.
++  if (total > 0 && page > pages) redirect(listingsPage(`/profiles/${account}`, pages))
+   const session = await getSession(env().API_INTERNAL_URL, cookie)
+   let ratings
+   if (session?.is_admin && !session.is_suspended) {
+-    // The API reads anything that is not a page number as the first page.
+-    const page = Number((await searchParams).page ?? 1)
+-    const found = await getAdminRatings(env().API_INTERNAL_URL, cookie, account, page)
++    const found = await getAdminRatings(env().API_INTERNAL_URL, cookie, account, Number(asked.page ?? 1))
+     ratings = (
+       <RemoveRating found={found} path={`/profiles/${account}`} csrfToken={session.csrf_token} />
+     )
+   }
+   return (
+     <main>
+-      <Profile profile={profile} ratings={ratings} />
++      <Profile profile={profile} now={now} page={page} pages={pages} total={total} ratings={ratings} />
+     </main>
+   )
+ }
+diff --git a/web/components/profile/listings-page.ts b/web/components/profile/listings-page.ts
+new file mode 100644
+index 0000000..16c26a7
+--- /dev/null
++++ b/web/components/profile/listings-page.ts
+@@ -0,0 +1,2 @@
++/** The address of a page of a profile's listings. The admin's ratings take `page`. */
++export const listingsPage = (path: string, page: number) => (page === 1 ? path : `${path}?listings=${page}`)
+diff --git a/web/components/profile/profile-listings.tsx b/web/components/profile/profile-listings.tsx
+new file mode 100644
+index 0000000..5e66007
+--- /dev/null
++++ b/web/components/profile/profile-listings.tsx
+@@ -0,0 +1,74 @@
++'use client'
++
++import { Countdown } from '@/components/countdown/countdown'
++import { useLive, useReconnecting } from '@/components/live-provider/live-provider'
++import { Reconnecting } from '@/components/live-provider/reconnecting'
++import { Pager } from '@/components/pager/pager'
++import { StatusTag } from '@/components/tag/status-tag'
++import type { ProfileListingOut } from '@/lib/api/generated/types.gen'
++import { formatPrice } from '@/lib/format'
++import { listingsPage } from './listings-page'
++import styles from './profile.module.css'
++
++interface Props {
++  listings: ProfileListingOut[]
++  /** When the server read them. */
++  now: number
++  page: number
++  pages: number
++  /** Every listing on every page. */
++  total: number
++  /** The profile's own address. */
++  path: string
++}
++
++/** One page of a profile's listings, 24 a page, each following its lot live (REQ-21 AC1). */
++export function ProfileListings({ listings, now, page, pages, total, path }: Props) {
++  const reconnecting = useReconnecting() && listings.some((listing) => listing.status === 'live')
++  return (
++    <section aria-labelledby="listings">
++      <h2 id="listings">Listings</h2>
++      {reconnecting && <Reconnecting />}
++      {total === 0 ? (
++        <p className={styles.none}>No listings yet.</p>
++      ) : (
++        <ul aria-labelledby="listings">
++          {listings.map((listing) => (
++            <Row key={listing.lot_number} listing={listing} now={now} />
++          ))}
++        </ul>
++      )}
++      <Pager page={page} pages={pages} href={(to) => listingsPage(path, to)} />
++    </section>
++  )
++}
++
++/** One listing, whose price, bids, status and time left change live (REQ-5 AC1). */
++function Row({ listing: first, now }: { listing: ProfileListingOut; now: number }) {
++  const listing = useLive(first)
++  const live = listing.status === 'live'
++  // Until the connection is back, a live lot's price is the last known one (REQ-5 AC2).
++  const lastKnown = useReconnecting() && live
++  return (
++    <li className={styles.listing}>
++      <img src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
++      <div className={styles.what}>
++        <h3>
++          {/* Not a `Link`: the lot opens over the catalog, which this page is not. */}
++          <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
++        </h3>
++        <p>
++          {lastKnown && 'Last known · '}
++          {formatPrice(listing.price_cents)} · {listing.bid_count} {listing.bid_count === 1 ? 'bid' : 'bids'}
++          {live && (
++            <>
++              {' · '}
++              <Countdown endsAt={listing.ends_at} now={now} /> left
++            </>
++          )}
++        </p>
++      </div>
++      <StatusTag status={listing.status} />
++    </li>
++  )
++}
+diff --git a/web/components/profile/profile.tsx b/web/components/profile/profile.tsx
+index b0a87b3..6090931 100644
+--- a/web/components/profile/profile.tsx
++++ b/web/components/profile/profile.tsx
+@@ -1,18 +1,29 @@
+ import type { ReactNode } from 'react'
+ import { Icon } from '@/components/icon/icon'
+-import { StatusTag } from '@/components/tag/status-tag'
+ import type { ProfileOut } from '@/lib/api/generated/types.gen'
+-import { formatMonth, formatPrice, formatStars } from '@/lib/format'
++import { formatMonth, formatStars } from '@/lib/format'
++import { ProfileListings } from './profile-listings'
+ import styles from './profile.module.css'
+ 
++interface Props {
++  profile: ProfileOut
++  /** When the server read it, for the time left. */
++  now: number
++  /** The page of listings, of how many, and how many listings there are. */
++  page: number
++  pages: number
++  total: number
++  ratings?: ReactNode
++}
++
+ const count = (number: number, one: string, many: string) => `${number} ${number === 1 ? one : many}`
+ 
+ /**
+  * What everyone can see of an account: ratings, comments and listings. The API sends the unpaid
+  * count to an admin only (REQ-8 AC4). An admin's `ratings` list every rating with its writer in
+- * place of the comments (D-24).
++ * place of the comments (D-24). The listings come 24 a page and follow their lots live (REQ-21 AC1).
+  */
+-export function Profile({ profile, ratings }: { profile: ProfileOut; ratings?: ReactNode }) {
++export function Profile({ profile, now, page, pages, total, ratings }: Props) {
+   const unpaid =
+     profile.unpaid_order_count == null
+       ? null
+@@ -65,29 +76,14 @@ export function Profile({ profile, ratings }: { profile: ProfileOut; ratings?: R
+           </ul>
+         </>
+       ))}
+-      <h2 id="listings">Listings</h2>
+-      {profile.listings.length === 0 ? (
+-        <p className={styles.none}>No listings yet.</p>
+-      ) : (
+-        <ul aria-labelledby="listings">
+-          {profile.listings.map((listing) => (
+-            <li key={listing.lot_number} className={styles.listing}>
+-              <img src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
+-              <div className={styles.what}>
+-                <h3>
+-                  {/* Not a `Link`: the lot opens over the catalog, which this page is not. */}
+-                  <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
+-                </h3>
+-                <p>
+-                  {formatPrice(listing.price_cents)} ·{' '}
+-                  {count(listing.bid_count, 'bid', 'bids')}
+-                </p>
+-              </div>
+-              <StatusTag status={listing.status} />
+-            </li>
+-          ))}
+-        </ul>
+-      )}
++      <ProfileListings
++        listings={profile.listings}
++        now={now}
++        page={page}
++        pages={pages}
++        total={total}
++        path={`/profiles/${profile.account_id}`}
++      />
+     </div>
+   )
+ }
+diff --git a/web/e2e/profile.spec.ts b/web/e2e/profile.spec.ts
+index f11bc46..f74382c 100644
+--- a/web/e2e/profile.spec.ts
++++ b/web/e2e/profile.spec.ts
+@@ -1,5 +1,8 @@
+ import { execFileSync } from 'node:child_process'
+ import { expect, type Page, test } from '@playwright/test'
++import { randomUUID } from 'node:crypto'
++import { type Locator, request, type WebSocketRoute } from '@playwright/test'
++import { formatPrice } from '../lib/format.ts'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -259,3 +262,273 @@ test('a comment names no writer, even one whose account is deleted', async ({ pa
+     expect(answer).not.toContain(told)
+   }
+ })
++
++// STR-64: a profile's listings follow live, 24 a page (REQ-21 AC1, REQ-5 AC1, AC2).
++
++const root = new URL('../../', import.meta.url).pathname
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++const leica = 'Leica M6 Classic'
++const listingsPart = (page: Page) => main(page).getByRole('region', { name: 'Listings' })
++const pager = (page: Page) => listingsPart(page).getByRole('navigation', { name: 'Pages' })
++const row = (page: Page, title: string) =>
++  listings(page).filter({ has: page.getByRole('link', { name: title, exact: true }) })
++const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
++
++function python(code: string) {
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++/** The account ID of this email, as in its profile's address. */
++function accountOf(email: string) {
++  return python(
++    'import os, psycopg; print(psycopg.connect(os.environ["DATABASE_URL"]).execute(' +
++      `"SELECT id FROM users WHERE email = '${email}'").fetchone()[0])`,
++  )
++}
++
++/** Opens the profile of this email's account and waits until the page has settled. */
++async function openProfile(page: Page, email: string) {
++  await page.goto(`/profiles/${accountOf(email)}`)
++  await page.waitForLoadState('networkidle')
++}
++
++/** The live messages the page receives. */
++function heard(page: Page) {
++  const frames: string[] = []
++  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
++  return async (lot: number) => {
++    await expect.poll(() => frames.some((frame) => JSON.parse(frame).lot_number === lot)).toBe(true)
++  }
++}
++
++/**
++ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now and without
++ * bids. Each ends a second before the one numbered below it, and all before every sample lot.
++ */
++function addCopies(seller: string, count: number) {
++  python(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
++        for n in range(1, ${count} + 1):
++            listing = Listing(
++                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
++                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            auction.ends_at = soonest - timedelta(seconds=n)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Moves these lots' end to this far from now, such as '6 seconds'. */
++function endIn(lots: number[], interval: string) {
++  sql(
++    `UPDATE auctions SET ends_at = now() + interval '${interval}'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number IN (${lots.join(', ')})`,
++  )
++}
++
++/** What the worker's loop does each quarter second, until these lots have closed. */
++function closeWhenDue(lots: number[]) {
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await closing.close_due(sessions)
++        async with sessions() as db:
++            statuses = set(await db.scalars(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number.in_(${JSON.stringify(lots)}))
++            ))
++        if "live" not in statuses:
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
++async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  const now: { price_cents: number; bid_count: number } = await (await api.get(`/api/lots/${lot}`)).json()
++  await api.dispose()
++  return now
++}
++
++/** The page's live connection, through a switch that can cut it and let it back. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    const server = socket.connectToServer()
++    socket.onMessage((message) => server.send(message))
++    server.onMessage((message) => socket.send(message))
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++/** A countdown under a day, as 02h 59m 58s, that changes within a couple of seconds. */
++async function expectTicking(time: Locator) {
++  const underADay = /^\d\dh \d\dm \d\ds$/
++  await expect(time).toHaveText(underADay)
++  const first = await time.textContent()
++  await expect.poll(() => time.textContent(), { timeout: 2500 }).not.toBe(first)
++  await expect(time).toHaveText(underADay)
++}
++
++// The same live updates for a visitor and for a signed-in member (REQ-21 AC1).
++for (const viewer of ['visitor', 'signed-in member'] as const) {
++  test(`a bid on one of the profile's live listings changes its price and bid count within a second, for a ${viewer}`, async ({
++    page,
++    context,
++    baseURL,
++  }) => {
++    if (viewer === 'signed-in member') await signIn(context, baseURL!, 'maximiliana.f@example.com')
++    const hears = heard(page)
++    await openProfile(page, 'theo@example.com')
++    await expect(row(page, leica)).toContainText('$2,875 · 19 bids')
++    await hears(1268)
++
++    const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
++
++    await expect(row(page, leica)).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, {
++      timeout: 1000,
++    })
++  })
++}
++
++test('a listing closes while the profile is open: Sold or Unsold', async ({ page }) => {
++  addCopies('theo@example.com', 1)
++  endIn([1268, 9001], '6 seconds')
++  const hears = heard(page)
++  await openProfile(page, 'theo@example.com')
++  await hears(1268)
++  await hears(9001)
++  await expect(row(page, leica).getByText('Live', { exact: true })).toBeVisible()
++  await expect(row(page, 'Leica copy 1').getByText('Live', { exact: true })).toBeVisible()
++
++  closeWhenDue([1268, 9001])
++
++  await expect(row(page, leica).getByText('Sold', { exact: true })).toBeVisible({ timeout: 1000 })
++  await expect(row(page, 'Leica copy 1').getByText('Unsold', { exact: true })).toBeVisible({ timeout: 1000 })
++  // A closed listing has no time left.
++  await expect(row(page, leica).locator('time')).toHaveCount(0)
++})
++
++test('30 listings: 24 on the first page and 6 on the next, with previous and next', async ({ page }) => {
++  sql(
++    `INSERT INTO users (email, display_name, email_confirmed_at)
++     VALUES ('many.lots@example.com', 'Many Lots', now())`,
++  )
++  addCopies('many.lots@example.com', 30)
++  await openProfile(page, 'many.lots@example.com')
++
++  await expect(listings(page)).toHaveCount(24)
++  await expect(pager(page)).toContainText('Page 1 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Next' }).click()
++  await expect(page).toHaveURL(/\/profiles\/\d+\?listings=2$/)
++  await expect(listings(page)).toHaveCount(6)
++  await expect(pager(page)).toContainText('Page 2 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
++  await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Many Lots')
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await checkScreen(page)
++  }
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await pager(page).getByRole('link', { name: 'Previous' }).click()
++  await expect(listings(page)).toHaveCount(24)
++})
++
++test('a live listing under a day from its end ticks each second', async ({ page }) => {
++  endIn([1268], '3 hours')
++  await openProfile(page, 'theo@example.com')
++
++  await expect(row(page, leica).getByRole('paragraph')).toHaveText(/^\$2,875 · 19 bids · \d\dh \d\dm \d\ds left$/)
++  await expectTicking(row(page, leica).locator('time'))
++})
++
++test('the connection drops: prices are marked as last known, then caught up', async ({ page, baseURL }) => {
++  const live = await cuttable(page)
++  const hears = heard(page)
++  await openProfile(page, 'theo@example.com')
++  await hears(1268)
++  await expect(row(page, leica)).toContainText('$2,875 · 19 bids')
++  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++
++  await live.cut()
++  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(row(page, leica)).toContainText('Last known · $2,875 · 19 bids')
++  // A closed listing's price is final, not last known.
++  await expect(row(page, 'Technics SL-1200 MK2')).not.toContainText('Last known')
++  const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
++  live.restore()
++
++  await expect(row(page, leica)).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, back)
++  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
++})
+diff --git a/web/lib/api/generated/sdk.gen.ts b/web/lib/api/generated/sdk.gen.ts
+index f01bf46..de4bc1a 100644
+--- a/web/lib/api/generated/sdk.gen.ts
++++ b/web/lib/api/generated/sdk.gen.ts
+@@ -456,6 +456,9 @@ export const checkPayment = <ThrowOnError extends boolean = false>(options: Opti
+ 
+ /**
+  * Read Profile
++ *
++ * An account's public profile, with its listings 24 a page. Without `page`, every listing,
++ * as the last release's front end asks (REQ-21 AC3).
+  */
+ export const readProfile = <ThrowOnError extends boolean = false>(options: Options<ReadProfileData, ThrowOnError>): RequestResult<ReadProfileResponses, ReadProfileErrors, ThrowOnError> => (options.client ?? client).get<ReadProfileResponses, ReadProfileErrors, ThrowOnError>({ url: '/api/profiles/{account_id}', ...options });
+ 
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index 94ba3e3..44aa0d7 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -1372,6 +1372,10 @@ export type ProfileListingOut = {
+      * Bid Count
+      */
+     bid_count: number;
++    /**
++     * Ends At
++     */
++    ends_at: string;
+ };
+ 
+ /**
+@@ -1408,6 +1412,18 @@ export type ProfileOut = {
+      * Listings
+      */
+     listings: Array<ProfileListingOut>;
++    /**
++     * Page
++     */
++    page?: number | null;
++    /**
++     * Pages
++     */
++    pages?: number | null;
++    /**
++     * Total
++     */
++    total?: number | null;
+ };
+ 
+ /**
+@@ -3345,7 +3361,12 @@ export type ReadProfileData = {
+          */
+         account_id: number;
+     };
+-    query?: never;
++    query?: {
++        /**
++         * Page
++         */
++        page?: number | null;
++    };
+     url: '/api/profiles/{account_id}';
+ };
+ 
+diff --git a/web/lib/api/profiles.ts b/web/lib/api/profiles.ts
+index 6ba0ae1..8bb21df 100644
+--- a/web/lib/api/profiles.ts
++++ b/web/lib/api/profiles.ts
+@@ -2,23 +2,40 @@ import { createClient } from './generated/client/index.ts'
+ import { readProfile } from './generated/sdk.gen.ts'
+ import type { ProfileOut } from './generated/types.gen.ts'
+ 
++interface Read {
++  profile: ProfileOut
++  /** When it was read, for the time left. */
++  now: number
++  /** The page of listings, of how many, and how many listings there are. */
++  page: number
++  pages: number
++  total: number
++}
++
+ /**
+- * The public profile of the account with this ID, as in its address, or null when there is none.
+- * The viewer's cookie lets an admin see the unpaid count. For server components.
++ * The public profile of the account with this ID, as in its address, with one page of its
++ * listings, 24 a page, or null when there is no such account. The viewer's cookie lets an admin
++ * see the unpaid count. The API reads anything that is not a page number as the first page. For
++ * server components.
+  */
+ export async function getProfile(
+   apiUrl: string,
+   cookie: string,
+   account: string,
+-): Promise<ProfileOut | null> {
++  page: number,
++): Promise<Read | null> {
+   const { data, response, error } = await readProfile({
+     client: createClient({ baseUrl: apiUrl }),
+     headers: { cookie },
+     path: { account_id: Number(account) },
++    query: { page },
+     cache: 'no-store',
+     signal: AbortSignal.timeout(10_000),
+   })
+-  if (data) return data
++  if (data) {
++    const total = data.total ?? data.listings.length
++    return { profile: data, now: Date.now(), page: data.page ?? page, pages: data.pages ?? 1, total }
++  }
+   // 422 is for what cannot be an account ID.
+   if (response?.status === 404 || response?.status === 422) return null
+   throw new Error(`The API did not give the profile: ${response?.status ?? 'no answer'}`, {
