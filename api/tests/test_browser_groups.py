@@ -113,7 +113,7 @@ def test_on_github_three_groups_run_side_by_side_apart(
     assert sorted(found) == ["[group 1/3]", "[group 2/3]", "[group 3/3]"]
     for n in (1, 2, 3):
         report = found[f"[group {n}/3]"]
-        own = port + 7 * (n - 1)
+        own = port + 10 * (n - 1)
         assert report["args"] == ["--x", f"--shard={n}/3"]
         assert report["POD_PORT"] == str(own)
         assert (report["WEB_PORT"], report["API_PORT"], report["LOCAL_PORT"]) == (
