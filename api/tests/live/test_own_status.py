@@ -36,6 +36,8 @@ from tests.support.servers import port
 pytestmark = pytest.mark.anyio
 
 OWN_FIELDS = FIELDS | {"standing", "title"}
+# What a page is sent when a notice of its person's is written (STR-71).
+NOTICES = {"notices": True}
 
 # The live tests' own fixtures: an API copy in this process, and six accounts.
 copy = test_live.copy
@@ -80,10 +82,13 @@ async def messages_for(viewer: Viewer, seconds: float) -> list[dict[str, Any]]:
 async def until(
     viewer: Viewer, lot: int, standing: str, seconds: float = 1.0
 ) -> dict[str, Any]:
-    """The first message about `lot` with this standing, within `seconds`."""
+    """The first message about `lot` with this standing, within `seconds`. The bell's sign that
+    a notice was written (STR-71) is passed over."""
     end = time.monotonic() + seconds
     while (left := end - time.monotonic()) > 0:
         message = await viewer.next(left)
+        if message == NOTICES:
+            continue
         if message["lot_number"] == lot and message.get("standing") == standing:
             return message
     raise AssertionError(f"lot {lot} did not become {standing} in {seconds}s")
@@ -176,7 +181,7 @@ async def test_outbid_on_two_lots_at_once_sends_both(
         }
         await bid(db, one, sam, 20_000_00)
         await bid(db, two, sam, 20_000_00)
-        got = await messages_for(viewer, 1.0)
+        got = [m for m in await messages_for(viewer, 1.0) if m != NOTICES]
         assert {(m["lot_number"], m["standing"]) for m in got} == {
             (2001, "outbid"),
             (2002, "outbid"),
