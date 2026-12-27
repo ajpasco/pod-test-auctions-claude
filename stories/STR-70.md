@@ -2,7 +2,7 @@
 Requirements: REQ-23, REQ-7, REQ-14
 Visible: yes
 Product: yes
-Files: api/alembic/versions/**, api/app/db/models.py, api/app/notify/notices.py, api/app/notify/messages/**, api/app/routers/notices.py, api/app/routers/__init__.py, api/app/schemas/notices.py, api/app/main.py, api/app/accounts/deletion.py, api/tests/notify/test_notices.py, api/tests/test_migrations.py, api/openapi.json, web/lib/api/generated/**, web/lib/api/notices.ts, web/components/notice-bell/**, web/components/site-header/**, web/components/admin-header/**, web/components/icon/**, web/styles/tokens.css, web/e2e/notices.spec.ts
+Files: api/alembic/versions/**, api/app/db/models.py, api/app/notify/notices.py, api/app/notify/messages/**, api/app/routers/notices.py, api/app/routers/__init__.py, api/app/schemas/notices.py, api/app/main.py, api/app/accounts/deletion.py, api/tests/notify/test_notices.py, api/tests/test_migrations.py, api/openapi.json, web/lib/api/generated/**, web/lib/api/notices.ts, web/components/notice-bell/**, web/components/site-header/**, web/components/admin-header/**, web/components/icon/**, web/styles/tokens.css, web/e2e/notices.spec.ts, web/e2e/admin-header.spec.ts
 ## What
 - For a signed-in user, admins included, the header shows a bell named "Notifications" between search and the account button, or just before the account button where there is no search. Visitors see no bell.
 - A red dot shows a notice not yet seen, and the name then reads "Notifications, new".
@@ -37,3 +37,4 @@ Notices arriving over the live connection (STR-71). Notification settings beyond
 ## Notes
 Needs STR-41, STR-42, STR-44, STR-45, STR-48 and STR-51.
 Each kind in `app/notify/messages/` says whether the bell lists it. `app/notify/notices.py` holds the one query, and `has_new` and the seen mark use its filter.
+BUG-311 locks `web/e2e/admin-header.spec.ts`. Its lines 44-46 want Menu 8 pixels before the account button, and the bell goes between them in the admin header. Change those lines with `Test-change: BUG-311`, whose `To pass as written:` cites REQ-23 AC1 (from .pod/reports/BUG-311-review-20261227T002537Z.md, finding 1).
