@@ -125,11 +125,11 @@
 }
 
 /* On a phone the lot's Close stays pinned 8 pixels inside the content's right edge while the
-   content scrolls, 44 pixels wide. The rows keep out of that column, so none passes under it
-   (BUG-360). */
+   content scrolls, 44 pixels wide, with 6 more for its focus ring. While the rows are level with
+   it they keep out of that column, so none passes under it (BUG-360). */
 @media (max-width: 740px) {
-  .history .log {
-    padding-right: 52px;
+  .history .underClose {
+    padding-right: 58px;
   }
 }
 
