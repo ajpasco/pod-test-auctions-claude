@@ -172,7 +172,7 @@ test('selecting a notice opens its lot', async ({ page, context, baseURL }) => {
   await bell(page).click()
   await panel(page).getByRole('link', { name: new RegExp(eames) }).click()
   await expect(page).toHaveURL(new RegExp(`/lots/${EAMES}$`))
-  await expect(page.getByRole('heading', { name: eames })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: eames }).getByRole('heading', { name: eames })).toBeVisible()
   await expect(panel(page)).toHaveCount(0)
 })
 
