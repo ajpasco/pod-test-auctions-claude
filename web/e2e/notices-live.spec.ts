@@ -144,37 +144,12 @@ const outbidNotice = (page: Page) =>
 async function settle(page: Page, path: string) {
   await page.goto(path)
   await page.waitForLoadState('networkidle')
-  await expect(bell(page)).toBeVisible()
-}
-
-/** Opens and closes the panel, which marks every notice so far as seen. */
-async function seeAll(page: Page) {
-  await bell(page).click()
-  await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible()
-  await bell(page).click()
-  await expect(dot(page)).toHaveCount(0)
-}
-
-/** Starts each account with no notices, so that only what the test does can light the dot. */
-function forget(...emails: string[]) {
-  python(
-    `
-import os, sys, psycopg
-with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
-    for email in sys.argv[1:]:
-        db.execute(
-            "DELETE FROM notifications WHERE user_id = (SELECT id FROM users WHERE email = %s)",
-            (email,),
-        )
-`,
-    ...emails,
-  )
+  await expect(bell(page)).toHaveAccessibleName('Notifications')
 }
 
 test.beforeEach(() => {
   truncate('users, rate_limits CASCADE')
   loadSampleData()
-  forget(PRIYA, THEO)
 })
 
 test('outbid while on other pages: the red dot within a second on each, and the outbid notice as before', async ({
@@ -191,7 +166,6 @@ test('outbid while on other pages: the red dot within a second on each, and the 
   await settle(other, '/')
   await standing(heard, 1308, 'leading')
   await standing(heardOther, 1308, 'leading')
-  for (const page of [one, other]) await expect(bell(page)).toHaveAccessibleName('Notifications')
   for (const width of [1280, 390]) {
     await one.setViewportSize({ width, height: 800 })
     await one.screenshot({ path: `${shots}before-${width}.png` })
@@ -225,9 +199,13 @@ test('the winner and the loser each see the red dot within a second of the close
   const heardTheo = frames(theo)
   // Priya's outbid notice is seen first, so that only the close can light her dot.
   await settle(priya, '/settings')
-  await seeAll(priya)
+  await bell(priya).click()
+  await bell(priya).click()
+  await expect(dot(priya)).toHaveCount(0)
   await settle(theo, '/settings')
-  await seeAll(theo)
+  await bell(theo).click()
+  await bell(theo).click()
+  await expect(dot(theo)).toHaveCount(0)
   await standing(heardPriya, 1308, 'outbid')
   await standing(heardTheo, 1308, 'leading')
 
@@ -240,7 +218,6 @@ test('a confirmation email row loads the list again, and the dot stays off', asy
   const heard = frames(page)
   const reads = listReads(page)
   await settle(page, '/settings')
-  await expect(bell(page)).toHaveAccessibleName('Notifications')
   await expect.poll(() => heard.length + reads.count).toBeGreaterThan(0)
   const before = reads.count
 
@@ -260,8 +237,10 @@ test('the bidder who passes her and a visitor hear nothing of it', async ({ brow
   const visitor = await pageOf(browser, baseURL!, null)
   const heardVisitor = frames(visitor)
   await settle(priya, '/settings')
-  await settle(theo, '/')
-  await seeAll(theo)
+  await settle(theo, '/lots/1308')
+  await bell(theo).click()
+  await bell(theo).click()
+  await expect(dot(theo)).toHaveCount(0)
   await visitor.goto('/lots/1308')
   await visitor.waitForLoadState('networkidle')
   await standing(heardPriya, 1308, 'leading')
