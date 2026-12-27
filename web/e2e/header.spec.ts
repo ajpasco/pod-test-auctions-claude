@@ -90,8 +90,11 @@ test('from 961 pixels search fills the space between the navigation and the icon
     const [field, links, person] = [await box(searchForm(page)), await box(nav(page)), await box(account(page))]
     expect(field.width, `at ${width}`).toBeLessThanOrEqual(360.5)
     expect(field.x, `at ${width}`).toBeGreaterThanOrEqual(links.x + links.width)
-    // Against the icons; where it is narrower than 360 it takes all the room the navigation leaves.
-    expect(person.x - (field.x + field.width), `at ${width}`).toBeLessThanOrEqual(9)
+    // Against the icons, of which the bell comes first (REQ-23 AC1); where it is narrower than 360 it takes
+    // all the room the navigation leaves.
+    const ring = await box(header(page).getByRole('button', { name: /^Notifications/ }))
+    expect(ring.x - (field.x + field.width), `at ${width}`).toBeLessThanOrEqual(9)
+    expect(ring.x + ring.width, `at ${width}`).toBeLessThanOrEqual(person.x)
     if (field.width < 359.5) expect(field.x - (links.x + links.width), `at ${width}`).toBeLessThanOrEqual(9)
     await checkScreen(page)
   }

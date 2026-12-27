@@ -36,6 +36,8 @@ const shapes = {
   note: <><path d="M9.5 17.5v-12l9-2v12" /><circle cx="7" cy="17.5" r="2.5" /><circle cx="16" cy="15.5" r="2.5" /></>,
   // Verify a bid, in the header and the menu (REQ-29 AC4).
   shield: <><path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z" /><path d="m9 12 2.2 2.2L15.5 10" /></>,
+  // The header's bell (REQ-23).
+  bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />,
   more: <><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></>,
 } satisfies Record<string, ReactNode>
 

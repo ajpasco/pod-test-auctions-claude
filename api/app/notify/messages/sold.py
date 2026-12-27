@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auctions.bidding import dollars
 from app.db.models import Auction, Listing, Notification, Order
 from app.notify.email import Email, Kind
+from app.notify.messages._notice import Notice
 from app.notify.messages.outbid import when
 
 
@@ -36,3 +37,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
 
 # Always sent (REQ-7 AC4).
 KIND = Kind(_write)
+NOTICE = Notice("auction", lambda title, _seller: f"{title} sold.")

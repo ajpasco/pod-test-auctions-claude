@@ -93,6 +93,7 @@ async def delete_account(db: AsyncSession, user: User, password: str) -> None:
     locked.email_confirmed_at = None
     locked.is_admin = False
     locked.emails_off = []
+    locked.notices_seen_id = None
     locked.deleted_at = func.clock_timestamp()
     await db.commit()
 
