@@ -456,6 +456,9 @@ export const checkPayment = <ThrowOnError extends boolean = false>(options: Opti
 
 /**
  * Read Profile
+ *
+ * An account's public profile, with its listings 24 a page. Without `page`, every listing,
+ * as the last release's front end asks (REQ-21 AC3).
  */
 export const readProfile = <ThrowOnError extends boolean = false>(options: Options<ReadProfileData, ThrowOnError>): RequestResult<ReadProfileResponses, ReadProfileErrors, ThrowOnError> => (options.client ?? client).get<ReadProfileResponses, ReadProfileErrors, ThrowOnError>({ url: '/api/profiles/{account_id}', ...options });
 
