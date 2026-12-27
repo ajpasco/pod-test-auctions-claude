@@ -240,6 +240,41 @@ async def test_another_accounts_key_with_no_page_yet_makes_none(
     assert (await reread(db, order)).stripe_session_id is None
 
 
+async def test_while_stopped_only_the_buyer_hears_so_and_others_get_the_usual_refusal(
+    client: AsyncClient,
+    db: AsyncSession,
+    sessions: Sessions,
+    theo: User,
+    priya: User,
+    order: Order,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BUG-309: who may pay is settled before the account is checked."""
+    await sweep(sessions)
+    use_key(monkeypatch, OTHER_ACCOUNT)
+    ines = await add_user(db, "Ines Okafor 2")
+    as_ines = await headers_for(db, ines)
+    as_theo = await headers_for(db, theo)
+    as_priya = await headers_for(db, priya)
+    for path in ("", "/check"):
+        address = f"/api/orders/{order.id}/payment{path}"
+        third = await client.post(address, headers=as_ines)
+        assert third.status_code == 404, path
+        assert third.json()["code"] == "order_not_found", path
+        missing = await client.post(
+            f"/api/orders/{order.id + 1000}/payment{path}", headers=as_priya
+        )
+        assert missing.status_code == 404, path
+        assert missing.json()["code"] == "order_not_found", path
+        seller = await client.post(address, headers=as_theo)
+        assert seller.status_code == 403, path
+        assert seller.json()["code"] == "not_the_buyer", path
+        buyer = await client.post(address, headers=as_priya)
+        assert buyer.status_code == 409, path
+        assert buyer.json()["code"] == "payments_stopped", path
+    assert (await reread(db, order)).stripe_session_id is None
+
+
 async def test_another_mode_for_the_same_account_also_stops_payments(
     client: AsyncClient,
     db: AsyncSession,
