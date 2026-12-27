@@ -338,12 +338,18 @@ test('on a phone the photo comes first, then the bidding, then the description',
       const [photo, bidding, description] = await tops(lot, message)
       expect(photo).toBeLessThan(bidding)
       expect(bidding).toBeLessThan(description)
-      // All of it is in view before any scrolling (BUG-1).
+      // The bid history comes before the button (REQ-24), which is reached by scrolling inside the dialog.
       const last = lot.getByRole(email ? 'button' : 'link', { name: button })
+      const history = lot.getByRole('region', { name: 'Bid history' })
+      await expect(history, `${number} ${button}`).toBeVisible()
+      expect((await history.boundingBox())!.y).toBeLessThan((await last.boundingBox())!.y)
+      await last.scrollIntoViewIfNeeded()
       await expect(last, `${number} ${button}`).toBeInViewport({ ratio: 1 })
+      expect(await scrolled(page), `${number} ${button}`).toBe(0)
     }
   }
   // The close button is over the photo's corner, as far in as the heart will be (BUG-4).
+  await content(page).evaluate((element) => element.scrollTo(0, 0))
   const photo = (await dialog(page).getByRole('img').boundingBox())!
   const close = (await dialog(page).getByRole('button', { name: 'Close' }).boundingBox())!
   expect(close.y - photo.y).toBeCloseTo(8, 0)

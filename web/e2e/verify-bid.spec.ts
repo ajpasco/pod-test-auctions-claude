@@ -318,7 +318,7 @@ test('View bid log after Verify result shows the file that was checked, without 
   const log = page.getByRole('dialog', { name: 'Bid log' }).getByRole('list', { name: 'Bid log' })
   await expect(log.getByRole('listitem')).toHaveCount(4)
   await expect(log.getByRole('listitem').first()).toContainText('Closed')
-  await page.getByRole('button', { name: 'Show earlier bids' }).click()
+  await page.getByRole('dialog', { name: 'Bid log' }).getByRole('button', { name: 'Show earlier bids' }).click()
   await expect(log.getByRole('listitem')).toHaveCount(8)
   expect(asked.filter((path) => path.startsWith('/api/'))).toEqual([])
 })
