@@ -151,7 +151,8 @@ export const signOut = <ThrowOnError extends boolean = false>(options?: Options<
 /**
  * Read Bid Log
  *
- * The newest entries, or the ones before `before`.
+ * The newest entries, or the ones before `before`. With `only=bids`, the lot's bid history:
+ * its bids, and on the first page of a closed lot the reveal that gives their maximums.
  */
 export const readBidLog = <ThrowOnError extends boolean = false>(options: Options<ReadBidLogData, ThrowOnError>): RequestResult<ReadBidLogResponses, ReadBidLogErrors, ThrowOnError> => (options.client ?? client).get<ReadBidLogResponses, ReadBidLogErrors, ThrowOnError>({ url: '/api/auctions/{auction_id}/log', ...options });
 
