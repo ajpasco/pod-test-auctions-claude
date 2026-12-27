@@ -110,3 +110,17 @@
   gap: 8px;
   margin-top: 20px;
 }
+
+/* An Unsold result's log, as v-unsold-result draws it. */
+.heading {
+  margin-top: 16px;
+  font-size: var(--size-body);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.log {
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}

@@ -15,6 +15,9 @@ import { Tag } from '@/components/tag/tag'
 import { VerifyChecks } from '@/components/verify-result/verify-result'
 import type { LogEntryOut, ReceiptOut } from '@/lib/api/generated/types.gen'
 import { findLot } from '@/lib/api/lots'
+import type { Verdict } from '@/lib/verify/checks'
+import { explain } from '@/lib/verify/explain'
+import type { SavedLog } from '@/lib/verify/types'
 import { formatPrice } from '@/lib/format'
 import type { Checked } from './receipt-check'
 import styles from './receipt-found.module.css'
@@ -39,7 +42,7 @@ interface Props {
  * other maximums sealed (REQ-10 AC6, AC8).
  */
 export function ReceiptFound({ checked, onClose }: Props) {
-  const { receipt, log, verdict, now } = checked
+  const { receipt, log, verdict, result, now } = checked
   const [reading, setReading] = useState(false)
   const [verifying, setVerifying] = useState(false)
   // The status and end follow the lot live, as the lot's own do (rule 23). The receipt shows no
@@ -48,6 +51,8 @@ export function ReceiptFound({ checked, onClose }: Props) {
   const lot = useLive(given)
   const closed = lot.status === 'sold' || lot.status === 'unsold'
   const open = lot.status === 'live' || lot.status === 'scheduled'
+  // Any failed check, of the receipt or of the whole file, says so (REQ-10 AC11, BUG-250).
+  const failed = !verdict.fingerprint || verdict.seal === false || (result !== undefined && !result.passed)
   const about = `${receipt.title} · Lot ${receipt.lot_number}${lot.status === 'live' ? '' : ` · ${statuses[lot.status]}`}`
   if (reading) {
     // The log shown is the copy the checks read (BUG-181).
@@ -91,7 +96,14 @@ export function ReceiptFound({ checked, onClose }: Props) {
         <Check name="Fingerprint matches the log" passed={verdict.fingerprint} />
         {verdict.seal !== null && <Check name="Maximum matches its seal" passed={verdict.seal} />}
       </ul>
-      {verdict.fingerprint && verdict.outcome && (
+      {failed && (
+        <div className={styles.outcome}>
+          <Message kind="bad">
+            <b>Check failed.</b> {disagree(closed, result, log)}
+          </Message>
+        </div>
+      )}
+      {!failed && verdict.outcome && (
         <div className={styles.outcome}>
           {verdict.outcome.won ? (
             <Message kind="good">This bid won at {formatPrice(verdict.outcome.price)}.</Message>
@@ -118,6 +130,14 @@ export function ReceiptFound({ checked, onClose }: Props) {
       </div>
     </Dialog>
   )
+}
+
+/** What a failed check says: for a closed auction, that the log and its result disagree, and
+ * where (REQ-10 AC11). */
+function disagree(closed: boolean, result: Verdict | undefined, log: SavedLog) {
+  if (!closed) return 'The log and this receipt disagree.'
+  const where = result && !result.passed ? explain(result.faults, log) : ''
+  return `The log and the recorded result disagree. ${where}`.trimEnd()
 }
 
 function Pair({ term, children }: { term: string; children: ReactNode }) {

@@ -1988,11 +1988,29 @@
                 "newest",
                 "most_bids",
                 "lowest_price",
-                "highest_price"
+                "highest_price",
+                "recently_closed"
               ],
               "type": "string",
               "default": "ending_soon",
               "title": "Sort"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "sold",
+                  "unsold"
+                ],
+                "type": "string"
+              },
+              "default": [],
+              "title": "Status"
             }
           },
           {
@@ -4658,6 +4676,18 @@
           "is_watched": {
             "type": "boolean",
             "title": "Is Watched"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
           }
         },
         "type": "object",
@@ -4671,7 +4701,8 @@
           "bid_count",
           "starts_at",
           "ends_at",
-          "is_watched"
+          "is_watched",
+          "closed_at"
         ],
         "title": "LotCardOut",
         "description": "A lot in a list. The price is the starting price until there is a bid."
@@ -4726,6 +4757,18 @@
             "type": "boolean",
             "title": "Is Watched"
           },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
           "description": {
             "type": "string",
             "title": "Description"
@@ -4777,18 +4820,6 @@
             "type": "integer",
             "title": "Increment Cents"
           },
-          "closed_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Closed At"
-          },
           "winner_bidder_number": {
             "anyOf": [
               {
@@ -4832,6 +4863,7 @@
           "starts_at",
           "ends_at",
           "is_watched",
+          "closed_at",
           "description",
           "category",
           "location",
@@ -4840,7 +4872,6 @@
           "seller_name",
           "starting_price_cents",
           "increment_cents",
-          "closed_at",
           "winner_bidder_number",
           "removed_by_admin",
           "now",

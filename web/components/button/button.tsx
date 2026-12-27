@@ -46,3 +46,11 @@ export function Button({
 export function ButtonLink({ kind, wide, ...link }: Look & Omit<ComponentProps<typeof Link>, 'className'>) {
   return <Link {...link} className={look({ kind, wide })} />
 }
+
+/**
+ * A plain link that looks like a button. The page loads in full, so a dialog in the lot dialog's
+ * slot does not stay open over the next page (BUG-249).
+ */
+export function ButtonAnchor({ kind, wide, ...link }: Look & Omit<ComponentProps<'a'>, 'className'>) {
+  return <a {...link} className={look({ kind, wide })} />
+}

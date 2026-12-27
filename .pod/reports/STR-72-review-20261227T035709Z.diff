@@ -1,0 +1,1624 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.Cjb9nyWXiC/policy/AGENTS.md", Rules for all work)
+
+### 781b4fc Test the Unsold result as REQ-10 AC9 gives it
+Test-change: STR-33 the Unsold result's sentence and two checks are REQ-10 AC9's
+Why: verify-result.spec.ts pinned "No bids, so there is no winner." and all five checks passing for the unsold lamp (expectAllPass: five list items, each check Pass). REQ-10 AC9 gives the Unsold result "No bids, so there is no winner or price." and pass or fail for two checks only (entries unbroken and in order, and the rules give no winner), and docs/mockup.html#v-unsold-result draws exactly those; STR-72's matrix row asks for the same. The checks removed are "five list items" and "seals, late and seller show Pass"; they are replaced by "the Checks list holds two items, chain and 'The rules give no winner', each Pass", and "no Fail anywhere", "no Winner" and "no maximum" stay. That is safe because the three removed checks have nothing to check on a log with no bids (docs/prd.md's last section), and the page still shows any of them that fails. The negative check in the cut-off-file test drops its full stop so it refuses the old and the new Unsold sentence alike.
+To pass as written: the Unsold result would keep the old sentence and list all five checks, which breaks REQ-10 AC9, STR-72's "Select an Unsold auction" row and its locked web/e2e/verify-list.spec.ts, which expects two checks and "No bids, so there is no winner or price.".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/verify-result.spec.ts b/web/e2e/verify-result.spec.ts
+index 52ff70d..b8e0880 100644
+--- a/web/e2e/verify-result.spec.ts
++++ b/web/e2e/verify-result.spec.ts
+@@ -193,15 +193,21 @@ test('the log is fetched once, and no server says pass or fail', async ({ page }
+   expect(answer).not.toMatch(/pass|fail|verified|"checks?"/i)
+ })
+ 
+-test('a lot with no bids passes its checks and says there is no winner', async ({ page }) => {
++test('a lot with no bids passes its two checks and says there is no winner or price', async ({ page }) => {
+   await open(page, 1249)
+   const dialog = await verifyResult(page, lamp)
+   await expect(dialog).toHaveAccessibleName('Result verified')
+   await expect(dialog).toContainText(`${lamp} · Lot 1249`)
+-  await expect(dialog).toContainText('No bids, so there is no winner.')
++  await expect(dialog).toContainText('No bids, so there is no winner or price.')
+   await expect(dialog).not.toContainText('Winner')
+   await expect(dialog).not.toContainText('maximum')
+-  await expectAllPass(dialog)
++  // REQ-10 AC9: an Unsold result shows the two checks a log with no bids can fail.
++  const shown = dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')
++  await expect(shown).toHaveCount(2)
++  await expect(shown.nth(0)).toContainText(CHECKS[0])
++  await expect(shown.nth(1)).toContainText('The rules give no winner')
++  for (const place of [0, 1]) await expect(shown.nth(place)).toContainText('Pass')
++  await expect(dialog).not.toContainText('Fail')
+   await checkScreens(page)
+ })
+ 
+@@ -276,7 +282,7 @@ test('a sold lot served an empty scheduled file or a cut-off live file is refuse
+     await open(page, 1254)
+     const dialog = await verifyResult(page)
+     await expect(dialog, name).toHaveAccessibleName('Check failed')
+-    await expect(dialog, name).not.toContainText('No bids, so there is no winner.')
++    await expect(dialog, name).not.toContainText('No bids, so there is no winner')
+     // Every check ran: each one shows Pass or Fail by what it found.
+     await expect(dialog.getByRole('listitem')).toHaveCount(5)
+     for (const [place, other] of CHECKS.entries()) {
+
+### f0e924f Expect the Unsold result's REQ-10 AC9 sentence on the published lamp
+Test-change: STR-37 the Unsold result's sentence is REQ-10 AC9's
+Why: published-copy.spec.ts expected "No bids, so there is no winner." in the lamp's Verify result. REQ-10 AC9 gives "No bids, so there is no winner or price." for the Unsold result. The one check changed is that sentence; it is made longer, not looser, and every check of the published copy is unchanged.
+To pass as written: the Unsold result would keep the old sentence, which breaks REQ-10 AC9 and STR-72's locked web/e2e/verify-list.spec.ts and web/e2e/verify-result.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/published-copy.spec.ts b/web/e2e/published-copy.spec.ts
+index 3d2d948..fd3f285 100644
+--- a/web/e2e/published-copy.spec.ts
++++ b/web/e2e/published-copy.spec.ts
+@@ -143,7 +143,7 @@ test("once published, the final fingerprint sits beside Compare with the public
+ test("an unsold lot is published too", async ({ page }) => {
+   publish(1249);
+   const dialog = await verify(page, 1249, lamp);
+-  await expect(dialog).toContainText("No bids, so there is no winner.");
++  await expect(dialog).toContainText("No bids, so there is no winner or price.");
+   const copy = await expectPublished(page, dialog, 1249);
+   expect([copy.status, copy.winner, copy.price]).toEqual([
+     "unsold",
+
+### 9cfb939 Expect the lot card's closed_at in the card the catalog gives
+Test-change: STR-15 the card gains closed_at (REQ-25, docs/spec.md)
+Why: test_a_lot_says_nothing_private compares a live card with its exact fields. docs/spec.md (REQ-25) says the card gains closed_at, and STR-72's matrix asks for it on every closed card. The change only adds "closed_at": None to the expected card; no line is removed or changed, and every other field is still compared exactly.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/listings/test_browse.py b/api/tests/listings/test_browse.py
+index 661be7c..b9439c3 100644
+--- a/api/tests/listings/test_browse.py
++++ b/api/tests/listings/test_browse.py
+@@ -221,6 +221,8 @@ async def test_a_lot_says_nothing_private(
+         "price_cents": 2_425_00,
+         "bid_count": 1,
+         "is_watched": False,
++        # Null until it closes (REQ-25).
++        "closed_at": None,
+     }
+     # The leader is told no more than a visitor.
+     for headers in (None, await sign_in(db, priya), await sign_in(db, seller)):
+
+## All commits and the whole change
+
+742dd2e Test Verify a bid's closed auctions, and BUG-249 and BUG-250
+STR-72's tests, written before its code. The API: show=closed&sort=recently_closed with
+status=sold&status=unsold gives one list, newest closed first, each with closed_at; cancelled lots
+are left out; 30 give 24 then 6; ties keep the auction's order; the sort and status are refused
+outside the closed view. In the browser: the list below the code field and the saved receipts,
+the Technics result, the Unsold result with its two checks, no cancelled lot, and the pager.
+BUG-249: Check receipt from the catalog's lot dialog leaves no lot dialog over Verify a bid.
+BUG-250: a receipt on a tampered log shows Check failed and no won or lost sentence, and its seal
+is the one beside its own entry.
+
+Tests: STR-72
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+781b4fc Test the Unsold result as REQ-10 AC9 gives it
+Test-change: STR-33 the Unsold result's sentence and two checks are REQ-10 AC9's
+Why: verify-result.spec.ts pinned "No bids, so there is no winner." and all five checks passing for the unsold lamp (expectAllPass: five list items, each check Pass). REQ-10 AC9 gives the Unsold result "No bids, so there is no winner or price." and pass or fail for two checks only (entries unbroken and in order, and the rules give no winner), and docs/mockup.html#v-unsold-result draws exactly those; STR-72's matrix row asks for the same. The checks removed are "five list items" and "seals, late and seller show Pass"; they are replaced by "the Checks list holds two items, chain and 'The rules give no winner', each Pass", and "no Fail anywhere", "no Winner" and "no maximum" stay. That is safe because the three removed checks have nothing to check on a log with no bids (docs/prd.md's last section), and the page still shows any of them that fails. The negative check in the cut-off-file test drops its full stop so it refuses the old and the new Unsold sentence alike.
+To pass as written: the Unsold result would keep the old sentence and list all five checks, which breaks REQ-10 AC9, STR-72's "Select an Unsold auction" row and its locked web/e2e/verify-list.spec.ts, which expects two checks and "No bids, so there is no winner or price.".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f0e924f Expect the Unsold result's REQ-10 AC9 sentence on the published lamp
+Test-change: STR-37 the Unsold result's sentence is REQ-10 AC9's
+Why: published-copy.spec.ts expected "No bids, so there is no winner." in the lamp's Verify result. REQ-10 AC9 gives "No bids, so there is no winner or price." for the Unsold result. The one check changed is that sentence; it is made longer, not looser, and every check of the published copy is unchanged.
+To pass as written: the Unsold result would keep the old sentence, which breaks REQ-10 AC9 and STR-72's locked web/e2e/verify-list.spec.ts and web/e2e/verify-result.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9cfb939 Expect the lot card's closed_at in the card the catalog gives
+Test-change: STR-15 the card gains closed_at (REQ-25, docs/spec.md)
+Why: test_a_lot_says_nothing_private compares a live card with its exact fields. docs/spec.md (REQ-25) says the card gains closed_at, and STR-72's matrix asks for it on every closed card. The change only adds "closed_at": None to the expected card; no line is removed or changed, and every other field is still compared exactly.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ef24f7c List closed auctions under Verify a bid, and fix BUG-249 and BUG-250
+REQ-25: GET /api/lots takes sort=recently_closed (closing time, newest first, then auction) and a
+repeated status of sold or unsold, both only with show=closed, and each card carries closed_at.
+Verify a bid lists sold and unsold lots, 24 a page, below the code field and saved receipts;
+selecting one runs its Verify result on the page. The Unsold result says "No bids, so there is no
+winner or price.", shows its two checks and lists its log (REQ-10 AC9). The catalog's sort menu
+keeps its five sorts.
+
+BUG-249: Check receipt is a plain link, so the lot dialog's slot closes with the page.
+BUG-250: Receipt found says "Check failed" when its checks or the whole file's fail; the won or
+lost sentence needs a file that passes every check and whose closed entry gives its recorded
+winner and price; the seal is checked by bid number against the receipt's own entry.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+65f2dad Add the STR-72 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/api/app/listings/browse.py b/api/app/listings/browse.py
+index c29434e..c9055a7 100644
+--- a/api/app/listings/browse.py
++++ b/api/app/listings/browse.py
+@@ -21,7 +21,16 @@ SOON = timedelta(hours=1)
+ CLOSED = ("sold", "unsold", "cancelled")
+ 
+ Show = Literal["live", "ending_soon", "scheduled", "closed"]
+-Sort = Literal["ending_soon", "newest", "most_bids", "lowest_price", "highest_price"]
++Sort = Literal[
++    "ending_soon",
++    "newest",
++    "most_bids",
++    "lowest_price",
++    "highest_price",
++    "recently_closed",
++]
++# The closed statuses a view may keep to: a cancelled lot has no result to verify (REQ-25 AC4).
++Closed = Literal["sold", "unsold"]
+ 
+ # Each order ends with the auction's ID, so lots that tie keep one order on every load.
+ _ORDERS = {
+@@ -30,6 +39,7 @@ _ORDERS = {
+     "most_bids": (Auction.bid_count.desc(), Auction.id),
+     "lowest_price": (Auction.current_price_cents, Auction.id),
+     "highest_price": (Auction.current_price_cents.desc(), Auction.id),
++    "recently_closed": (Auction.closed_at.desc().nulls_last(), Auction.id),
+ }
+ 
+ 
+@@ -46,6 +56,7 @@ class Card:
+     ends_at: datetime
+     # Whether the person looking watches it. Always false for a visitor.
+     is_watched: bool = False
++    closed_at: datetime | None = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -60,6 +71,8 @@ class View:
+     highest_price_cents: int | None = None
+     search: str = ""
+     page: int = 1
++    # Within the closed view, the statuses kept. Empty keeps every closed one.
++    status: tuple[Closed, ...] = ()
+ 
+ 
+ @dataclass(frozen=True)
+@@ -78,7 +91,7 @@ def _shown(view: View, now: datetime) -> list[ColumnElement[bool]]:
+     if view.show == "scheduled":
+         conditions = [Auction.status == "scheduled"]
+     elif view.show == "closed":
+-        conditions = [Auction.status.in_(CLOSED)]
++        conditions = [Auction.status.in_(view.status or CLOSED)]
+     else:
+         conditions = [Auction.status == "live", Auction.ends_at > now]
+     if view.show == "ending_soon":
+@@ -170,6 +183,7 @@ async def cards(
+             starts_at=auction.starts_at,
+             ends_at=auction.ends_at,
+             is_watched=watched,
++            closed_at=auction.closed_at,
+         )
+         for auction, listing, photo, watched in rows
+     ]
+diff --git a/api/app/routers/lots.py b/api/app/routers/lots.py
+index 7a4549b..2dfe226 100644
+--- a/api/app/routers/lots.py
++++ b/api/app/routers/lots.py
+@@ -16,7 +16,8 @@ public = APIRouter(prefix="/api/lots", tags=["lots"])
+ async def read_lots(
+     db: DbSession, viewer: Viewer, query: Annotated[LotsQueryIn, Query()]
+ ) -> LotsOut:
+-    view = browse.View(**query.model_dump())
++    asked = query.model_dump()
++    view = browse.View(**{**asked, "status": tuple(asked["status"])})
+     found = await browse.catalog(db, view, viewer.id if viewer else None)
+     return LotsOut.model_validate(found, from_attributes=True)
+ 
+diff --git a/api/app/schemas/lots.py b/api/app/schemas/lots.py
+index c1c0fef..bca1999 100644
+--- a/api/app/schemas/lots.py
++++ b/api/app/schemas/lots.py
+@@ -1,6 +1,13 @@
+-from typing import Annotated, Literal
+-
+-from pydantic import AwareDatetime, BaseModel, Field, ValidationInfo, field_validator
++from typing import Annotated, Literal, Self
++
++from pydantic import (
++    AwareDatetime,
++    BaseModel,
++    Field,
++    ValidationInfo,
++    field_validator,
++    model_validator,
++)
+ from pydantic_core import PydanticCustomError
+ 
+ from app.schemas.fields import says
+@@ -9,17 +16,25 @@ from app.schemas.listings import CategoryIn, CategoryOut, ListingStatus
+ from app.schemas.pages import Page, PageOut
+ 
+ _WRONG_PRICES = "Enter a lowest price below the highest."
++_CLOSED_ONLY = "That sort and status are only for closed lots."
+ PriceBound = Annotated[int, Field(ge=0, le=100_000_000_000), says(_WRONG_PRICES)]
+ 
+ 
+ class LotsQueryIn(BaseModel):
+     """The view being browsed. `ending_soon` is within the hour, and `closed` is every lot that has
+-    ended or was cancelled."""
++    ended or was cancelled. Only the closed view takes `recently_closed`, newest closed first, and
++    `status`, repeated for each status wanted (REQ-25)."""
+ 
+     show: Literal["live", "ending_soon", "scheduled", "closed"] = "live"
+     sort: Literal[
+-        "ending_soon", "newest", "most_bids", "lowest_price", "highest_price"
++        "ending_soon",
++        "newest",
++        "most_bids",
++        "lowest_price",
++        "highest_price",
++        "recently_closed",
+     ] = "ending_soon"
++    status: list[Literal["sold", "unsold"]] = []
+     category: CategoryIn | None = None
+     lowest_price_cents: PriceBound | None = None
+     highest_price_cents: PriceBound | None = None
+@@ -34,6 +49,12 @@ class LotsQueryIn(BaseModel):
+             raise PydanticCustomError("refused", _WRONG_PRICES)
+         return value
+ 
++    @model_validator(mode="after")
++    def _closed_only(self) -> Self:
++        if self.show != "closed" and (self.sort == "recently_closed" or self.status):
++            raise PydanticCustomError("refused", _CLOSED_ONLY)
++        return self
++
+ 
+ class LotCardOut(BaseModel):
+     """A lot in a list. The price is the starting price until there is a bid."""
+@@ -49,6 +70,8 @@ class LotCardOut(BaseModel):
+     ends_at: AwareDatetime
+     # Always false for a visitor.
+     is_watched: bool
++    # Null until it closes or is cancelled.
++    closed_at: AwareDatetime | None
+ 
+ 
+ class LotsOut(PageOut):
+diff --git a/api/openapi.json b/api/openapi.json
+index 6186b7a..9be649a 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -1988,13 +1988,31 @@
+                 "newest",
+                 "most_bids",
+                 "lowest_price",
+-                "highest_price"
++                "highest_price",
++                "recently_closed"
+               ],
+               "type": "string",
+               "default": "ending_soon",
+               "title": "Sort"
+             }
+           },
++          {
++            "name": "status",
++            "in": "query",
++            "required": false,
++            "schema": {
++              "type": "array",
++              "items": {
++                "enum": [
++                  "sold",
++                  "unsold"
++                ],
++                "type": "string"
++              },
++              "default": [],
++              "title": "Status"
++            }
++          },
+           {
+             "name": "category",
+             "in": "query",
+@@ -4658,6 +4676,18 @@
+           "is_watched": {
+             "type": "boolean",
+             "title": "Is Watched"
++          },
++          "closed_at": {
++            "anyOf": [
++              {
++                "type": "string",
++                "format": "date-time"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Closed At"
+           }
+         },
+         "type": "object",
+@@ -4671,7 +4701,8 @@
+           "bid_count",
+           "starts_at",
+           "ends_at",
+-          "is_watched"
++          "is_watched",
++          "closed_at"
+         ],
+         "title": "LotCardOut",
+         "description": "A lot in a list. The price is the starting price until there is a bid."
+@@ -4726,6 +4757,18 @@
+             "type": "boolean",
+             "title": "Is Watched"
+           },
++          "closed_at": {
++            "anyOf": [
++              {
++                "type": "string",
++                "format": "date-time"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Closed At"
++          },
+           "description": {
+             "type": "string",
+             "title": "Description"
+@@ -4777,18 +4820,6 @@
+             "type": "integer",
+             "title": "Increment Cents"
+           },
+-          "closed_at": {
+-            "anyOf": [
+-              {
+-                "type": "string",
+-                "format": "date-time"
+-              },
+-              {
+-                "type": "null"
+-              }
+-            ],
+-            "title": "Closed At"
+-          },
+           "winner_bidder_number": {
+             "anyOf": [
+               {
+@@ -4832,6 +4863,7 @@
+           "starts_at",
+           "ends_at",
+           "is_watched",
++          "closed_at",
+           "description",
+           "category",
+           "location",
+@@ -4840,7 +4872,6 @@
+           "seller_name",
+           "starting_price_cents",
+           "increment_cents",
+-          "closed_at",
+           "winner_bidder_number",
+           "removed_by_admin",
+           "now",
+diff --git a/api/tests/listings/test_browse.py b/api/tests/listings/test_browse.py
+index 661be7c..b9439c3 100644
+--- a/api/tests/listings/test_browse.py
++++ b/api/tests/listings/test_browse.py
+@@ -221,6 +221,8 @@ async def test_a_lot_says_nothing_private(
+         "price_cents": 2_425_00,
+         "bid_count": 1,
+         "is_watched": False,
++        # Null until it closes (REQ-25).
++        "closed_at": None,
+     }
+     # The leader is told no more than a visitor.
+     for headers in (None, await sign_in(db, priya), await sign_in(db, seller)):
+diff --git a/api/tests/listings/test_recently_closed.py b/api/tests/listings/test_recently_closed.py
+new file mode 100644
+index 0000000..0ce035e
+--- /dev/null
++++ b/api/tests/listings/test_recently_closed.py
+@@ -0,0 +1,155 @@
++"""Verify a bid's closed auctions: sold and unsold lots, most recently closed first (REQ-25)."""
++
++from datetime import datetime, timedelta
++from typing import Any
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import update
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, User
++from tests.listings.test_browse import add_lot, now
++from tests.support.accounts import add_user
++
++pytestmark = pytest.mark.anyio
++
++PATH = "/api/lots"
++# What the Verify a bid page asks for.
++VERIFY = (
++    ("show", "closed"),
++    ("sort", "recently_closed"),
++    ("status", "sold"),
++    ("status", "unsold"),
++)
++
++
++@pytest.fixture
++async def seller(db: AsyncSession) -> User:
++    return await add_user(db, "Theo Lind")
++
++
++async def closed(
++    db: AsyncSession, seller: User, number: int, status: str, closed_at: datetime
++) -> Auction:
++    auction = await add_lot(db, seller, number, timedelta(days=-1), status=status)
++    await db.execute(
++        update(Auction).where(Auction.id == auction.id).values(closed_at=closed_at)
++    )
++    await db.commit()
++    return auction
++
++
++async def listed(
++    client: AsyncClient, params: tuple[tuple[str, str], ...] = VERIFY, page: int = 1
++) -> dict[str, Any]:
++    response = await client.get(PATH, params=[*params, ("page", str(page))])
++    assert response.status_code == 200, response.text
++    found: dict[str, Any] = response.json()
++    return found
++
++
++def numbers(found: dict[str, Any]) -> list[int]:
++    return [lot["lot_number"] for lot in found["lots"]]
++
++
++async def test_sold_and_unsold_lots_come_newest_closed_first_each_with_its_close(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    start = await now(db)
++    for number, status, hours in (
++        (2001, "sold", 5),
++        (2002, "unsold", 1),
++        (2003, "cancelled", 0),
++        (2004, "sold", 3),
++        (2005, "unsold", 4),
++    ):
++        await closed(db, seller, number, status, start - timedelta(hours=hours))
++    # Live and scheduled lots have not closed.
++    await add_lot(db, seller, 2006)
++    await add_lot(db, seller, 2007, status="scheduled")
++    found = await listed(client)
++    assert numbers(found) == [2002, 2004, 2005, 2001]
++    assert found["total"] == 4
++    for lot, hours in zip(found["lots"], (1, 3, 4, 5), strict=True):
++        assert datetime.fromisoformat(lot["closed_at"]) == start - timedelta(
++            hours=hours
++        )
++    assert {lot["status"] for lot in found["lots"]} == {"sold", "unsold"}
++
++
++async def test_a_cancelled_auction_is_not_listed(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    await closed(db, seller, 2001, "cancelled", await now(db))
++    found = await listed(client)
++    assert (found["lots"], found["total"]) == ([], 0)
++
++
++async def test_one_status_alone_gives_only_its_lots(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    start = await now(db)
++    await closed(db, seller, 2001, "sold", start)
++    await closed(db, seller, 2002, "unsold", start)
++    sold = (("show", "closed"), ("sort", "recently_closed"), ("status", "sold"))
++    assert numbers(await listed(client, sold)) == [2001]
++
++
++async def test_30_closed_auctions_give_24_then_6(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    start = await now(db)
++    # The later the number, the more recently it closed.
++    for number in range(2001, 2031):
++        status = "sold" if number % 2 else "unsold"
++        await closed(
++            db, seller, number, status, start - timedelta(minutes=3000 - number)
++        )
++    first, second = await listed(client), await listed(client, page=2)
++    assert numbers(first) == list(range(2030, 2006, -1))
++    assert numbers(second) == list(range(2006, 2000, -1))
++    for found in (first, second):
++        assert (found["total"], found["pages"]) == (30, 2)
++
++
++async def test_auctions_closed_at_the_same_moment_keep_one_order(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    moment = await now(db)
++    ids = [
++        (await closed(db, seller, number, "sold", moment)).id
++        for number in (2003, 2001, 2002)
++    ]
++    by_auction = [2003, 2001, 2002]
++    assert ids == sorted(ids)
++    for _ in range(3):
++        assert numbers(await listed(client)) == by_auction
++
++
++async def test_the_sort_and_the_status_are_refused_outside_the_closed_view(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    await closed(db, seller, 2001, "sold", await now(db))
++    for params in (
++        [("sort", "recently_closed")],
++        [("show", "live"), ("sort", "recently_closed")],
++        [("show", "scheduled"), ("sort", "recently_closed")],
++        [("status", "sold")],
++        [("show", "ending_soon"), ("status", "sold"), ("status", "unsold")],
++        [("show", "closed"), ("status", "live")],
++        [("show", "closed"), ("status", "cancelled")],
++    ):
++        response = await client.get(PATH, params=params)
++        assert response.status_code == 422, params
++        assert response.json()["code"] == "invalid_fields", params
++
++
++async def test_the_closed_view_still_holds_cancelled_lots_without_a_status(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    start = await now(db)
++    await closed(db, seller, 2001, "cancelled", start)
++    await closed(db, seller, 2002, "sold", start - timedelta(hours=1))
++    found = await listed(client, (("show", "closed"), ("sort", "recently_closed")))
++    assert numbers(found) == [2001, 2002]
+diff --git a/web/app/(public)/verify/page.tsx b/web/app/(public)/verify/page.tsx
+index 1d20358..cf97564 100644
+--- a/web/app/(public)/verify/page.tsx
++++ b/web/app/(public)/verify/page.tsx
+@@ -1,24 +1,33 @@
+ import type { Metadata } from 'next'
+ import { headers } from 'next/headers'
++import { ClosedAuctions } from '@/components/closed-auctions/closed-auctions'
+ import { ReceiptCheck } from '@/components/receipt-check/receipt-check'
++import { getClosedLots } from '@/lib/api/lots'
+ import { getSavedReceipts } from '@/lib/api/receipts'
+ import { env } from '@/lib/env'
+ 
+ export const metadata: Metadata = { title: 'Verify a bid · Lotline' }
+ 
+ interface Props {
+-  searchParams: Promise<{ code?: string | string[] }>
++  searchParams: Promise<{ code?: string | string[]; page?: string | string[] }>
+ }
+ 
+ /** Verify a bid: anyone enters a receipt code, and a signed-in bidder can pick a saved receipt. A
+- * receipt's **Check receipt** opens it with `?code=`, which is checked at once (REQ-10 AC6). */
++ * receipt's **Check receipt** opens it with `?code=`, which is checked at once (REQ-10 AC6). Below,
++ * the closed auctions, 24 a page by `?page=` (REQ-25). */
+ export default async function VerifyPage({ searchParams }: Props) {
+-  const { code } = await searchParams
++  const { code, page } = await searchParams
+   const cookie = (await headers()).get('cookie') ?? ''
+-  const saved = await getSavedReceipts(env().API_INTERNAL_URL, cookie)
++  const asked = Number(typeof page === 'string' ? page : 1)
++  const [saved, closed] = await Promise.all([
++    getSavedReceipts(env().API_INTERNAL_URL, cookie),
++    // The API turns a page past the end into the last, and anything else into the first.
++    getClosedLots(env().API_INTERNAL_URL, cookie, Number.isInteger(asked) && asked > 0 ? asked : 1),
++  ])
+   return (
+     <main>
+       <ReceiptCheck saved={saved ?? []} given={typeof code === 'string' ? code : undefined} />
++      <ClosedAuctions found={closed} />
+     </main>
+   )
+ }
+diff --git a/web/components/bid-receipt/bid-receipt.tsx b/web/components/bid-receipt/bid-receipt.tsx
+index 6c1f713..a95f949 100644
+--- a/web/components/bid-receipt/bid-receipt.tsx
++++ b/web/components/bid-receipt/bid-receipt.tsx
+@@ -1,7 +1,7 @@
+ 'use client'
+ 
+ import { useMemo } from 'react'
+-import { Button, ButtonLink } from '@/components/button/button'
++import { Button, ButtonAnchor } from '@/components/button/button'
+ import { CopyCode } from '@/components/copy-code/copy-code'
+ import { Dialog } from '@/components/dialog/dialog'
+ import { useOwnStanding } from '@/components/live-provider/live-provider'
+@@ -99,8 +99,9 @@ export function BidReceipt({ lot: given, receipt, onDone }: Props) {
+         <Button kind="primary" onClick={onDone}>
+           {standing === 'outbid' ? 'Raise bid' : 'View lot'}
+         </Button>
+-        {/* Opens Verify a bid with this code, checked at once (REQ-3 AC12, REQ-10 AC6). */}
+-        <ButtonLink href={`/verify?code=${encodeURIComponent(receipt.receipt_code)}`}>Check receipt</ButtonLink>
++        {/* Opens Verify a bid with this code, checked at once (REQ-3 AC12, REQ-10 AC6). Not a
++            `Link`: the lot dialog's slot would stay open over Verify a bid (BUG-249). */}
++        <ButtonAnchor href={`/verify?code=${encodeURIComponent(receipt.receipt_code)}`}>Check receipt</ButtonAnchor>
+       </div>
+     </Dialog>
+   )
+diff --git a/web/components/button/button.tsx b/web/components/button/button.tsx
+index e344e45..bcc1cf1 100644
+--- a/web/components/button/button.tsx
++++ b/web/components/button/button.tsx
+@@ -46,3 +46,11 @@ export function Button({
+ export function ButtonLink({ kind, wide, ...link }: Look & Omit<ComponentProps<typeof Link>, 'className'>) {
+   return <Link {...link} className={look({ kind, wide })} />
+ }
++
++/**
++ * A plain link that looks like a button. The page loads in full, so a dialog in the lot dialog's
++ * slot does not stay open over the next page (BUG-249).
++ */
++export function ButtonAnchor({ kind, wide, ...link }: Look & Omit<ComponentProps<'a'>, 'className'>) {
++  return <a {...link} className={look({ kind, wide })} />
++}
+diff --git a/web/components/catalog-controls/view.ts b/web/components/catalog-controls/view.ts
+index 1522748..ce09439 100644
+--- a/web/components/catalog-controls/view.ts
++++ b/web/components/catalog-controls/view.ts
+@@ -4,7 +4,8 @@ import { type Category, categories } from '@/lib/categories'
+ /** What the API takes to choose the lots. */
+ export type LotsQuery = NonNullable<ReadLotsData['query']>
+ type Show = NonNullable<LotsQuery['show']>
+-type Sort = NonNullable<LotsQuery['sort']>
++// The catalog's menu holds five sorts (REQ-28 AC2). `recently_closed` is Verify a bid's alone.
++type Sort = Exclude<NonNullable<LotsQuery['sort']>, 'recently_closed'>
+ 
+ /** What is being browsed, as the page's address keeps it. Prices are in cents. */
+ export interface View {
+diff --git a/web/components/closed-auctions/closed-auctions.module.css b/web/components/closed-auctions/closed-auctions.module.css
+new file mode 100644
+index 0000000..c0c6512
+--- /dev/null
++++ b/web/components/closed-auctions/closed-auctions.module.css
+@@ -0,0 +1,85 @@
++/* One column, 472 pixels at most, under the receipt code field, as v-verify draws it. */
++.closed {
++  max-width: 472px;
++  margin: 32px auto 0;
++}
++
++.heading {
++  font-size: var(--size-lead);
++  font-weight: 600;
++  letter-spacing: normal;
++}
++
++.about {
++  margin-top: 4px;
++  color: var(--muted);
++}
++
++.failed {
++  margin-top: 16px;
++}
++
++.list {
++  margin-top: 8px;
++  padding: 0;
++  list-style: none;
++}
++
++.row {
++  display: grid;
++  grid-template-columns: 96px minmax(0, 1fr);
++  gap: 16px;
++  align-items: center;
++  padding: 16px 0;
++  border-bottom: 1px solid var(--line);
++}
++
++.row img {
++  display: block;
++  width: 100%;
++  aspect-ratio: 4 / 3;
++  border-radius: var(--radius-small);
++  background: var(--soft);
++  object-fit: cover;
++}
++
++.what {
++  min-width: 0;
++}
++
++.what h3 {
++  font-size: var(--size-body);
++  font-weight: 600;
++  line-height: 1.3;
++}
++
++/* A title that reads as a link, tall enough to press, as the mockup's row link is. */
++.select {
++  display: flex;
++  align-items: center;
++  min-height: 44px;
++  margin-block: -8px;
++  padding: 0;
++  border: 0;
++  background: none;
++  color: inherit;
++  font: inherit;
++  text-align: start;
++  overflow-wrap: anywhere;
++  cursor: pointer;
++}
++
++.select:hover {
++  text-decoration: underline;
++}
++
++.what p {
++  margin-top: 4px;
++  color: var(--muted);
++}
++
++@media (max-width: 740px) {
++  .row {
++    grid-template-columns: 72px minmax(0, 1fr);
++  }
++}
+diff --git a/web/components/closed-auctions/closed-auctions.tsx b/web/components/closed-auctions/closed-auctions.tsx
+new file mode 100644
+index 0000000..258c44a
+--- /dev/null
++++ b/web/components/closed-auctions/closed-auctions.tsx
+@@ -0,0 +1,85 @@
++'use client'
++
++import { useState } from 'react'
++import { LocalTime } from '@/components/admin-log/local-time'
++import { useLive } from '@/components/live-provider/live-provider'
++import { Message } from '@/components/message/message'
++import { Pager } from '@/components/pager/pager'
++import { VerifyChecks } from '@/components/verify-result/verify-result'
++import type { LotCardOut, LotsOut } from '@/lib/api/generated/types.gen'
++import { findLot } from '@/lib/api/lots'
++import { formatPrice } from '@/lib/format'
++import { couldNotLoadAuctions } from '@/lib/messages'
++import styles from './closed-auctions.module.css'
++
++interface Props {
++  /** One page of sold and unsold lots, newest closed first. Null when they could not load. */
++  found: LotsOut | null
++}
++
++/**
++ * Under **Verify a bid**: the closed auctions, most recently closed first, 24 a page. Selecting one
++ * runs its result's checks here, in this browser (REQ-25). Cancelled ones have no result to verify,
++ * so the API leaves them out.
++ */
++export function ClosedAuctions({ found }: Props) {
++  const [chosen, setChosen] = useState<LotCardOut>()
++  if (found && found.total === 0) return null
++  return (
++    <section className={styles.closed} aria-labelledby="closed-auctions">
++      <h2 id="closed-auctions" className={styles.heading}>
++        Or check a closed auction
++      </h2>
++      <p className={styles.about}>Most recently closed first. Select one to run its checks.</p>
++      {!found ? (
++        <div className={styles.failed}>
++          <Message kind="bad">{couldNotLoadAuctions}</Message>
++        </div>
++      ) : (
++        <>
++          <ul aria-label="Closed auctions" className={styles.list}>
++            {found.lots.map((lot) => (
++              <Row key={lot.lot_number} lot={lot} onSelect={() => setChosen(lot)} />
++            ))}
++          </ul>
++          <Pager page={found.page ?? 1} pages={found.pages} href={(page) => `/verify?page=${page}`} />
++        </>
++      )}
++      {chosen && (
++        <VerifyChecks
++          about={`${chosen.title} · Lot ${chosen.lot_number}`}
++          load={() => findLot(chosen.lot_number)}
++          onClose={() => setChosen(undefined)}
++        />
++      )}
++    </section>
++  )
++}
++
++/** A closed auction: its photo, title, number, final price or "Unsold", and when it closed. */
++function Row({ lot: first, onSelect }: { lot: LotCardOut; onSelect: () => void }) {
++  // A closed lot's price and status no longer change, but they are read as every list reads them
++  // (rule 23).
++  const lot = useLive(first)
++  return (
++    <li className={styles.row}>
++      <img src={lot.photo.small_url} alt={`Photo of ${lot.title}`} />
++      <div className={styles.what}>
++        <h3>
++          <button type="button" className={styles.select} onClick={onSelect}>
++            {lot.title}
++          </button>
++        </h3>
++        <p>
++          Lot {lot.lot_number} · {lot.status === 'sold' ? formatPrice(lot.price_cents) : 'Unsold'}
++          {lot.closed_at && (
++            <>
++              {' · closed '}
++              <LocalTime time={lot.closed_at} />
++            </>
++          )}
++        </p>
++      </div>
++    </li>
++  )
++}
+diff --git a/web/components/receipt-check/receipt-check.tsx b/web/components/receipt-check/receipt-check.tsx
+index db3c5f8..157c5a3 100644
+--- a/web/components/receipt-check/receipt-check.tsx
++++ b/web/components/receipt-check/receipt-check.tsx
+@@ -6,7 +6,7 @@ import { TextField } from '@/components/field/field'
+ import { getSavedLog } from '@/lib/api/bid-logs'
+ import type { ReceiptOut, SavedReceiptOut } from '@/lib/api/generated/types.gen'
+ import { getReceipt } from '@/lib/api/receipts'
+-import { checkReceipt, type ReceiptVerdict } from '@/lib/verify/checks'
++import { checkReceipt, type ReceiptVerdict, type Verdict, verify } from '@/lib/verify/checks'
+ import type { SavedLog } from '@/lib/verify/types'
+ import { ReceiptFound } from './receipt-found'
+ import styles from './receipt-check.module.css'
+@@ -25,6 +25,9 @@ export interface Checked {
+   receipt: ReceiptOut
+   log: SavedLog
+   verdict: ReceiptVerdict
++  /** Every check of the whole file, once the auction has closed: a failed one says the log and the
++   * recorded result disagree, though the receipt's own entry checks out (BUG-250). */
++  result?: Verdict
+   /** When it was read, for the time to close. */
+   now: number
+ }
+@@ -58,7 +61,9 @@ export function ReceiptCheck({ saved, given }: Props) {
+     const receipt = found.data
+     const file = log.data as unknown as SavedLog
+     const verdict = await checkReceipt(file, receipt.code, { lot: receipt.lot_number, status: receipt.status })
+-    if (mine === run.current) setChecked({ receipt, log: file, verdict, now: Date.now() })
++    const closed = receipt.status === 'sold' || receipt.status === 'unsold'
++    const result = closed ? await verify(file) : undefined
++    if (mine === run.current) setChecked({ receipt, log: file, verdict, result, now: Date.now() })
+   }
+ 
+   // A receipt's **Check receipt** opens this page with its code, checked at once.
+diff --git a/web/components/receipt-check/receipt-found.tsx b/web/components/receipt-check/receipt-found.tsx
+index 8b92a64..e638367 100644
+--- a/web/components/receipt-check/receipt-found.tsx
++++ b/web/components/receipt-check/receipt-found.tsx
+@@ -15,6 +15,9 @@ import { Tag } from '@/components/tag/tag'
+ import { VerifyChecks } from '@/components/verify-result/verify-result'
+ import type { LogEntryOut, ReceiptOut } from '@/lib/api/generated/types.gen'
+ import { findLot } from '@/lib/api/lots'
++import type { Verdict } from '@/lib/verify/checks'
++import { explain } from '@/lib/verify/explain'
++import type { SavedLog } from '@/lib/verify/types'
+ import { formatPrice } from '@/lib/format'
+ import type { Checked } from './receipt-check'
+ import styles from './receipt-found.module.css'
+@@ -39,7 +42,7 @@ interface Props {
+  * other maximums sealed (REQ-10 AC6, AC8).
+  */
+ export function ReceiptFound({ checked, onClose }: Props) {
+-  const { receipt, log, verdict, now } = checked
++  const { receipt, log, verdict, result, now } = checked
+   const [reading, setReading] = useState(false)
+   const [verifying, setVerifying] = useState(false)
+   // The status and end follow the lot live, as the lot's own do (rule 23). The receipt shows no
+@@ -48,6 +51,8 @@ export function ReceiptFound({ checked, onClose }: Props) {
+   const lot = useLive(given)
+   const closed = lot.status === 'sold' || lot.status === 'unsold'
+   const open = lot.status === 'live' || lot.status === 'scheduled'
++  // Any failed check, of the receipt or of the whole file, says so (REQ-10 AC11, BUG-250).
++  const failed = !verdict.fingerprint || verdict.seal === false || (result !== undefined && !result.passed)
+   const about = `${receipt.title} · Lot ${receipt.lot_number}${lot.status === 'live' ? '' : ` · ${statuses[lot.status]}`}`
+   if (reading) {
+     // The log shown is the copy the checks read (BUG-181).
+@@ -91,7 +96,14 @@ export function ReceiptFound({ checked, onClose }: Props) {
+         <Check name="Fingerprint matches the log" passed={verdict.fingerprint} />
+         {verdict.seal !== null && <Check name="Maximum matches its seal" passed={verdict.seal} />}
+       </ul>
+-      {verdict.fingerprint && verdict.outcome && (
++      {failed && (
++        <div className={styles.outcome}>
++          <Message kind="bad">
++            <b>Check failed.</b> {disagree(closed, result, log)}
++          </Message>
++        </div>
++      )}
++      {!failed && verdict.outcome && (
+         <div className={styles.outcome}>
+           {verdict.outcome.won ? (
+             <Message kind="good">This bid won at {formatPrice(verdict.outcome.price)}.</Message>
+@@ -120,6 +132,14 @@ export function ReceiptFound({ checked, onClose }: Props) {
+   )
+ }
+ 
++/** What a failed check says: for a closed auction, that the log and its result disagree, and
++ * where (REQ-10 AC11). */
++function disagree(closed: boolean, result: Verdict | undefined, log: SavedLog) {
++  if (!closed) return 'The log and this receipt disagree.'
++  const where = result && !result.passed ? explain(result.faults, log) : ''
++  return `The log and the recorded result disagree. ${where}`.trimEnd()
++}
++
+ function Pair({ term, children }: { term: string; children: ReactNode }) {
+   return (
+     <div>
+diff --git a/web/components/verify-result/verify-result.module.css b/web/components/verify-result/verify-result.module.css
+index bafaf74..d216e98 100644
+--- a/web/components/verify-result/verify-result.module.css
++++ b/web/components/verify-result/verify-result.module.css
+@@ -110,3 +110,17 @@
+   gap: 8px;
+   margin-top: 20px;
+ }
++
++/* An Unsold result's log, as v-unsold-result draws it. */
++.heading {
++  margin-top: 16px;
++  font-size: var(--size-body);
++  font-weight: 600;
++  letter-spacing: normal;
++}
++
++.log {
++  padding: 0;
++  list-style: none;
++  font-variant-numeric: tabular-nums;
++}
+diff --git a/web/components/verify-result/verify-result.tsx b/web/components/verify-result/verify-result.tsx
+index 35cce1a..08917c2 100644
+--- a/web/components/verify-result/verify-result.tsx
++++ b/web/components/verify-result/verify-result.tsx
+@@ -2,6 +2,7 @@
+ 
+ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
+ import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
++import { LogEntry } from '@/components/bid-log/log-entry'
+ import { Button } from '@/components/button/button'
+ import { Dialog } from '@/components/dialog/dialog'
+ import { Message } from '@/components/message/message'
+@@ -11,12 +12,15 @@ import { getSavedLog } from '@/lib/api/bid-logs'
+ import type { Answer } from '@/lib/api/client'
+ import type { LotOut } from '@/lib/api/generated/types.gen'
+ import { formatPrice } from '@/lib/format'
+-import { CHECKS, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
++import { CHECKS, type Check, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
+ import { label } from '@/lib/verify/explain'
+ import type { SavedLog } from '@/lib/verify/types'
+ import { entryFaults, explain, type Fault } from './faults'
+ import styles from './verify-result.module.css'
+ 
++/** The checks a log with no bids can fail (REQ-10 AC9). */
++const UNSOLD: readonly Check[] = ['chain', 'rules']
++
+ type Step =
+   | { name: 'checking' }
+   | { name: 'checked'; lot: LotOut; verdict: Verdict; log: SavedLog }
+@@ -175,9 +179,13 @@ interface ResultProps {
+ /** What the checks found. A failed check names the entries it found fault with (REQ-10 AC11). */
+ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultProps) {
+   const verified = CHECKS.every((check) => passes(verdict, check))
++  const unsold = lot.status === 'unsold'
++  // An Unsold result shows the two checks a log with no bids can fail, and any other that fails
++  // (REQ-10 AC9).
++  const shown = unsold ? CHECKS.filter((check) => UNSOLD.includes(check) || !passes(verdict, check)) : CHECKS
+   return (
+     <Dialog title={verified ? 'Result verified' : 'Check failed'} onClose={onClose}>
+-      <p className={styles.about}>{about}</p>
++      <p className={styles.about}>{unsold ? `${about} · Unsold` : about}</p>
+       {!verified ? (
+         <div className={styles.disagree}>
+           <Message kind="bad">
+@@ -186,7 +194,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+         </div>
+       ) : verdict.winner === null ? (
+         <div className={styles.disagree}>
+-          <Message>No bids, so there is no winner.</Message>
++          <Message>No bids, so there is no winner or price.</Message>
+         </div>
+       ) : (
+         <dl className={styles.pairs}>
+@@ -202,9 +210,9 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+         </dl>
+       )}
+       <ul className={styles.checks} aria-label="Checks">
+-        {CHECKS.map((check) => (
++        {shown.map((check) => (
+           <li key={check}>
+-            {label(check, verdict.bids)}
++            {unsold && check === 'rules' ? 'The rules give no winner' : label(check, verdict.bids)}
+             {/* A check that did not run is never shown as passing. */}
+             {!passes(verdict, check) ? (
+               <Tag kind="bad" icon="x">
+@@ -218,6 +226,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+           </li>
+         ))}
+       </ul>
++      {unsold && verified && <UnsoldLog log={log} />}
+       <FinalFingerprint log={log} />
+       <div className={styles.actions}>
+         <Button kind="primary" onClick={onLog}>
+@@ -229,6 +238,21 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+   )
+ }
+ 
++/** An Unsold result's log, newest first: it has only its opened and closed entries (REQ-10 AC9). */
++function UnsoldLog({ log }: { log: SavedLog }) {
++  const entries = [...log.entries].reverse()
++  return (
++    <>
++      <h3 className={styles.heading}>Bid log</h3>
++      <ol className={styles.log} aria-label="Bid log">
++        {entries.map((entry) => (
++          <LogEntry key={entry.seq} entry={entry} />
++        ))}
++      </ol>
++    </>
++  )
++}
++
+ /**
+  * The log's final fingerprint beside its public copy, outside the app, which must give the same one
+  * (REQ-10 AC7). Until the copy exists, it says so.
+diff --git a/web/e2e/published-copy.spec.ts b/web/e2e/published-copy.spec.ts
+index 3d2d948..fd3f285 100644
+--- a/web/e2e/published-copy.spec.ts
++++ b/web/e2e/published-copy.spec.ts
+@@ -143,7 +143,7 @@ test("once published, the final fingerprint sits beside Compare with the public
+ test("an unsold lot is published too", async ({ page }) => {
+   publish(1249);
+   const dialog = await verify(page, 1249, lamp);
+-  await expect(dialog).toContainText("No bids, so there is no winner.");
++  await expect(dialog).toContainText("No bids, so there is no winner or price.");
+   const copy = await expectPublished(page, dialog, 1249);
+   expect([copy.status, copy.winner, copy.price]).toEqual([
+     "unsold",
+diff --git a/web/e2e/verify-list.spec.ts b/web/e2e/verify-list.spec.ts
+new file mode 100644
+index 0000000..5525eb8
+--- /dev/null
++++ b/web/e2e/verify-list.spec.ts
+@@ -0,0 +1,318 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-72: Verify a bid lists closed auctions (REQ-25), with BUG-249 and BUG-250. The sample data's
++// Technics sale (lot 1254) closed a day ago at $780, after the unsold paper lamp (lot 1249). Lot
++// 1291, the Eames chair, is live; lot 1308, the Porsche, is live with 47 bids.
++const technics = 'Technics SL-1200 MK2'
++const lamp = 'Paper table lamp, 1970s'
++const porsche = '1989 Porsche 911 Turbo'
++const root = new URL('../../', import.meta.url).pathname
++const shots = new URL('../../.pod/screenshots/STR-72/', import.meta.url).pathname
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python with the app's code on the tests' own database, and gives what it prints. */
++function python(code: string) {
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++const session = `
++import asyncio
++from datetime import timedelta
++from sqlalchemy import select
++from app.auctions.clock import db_now, in_ms
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Bid, Listing, ListingPhoto
++from app.log import entries
++from app.settings import get_settings
++`
++
++/** Cancels lot 1291 as an admin's removal would: the row locked, the status, the close and the
++ * entry. */
++function cancelChair() {
++  python(`${session}
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine).begin() as db:
++        auction = await db.scalar(
++            select(Auction).join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == 1291).with_for_update()
++        )
++        now = await db_now(db)
++        auction.status = "cancelled"
++        auction.closed_at = now
++        await db.flush()
++        await entries.add(db, auction.id, "cancelled", {"time": in_ms(now), "reason": "Not as described."})
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Adds `count` unsold lots, closed before the sample's two, with the lamp's photo. */
++function addClosed(count: number) {
++  python(`${session}
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine).begin() as db:
++        lamp = await db.scalar(select(Listing).where(Listing.lot_number == 1249))
++        photo = await db.scalar(select(ListingPhoto).where(ListingPhoto.listing_id == lamp.id).order_by(ListingPhoto.position).limit(1))
++        now = await db_now(db)
++        for place in range(${count}):
++            listing = Listing(
++                seller_id=lamp.seller_id, lot_number=4000 + place, title=f"Closed lot {place + 1}",
++                description=lamp.description, category=lamp.category, location=lamp.location,
++                starting_price_cents=lamp.starting_price_cents, length_days=3, status="published",
++                published_at=now - timedelta(days=30),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/closed-{place}",
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++                checked_at=now,
++            ))
++            ends = now - timedelta(days=10, hours=place)
++            db.add(Auction(
++                listing_id=listing.id, status="unsold", starts_at=ends - timedelta(days=3),
++                ends_at=ends, current_price_cents=lamp.starting_price_cents, closed_at=ends,
++            ))
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** The receipt code of bid `bid` on lot `lot`, from the database. */
++function codeOf(lot: number, bid: number) {
++  return python(`${session}
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        print(await db.scalar(
++            select(Bid.receipt_code).join(Auction, Auction.id == Bid.auction_id)
++            .join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == ${lot}, Bid.sequence == ${bid})
++        ))
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const list = (page: Page) => page.getByRole('list', { name: 'Closed auctions' })
++const rows = (page: Page) => list(page).getByRole('listitem')
++const row = (page: Page, title: string) => rows(page).filter({ hasText: title })
++const result = (page: Page) => page.getByRole('dialog', { name: /Result verified|Check failed/ })
++const checks = (dialog: Locator) => dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')
++const found = (page: Page) => page.getByRole('dialog', { name: 'Receipt found' })
++const field = (page: Page) => page.getByRole('textbox', { name: 'Receipt code' })
++
++async function openVerify(page: Page, address = '/verify') {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++/** Selects a closed auction in the list, and gives its result once the checks have run. */
++async function select(page: Page, title: string) {
++  await row(page, title).getByRole('button', { name: title }).click()
++  await expect(result(page)).toBeVisible()
++  return result(page)
++}
++
++async function enter(page: Page, code: string) {
++  await field(page).fill(code)
++  await page.getByRole('button', { name: 'Check receipt' }).click()
++}
++
++async function checkScreens(page: Page, name: string) {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    for (const colorScheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme })
++      await checkScreen(page)
++      if (colorScheme === 'light') {
++        await page.screenshot({
++          path: `${shots}after-${name}-${width === 1280 ? 'desktop' : 'phone'}.png`,
++          fullPage: true,
++        })
++      }
++    }
++  }
++  await page.emulateMedia({ colorScheme: 'light' })
++  await page.setViewportSize({ width: 1280, height: 900 })
++}
++
++/** Whether `first` comes before `second` in the page. */
++async function before(first: Locator, second: Locator) {
++  const other = await second.elementHandle()
++  return first.evaluate(
++    (node, next) => !!next && !!(node.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING),
++    other,
++  )
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('a visitor sees closed auctions below the code field, newest closed first', async ({ page }) => {
++  await openVerify(page)
++  await expect(page.getByRole('heading', { name: 'Or check a closed auction' })).toBeVisible()
++  await expect(page.getByText('Most recently closed first. Select one to run its checks.')).toBeVisible()
++  await expect(rows(page)).toHaveCount(2)
++  await expect(rows(page).nth(0)).toContainText(technics)
++  await expect(rows(page).nth(1)).toContainText(lamp)
++  await expect(row(page, technics)).toContainText(/Lot 1254 · \$780 · closed \w{3} \d+, \d+:\d\d [AP]M E[SD]T/)
++  await expect(row(page, lamp)).toContainText(/Lot 1249 · Unsold · closed \w{3} \d+, \d+:\d\d [AP]M E[SD]T/)
++  for (const title of [technics, lamp]) {
++    await expect(row(page, title).getByRole('img', { name: `Photo of ${title}` })).toBeVisible()
++  }
++  expect(await before(field(page), list(page))).toBe(true)
++  // One page needs no pager.
++  await expect(page.getByRole('navigation', { name: 'Pages' })).toHaveCount(0)
++  await checkScreens(page, 'verify-visitor')
++})
++
++test('a signed-in bidder sees them below the saved receipts', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await openVerify(page)
++  const saved = page.getByRole('list', { name: 'Your receipts' })
++  await expect(saved).toBeVisible()
++  await expect(rows(page).nth(0)).toContainText(technics)
++  expect(await before(saved, list(page))).toBe(true)
++  await checkScreens(page, 'verify-bidder')
++})
++
++test('selecting the Technics runs its checks: nine matching bids, $790, $770 and $780', async ({ page }) => {
++  await openVerify(page)
++  const dialog = await select(page, technics)
++  await expect(dialog).toHaveAccessibleName('Result verified')
++  await expect(dialog).toContainText(`${technics} · Lot 1254`)
++  await expect(dialog).toContainText(/Winner\s*Bidder 4/)
++  await expect(dialog).toContainText(/Final price\s*\$780/)
++  await expect(dialog).toContainText(/Winning maximum\s*\$790/)
++  await expect(dialog).toContainText(/Runner-up’s maximum\s*\$770/)
++  await expect(checks(dialog)).toHaveCount(5)
++  await expect(checks(dialog).filter({ hasText: 'All 9 maximums match their seals' })).toContainText('Pass')
++  await expect(dialog).not.toContainText('Fail')
++  // It opened on this page.
++  await expect(page).toHaveURL(/\/verify$/)
++  await checkScreens(page, 'verify-technics')
++  await dialog.getByRole('button', { name: 'Close' }).click()
++  await expect(result(page)).toHaveCount(0)
++  await expect(field(page)).toBeVisible()
++})
++
++test('selecting an Unsold auction says there is no winner or price, with its two checks', async ({ page }) => {
++  await openVerify(page)
++  const dialog = await select(page, lamp)
++  await expect(dialog).toHaveAccessibleName('Result verified')
++  await expect(dialog).toContainText(`${lamp} · Lot 1249 · Unsold`)
++  await expect(dialog).toContainText('No bids, so there is no winner or price.')
++  await expect(checks(dialog)).toHaveCount(2)
++  await expect(checks(dialog).nth(0)).toContainText('Entries are unbroken and in order')
++  await expect(checks(dialog).nth(1)).toContainText('The rules give no winner')
++  for (const place of [0, 1]) await expect(checks(dialog).nth(place)).toContainText('Pass')
++  // Its log's entries are listed, as v-unsold-result draws them.
++  const log = dialog.getByRole('list', { name: 'Bid log' })
++  await expect(log.getByRole('listitem')).toHaveCount(2)
++  await expect(log.getByRole('listitem').first()).toContainText('Closed')
++  await expect(log.getByRole('listitem').last()).toContainText('Opened')
++  await checkScreens(page, 'verify-unsold')
++})
++
++test('a cancelled auction is not listed', async ({ page }) => {
++  cancelChair()
++  await openVerify(page)
++  await expect(rows(page)).toHaveCount(2)
++  await expect(list(page)).not.toContainText('Eames')
++})
++
++test('30 closed auctions show 24, then 6 on the next page', async ({ page }) => {
++  addClosed(28)
++  await openVerify(page)
++  await expect(rows(page)).toHaveCount(24)
++  await expect(rows(page).nth(0)).toContainText(technics)
++  await expect(rows(page).nth(2)).toContainText('Closed lot 1')
++  const pager = page.getByRole('navigation', { name: 'Pages' })
++  await expect(pager).toContainText('Page 1 of 2')
++  await pager.getByRole('link', { name: 'Next' }).click()
++  await expect(pager).toContainText('Page 2 of 2')
++  await expect(rows(page)).toHaveCount(6)
++  await expect(rows(page).nth(0)).toContainText('Closed lot 23')
++  await expect(rows(page).nth(5)).toContainText('Closed lot 28')
++  await expect(field(page)).toBeVisible()
++  await checkScreens(page, 'verify-page-2')
++  await pager.getByRole('link', { name: 'Previous' }).click()
++  await expect(rows(page)).toHaveCount(24)
++})
++
++test('BUG-249: Check receipt from the catalog’s lot dialog leaves no lot dialog over Verify a bid', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await openVerify(page, '/')
++  await page.getByRole('article').filter({ hasText: porsche }).getByRole('link').first().click()
++  const lot = page.getByRole('dialog', { name: porsche })
++  await expect(lot).toBeVisible()
++  await lot.getByRole('textbox', { name: /maximum/ }).fill('131000')
++  await lot.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('button', { name: 'Confirm bid' }).click()
++  const receipt = page.getByRole('dialog', { name: 'Bid accepted' })
++  await expect(receipt).toBeVisible()
++
++  await receipt.getByRole('link', { name: 'Check receipt' }).click()
++
++  await expect(page).toHaveURL(/\/verify\?code=/)
++  await expect(found(page)).toBeVisible()
++  await expect(page.getByRole('dialog', { name: porsche })).toHaveCount(0)
++  await expect(page.getByRole('dialog', { name: 'Bid accepted' })).toHaveCount(0)
++  await found(page).getByRole('button', { name: 'Close' }).click()
++  await expect(page.getByRole('dialog')).toHaveCount(0)
++  await expect(page.getByRole('heading', { name: 'Verify a bid' })).toBeVisible()
++  await expect(field(page)).toBeVisible()
++  await expect(page).toHaveURL(/\/verify/)
++})
++
++test('BUG-250: a receipt on a tampered log shows Check failed and no won or lost sentence', async ({ page }) => {
++  const sixth = codeOf(1254, 6)
++  const fourth = codeOf(1254, 4)
++  execFileSync('bin/tamper', ['1254', 'maximum', '6', '460'], { cwd: root })
++  await openVerify(page)
++  await enter(page, sixth)
++  let dialog = found(page)
++  await expect(checks(dialog).filter({ hasText: 'Maximum matches its seal' })).toContainText('Fail')
++  await expect(dialog).toContainText('Check failed')
++  await expect(dialog).toContainText('The log and the recorded result disagree.')
++  await expect(dialog).not.toContainText(/This bid (won|did not win)/)
++  await checkScreens(page, 'tampered-maximum')
++  await dialog.getByRole('button', { name: 'Close' }).click()
++
++  // With bid 5 removed, bid 4's own entry and seal still match, but the log no longer holds.
++  execFileSync('bin/tamper', ['1254', 'remove', '5'], { cwd: root })
++  await enter(page, fourth)
++  dialog = found(page)
++  await expect(checks(dialog).filter({ hasText: 'Fingerprint matches the log' })).toContainText('Pass')
++  await expect(checks(dialog).filter({ hasText: 'Maximum matches its seal' })).toContainText('Pass')
++  await expect(dialog).toContainText('Check failed')
++  await expect(dialog).not.toContainText(/This bid (won|did not win)/)
++  await checkScreens(page, 'tampered-removed')
++})
++
++test('BUG-250: a receipt on a clean log shows no Check failed', async ({ page }) => {
++  await openVerify(page)
++  await enter(page, codeOf(1254, 9))
++  const dialog = found(page)
++  await expect(dialog).toContainText('This bid won at $780.')
++  await expect(dialog).not.toContainText('Check failed')
++})
+diff --git a/web/e2e/verify-result.spec.ts b/web/e2e/verify-result.spec.ts
+index 52ff70d..b8e0880 100644
+--- a/web/e2e/verify-result.spec.ts
++++ b/web/e2e/verify-result.spec.ts
+@@ -193,15 +193,21 @@ test('the log is fetched once, and no server says pass or fail', async ({ page }
+   expect(answer).not.toMatch(/pass|fail|verified|"checks?"/i)
+ })
+ 
+-test('a lot with no bids passes its checks and says there is no winner', async ({ page }) => {
++test('a lot with no bids passes its two checks and says there is no winner or price', async ({ page }) => {
+   await open(page, 1249)
+   const dialog = await verifyResult(page, lamp)
+   await expect(dialog).toHaveAccessibleName('Result verified')
+   await expect(dialog).toContainText(`${lamp} · Lot 1249`)
+-  await expect(dialog).toContainText('No bids, so there is no winner.')
++  await expect(dialog).toContainText('No bids, so there is no winner or price.')
+   await expect(dialog).not.toContainText('Winner')
+   await expect(dialog).not.toContainText('maximum')
+-  await expectAllPass(dialog)
++  // REQ-10 AC9: an Unsold result shows the two checks a log with no bids can fail.
++  const shown = dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')
++  await expect(shown).toHaveCount(2)
++  await expect(shown.nth(0)).toContainText(CHECKS[0])
++  await expect(shown.nth(1)).toContainText('The rules give no winner')
++  for (const place of [0, 1]) await expect(shown.nth(place)).toContainText('Pass')
++  await expect(dialog).not.toContainText('Fail')
+   await checkScreens(page)
+ })
+ 
+@@ -276,7 +282,7 @@ test('a sold lot served an empty scheduled file or a cut-off live file is refuse
+     await open(page, 1254)
+     const dialog = await verifyResult(page)
+     await expect(dialog, name).toHaveAccessibleName('Check failed')
+-    await expect(dialog, name).not.toContainText('No bids, so there is no winner.')
++    await expect(dialog, name).not.toContainText('No bids, so there is no winner')
+     // Every check ran: each one shows Pass or Fail by what it found.
+     await expect(dialog.getByRole('listitem')).toHaveCount(5)
+     for (const [place, other] of CHECKS.entries()) {
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index 44aa0d7..eddb061 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -907,6 +907,10 @@ export type LotCardOut = {
+      * Is Watched
+      */
+     is_watched: boolean;
++    /**
++     * Closed At
++     */
++    closed_at: string | null;
+ };
+ 
+ /**
+@@ -950,6 +954,10 @@ export type LotOut = {
+      * Is Watched
+      */
+     is_watched: boolean;
++    /**
++     * Closed At
++     */
++    closed_at: string | null;
+     /**
+      * Description
+      */
+@@ -982,10 +990,6 @@ export type LotOut = {
+      * Increment Cents
+      */
+     increment_cents: number;
+-    /**
+-     * Closed At
+-     */
+-    closed_at: string | null;
+     /**
+      * Winner Bidder Number
+      */
+@@ -2998,7 +3002,11 @@ export type ReadLotsData = {
+         /**
+          * Sort
+          */
+-        sort?: 'ending_soon' | 'newest' | 'most_bids' | 'lowest_price' | 'highest_price';
++        sort?: 'ending_soon' | 'newest' | 'most_bids' | 'lowest_price' | 'highest_price' | 'recently_closed';
++        /**
++         * Status
++         */
++        status?: Array<'sold' | 'unsold'>;
+         /**
+          * Category
+          */
+diff --git a/web/lib/api/lots.ts b/web/lib/api/lots.ts
+index 0921f53..9d3fed9 100644
+--- a/web/lib/api/lots.ts
++++ b/web/lib/api/lots.ts
+@@ -23,6 +23,23 @@ export async function getLots(apiUrl: string, cookie: string, query: LotsQuery):
+   })
+ }
+ 
++/**
++ * Verify a bid's closed auctions: one page of sold and unsold lots, most recently closed first, 24 a
++ * page (REQ-25). Null when the API did not give them. For server components.
++ */
++export async function getClosedLots(apiUrl: string, cookie: string, page: number): Promise<LotsOut | null> {
++  try {
++    return await getLots(apiUrl, cookie, {
++      show: 'closed',
++      sort: 'recently_closed',
++      status: ['sold', 'unsold'],
++      page,
++    })
++  } catch {
++    return null
++  }
++}
++
+ /**
+  * Asks from the browser for the lots a query chooses, to learn whether the API takes it. A price
+  * bound may be the text that was typed, when it is not a price, so that the API refuses it.
+diff --git a/web/lib/verify/checks.ts b/web/lib/verify/checks.ts
+index ad95235..4b74197 100644
+--- a/web/lib/verify/checks.ts
++++ b/web/lib/verify/checks.ts
+@@ -552,16 +552,24 @@ export async function checkReceipt(log: SavedLog, typed: string, shown?: { lot:
+     return found
+   }
+   try {
+-    const bid = revealed(entries).get(found.bid!)
+-    found.seal = !!bid && typeof bid.salt === 'string' && (await seal(bid.maximum, bid.salt)) === bid.data.seal
++    // Its own revealed maximum, found by its bid number, against its own entry's seal: the same
++    // pairing its row in the log shows, whatever else the reveal holds (BUG-250).
++    const reveals = of(entries, 'revealed').flatMap((each) => list(data(each).bids))
++    const own = reveals.filter((each) => isData(each) && each.bid === found.bid) as Data[]
++    const mine = own.length === 1 ? own[0]! : undefined
++    found.seal =
++      !!mine && typeof mine.salt === 'string' && (await seal(whole(mine.maximum), mine.salt)) === entry.data.seal
+   } catch {
+     found.seal = false
+   }
+   if (status === 'sold') {
++    // Only a file that passes every check, whose closed entry gives the winner and price it
++    // records, says who won. An entry changed after the receipt's would otherwise speak (BUG-250).
+     const last = entries.at(-1)
+     const closing = isData(last) && last.kind === 'closed' && isData(last.data) ? last.data : {}
+     const { winner, price } = closing
+-    if (typeof winner === 'number' && typeof price === 'number') {
++    const agrees = winner === file.winner && price === file.price
++    if (typeof winner === 'number' && typeof price === 'number' && agrees && (await verify(log)).passed) {
+       found.outcome = { won: found.bidder === winner, winner, price }
+     }
+   }
+diff --git a/web/tests/receipt-outcome.test.ts b/web/tests/receipt-outcome.test.ts
+new file mode 100644
+index 0000000..84ddd98
+--- /dev/null
++++ b/web/tests/receipt-outcome.test.ts
+@@ -0,0 +1,52 @@
++import assert from 'node:assert/strict'
++import { readFileSync } from 'node:fs'
++import { test } from 'node:test'
++import { checkReceipt } from '../lib/verify/checks.ts'
++import type { SavedLog } from '../lib/verify/types.ts'
++
++// BUG-250: a receipt's won or lost sentence comes only from a file that is unbroken from end to
++// end, and its seal is the one shown beside its own entry.
++
++const folder = new URL('../../tests/vectors/auctions/', import.meta.url)
++const technics = (): SavedLog =>
++  JSON.parse(readFileSync(new URL('technics.json', folder), 'utf8')).log
++
++const codeOf = (log: SavedLog, bid: number) =>
++  log.entries.find(({ kind, data }) => kind === 'bid' && data.bid === bid)!.code!
++
++test('a closed entry changed after the receipt’s entry gives no won or lost sentence', async () => {
++  const log = technics()
++  const code = codeOf(log, 6)
++  const closing = log.entries.find(({ kind }) => kind === 'closed')!
++  closing.data.winner = 2
++  closing.data.price = 999_00
++  log.winner = 2
++  log.price = 999_00
++  const found = await checkReceipt(log, code)
++  // The receipt's own entry still checks out.
++  assert.deepEqual([found.fingerprint, found.seal], [true, true])
++  assert.equal(found.outcome, null)
++})
++
++test('a file whose winner and price differ from its closed entry gives no sentence', async () => {
++  const log = technics()
++  log.price = 700_00
++  const found = await checkReceipt(log, codeOf(log, 9))
++  assert.equal(found.outcome, null)
++})
++
++test('a removed bid after the receipt’s does not fail the seal of a bid that matches it', async () => {
++  const log = technics()
++  const code = codeOf(log, 4)
++  // Bid 5, after bid 4: the chain breaks after bid 4's entry, and the reveal still holds bid 5.
++  const at = log.entries.findIndex(({ kind, data }) => kind === 'bid' && data.bid === 5)
++  log.entries.splice(at, 1)
++  const found = await checkReceipt(log, code)
++  assert.deepEqual([found.fingerprint, found.seal], [true, true])
++  assert.equal(found.outcome, null)
++})
++
++test('a clean file still says whether the bid won', async () => {
++  const log = technics()
++  assert.deepEqual((await checkReceipt(log, codeOf(log, 8))).outcome, { won: false, winner: 4, price: 780_00 })
++})

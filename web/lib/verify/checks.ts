@@ -552,16 +552,24 @@ export async function checkReceipt(log: SavedLog, typed: string, shown?: { lot: 
     return found
   }
   try {
-    const bid = revealed(entries).get(found.bid!)
-    found.seal = !!bid && typeof bid.salt === 'string' && (await seal(bid.maximum, bid.salt)) === bid.data.seal
+    // Its own revealed maximum, found by its bid number, against its own entry's seal: the same
+    // pairing its row in the log shows, whatever else the reveal holds (BUG-250).
+    const reveals = of(entries, 'revealed').flatMap((each) => list(data(each).bids))
+    const own = reveals.filter((each) => isData(each) && each.bid === found.bid) as Data[]
+    const mine = own.length === 1 ? own[0]! : undefined
+    found.seal =
+      !!mine && typeof mine.salt === 'string' && (await seal(whole(mine.maximum), mine.salt)) === entry.data.seal
   } catch {
     found.seal = false
   }
   if (status === 'sold') {
+    // Only a file that passes every check, whose closed entry gives the winner and price it
+    // records, says who won. An entry changed after the receipt's would otherwise speak (BUG-250).
     const last = entries.at(-1)
     const closing = isData(last) && last.kind === 'closed' && isData(last.data) ? last.data : {}
     const { winner, price } = closing
-    if (typeof winner === 'number' && typeof price === 'number') {
+    const agrees = winner === file.winner && price === file.price
+    if (typeof winner === 'number' && typeof price === 'number' && agrees && (await verify(log)).passed) {
       found.outcome = { won: found.bidder === winner, winner, price }
     }
   }

@@ -1,6 +1,13 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, Field, ValidationInfo, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from app.schemas.fields import says
@@ -9,17 +16,25 @@ from app.schemas.listings import CategoryIn, CategoryOut, ListingStatus
 from app.schemas.pages import Page, PageOut
 
 _WRONG_PRICES = "Enter a lowest price below the highest."
+_CLOSED_ONLY = "That sort and status are only for closed lots."
 PriceBound = Annotated[int, Field(ge=0, le=100_000_000_000), says(_WRONG_PRICES)]
 
 
 class LotsQueryIn(BaseModel):
     """The view being browsed. `ending_soon` is within the hour, and `closed` is every lot that has
-    ended or was cancelled."""
+    ended or was cancelled. Only the closed view takes `recently_closed`, newest closed first, and
+    `status`, repeated for each status wanted (REQ-25)."""
 
     show: Literal["live", "ending_soon", "scheduled", "closed"] = "live"
     sort: Literal[
-        "ending_soon", "newest", "most_bids", "lowest_price", "highest_price"
+        "ending_soon",
+        "newest",
+        "most_bids",
+        "lowest_price",
+        "highest_price",
+        "recently_closed",
     ] = "ending_soon"
+    status: list[Literal["sold", "unsold"]] = []
     category: CategoryIn | None = None
     lowest_price_cents: PriceBound | None = None
     highest_price_cents: PriceBound | None = None
@@ -33,6 +48,12 @@ class LotsQueryIn(BaseModel):
         if value is not None and lowest is not None and lowest > value:
             raise PydanticCustomError("refused", _WRONG_PRICES)
         return value
+
+    @model_validator(mode="after")
+    def _closed_only(self) -> Self:
+        if self.show != "closed" and (self.sort == "recently_closed" or self.status):
+            raise PydanticCustomError("refused", _CLOSED_ONLY)
+        return self
 
 
 class LotCardOut(BaseModel):
@@ -49,6 +70,8 @@ class LotCardOut(BaseModel):
     ends_at: AwareDatetime
     # Always false for a visitor.
     is_watched: bool
+    # Null until it closes or is cancelled.
+    closed_at: AwareDatetime | None
 
 
 class LotsOut(PageOut):
