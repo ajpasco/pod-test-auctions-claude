@@ -26,3 +26,10 @@ class LiveLotOut(BaseModel):
     ends_at: AwareDatetime
     # The viewer's own, when they showed a ticket and have bid.
     standing: Literal["leading", "outbid", "won", "lost"] | None
+
+
+class NoticesOut(BaseModel):
+    """Sent to a signed-in person's pages when a notice of theirs is written: load the list again.
+    It says nothing more, not even which notice (REQ-23 AC9)."""
+
+    notices: Literal[True] = True

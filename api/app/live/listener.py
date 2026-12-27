@@ -1,4 +1,5 @@
-"""This copy's own connection that LISTENs for committed auction changes and ended sessions.
+"""This copy's own connection that LISTENs for committed auction changes, ended sessions and new
+notices.
 PostgreSQL sends a NOTIFY only when its transaction commits, to every copy's connection (spec,
 "Live updates")."""
 
@@ -12,6 +13,7 @@ from psycopg import sql
 from app.accounts import sessions
 from app.auctions.bidding import CHANNEL
 from app.live.hub import Hub
+from app.notify import queue
 
 # How long the API waits at start for its first LISTEN, and between tries after a lost one.
 START_WAIT, RETRY_WAIT = 5.0, 1.0
@@ -41,18 +43,22 @@ async def _listen(url: str, hub: Hub, listening: asyncio.Event) -> None:
             async with await psycopg.AsyncConnection.connect(
                 url, autocommit=True, connect_timeout=5
             ) as connection:
-                for channel in (CHANNEL, sessions.CHANNEL):
+                for channel in (CHANNEL, sessions.CHANNEL, queue.CHANNEL):
                     await connection.execute(
                         sql.SQL("LISTEN {}").format(sql.Identifier(channel))
                     )
                 listening.set()
-                # Changes and ended sessions while no one was listening are dealt with now.
+                # Changes, ended sessions and notices while no one was listening are dealt with now.
                 hub.changed_all()
                 hub.signed_out_any()
+                hub.notices_any()
                 async for notice in connection.notifies():
                     if notice.channel == sessions.CHANNEL:
                         if (user_id := _id_of(notice.payload, "user_id")) is not None:
                             hub.signed_out(user_id)
+                    elif notice.channel == queue.CHANNEL:
+                        if (user_id := _id_of(notice.payload, "user_id")) is not None:
+                            hub.notices(user_id)
                     elif (
                         auction_id := _id_of(notice.payload, "auction_id")
                     ) is not None:
