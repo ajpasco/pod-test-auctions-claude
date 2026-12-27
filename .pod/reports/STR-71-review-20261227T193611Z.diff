@@ -1,0 +1,2042 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.XuAjNjgKR3/policy/AGENTS.md", Rules for all work)
+
+### dfb0450 Add the STR-71 tests: notices reach the bell over the live connection at once
+API tests for the user_notices sign on every matrix row, unit tests for the browser's side of
+it, and a browser test of the bell's red dot.
+
+Why: adds two tests to web/tests/live.test.ts for the notices sign and the reload on return; no line removed or changed.
+
+Tests: STR-71
+Test-change: STR-29 add STR-71's tests of the notices sign and the reload on return
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/live/test_notices_live.py b/api/tests/live/test_notices_live.py
+new file mode 100644
+index 0000000..0f1dd03
+--- /dev/null
++++ b/api/tests/live/test_notices_live.py
+@@ -0,0 +1,283 @@
++"""Notices arrive at once over /ws (REQ-23 AC9, STR-71).
++
++Both places that write a notification row, `notify.queue.add` and the sweep in `notify.due`, issue
++`NOTIFY user_notices` with `{"user_id": <id>}` in the same transaction. Each API copy hears it at
++the commit and sends `{"notices": true}` to that user's ticketed pages, which load the list again.
++The on-screen outbid notice of REQ-5 AC5 still comes as before.
++"""
++
++import asyncio
++import json
++import os
++import time
++from collections.abc import AsyncIterator
++from contextlib import asynccontextmanager
++from datetime import timedelta
++from typing import Any
++from uuid import uuid4
++
++import psycopg
++import pytest
++from fastapi import FastAPI
++from httpx import AsyncClient
++from sqlalchemy.ext.asyncio import AsyncSession
++from websockets.asyncio.client import connect
++
++from app.auctions import bidding, closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import User, Watch
++from app.notify import due, queue
++from app.settings import get_settings
++from tests.auctions.test_closing import end_now
++from tests.auctions.test_extension import ends_in
++from tests.live import test_live
++from tests.live.test_live import Viewer, app_origin, bid, publish
++from tests.live.test_own_status import headers_of, ticket_for
++from tests.support.servers import port
++
++pytestmark = pytest.mark.anyio
++
++NOTICES = {"notices": True}
++
++copy = test_live.copy
++second_copy = test_live.second_copy
++people = test_live.people
++
++
++@asynccontextmanager
++async def page(
++    ticket: str | None, *lots: int, on: int | None = None
++) -> AsyncIterator[Viewer]:
++    """An open page on the copy at port `on`, that has sent its first message."""
++    async with connect(
++        f"ws://127.0.0.1:{on or port(4)}/ws",
++        origin=app_origin(),  # type: ignore[arg-type]
++        open_timeout=5,
++    ) as socket:
++        first: dict[str, Any] = {"lots": list(lots)}
++        if ticket is not None:
++            first["ticket"] = ticket
++        await socket.send(json.dumps(first))
++        viewer = Viewer(socket)
++        # The API has read the ticket once its first answer can come.
++        await asyncio.sleep(0.3)
++        yield viewer
++
++
++async def heard(viewer: Viewer, seconds: float) -> list[dict[str, Any]]:
++    return [message for _, message in await viewer.all_for(seconds)]
++
++
++async def notice_within(viewer: Viewer, seconds: float = 1.0) -> dict[str, Any]:
++    """The first message that is not a lot's state, within `seconds`."""
++    end = time.monotonic() + seconds
++    while (left := end - time.monotonic()) > 0:
++        try:
++            message = await viewer.next(left)
++        except TimeoutError:
++            break
++        if "lot_number" not in message:
++            return message
++    raise AssertionError(f"no notices sign in {seconds}s")
++
++
++async def no_notice_for(viewer: Viewer, seconds: float = 1.0) -> None:
++    got = await heard(viewer, seconds)
++    assert [message for message in got if "lot_number" not in message] == []
++
++
++@asynccontextmanager
++async def listening() -> AsyncIterator[psycopg.AsyncConnection[Any]]:
++    """A connection of the test's own that LISTENs on `user_notices`."""
++    url = os.environ["DATABASE_URL"]
++    async with await psycopg.AsyncConnection.connect(
++        url, autocommit=True
++    ) as connection:
++        await connection.execute("LISTEN user_notices")
++        yield connection
++
++
++async def payloads(
++    connection: psycopg.AsyncConnection[Any], seconds: float = 1.0
++) -> list[str]:
++    got: list[str] = []
++    async for notice in connection.notifies(timeout=seconds):
++        assert notice.channel == "user_notices"
++        got.append(notice.payload)
++    return got
++
++
++@pytest.fixture
++async def sessions() -> AsyncIterator[Any]:
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    yield make_sessions(engine)
++    await engine.dispose()
++
++
++async def test_outbid_on_another_page_sends_the_sign_within_a_second_and_the_notice_as_before(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    theo, priya = people["Theo Lind"], people["Priya Raman"]
++    bid_on = await publish(db, theo, 2001)
++    await publish(db, theo, 2002)
++    await bid(db, bid_on, priya, 12_000_00)
++    async with (
++        page(await ticket_for(client, db, priya), 2002) as one,
++        page(await ticket_for(client, db, priya)) as other,
++    ):
++        await heard(one, 0.5)
++        await heard(other, 0.5)
++        outbid_at = time.monotonic()
++        await bid(db, bid_on, people["Sam Ortiz"], 20_000_00)
++        for viewer in (one, other):
++            assert await notice_within(viewer) == NOTICES
++            assert time.monotonic() - outbid_at < 1
++        # REQ-5 AC5: the lot's own message still says she is outbid, with its title.
++        got = await heard(one, 1.0)
++        assert {
++            (m["lot_number"], m["standing"], m["title"]) for m in got if "standing" in m
++        } == {(2001, "outbid", "Lot 2001")}
++
++
++async def test_the_winner_and_the_loser_each_get_the_sign_within_a_second_of_the_close(
++    copy: FastAPI,
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Any,
++    people: dict[str, User],
++) -> None:
++    priya, sam = people["Priya Raman"], people["Sam Ortiz"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    await bid(db, auction, priya, 12_000_00)
++    await bid(db, auction, sam, 20_000_00)
++    async with (
++        page(await ticket_for(client, db, priya)) as loser,
++        page(await ticket_for(client, db, sam)) as winner,
++    ):
++        await heard(loser, 0.5)
++        await heard(winner, 0.5)
++        await end_now(db, auction)
++        closed_at = time.monotonic()
++        await closing.close_due(sessions)
++        for viewer in (winner, loser):
++            assert await notice_within(viewer) == NOTICES
++            assert time.monotonic() - closed_at < 1
++
++
++async def test_a_bid_whose_transaction_rolls_back_sends_no_sign(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    priya = people["Priya Raman"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    await bid(db, auction, priya, 12_000_00)
++    async with (
++        listening() as connection,
++        page(await ticket_for(client, db, priya)) as viewer,
++    ):
++        await heard(viewer, 0.5)
++        await bidding.place(db, auction, people["Sam Ortiz"].id, 20_000_00, uuid4())
++        await db.rollback()
++        await no_notice_for(viewer)
++        assert await payloads(connection, 0.2) == []
++
++
++async def test_the_sweeps_ending_soon_row_reaches_the_users_pages(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    ana = people["Ana Wu"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    db.add(Watch(user_id=ana.id, auction_id=auction))
++    await db.commit()
++    await ends_in(db, auction, timedelta(minutes=30))
++    async with (
++        listening() as connection,
++        page(await ticket_for(client, db, ana)) as viewer,
++    ):
++        await heard(viewer, 0.5)
++        await due.due(db)
++        assert await notice_within(viewer) == NOTICES
++        assert await payloads(connection, 0.5) == [json.dumps({"user_id": ana.id})]
++
++
++async def test_the_sign_reaches_a_page_on_another_api_copy_within_a_second(
++    copy: FastAPI,
++    second_copy: int,
++    client: AsyncClient,
++    db: AsyncSession,
++    people: dict[str, User],
++) -> None:
++    priya = people["Priya Raman"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    await bid(db, auction, priya, 12_000_00)
++    async with page(await ticket_for(client, db, priya), on=second_copy) as viewer:
++        await heard(viewer, 0.5)
++        outbid_at = time.monotonic()
++        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
++        assert await notice_within(viewer) == NOTICES
++        assert time.monotonic() - outbid_at < 1
++
++
++async def test_the_browser_gets_only_the_sign_and_the_database_only_the_user_id(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    priya = people["Priya Raman"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    await bid(db, auction, priya, 12_000_00)
++    async with (
++        listening() as connection,
++        page(await ticket_for(client, db, priya)) as viewer,
++    ):
++        await heard(viewer, 0.5)
++        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
++        raw = await asyncio.wait_for(viewer.socket.recv(), 1)
++        while "lot_number" in json.loads(raw):
++            raw = await asyncio.wait_for(viewer.socket.recv(), 1)
++        assert json.loads(raw) == NOTICES
++        assert [json.loads(p) for p in await payloads(connection, 0.5)] == [
++            {"user_id": priya.id}
++        ]
++
++
++async def test_another_users_pages_and_a_visitors_page_hear_nothing(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    theo, priya, ana = people["Theo Lind"], people["Priya Raman"], people["Ana Wu"]
++    auction = await publish(db, theo, 2001)
++    await bid(db, auction, priya, 12_000_00)
++    async with (
++        page(await ticket_for(client, db, ana), 2001) as someone_else,
++        page(None, 2001) as visitor,
++        page(await ticket_for(client, db, priya)) as hers,
++    ):
++        for viewer in (someone_else, visitor, hers):
++            await heard(viewer, 0.5)
++        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
++        assert await notice_within(hers) == NOTICES
++        await no_notice_for(someone_else)
++        await no_notice_for(visitor)
++
++
++async def test_a_confirmation_email_row_reloads_the_list_and_lights_no_dot(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    priya = people["Priya Raman"]
++    async with page(await ticket_for(client, db, priya)) as viewer:
++        await heard(viewer, 0.3)
++        await queue.add(db, "confirm_email", 1, user_id=priya.id)
++        await db.commit()
++        assert await notice_within(viewer) == NOTICES
++    answer = await client.get("/api/notices", headers=await headers_of(db, priya))
++    assert answer.status_code == 200
++    assert answer.json()["has_new"] is False
++
++
++async def test_asking_again_for_the_same_email_sends_no_second_sign(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    priya = people["Priya Raman"]
++    await queue.add(db, "confirm_email", 1, user_id=priya.id)
++    await db.commit()
++    async with listening() as connection:
++        await queue.add(db, "confirm_email", 1, user_id=priya.id)
++        await db.commit()
++        assert await payloads(connection, 0.5) == []
+diff --git a/web/e2e/notices-live.spec.ts b/web/e2e/notices-live.spec.ts
+new file mode 100644
+index 0000000..fde3fe7
+--- /dev/null
++++ b/web/e2e/notices-live.spec.ts
+@@ -0,0 +1,284 @@
++import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
++import { mkdirSync } from 'node:fs'
++import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-71: notices light the bell at once (REQ-23 AC9). Lot 1308 is at $128,500 with a hidden
++// leader at $129,000. Priya's $131,000 leads, and Theo's $140,000 then passes her.
++const porsche = '1989 Porsche 911 Turbo'
++const root = new URL('../../', import.meta.url).pathname
++const api = new URL('../../api/', import.meta.url).pathname
++const shots = new URL('../../.pod/screenshots/STR-71/', import.meta.url).pathname
++const PRIYA = 'priya@example.com'
++const THEO = 'theo@example.com'
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python with the API's own code, in the tests' database. */
++function python(code: string, ...args: string[]) {
++  return execFileSync('uv', ['run', '--quiet', 'python', '-c', code, ...args], {
++    cwd: api,
++    encoding: 'utf8',
++  })
++}
++
++/** A bid through the API, as `email`'s own browser would send it. */
++async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const client = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await client.get('/api/session')).json()
++  const { auction_id } = await (await client.get(`/api/lots/${lot}`)).json()
++  const answer = await client.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await client.dispose()
++}
++
++/** Ends the lot now and closes it, as the worker's closer would. */
++function closeNow(lot: number) {
++  python(
++    `
++import asyncio, sys
++from sqlalchemy import text
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        await db.execute(text(
++            "UPDATE auctions SET ends_at = clock_timestamp() - interval '1 second'"
++            " WHERE listing_id = (SELECT id FROM listings WHERE lot_number = :lot)"
++        ), {"lot": int(sys.argv[1])})
++        await db.commit()
++    await closing.close_due(sessions)
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++    String(lot),
++  )
++}
++
++/** Asks for a confirmation email to `email`, as the app's own code does. */
++function confirmationFor(email: string) {
++  python(
++    `
++import asyncio, sys
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import User
++from app.notify import queue
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        user_id = await db.scalar(select(User.id).where(User.email == sys.argv[1]))
++        await queue.add(db, "confirm_email", 900_001, user_id=user_id)
++        await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++    email,
++  )
++}
++
++async function pageOf(browser: Browser, baseURL: string, email: string | null) {
++  const context = await browser.newContext({ baseURL, timezoneId: 'America/New_York' })
++  if (email) await signIn(context, baseURL, email)
++  return context.newPage()
++}
++
++/** Every frame the page's live connections hear, from now on. */
++function frames(page: Page) {
++  const heard: string[] = []
++  page.on('websocket', (socket) => {
++    socket.on('framereceived', ({ payload }) => heard.push(String(payload)))
++  })
++  return heard
++}
++
++const signs = (heard: string[]) => heard.filter((frame) => !('lot_number' in JSON.parse(frame)))
++
++/** Waits until the page's connection has said where it stands on the lot, so it is listening. */
++async function standing(heard: string[], lot: number, where: string) {
++  await expect
++    .poll(() =>
++      heard.some((frame) => {
++        const message = JSON.parse(frame)
++        return message.lot_number === lot && message.standing === where
++      }),
++    )
++    .toBe(true)
++}
++
++/** How many times the page has asked for its notices. */
++function listReads(page: Page) {
++  const reads = { count: 0 }
++  page.on('request', (sent) => {
++    if (new URL(sent.url()).pathname === '/api/notices' && sent.method() === 'GET') reads.count += 1
++  })
++  return reads
++}
++
++const bell = (page: Page) => page.getByRole('banner').getByRole('button', { name: /^Notifications/ })
++const dot = (page: Page) => bell(page).locator('[data-dot]')
++const outbidNotice = (page: Page) =>
++  page
++    .getByRole('region', { name: 'Notices' })
++    .getByRole('listitem')
++    .filter({ hasText: `You've been outbid on the ${porsche}.` })
++
++async function settle(page: Page, path: string) {
++  await page.goto(path)
++  await page.waitForLoadState('networkidle')
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('outbid while on other pages: the red dot within a second on each, and the outbid notice as before', async ({
++  browser,
++  baseURL,
++}) => {
++  mkdirSync(shots, { recursive: true })
++  await bid(baseURL!, PRIYA, 1308, 131_000)
++  const one = await pageOf(browser, baseURL!, PRIYA)
++  const heard = frames(one)
++  const other = await one.context().newPage()
++  const heardOther = frames(other)
++  await settle(one, '/settings')
++  await settle(other, '/')
++  await standing(heard, 1308, 'leading')
++  await standing(heardOther, 1308, 'leading')
++  for (const width of [1280, 390]) {
++    await one.setViewportSize({ width, height: 800 })
++    await one.screenshot({ path: `${shots}before-${width}.png` })
++  }
++
++  await bid(baseURL!, THEO, 1308, 140_000)
++  for (const page of [one, other]) {
++    await expect(dot(page)).toBeVisible({ timeout: 1000 })
++    await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++  }
++  expect(signs(heard).map((frame) => JSON.parse(frame))).toEqual([{ notices: true }])
++  // REQ-5 AC5's on-screen notice is unchanged.
++  await expect(outbidNotice(one)).toBeVisible()
++  for (const width of [1280, 390]) {
++    await one.setViewportSize({ width, height: 800 })
++    await expect(dot(one)).toBeVisible()
++    await checkScreen(one)
++    await one.screenshot({ path: `${shots}after-${width}.png` })
++  }
++})
++
++test('the winner and the loser each see the red dot within a second of the close', async ({
++  browser,
++  baseURL,
++}) => {
++  await bid(baseURL!, PRIYA, 1308, 131_000)
++  await bid(baseURL!, THEO, 1308, 140_000)
++  const priya = await pageOf(browser, baseURL!, PRIYA)
++  const theo = await pageOf(browser, baseURL!, THEO)
++  const heardPriya = frames(priya)
++  const heardTheo = frames(theo)
++  // Priya's outbid notice is seen first, so that only the close can light her dot.
++  await settle(priya, '/settings')
++  await bell(priya).click()
++  await bell(priya).click()
++  await expect(dot(priya)).toHaveCount(0)
++  await settle(theo, '/settings')
++  await bell(theo).click()
++  await bell(theo).click()
++  await expect(dot(theo)).toHaveCount(0)
++  await standing(heardPriya, 1308, 'outbid')
++  await standing(heardTheo, 1308, 'leading')
++
++  closeNow(1308)
++  for (const page of [priya, theo]) await expect(dot(page)).toBeVisible({ timeout: 1000 })
++})
++
++test('a confirmation email row loads the list again, and the dot stays off', async ({ browser, baseURL }) => {
++  const page = await pageOf(browser, baseURL!, PRIYA)
++  const heard = frames(page)
++  const reads = listReads(page)
++  await settle(page, '/settings')
++  await expect.poll(() => heard.length + reads.count).toBeGreaterThan(0)
++  const before = reads.count
++
++  confirmationFor(PRIYA)
++  await expect.poll(() => reads.count, { timeout: 1000 }).toBeGreaterThan(before)
++  await page.waitForTimeout(300)
++  await expect(dot(page)).toHaveCount(0)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++})
++
++test('the bidder who passes her and a visitor hear nothing of it', async ({ browser, baseURL }) => {
++  await bid(baseURL!, PRIYA, 1308, 131_000)
++  const priya = await pageOf(browser, baseURL!, PRIYA)
++  const heardPriya = frames(priya)
++  const theo = await pageOf(browser, baseURL!, THEO)
++  const heardTheo = frames(theo)
++  const visitor = await pageOf(browser, baseURL!, null)
++  const heardVisitor = frames(visitor)
++  await settle(priya, '/settings')
++  await settle(theo, '/lots/1308')
++  await bell(theo).click()
++  await bell(theo).click()
++  await expect(dot(theo)).toHaveCount(0)
++  await visitor.goto('/lots/1308')
++  await visitor.waitForLoadState('networkidle')
++  await standing(heardPriya, 1308, 'leading')
++  await expect.poll(() => heardVisitor.length).toBeGreaterThan(0)
++
++  await bid(baseURL!, THEO, 1308, 140_000)
++  await expect(dot(priya)).toBeVisible({ timeout: 1000 })
++  await priya.waitForTimeout(500)
++  expect(signs(heardTheo)).toEqual([])
++  expect(signs(heardVisitor)).toEqual([])
++  await expect(dot(theo)).toHaveCount(0)
++  await expect(bell(visitor)).toHaveCount(0)
++})
++
++test('when the connection drops and returns, the list is loaded again', async ({ browser, baseURL }) => {
++  const page = await pageOf(browser, baseURL!, PRIYA)
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    const server = socket.connectToServer()
++    socket.onMessage((message) => server.send(message))
++    server.onMessage((message) => socket.send(message))
++    open.push(socket)
++  })
++  const reads = listReads(page)
++  await settle(page, '/settings')
++  await expect.poll(() => open.length).toBeGreaterThan(0)
++  await expect.poll(() => reads.count).toBeGreaterThan(0)
++
++  cut = true
++  for (const socket of open.splice(0)) await socket.close()
++  await page.waitForTimeout(300)
++  const whileDown = reads.count
++  cut = false
++  await expect.poll(() => open.length, { timeout: 15_000 }).toBeGreaterThan(0)
++  await expect.poll(() => reads.count, { timeout: 5_000 }).toBeGreaterThan(whileDown)
++})
+diff --git a/web/tests/live.test.ts b/web/tests/live.test.ts
+index 1aa477a..9ab62d7 100644
+--- a/web/tests/live.test.ts
++++ b/web/tests/live.test.ts
+@@ -166,3 +166,54 @@ test('a receipt shows the lot as its bid left it, until the lot is newer (STR-61
+   const later = { ...loaded, price_cents: 130_000_00, bid_count: 49 }
+   assert.equal(withBid(later, bid), later)
+ })
++
++/** A signed-in page's connection that counts each time it is told to load the notices again. */
++function signedIn() {
++  FakeSocket.made = []
++  const got: LotState[] = []
++  const heard = { notices: 0 }
++  const connection = new Live(
++    'wss://api.example.com/ws',
++    (each) => got.push(each),
++    (address) => new FakeSocket(address),
++    async () => 'a-ticket',
++    { wait: () => 0, onNotices: () => (heard.notices += 1) },
++  )
++  const socket = () => FakeSocket.made.at(-1)!
++  return { connection, got, heard, socket }
++}
++
++const turn = () => new Promise((done) => setTimeout(done, 5))
++
++test('the notices sign tells the page to load the list, and is no lot’s state (STR-71)', async () => {
++  const { connection, got, heard, socket } = signedIn()
++  connection.follow([1308])
++  socket().open()
++  await turn()
++  assert.equal(heard.notices, 0, 'the first connection loads nothing extra')
++  socket().receive(JSON.stringify({ notices: true }))
++  assert.equal(heard.notices, 1)
++  assert.deepEqual(got, [])
++  for (const other of [{ notices: false }, { notices: 'yes' }, { notice: true }, null]) {
++    socket().receive(JSON.stringify(other))
++  }
++  socket().receive('junk')
++  assert.equal(heard.notices, 1)
++  connection.close()
++})
++
++test('when the connection drops and returns, the list is loaded again (STR-71)', async () => {
++  const { connection, heard, socket } = signedIn()
++  connection.follow([])
++  socket().open()
++  await turn()
++  assert.equal(heard.notices, 0)
++  socket().onclose?.()
++  await turn()
++  assert.equal(FakeSocket.made.length, 2)
++  assert.equal(heard.notices, 0, 'nothing is loaded while it is down')
++  socket().open()
++  await turn()
++  assert.equal(heard.notices, 1)
++  connection.close()
++})
+
+### 855b0da Let the own-status tests pass over the bell's notices sign
+Test-change: STR-30 own-status helpers pass over STR-71's {"notices": true} sign
+Test-change: BUG-153 own-status helpers pass over STR-71's {"notices": true} sign
+
+Why: STR-71 sends {"notices": true} to a signed-in person's pages whenever a notification row of theirs is written, and an outbid writes one. `until` read message["lot_number"] on every message and raised KeyError on the sign, and test_outbid_on_two_lots_at_once_sends_both built its set from m["lot_number"] on every message. Now `until` skips only a message equal to {"notices": true}, and that one set leaves out only messages equal to it. No check on a lot's message is removed or loosened: any other message without lot_number still fails, `messages_for` is unchanged, so the checks that another person's and a visitor's pages get only the public fields still fail on any sign reaching them, and STR-71's own tests check the sign itself.
+To pass as written: the API would have to send no message but lot states to a ticketed page, so the outbid bidder's pages would never hear of the new outbid row. That breaks STR-71's first What line and REQ-23 AC9 (outbid, won and lost notices light the bell within 1 second without reloading), and its test matrix's first row.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/live/test_own_status.py b/api/tests/live/test_own_status.py
+index b04f619..0dc56f0 100644
+--- a/api/tests/live/test_own_status.py
++++ b/api/tests/live/test_own_status.py
+@@ -36,6 +36,8 @@ from tests.support.servers import port
+ pytestmark = pytest.mark.anyio
+ 
+ OWN_FIELDS = FIELDS | {"standing", "title"}
++# What a page is sent when a notice of its person's is written (STR-71).
++NOTICES = {"notices": True}
+ 
+ # The live tests' own fixtures: an API copy in this process, and six accounts.
+ copy = test_live.copy
+@@ -80,10 +82,13 @@ async def messages_for(viewer: Viewer, seconds: float) -> list[dict[str, Any]]:
+ async def until(
+     viewer: Viewer, lot: int, standing: str, seconds: float = 1.0
+ ) -> dict[str, Any]:
+-    """The first message about `lot` with this standing, within `seconds`."""
++    """The first message about `lot` with this standing, within `seconds`. The bell's sign that
++    a notice was written (STR-71) is passed over."""
+     end = time.monotonic() + seconds
+     while (left := end - time.monotonic()) > 0:
+         message = await viewer.next(left)
++        if message == NOTICES:
++            continue
+         if message["lot_number"] == lot and message.get("standing") == standing:
+             return message
+     raise AssertionError(f"lot {lot} did not become {standing} in {seconds}s")
+@@ -176,7 +181,7 @@ async def test_outbid_on_two_lots_at_once_sends_both(
+         }
+         await bid(db, one, sam, 20_000_00)
+         await bid(db, two, sam, 20_000_00)
+-        got = await messages_for(viewer, 1.0)
++        got = [m for m in await messages_for(viewer, 1.0) if m != NOTICES]
+         assert {(m["lot_number"], m["standing"]) for m in got} == {
+             (2001, "outbid"),
+             (2002, "outbid"),
+
+### 0b3e371 Let the 101-lot My bids test pass over the bell's notices sign
+Test-change: STR-63 the unfollowed lot's outbid now brings STR-71's {"notices": true} sign
+
+Why: test_a_bidder_with_101_live_lots_hears_about_the_100_ending_soonest asserted that nothing at all reaches the page for 0.5 s after Priya is outbid on her 101st, unfollowed lot. That outbid writes an outbid notification row, and STR-71 sends {"notices": true} to her pages for it, so the bell lights. The check now leaves out only a message equal to {"notices": true}: any lot message for the unfollowed lot, which is what the check is about, still fails it. Nothing else in the test changes.
+To pass as written: the API would have to send no notices sign for an outbid on a lot the page does not follow, so the bell would not light within a second for that outbid. That breaks STR-71's first What line and REQ-23 AC9, which ask it for every outbid, won and lost notice on every page.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/auctions/test_my_bids.py b/api/tests/auctions/test_my_bids.py
+index 49ea63c..61b639f 100644
+--- a/api/tests/auctions/test_my_bids.py
++++ b/api/tests/auctions/test_my_bids.py
+@@ -19,7 +19,7 @@ from app.db.models import Auction, Listing, ListingPhoto, User
+ from app.settings import get_settings
+ from tests.auctions.test_extension import ends_in
+ from tests.live import test_live
+-from tests.live.test_own_status import page, ticket_for, until
++from tests.live.test_own_status import NOTICES, page, ticket_for, until
+ from tests.support.accounts import add_user, sign_in
+ 
+ pytestmark = pytest.mark.anyio
+@@ -369,10 +369,11 @@ async def test_a_bidder_with_101_live_lots_hears_about_the_100_ending_soonest(
+             heard.add(message["lot_number"])
+         assert heard == set(numbers[:100])
+ 
+-        # Outbid on the one ending last: nothing comes, as it is not followed.
++        # Outbid on the one ending last: no lot message comes, as it is not followed. The bell's
++        # sign for the new outbid notice does (STR-71).
+         latest = (await lots_by_number(db))[numbers[100]]
+         await bid(db, latest, sam, 200_00)
+-        assert await viewer.all_for(0.5) == []
++        assert [m for _, m in await viewer.all_for(0.5) if m != NOTICES] == []
+ 
+         # Outbid on the one ending soonest: the notice comes within a second.
+         soonest = (await lots_by_number(db))[numbers[0]]
+
+### 5de9d26 Start the STR-71 browser tests with no sample notices, checking every clean bell
+Test-change: STR-71 the browser test assumed the sample accounts had no unseen notices
+
+Why: the sample data gives Priya and Theo notices of their own (STR-70 walks the bell with them), so `settle`'s check that the bell reads "Notifications" failed before each test did anything. Each test now deletes Priya's and Theo's notification rows first (`forget`, as notices.spec.ts does), and the check moves out of `settle`. It is put back on every page that should start without a dot: both of Priya's pages in the outbid test, Priya's page in the confirmation test, Priya's page in the visitor test and Priya's page in the drop-and-return test. It is removed, with nothing loosened, on three pages where the test's own earlier bids write a notice: Priya's and Theo's pages in the close test (Priya's 131,000 outbids Theo, then Theo's 140,000 outbids her) and Theo's page in the visitor test (Priya's 131,000 outbids him). Those pages instead open the panel (`seeAll`) and check the dot is gone, as before, and now also that the panel opened. Theo's page in the visitor test moves from the lot to the home page, because the lot dialog covers the bell; its checks (no sign, no dot) are unchanged. Every check after the action (the dot within 1 second, the sign's content, no sign for others) is unchanged.
+To pass as written: on those three pages the bell would have to read "Notifications" while the person has an unseen outbid notice the test itself caused, which breaks REQ-23 AC2 (an unseen notice shows the red dot and the name reads "Notifications, new") and AC4 (an outbid is a notice); and on every page the sample data would need no unseen notices for Priya or Theo, which breaks STR-70's sample walk of the bell.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/notices-live.spec.ts b/web/e2e/notices-live.spec.ts
+index fde3fe7..4ac3030 100644
+--- a/web/e2e/notices-live.spec.ts
++++ b/web/e2e/notices-live.spec.ts
+@@ -144,12 +144,37 @@ const outbidNotice = (page: Page) =>
+ async function settle(page: Page, path: string) {
+   await page.goto(path)
+   await page.waitForLoadState('networkidle')
+-  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await expect(bell(page)).toBeVisible()
++}
++
++/** Opens and closes the panel, which marks every notice so far as seen. */
++async function seeAll(page: Page) {
++  await bell(page).click()
++  await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible()
++  await bell(page).click()
++  await expect(dot(page)).toHaveCount(0)
++}
++
++/** Starts each account with no notices, so that only what the test does can light the dot. */
++function forget(...emails: string[]) {
++  python(
++    `
++import os, sys, psycopg
++with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
++    for email in sys.argv[1:]:
++        db.execute(
++            "DELETE FROM notifications WHERE user_id = (SELECT id FROM users WHERE email = %s)",
++            (email,),
++        )
++`,
++    ...emails,
++  )
+ }
+ 
+ test.beforeEach(() => {
+   truncate('users, rate_limits CASCADE')
+   loadSampleData()
++  forget(PRIYA, THEO)
+ })
+ 
+ test('outbid while on other pages: the red dot within a second on each, and the outbid notice as before', async ({
+@@ -166,6 +191,7 @@ test('outbid while on other pages: the red dot within a second on each, and the
+   await settle(other, '/')
+   await standing(heard, 1308, 'leading')
+   await standing(heardOther, 1308, 'leading')
++  for (const page of [one, other]) await expect(bell(page)).toHaveAccessibleName('Notifications')
+   for (const width of [1280, 390]) {
+     await one.setViewportSize({ width, height: 800 })
+     await one.screenshot({ path: `${shots}before-${width}.png` })
+@@ -199,13 +225,9 @@ test('the winner and the loser each see the red dot within a second of the close
+   const heardTheo = frames(theo)
+   // Priya's outbid notice is seen first, so that only the close can light her dot.
+   await settle(priya, '/settings')
+-  await bell(priya).click()
+-  await bell(priya).click()
+-  await expect(dot(priya)).toHaveCount(0)
++  await seeAll(priya)
+   await settle(theo, '/settings')
+-  await bell(theo).click()
+-  await bell(theo).click()
+-  await expect(dot(theo)).toHaveCount(0)
++  await seeAll(theo)
+   await standing(heardPriya, 1308, 'outbid')
+   await standing(heardTheo, 1308, 'leading')
+ 
+@@ -218,6 +240,7 @@ test('a confirmation email row loads the list again, and the dot stays off', asy
+   const heard = frames(page)
+   const reads = listReads(page)
+   await settle(page, '/settings')
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
+   await expect.poll(() => heard.length + reads.count).toBeGreaterThan(0)
+   const before = reads.count
+ 
+@@ -237,10 +260,9 @@ test('the bidder who passes her and a visitor hear nothing of it', async ({ brow
+   const visitor = await pageOf(browser, baseURL!, null)
+   const heardVisitor = frames(visitor)
+   await settle(priya, '/settings')
+-  await settle(theo, '/lots/1308')
+-  await bell(theo).click()
+-  await bell(theo).click()
+-  await expect(dot(theo)).toHaveCount(0)
++  await expect(bell(priya)).toHaveAccessibleName('Notifications')
++  await settle(theo, '/')
++  await seeAll(theo)
+   await visitor.goto('/lots/1308')
+   await visitor.waitForLoadState('networkidle')
+   await standing(heardPriya, 1308, 'leading')
+@@ -271,6 +293,7 @@ test('when the connection drops and returns, the list is loaded again', async ({
+   })
+   const reads = listReads(page)
+   await settle(page, '/settings')
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
+   await expect.poll(() => open.length).toBeGreaterThan(0)
+   await expect.poll(() => reads.count).toBeGreaterThan(0)
+ 
+
+## Test changes put back exactly (checked by run-role; no ruling needed)
+
+- a4867fe Start the STR-71 browser tests with no sample notices
+  put back by 53ccbf6 Put back a4867fe's change to the STR-71 browser tests
+
+## All commits and the whole change
+
+dfb0450 Add the STR-71 tests: notices reach the bell over the live connection at once
+API tests for the user_notices sign on every matrix row, unit tests for the browser's side of
+it, and a browser test of the bell's red dot.
+
+Why: adds two tests to web/tests/live.test.ts for the notices sign and the reload on return; no line removed or changed.
+
+Tests: STR-71
+Test-change: STR-29 add STR-71's tests of the notices sign and the reload on return
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+855b0da Let the own-status tests pass over the bell's notices sign
+Test-change: STR-30 own-status helpers pass over STR-71's {"notices": true} sign
+Test-change: BUG-153 own-status helpers pass over STR-71's {"notices": true} sign
+
+Why: STR-71 sends {"notices": true} to a signed-in person's pages whenever a notification row of theirs is written, and an outbid writes one. `until` read message["lot_number"] on every message and raised KeyError on the sign, and test_outbid_on_two_lots_at_once_sends_both built its set from m["lot_number"] on every message. Now `until` skips only a message equal to {"notices": true}, and that one set leaves out only messages equal to it. No check on a lot's message is removed or loosened: any other message without lot_number still fails, `messages_for` is unchanged, so the checks that another person's and a visitor's pages get only the public fields still fail on any sign reaching them, and STR-71's own tests check the sign itself.
+To pass as written: the API would have to send no message but lot states to a ticketed page, so the outbid bidder's pages would never hear of the new outbid row. That breaks STR-71's first What line and REQ-23 AC9 (outbid, won and lost notices light the bell within 1 second without reloading), and its test matrix's first row.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+96349e4 Send notices to the bell over the live connection at once
+queue.add and the ending-soon sweep issue NOTIFY user_notices with the user's ID in the same
+transaction. Each API copy LISTENs for it and sends {"notices": true} to that user's ticketed
+pages, and to every signed-in page after its LISTEN connection returns. The bell loads its list
+again on the sign, and when the page's own connection is back after a drop.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a4867fe Start the STR-71 browser tests with no sample notices
+Test-change: STR-71 the browser test assumed the sample accounts had no unseen notices
+
+Why: the sample data gives Priya and Theo notices of their own (STR-70 walks the bell with them), and Theo is the hidden leader Priya's first bid passes, so `settle`'s check that the bell read "Notifications" failed before each test did anything. That check is removed from `settle`. In its place each test deletes Priya's and Theo's notification rows first, as notices.spec.ts does, checks the bell reads "Notifications" where the page should start without a dot, and opens the panel (`seeAll`) where an earlier step of the test itself wrote a notice. Theo's page in the visitor test moves from the lot to the home page, because the lot dialog covers the bell. Every check after the action (the dot within 1 second, the sign's content, no sign for others) is unchanged.
+To pass as written: the sample data would need no unseen notices for Priya or Theo and Priya's bid would have to write no outbid row for the leader it passes, which breaks STR-70's sample walk of the bell and REQ-23 AC4.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0b3e371 Let the 101-lot My bids test pass over the bell's notices sign
+Test-change: STR-63 the unfollowed lot's outbid now brings STR-71's {"notices": true} sign
+
+Why: test_a_bidder_with_101_live_lots_hears_about_the_100_ending_soonest asserted that nothing at all reaches the page for 0.5 s after Priya is outbid on her 101st, unfollowed lot. That outbid writes an outbid notification row, and STR-71 sends {"notices": true} to her pages for it, so the bell lights. The check now leaves out only a message equal to {"notices": true}: any lot message for the unfollowed lot, which is what the check is about, still fails it. Nothing else in the test changes.
+To pass as written: the API would have to send no notices sign for an outbid on a lot the page does not follow, so the bell would not light within a second for that outbid. That breaks STR-71's first What line and REQ-23 AC9, which ask it for every outbid, won and lost notice on every page.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+79b2426 Add the STR-71 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6737f45 Add the STR-71 review report: changes (a4867fe invalid)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+23856bb Merge remote-tracking branch 'origin/planning/notices' into story/STR-71
+
+53ccbf6 Put back a4867fe's change to the STR-71 browser tests
+Test-change: STR-71 put back a4867fe
+Restores: a4867fe
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5de9d26 Start the STR-71 browser tests with no sample notices, checking every clean bell
+Test-change: STR-71 the browser test assumed the sample accounts had no unseen notices
+
+Why: the sample data gives Priya and Theo notices of their own (STR-70 walks the bell with them), so `settle`'s check that the bell reads "Notifications" failed before each test did anything. Each test now deletes Priya's and Theo's notification rows first (`forget`, as notices.spec.ts does), and the check moves out of `settle`. It is put back on every page that should start without a dot: both of Priya's pages in the outbid test, Priya's page in the confirmation test, Priya's page in the visitor test and Priya's page in the drop-and-return test. It is removed, with nothing loosened, on three pages where the test's own earlier bids write a notice: Priya's and Theo's pages in the close test (Priya's 131,000 outbids Theo, then Theo's 140,000 outbids her) and Theo's page in the visitor test (Priya's 131,000 outbids him). Those pages instead open the panel (`seeAll`) and check the dot is gone, as before, and now also that the panel opened. Theo's page in the visitor test moves from the lot to the home page, because the lot dialog covers the bell; its checks (no sign, no dot) are unchanged. Every check after the action (the dot within 1 second, the sign's content, no sign for others) is unchanged.
+To pass as written: on those three pages the bell would have to read "Notifications" while the person has an unseen outbid notice the test itself caused, which breaks REQ-23 AC2 (an unseen notice shows the red dot and the name reads "Notifications, new") and AC4 (an outbid is a notice); and on every page the sample data would need no unseen notices for Priya or Theo, which breaks STR-70's sample walk of the bell.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ef7f91c Add the STR-71 build report, round 2
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/api/app/live/hub.py b/api/app/live/hub.py
+index 20cefc0..7c869ef 100644
+--- a/api/app/live/hub.py
++++ b/api/app/live/hub.py
+@@ -14,8 +14,11 @@ from sqlalchemy.exc import SQLAlchemyError
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
+ from app.live import state
++from app.schemas.live import NoticesOut
+ 
+ GAP = 0.2
++# Tells a signed-in page that a notice of its person's was written (REQ-23 AC9).
++NOTICES = NoticesOut().model_dump_json()
+ log = logging.getLogger(__name__)
+ 
+ 
+@@ -26,6 +29,7 @@ class Viewer:
+     def __init__(self) -> None:
+         self.user_id: int | None = None
+         self._waiting: dict[int, str] = {}
++        self._notices = False
+         self._ready = asyncio.Event()
+         # Lots that have had a change since the page last asked, so their first state is older.
+         self._changed: set[int] = set()
+@@ -52,6 +56,11 @@ class Viewer:
+         self._changed.add(auction_id)
+         self._put(auction_id, message)
+ 
++    def notices(self) -> None:
++        """One sign however many notices come before it is sent."""
++        self._notices = True
++        self._ready.set()
++
+     def _put(self, auction_id: int, message: str) -> None:
+         self._waiting[auction_id] = message
+         self._ready.set()
+@@ -62,6 +71,9 @@ class Viewer:
+         self._ready.clear()
+         messages = list(self._waiting.values())
+         self._waiting.clear()
++        if self._notices:
++            self._notices = False
++            messages.append(NOTICES)
+         return messages
+ 
+ 
+@@ -115,6 +127,18 @@ class Hub:
+             if viewer.user_id is not None:
+                 viewer.recheck_now()
+ 
++    def notices(self, user_id: int) -> None:
++        """A notice of this person's was written: their pages load the list again now."""
++        for viewer in list(self._following):
++            if viewer.user_id == user_id:
++                viewer.notices()
++
++    def notices_any(self) -> None:
++        """After notices may have been missed: every signed-in page loads its list again."""
++        for viewer in list(self._following):
++            if viewer.user_id is not None:
++                viewer.notices()
++
+     def holds_nothing(self) -> bool:
+         return not (self._watchers or self._following or self._senders or self._dirty)
+ 
+diff --git a/api/app/live/listener.py b/api/app/live/listener.py
+index c45797a..99555f1 100644
+--- a/api/app/live/listener.py
++++ b/api/app/live/listener.py
+@@ -1,4 +1,5 @@
+-"""This copy's own connection that LISTENs for committed auction changes and ended sessions.
++"""This copy's own connection that LISTENs for committed auction changes, ended sessions and new
++notices.
+ PostgreSQL sends a NOTIFY only when its transaction commits, to every copy's connection (spec,
+ "Live updates")."""
+ 
+@@ -12,6 +13,7 @@ from psycopg import sql
+ from app.accounts import sessions
+ from app.auctions.bidding import CHANNEL
+ from app.live.hub import Hub
++from app.notify import queue
+ 
+ # How long the API waits at start for its first LISTEN, and between tries after a lost one.
+ START_WAIT, RETRY_WAIT = 5.0, 1.0
+@@ -41,18 +43,22 @@ async def _listen(url: str, hub: Hub, listening: asyncio.Event) -> None:
+             async with await psycopg.AsyncConnection.connect(
+                 url, autocommit=True, connect_timeout=5
+             ) as connection:
+-                for channel in (CHANNEL, sessions.CHANNEL):
++                for channel in (CHANNEL, sessions.CHANNEL, queue.CHANNEL):
+                     await connection.execute(
+                         sql.SQL("LISTEN {}").format(sql.Identifier(channel))
+                     )
+                 listening.set()
+-                # Changes and ended sessions while no one was listening are dealt with now.
++                # Changes, ended sessions and notices while no one was listening are dealt with now.
+                 hub.changed_all()
+                 hub.signed_out_any()
++                hub.notices_any()
+                 async for notice in connection.notifies():
+                     if notice.channel == sessions.CHANNEL:
+                         if (user_id := _id_of(notice.payload, "user_id")) is not None:
+                             hub.signed_out(user_id)
++                    elif notice.channel == queue.CHANNEL:
++                        if (user_id := _id_of(notice.payload, "user_id")) is not None:
++                            hub.notices(user_id)
+                     elif (
+                         auction_id := _id_of(notice.payload, "auction_id")
+                     ) is not None:
+diff --git a/api/app/notify/due.py b/api/app/notify/due.py
+index a2ef076..cf611fd 100644
+--- a/api/app/notify/due.py
++++ b/api/app/notify/due.py
+@@ -58,14 +58,17 @@ async def _add_ending_soon(db: AsyncSession) -> None:
+             AuctionBidder.user_id.is_not(None),
+         ),
+     ).subquery()
+-    await db.execute(
++    added = await db.scalars(
+         insert(Notification)
+         .from_select(
+             ["user_id", "kind", "subject_id"],
+             select(people.c.user_id, literal("ending_soon"), people.c.auction_id),
+         )
+         .on_conflict_do_nothing()
++        .returning(Notification.user_id)
+     )
++    for user_id in sorted({user_id for user_id in added if user_id is not None}):
++        await queue.tell(db, user_id)
+     ended = select(Auction.id).where(
+         or_(Auction.status != "live", Auction.ends_at <= now)
+     )
+diff --git a/api/app/notify/queue.py b/api/app/notify/queue.py
+index dd063b6..73cbaee 100644
+--- a/api/app/notify/queue.py
++++ b/api/app/notify/queue.py
+@@ -1,12 +1,18 @@
+ """How a feature asks for an email."""
+ 
+-from sqlalchemy import select
++import json
++
++from sqlalchemy import func, select
+ from sqlalchemy.dialects.postgresql import insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.db.models import Notification
+ from app.jobs import Job
+ 
++# Each new row of a user's is told here at its commit, so their pages load the bell's list again
++# (REQ-23 AC9). The message carries the user's ID and nothing else.
++CHANNEL = "user_notices"
++
+ 
+ async def add(
+     db: AsyncSession,
+@@ -26,6 +32,8 @@ async def add(
+         .on_conflict_do_nothing()
+         .returning(Notification.id)
+     )
++    if added is not None and user_id is not None:
++        await tell(db, user_id)
+     if added is None:
+         added = (
+             await db.scalars(
+@@ -39,3 +47,9 @@ async def add(
+ 
+ def job(notification_id: int) -> Job:
+     return Job("send_notification", {"notification_id": notification_id})
++
++
++async def tell(db: AsyncSession, user_id: int) -> None:
++    """PostgreSQL sends it when the transaction commits, and never if it does not."""
++    notice = json.dumps({"user_id": user_id})
++    await db.execute(select(func.pg_notify(CHANNEL, notice)))
+diff --git a/api/app/schemas/live.py b/api/app/schemas/live.py
+index 7c0437e..bbcb4c3 100644
+--- a/api/app/schemas/live.py
++++ b/api/app/schemas/live.py
+@@ -26,3 +26,10 @@ class LiveLotOut(BaseModel):
+     ends_at: AwareDatetime
+     # The viewer's own, when they showed a ticket and have bid.
+     standing: Literal["leading", "outbid", "won", "lost"] | None
++
++
++class NoticesOut(BaseModel):
++    """Sent to a signed-in person's pages when a notice of theirs is written: load the list again.
++    It says nothing more, not even which notice (REQ-23 AC9)."""
++
++    notices: Literal[True] = True
+diff --git a/api/tests/auctions/test_my_bids.py b/api/tests/auctions/test_my_bids.py
+index 49ea63c..61b639f 100644
+--- a/api/tests/auctions/test_my_bids.py
++++ b/api/tests/auctions/test_my_bids.py
+@@ -19,7 +19,7 @@ from app.db.models import Auction, Listing, ListingPhoto, User
+ from app.settings import get_settings
+ from tests.auctions.test_extension import ends_in
+ from tests.live import test_live
+-from tests.live.test_own_status import page, ticket_for, until
++from tests.live.test_own_status import NOTICES, page, ticket_for, until
+ from tests.support.accounts import add_user, sign_in
+ 
+ pytestmark = pytest.mark.anyio
+@@ -369,10 +369,11 @@ async def test_a_bidder_with_101_live_lots_hears_about_the_100_ending_soonest(
+             heard.add(message["lot_number"])
+         assert heard == set(numbers[:100])
+ 
+-        # Outbid on the one ending last: nothing comes, as it is not followed.
++        # Outbid on the one ending last: no lot message comes, as it is not followed. The bell's
++        # sign for the new outbid notice does (STR-71).
+         latest = (await lots_by_number(db))[numbers[100]]
+         await bid(db, latest, sam, 200_00)
+-        assert await viewer.all_for(0.5) == []
++        assert [m for _, m in await viewer.all_for(0.5) if m != NOTICES] == []
+ 
+         # Outbid on the one ending soonest: the notice comes within a second.
+         soonest = (await lots_by_number(db))[numbers[0]]
+diff --git a/api/tests/live/test_notices_live.py b/api/tests/live/test_notices_live.py
+new file mode 100644
+index 0000000..0f1dd03
+--- /dev/null
++++ b/api/tests/live/test_notices_live.py
+@@ -0,0 +1,283 @@
++"""Notices arrive at once over /ws (REQ-23 AC9, STR-71).
++
++Both places that write a notification row, `notify.queue.add` and the sweep in `notify.due`, issue
++`NOTIFY user_notices` with `{"user_id": <id>}` in the same transaction. Each API copy hears it at
++the commit and sends `{"notices": true}` to that user's ticketed pages, which load the list again.
++The on-screen outbid notice of REQ-5 AC5 still comes as before.
++"""
++
++import asyncio
++import json
++import os
++import time
++from collections.abc import AsyncIterator
++from contextlib import asynccontextmanager
++from datetime import timedelta
++from typing import Any
++from uuid import uuid4
++
++import psycopg
++import pytest
++from fastapi import FastAPI
++from httpx import AsyncClient
++from sqlalchemy.ext.asyncio import AsyncSession
++from websockets.asyncio.client import connect
++
++from app.auctions import bidding, closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import User, Watch
++from app.notify import due, queue
++from app.settings import get_settings
++from tests.auctions.test_closing import end_now
++from tests.auctions.test_extension import ends_in
++from tests.live import test_live
++from tests.live.test_live import Viewer, app_origin, bid, publish
++from tests.live.test_own_status import headers_of, ticket_for
++from tests.support.servers import port
++
++pytestmark = pytest.mark.anyio
++
++NOTICES = {"notices": True}
++
++copy = test_live.copy
++second_copy = test_live.second_copy
++people = test_live.people
++
++
++@asynccontextmanager
++async def page(
++    ticket: str | None, *lots: int, on: int | None = None
++) -> AsyncIterator[Viewer]:
++    """An open page on the copy at port `on`, that has sent its first message."""
++    async with connect(
++        f"ws://127.0.0.1:{on or port(4)}/ws",
++        origin=app_origin(),  # type: ignore[arg-type]
++        open_timeout=5,
++    ) as socket:
++        first: dict[str, Any] = {"lots": list(lots)}
++        if ticket is not None:
++            first["ticket"] = ticket
++        await socket.send(json.dumps(first))
++        viewer = Viewer(socket)
++        # The API has read the ticket once its first answer can come.
++        await asyncio.sleep(0.3)
++        yield viewer
++
++
++async def heard(viewer: Viewer, seconds: float) -> list[dict[str, Any]]:
++    return [message for _, message in await viewer.all_for(seconds)]
++
++
++async def notice_within(viewer: Viewer, seconds: float = 1.0) -> dict[str, Any]:
++    """The first message that is not a lot's state, within `seconds`."""
++    end = time.monotonic() + seconds
++    while (left := end - time.monotonic()) > 0:
++        try:
++            message = await viewer.next(left)
++        except TimeoutError:
++            break
++        if "lot_number" not in message:
++            return message
++    raise AssertionError(f"no notices sign in {seconds}s")
++
++
++async def no_notice_for(viewer: Viewer, seconds: float = 1.0) -> None:
++    got = await heard(viewer, seconds)
++    assert [message for message in got if "lot_number" not in message] == []
++
++
++@asynccontextmanager
++async def listening() -> AsyncIterator[psycopg.AsyncConnection[Any]]:
++    """A connection of the test's own that LISTENs on `user_notices`."""
++    url = os.environ["DATABASE_URL"]
++    async with await psycopg.AsyncConnection.connect(
++        url, autocommit=True
++    ) as connection:
++        await connection.execute("LISTEN user_notices")
++        yield connection
++
++
++async def payloads(
++    connection: psycopg.AsyncConnection[Any], seconds: float = 1.0
++) -> list[str]:
++    got: list[str] = []
++    async for notice in connection.notifies(timeout=seconds):
++        assert notice.channel == "user_notices"
++        got.append(notice.payload)
++    return got
++
++
++@pytest.fixture
++async def sessions() -> AsyncIterator[Any]:
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    yield make_sessions(engine)
++    await engine.dispose()
++
++
++async def test_outbid_on_another_page_sends_the_sign_within_a_second_and_the_notice_as_before(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    theo, priya = people["Theo Lind"], people["Priya Raman"]
++    bid_on = await publish(db, theo, 2001)
++    await publish(db, theo, 2002)
++    await bid(db, bid_on, priya, 12_000_00)
++    async with (
++        page(await ticket_for(client, db, priya), 2002) as one,
++        page(await ticket_for(client, db, priya)) as other,
++    ):
++        await heard(one, 0.5)
++        await heard(other, 0.5)
++        outbid_at = time.monotonic()
++        await bid(db, bid_on, people["Sam Ortiz"], 20_000_00)
++        for viewer in (one, other):
++            assert await notice_within(viewer) == NOTICES
++            assert time.monotonic() - outbid_at < 1
++        # REQ-5 AC5: the lot's own message still says she is outbid, with its title.
++        got = await heard(one, 1.0)
++        assert {
++            (m["lot_number"], m["standing"], m["title"]) for m in got if "standing" in m
++        } == {(2001, "outbid", "Lot 2001")}
++
++
++async def test_the_winner_and_the_loser_each_get_the_sign_within_a_second_of_the_close(
++    copy: FastAPI,
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Any,
++    people: dict[str, User],
++) -> None:
++    priya, sam = people["Priya Raman"], people["Sam Ortiz"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    await bid(db, auction, priya, 12_000_00)
++    await bid(db, auction, sam, 20_000_00)
++    async with (
++        page(await ticket_for(client, db, priya)) as loser,
++        page(await ticket_for(client, db, sam)) as winner,
++    ):
++        await heard(loser, 0.5)
++        await heard(winner, 0.5)
++        await end_now(db, auction)
++        closed_at = time.monotonic()
++        await closing.close_due(sessions)
++        for viewer in (winner, loser):
++            assert await notice_within(viewer) == NOTICES
++            assert time.monotonic() - closed_at < 1
++
++
++async def test_a_bid_whose_transaction_rolls_back_sends_no_sign(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    priya = people["Priya Raman"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    await bid(db, auction, priya, 12_000_00)
++    async with (
++        listening() as connection,
++        page(await ticket_for(client, db, priya)) as viewer,
++    ):
++        await heard(viewer, 0.5)
++        await bidding.place(db, auction, people["Sam Ortiz"].id, 20_000_00, uuid4())
++        await db.rollback()
++        await no_notice_for(viewer)
++        assert await payloads(connection, 0.2) == []
++
++
++async def test_the_sweeps_ending_soon_row_reaches_the_users_pages(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    ana = people["Ana Wu"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    db.add(Watch(user_id=ana.id, auction_id=auction))
++    await db.commit()
++    await ends_in(db, auction, timedelta(minutes=30))
++    async with (
++        listening() as connection,
++        page(await ticket_for(client, db, ana)) as viewer,
++    ):
++        await heard(viewer, 0.5)
++        await due.due(db)
++        assert await notice_within(viewer) == NOTICES
++        assert await payloads(connection, 0.5) == [json.dumps({"user_id": ana.id})]
++
++
++async def test_the_sign_reaches_a_page_on_another_api_copy_within_a_second(
++    copy: FastAPI,
++    second_copy: int,
++    client: AsyncClient,
++    db: AsyncSession,
++    people: dict[str, User],
++) -> None:
++    priya = people["Priya Raman"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    await bid(db, auction, priya, 12_000_00)
++    async with page(await ticket_for(client, db, priya), on=second_copy) as viewer:
++        await heard(viewer, 0.5)
++        outbid_at = time.monotonic()
++        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
++        assert await notice_within(viewer) == NOTICES
++        assert time.monotonic() - outbid_at < 1
++
++
++async def test_the_browser_gets_only_the_sign_and_the_database_only_the_user_id(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    priya = people["Priya Raman"]
++    auction = await publish(db, people["Theo Lind"], 2001)
++    await bid(db, auction, priya, 12_000_00)
++    async with (
++        listening() as connection,
++        page(await ticket_for(client, db, priya)) as viewer,
++    ):
++        await heard(viewer, 0.5)
++        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
++        raw = await asyncio.wait_for(viewer.socket.recv(), 1)
++        while "lot_number" in json.loads(raw):
++            raw = await asyncio.wait_for(viewer.socket.recv(), 1)
++        assert json.loads(raw) == NOTICES
++        assert [json.loads(p) for p in await payloads(connection, 0.5)] == [
++            {"user_id": priya.id}
++        ]
++
++
++async def test_another_users_pages_and_a_visitors_page_hear_nothing(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    theo, priya, ana = people["Theo Lind"], people["Priya Raman"], people["Ana Wu"]
++    auction = await publish(db, theo, 2001)
++    await bid(db, auction, priya, 12_000_00)
++    async with (
++        page(await ticket_for(client, db, ana), 2001) as someone_else,
++        page(None, 2001) as visitor,
++        page(await ticket_for(client, db, priya)) as hers,
++    ):
++        for viewer in (someone_else, visitor, hers):
++            await heard(viewer, 0.5)
++        await bid(db, auction, people["Sam Ortiz"], 20_000_00)
++        assert await notice_within(hers) == NOTICES
++        await no_notice_for(someone_else)
++        await no_notice_for(visitor)
++
++
++async def test_a_confirmation_email_row_reloads_the_list_and_lights_no_dot(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    priya = people["Priya Raman"]
++    async with page(await ticket_for(client, db, priya)) as viewer:
++        await heard(viewer, 0.3)
++        await queue.add(db, "confirm_email", 1, user_id=priya.id)
++        await db.commit()
++        assert await notice_within(viewer) == NOTICES
++    answer = await client.get("/api/notices", headers=await headers_of(db, priya))
++    assert answer.status_code == 200
++    assert answer.json()["has_new"] is False
++
++
++async def test_asking_again_for_the_same_email_sends_no_second_sign(
++    copy: FastAPI, client: AsyncClient, db: AsyncSession, people: dict[str, User]
++) -> None:
++    priya = people["Priya Raman"]
++    await queue.add(db, "confirm_email", 1, user_id=priya.id)
++    await db.commit()
++    async with listening() as connection:
++        await queue.add(db, "confirm_email", 1, user_id=priya.id)
++        await db.commit()
++        assert await payloads(connection, 0.5) == []
+diff --git a/api/tests/live/test_own_status.py b/api/tests/live/test_own_status.py
+index b04f619..0dc56f0 100644
+--- a/api/tests/live/test_own_status.py
++++ b/api/tests/live/test_own_status.py
+@@ -36,6 +36,8 @@ from tests.support.servers import port
+ pytestmark = pytest.mark.anyio
+ 
+ OWN_FIELDS = FIELDS | {"standing", "title"}
++# What a page is sent when a notice of its person's is written (STR-71).
++NOTICES = {"notices": True}
+ 
+ # The live tests' own fixtures: an API copy in this process, and six accounts.
+ copy = test_live.copy
+@@ -80,10 +82,13 @@ async def messages_for(viewer: Viewer, seconds: float) -> list[dict[str, Any]]:
+ async def until(
+     viewer: Viewer, lot: int, standing: str, seconds: float = 1.0
+ ) -> dict[str, Any]:
+-    """The first message about `lot` with this standing, within `seconds`."""
++    """The first message about `lot` with this standing, within `seconds`. The bell's sign that
++    a notice was written (STR-71) is passed over."""
+     end = time.monotonic() + seconds
+     while (left := end - time.monotonic()) > 0:
+         message = await viewer.next(left)
++        if message == NOTICES:
++            continue
+         if message["lot_number"] == lot and message.get("standing") == standing:
+             return message
+     raise AssertionError(f"lot {lot} did not become {standing} in {seconds}s")
+@@ -176,7 +181,7 @@ async def test_outbid_on_two_lots_at_once_sends_both(
+         }
+         await bid(db, one, sam, 20_000_00)
+         await bid(db, two, sam, 20_000_00)
+-        got = await messages_for(viewer, 1.0)
++        got = [m for m in await messages_for(viewer, 1.0) if m != NOTICES]
+         assert {(m["lot_number"], m["standing"]) for m in got} == {
+             (2001, "outbid"),
+             (2002, "outbid"),
+diff --git a/web/components/live-provider/live-provider.tsx b/web/components/live-provider/live-provider.tsx
+index d1cf816..8a317a3 100644
+--- a/web/components/live-provider/live-provider.tsx
++++ b/web/components/live-provider/live-provider.tsx
+@@ -32,6 +32,8 @@ class LiveLots {
+   private live: Live | null = null
+   private asking = false
+   private down = false
++  // Told when the page should load the bell's list again (REQ-23 AC9).
++  private noticeListeners = new Set<() => void>()
+   readonly csrfToken: string | null
+ 
+   /** `csrfToken` is the session's, or null for a visitor. */
+@@ -91,6 +93,14 @@ class LiveLots {
+     return this.outbid
+   }
+ 
++  /** Calls `listener` each time the notices should be loaded again, until the returned function. */
++  listenNotices(listener: () => void) {
++    this.noticeListeners.add(listener)
++    return () => {
++      this.noticeListeners.delete(listener)
++    }
++  }
++
+   /** Whether the person stands anywhere, which an outbid notice needs first. */
+   bidding() {
+     return this.standings.size > 0
+@@ -120,7 +130,7 @@ class LiveLots {
+         (state) => this.receive(state),
+         undefined,
+         csrfToken ? () => liveTicket(csrfToken) : undefined,
+-        { onDown: (down) => this.setDown(down) },
++        { onDown: (down) => this.setDown(down), onNotices: () => this.heard() },
+       )
+       this.live.follow(this.shown.keys())
+     })
+@@ -150,6 +160,10 @@ class LiveLots {
+     return true
+   }
+ 
++  private heard() {
++    for (const listener of this.noticeListeners) listener()
++  }
++
+   private setDown(down: boolean) {
+     this.down = down
+     this.tell()
+@@ -208,6 +222,15 @@ export function useOutbidNotices() {
+   return { notices, bidding, dismiss: (lotNumber: number) => lots?.dismiss(lotNumber) }
+ }
+ 
++/**
++ * Calls `load` each time the signed-in person's notices should be loaded again: a notice of theirs
++ * was written, or the connection is back after a drop (REQ-23 AC9).
++ */
++export function useNoticesHeard(load: () => void) {
++  const lots = useContext(LiveContext)
++  useEffect(() => lots?.listenNotices(load), [lots, load])
++}
++
+ /**
+  * Whether the live connection has dropped and not yet caught up. Until then prices and ends are
+  * the last known ones, and bidding waits (REQ-5 AC2).
+diff --git a/web/components/notice-bell/notice-bell.tsx b/web/components/notice-bell/notice-bell.tsx
+index e6b5ad9..4c0a276 100644
+--- a/web/components/notice-bell/notice-bell.tsx
++++ b/web/components/notice-bell/notice-bell.tsx
+@@ -4,12 +4,14 @@ import Link from 'next/link'
+ import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
+ import { holdFocus } from '@/components/dialog/hold-focus'
+ import { Icon, type IconName } from '@/components/icon/icon'
++import { useNoticesHeard } from '@/components/live-provider/live-provider'
+ import type { NoticeOut } from '@/lib/api/generated/types.gen'
+ import { markSeen, readNoticesNow } from '@/lib/api/notices'
+ import { formatTime } from '@/lib/format'
+ import styles from './notice-bell.module.css'
+ 
+-// The list is read again this often, and when the tab regains focus (REQ-23 AC9).
++// The list is read again this often, when the tab regains focus, and at once when the live
++// connection says a notice was written or is back after a drop (REQ-23 AC9).
+ const EVERY = 60_000
+ 
+ /** Each kind's icon, as docs/mockup.html #b-notices draws them. The words say what happened. */
+@@ -59,6 +61,8 @@ export function NoticeBell({ csrfToken }: { csrfToken: string }) {
+     }
+   }, [load])
+ 
++  useNoticesHeard(load)
++
+   useEffect(() => {
+     if (!open) return
+     const closeOutside = ({ target }: PointerEvent) => {
+diff --git a/web/e2e/notices-live.spec.ts b/web/e2e/notices-live.spec.ts
+new file mode 100644
+index 0000000..4ac3030
+--- /dev/null
++++ b/web/e2e/notices-live.spec.ts
+@@ -0,0 +1,307 @@
++import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
++import { mkdirSync } from 'node:fs'
++import { type Browser, expect, type Page, request, test, type WebSocketRoute } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-71: notices light the bell at once (REQ-23 AC9). Lot 1308 is at $128,500 with a hidden
++// leader at $129,000. Priya's $131,000 leads, and Theo's $140,000 then passes her.
++const porsche = '1989 Porsche 911 Turbo'
++const root = new URL('../../', import.meta.url).pathname
++const api = new URL('../../api/', import.meta.url).pathname
++const shots = new URL('../../.pod/screenshots/STR-71/', import.meta.url).pathname
++const PRIYA = 'priya@example.com'
++const THEO = 'theo@example.com'
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python with the API's own code, in the tests' database. */
++function python(code: string, ...args: string[]) {
++  return execFileSync('uv', ['run', '--quiet', 'python', '-c', code, ...args], {
++    cwd: api,
++    encoding: 'utf8',
++  })
++}
++
++/** A bid through the API, as `email`'s own browser would send it. */
++async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const client = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await client.get('/api/session')).json()
++  const { auction_id } = await (await client.get(`/api/lots/${lot}`)).json()
++  const answer = await client.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await client.dispose()
++}
++
++/** Ends the lot now and closes it, as the worker's closer would. */
++function closeNow(lot: number) {
++  python(
++    `
++import asyncio, sys
++from sqlalchemy import text
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        await db.execute(text(
++            "UPDATE auctions SET ends_at = clock_timestamp() - interval '1 second'"
++            " WHERE listing_id = (SELECT id FROM listings WHERE lot_number = :lot)"
++        ), {"lot": int(sys.argv[1])})
++        await db.commit()
++    await closing.close_due(sessions)
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++    String(lot),
++  )
++}
++
++/** Asks for a confirmation email to `email`, as the app's own code does. */
++function confirmationFor(email: string) {
++  python(
++    `
++import asyncio, sys
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import User
++from app.notify import queue
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        user_id = await db.scalar(select(User.id).where(User.email == sys.argv[1]))
++        await queue.add(db, "confirm_email", 900_001, user_id=user_id)
++        await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++    email,
++  )
++}
++
++async function pageOf(browser: Browser, baseURL: string, email: string | null) {
++  const context = await browser.newContext({ baseURL, timezoneId: 'America/New_York' })
++  if (email) await signIn(context, baseURL, email)
++  return context.newPage()
++}
++
++/** Every frame the page's live connections hear, from now on. */
++function frames(page: Page) {
++  const heard: string[] = []
++  page.on('websocket', (socket) => {
++    socket.on('framereceived', ({ payload }) => heard.push(String(payload)))
++  })
++  return heard
++}
++
++const signs = (heard: string[]) => heard.filter((frame) => !('lot_number' in JSON.parse(frame)))
++
++/** Waits until the page's connection has said where it stands on the lot, so it is listening. */
++async function standing(heard: string[], lot: number, where: string) {
++  await expect
++    .poll(() =>
++      heard.some((frame) => {
++        const message = JSON.parse(frame)
++        return message.lot_number === lot && message.standing === where
++      }),
++    )
++    .toBe(true)
++}
++
++/** How many times the page has asked for its notices. */
++function listReads(page: Page) {
++  const reads = { count: 0 }
++  page.on('request', (sent) => {
++    if (new URL(sent.url()).pathname === '/api/notices' && sent.method() === 'GET') reads.count += 1
++  })
++  return reads
++}
++
++const bell = (page: Page) => page.getByRole('banner').getByRole('button', { name: /^Notifications/ })
++const dot = (page: Page) => bell(page).locator('[data-dot]')
++const outbidNotice = (page: Page) =>
++  page
++    .getByRole('region', { name: 'Notices' })
++    .getByRole('listitem')
++    .filter({ hasText: `You've been outbid on the ${porsche}.` })
++
++async function settle(page: Page, path: string) {
++  await page.goto(path)
++  await page.waitForLoadState('networkidle')
++  await expect(bell(page)).toBeVisible()
++}
++
++/** Opens and closes the panel, which marks every notice so far as seen. */
++async function seeAll(page: Page) {
++  await bell(page).click()
++  await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible()
++  await bell(page).click()
++  await expect(dot(page)).toHaveCount(0)
++}
++
++/** Starts each account with no notices, so that only what the test does can light the dot. */
++function forget(...emails: string[]) {
++  python(
++    `
++import os, sys, psycopg
++with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
++    for email in sys.argv[1:]:
++        db.execute(
++            "DELETE FROM notifications WHERE user_id = (SELECT id FROM users WHERE email = %s)",
++            (email,),
++        )
++`,
++    ...emails,
++  )
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  forget(PRIYA, THEO)
++})
++
++test('outbid while on other pages: the red dot within a second on each, and the outbid notice as before', async ({
++  browser,
++  baseURL,
++}) => {
++  mkdirSync(shots, { recursive: true })
++  await bid(baseURL!, PRIYA, 1308, 131_000)
++  const one = await pageOf(browser, baseURL!, PRIYA)
++  const heard = frames(one)
++  const other = await one.context().newPage()
++  const heardOther = frames(other)
++  await settle(one, '/settings')
++  await settle(other, '/')
++  await standing(heard, 1308, 'leading')
++  await standing(heardOther, 1308, 'leading')
++  for (const page of [one, other]) await expect(bell(page)).toHaveAccessibleName('Notifications')
++  for (const width of [1280, 390]) {
++    await one.setViewportSize({ width, height: 800 })
++    await one.screenshot({ path: `${shots}before-${width}.png` })
++  }
++
++  await bid(baseURL!, THEO, 1308, 140_000)
++  for (const page of [one, other]) {
++    await expect(dot(page)).toBeVisible({ timeout: 1000 })
++    await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++  }
++  expect(signs(heard).map((frame) => JSON.parse(frame))).toEqual([{ notices: true }])
++  // REQ-5 AC5's on-screen notice is unchanged.
++  await expect(outbidNotice(one)).toBeVisible()
++  for (const width of [1280, 390]) {
++    await one.setViewportSize({ width, height: 800 })
++    await expect(dot(one)).toBeVisible()
++    await checkScreen(one)
++    await one.screenshot({ path: `${shots}after-${width}.png` })
++  }
++})
++
++test('the winner and the loser each see the red dot within a second of the close', async ({
++  browser,
++  baseURL,
++}) => {
++  await bid(baseURL!, PRIYA, 1308, 131_000)
++  await bid(baseURL!, THEO, 1308, 140_000)
++  const priya = await pageOf(browser, baseURL!, PRIYA)
++  const theo = await pageOf(browser, baseURL!, THEO)
++  const heardPriya = frames(priya)
++  const heardTheo = frames(theo)
++  // Priya's outbid notice is seen first, so that only the close can light her dot.
++  await settle(priya, '/settings')
++  await seeAll(priya)
++  await settle(theo, '/settings')
++  await seeAll(theo)
++  await standing(heardPriya, 1308, 'outbid')
++  await standing(heardTheo, 1308, 'leading')
++
++  closeNow(1308)
++  for (const page of [priya, theo]) await expect(dot(page)).toBeVisible({ timeout: 1000 })
++})
++
++test('a confirmation email row loads the list again, and the dot stays off', async ({ browser, baseURL }) => {
++  const page = await pageOf(browser, baseURL!, PRIYA)
++  const heard = frames(page)
++  const reads = listReads(page)
++  await settle(page, '/settings')
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await expect.poll(() => heard.length + reads.count).toBeGreaterThan(0)
++  const before = reads.count
++
++  confirmationFor(PRIYA)
++  await expect.poll(() => reads.count, { timeout: 1000 }).toBeGreaterThan(before)
++  await page.waitForTimeout(300)
++  await expect(dot(page)).toHaveCount(0)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++})
++
++test('the bidder who passes her and a visitor hear nothing of it', async ({ browser, baseURL }) => {
++  await bid(baseURL!, PRIYA, 1308, 131_000)
++  const priya = await pageOf(browser, baseURL!, PRIYA)
++  const heardPriya = frames(priya)
++  const theo = await pageOf(browser, baseURL!, THEO)
++  const heardTheo = frames(theo)
++  const visitor = await pageOf(browser, baseURL!, null)
++  const heardVisitor = frames(visitor)
++  await settle(priya, '/settings')
++  await expect(bell(priya)).toHaveAccessibleName('Notifications')
++  await settle(theo, '/')
++  await seeAll(theo)
++  await visitor.goto('/lots/1308')
++  await visitor.waitForLoadState('networkidle')
++  await standing(heardPriya, 1308, 'leading')
++  await expect.poll(() => heardVisitor.length).toBeGreaterThan(0)
++
++  await bid(baseURL!, THEO, 1308, 140_000)
++  await expect(dot(priya)).toBeVisible({ timeout: 1000 })
++  await priya.waitForTimeout(500)
++  expect(signs(heardTheo)).toEqual([])
++  expect(signs(heardVisitor)).toEqual([])
++  await expect(dot(theo)).toHaveCount(0)
++  await expect(bell(visitor)).toHaveCount(0)
++})
++
++test('when the connection drops and returns, the list is loaded again', async ({ browser, baseURL }) => {
++  const page = await pageOf(browser, baseURL!, PRIYA)
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    const server = socket.connectToServer()
++    socket.onMessage((message) => server.send(message))
++    server.onMessage((message) => socket.send(message))
++    open.push(socket)
++  })
++  const reads = listReads(page)
++  await settle(page, '/settings')
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await expect.poll(() => open.length).toBeGreaterThan(0)
++  await expect.poll(() => reads.count).toBeGreaterThan(0)
++
++  cut = true
++  for (const socket of open.splice(0)) await socket.close()
++  await page.waitForTimeout(300)
++  const whileDown = reads.count
++  cut = false
++  await expect.poll(() => open.length, { timeout: 15_000 }).toBeGreaterThan(0)
++  await expect.poll(() => reads.count, { timeout: 5_000 }).toBeGreaterThan(whileDown)
++})
+diff --git a/web/lib/live.ts b/web/lib/live.ts
+index 30b559d..292001f 100644
+--- a/web/lib/live.ts
++++ b/web/lib/live.ts
+@@ -4,7 +4,8 @@
+  *
+  * A signed-in page first gets a one-minute ticket and sends it in its first message, never in the
+  * address. The API then also sends the lots the person has bid on, wherever they are, each with
+- * where they stand and the lot's title.
++ * where they stand and the lot's title, and `{"notices": true}` whenever a notice of theirs is
++ * written, so the bell loads its list again.
+  */
+ 
+ /** The most lots one page may ask for. The API refuses more. */
+@@ -87,6 +88,20 @@ export function readMessage(data: unknown): LotState | null {
+   return state
+ }
+ 
++/**
++ * Whether the message is the sign that a notice of the person's was written, `{"notices": true}`:
++ * the page then loads the bell's list again (REQ-23 AC9).
++ */
++export function readNotices(data: unknown): boolean {
++  if (typeof data !== 'string') return false
++  try {
++    const parsed: unknown = JSON.parse(data)
++    return typeof parsed === 'object' && parsed !== null && (parsed as { notices?: unknown }).notices === true
++  } catch {
++    return false
++  }
++}
++
+ /** The lot with its live state in place of what the page first had, when one has come. */
+ export function withLive<Lot extends Omit<LotState, 'status'> & { status: string }>(
+   lot: Lot,
+@@ -133,6 +148,11 @@ export interface LiveOptions {
+   onDown?: (down: boolean) => void
+   /** The wait before each try, in milliseconds. */
+   wait?: (attempt: number) => number
++  /**
++   * Told to load the notices again: when the API says one was written, and when the connection
++   * is back after a drop, as one may have come meanwhile.
++   */
++  onNotices?: () => void
+ }
+ 
+ /**
+@@ -147,6 +167,7 @@ export class Live {
+   private readonly ticket: (() => Promise<string | null>) | undefined
+   private readonly onDown: (down: boolean) => void
+   private readonly wait: (attempt: number) => number
++  private readonly onNotices: () => void
+   private socket: LiveSocket | null = null
+   private wanted: number[] = []
+   private asked = ''
+@@ -155,6 +176,8 @@ export class Live {
+   private down = false
+   // Tries since the connection was last back.
+   private attempt = 0
++  // Whether the connection dropped since it was opened.
++  private dropped = false
+   private retry: ReturnType<typeof setTimeout> | null = null
+ 
+   /** `ticket`, for a signed-in person, makes the ticket the first message carries. */
+@@ -163,7 +186,7 @@ export class Live {
+     onState: (state: LotState) => void,
+     open: (address: string) => LiveSocket = (at) => new WebSocket(at),
+     ticket?: () => Promise<string | null>,
+-    { onDown = () => {}, wait = reconnectWait }: LiveOptions = {},
++    { onDown = () => {}, wait = reconnectWait, onNotices = () => {} }: LiveOptions = {},
+   ) {
+     this.address = address
+     this.onState = onState
+@@ -171,6 +194,7 @@ export class Live {
+     this.ticket = ticket
+     this.onDown = onDown
+     this.wait = wait
++    this.onNotices = onNotices
+   }
+ 
+   /**
+@@ -202,6 +226,7 @@ export class Live {
+     this.asked = ''
+     this.started = false
+     this.attempt = 0
++    this.dropped = false
+     if (this.retry) clearTimeout(this.retry)
+     this.retry = null
+     this.setDown(false)
+@@ -219,9 +244,17 @@ export class Live {
+       socket.send(followMessage(this.wanted, ticket ?? undefined))
+       this.asked = followMessage(this.wanted)
+       this.started = true
++      if (this.dropped) {
++        this.dropped = false
++        this.onNotices()
++      }
+     }
+     socket.onmessage = ({ data }) => {
+       if (this.socket !== socket) return
++      if (readNotices(data)) {
++        this.onNotices()
++        return
++      }
+       const state = readMessage(data)
+       if (!state) return
+       // Back: the API sends the current state first.
+@@ -234,6 +267,7 @@ export class Live {
+       this.socket = null
+       this.asked = ''
+       this.started = false
++      this.dropped = true
+       this.setDown(true)
+       const wait = this.wait(this.attempt)
+       this.attempt += 1
+diff --git a/web/tests/live.test.ts b/web/tests/live.test.ts
+index 1aa477a..9ab62d7 100644
+--- a/web/tests/live.test.ts
++++ b/web/tests/live.test.ts
+@@ -166,3 +166,54 @@ test('a receipt shows the lot as its bid left it, until the lot is newer (STR-61
+   const later = { ...loaded, price_cents: 130_000_00, bid_count: 49 }
+   assert.equal(withBid(later, bid), later)
+ })
++
++/** A signed-in page's connection that counts each time it is told to load the notices again. */
++function signedIn() {
++  FakeSocket.made = []
++  const got: LotState[] = []
++  const heard = { notices: 0 }
++  const connection = new Live(
++    'wss://api.example.com/ws',
++    (each) => got.push(each),
++    (address) => new FakeSocket(address),
++    async () => 'a-ticket',
++    { wait: () => 0, onNotices: () => (heard.notices += 1) },
++  )
++  const socket = () => FakeSocket.made.at(-1)!
++  return { connection, got, heard, socket }
++}
++
++const turn = () => new Promise((done) => setTimeout(done, 5))
++
++test('the notices sign tells the page to load the list, and is no lot’s state (STR-71)', async () => {
++  const { connection, got, heard, socket } = signedIn()
++  connection.follow([1308])
++  socket().open()
++  await turn()
++  assert.equal(heard.notices, 0, 'the first connection loads nothing extra')
++  socket().receive(JSON.stringify({ notices: true }))
++  assert.equal(heard.notices, 1)
++  assert.deepEqual(got, [])
++  for (const other of [{ notices: false }, { notices: 'yes' }, { notice: true }, null]) {
++    socket().receive(JSON.stringify(other))
++  }
++  socket().receive('junk')
++  assert.equal(heard.notices, 1)
++  connection.close()
++})
++
++test('when the connection drops and returns, the list is loaded again (STR-71)', async () => {
++  const { connection, heard, socket } = signedIn()
++  connection.follow([])
++  socket().open()
++  await turn()
++  assert.equal(heard.notices, 0)
++  socket().onclose?.()
++  await turn()
++  assert.equal(FakeSocket.made.length, 2)
++  assert.equal(heard.notices, 0, 'nothing is loaded while it is down')
++  socket().open()
++  await turn()
++  assert.equal(heard.notices, 1)
++  connection.close()
++})
