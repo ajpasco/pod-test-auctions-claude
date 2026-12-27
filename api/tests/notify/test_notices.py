@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auctions import closing
@@ -57,7 +57,7 @@ async def add(db: AsyncSession, kind: str, subject_id: int, user_id: int) -> int
     """A notification row, as the feature that sends its email writes it."""
     job = await queue.add(db, kind, subject_id, user_id=user_id)
     await db.commit()
-    return int(job.args["notification_id"])
+    return job.ids["notification_id"]
 
 
 async def an_order(db: AsyncSession, auction_id: int, buyer: int, seller: int) -> int:
@@ -73,6 +73,17 @@ async def an_order(db: AsyncSession, auction_id: int, buyer: int, seller: int) -
     db.add(order)
     await db.commit()
     return order.id
+
+
+async def published(db: AsyncSession, auction_id: int, number: int) -> None:
+    """Gives the lot a number and a title, as publishing does."""
+    listing = select(Auction.listing_id).where(Auction.id == auction_id)
+    await db.execute(
+        update(Listing)
+        .where(Listing.id == listing.scalar_subquery())
+        .values(lot_number=number, title=f"Lot {number}")
+    )
+    await db.commit()
 
 
 async def outbid(sessions: Sessions, people: People, lot: int) -> Bidder:
@@ -122,8 +133,9 @@ async def test_25_unseen_show_the_20_newest_and_opening_marks_all_25(
 ) -> None:
     ana, theo = await people("Ana Weiss"), await people("Theo Lind")
     added = []
-    for _ in range(5):
+    for number in range(1300, 1305):
         auction = await add_lot(db, theo.user_id)
+        await published(db, auction, number)
         for kind in AUCTION_KINDS[:5]:
             added.append(await add(db, kind, auction, ana.user_id))
     assert len(added) == 25
@@ -235,7 +247,8 @@ async def test_another_account_reads_and_marks_only_its_own(
     assert [n["id"] for n in (await read(client, sam.headers))["notices"]] == [sams]
     await mark_seen(client, sam.headers, anas)
     assert await seen_id(db, ana.user_id) is None
-    assert await seen_id(db, sam.user_id) == sams
+    # Sam's own notice is newer than the ID he gave, so it stays new.
+    assert (await read(client, sam.headers))["has_new"] is True
     assert (await read(client, ana.headers))["has_new"] is True
 
 
