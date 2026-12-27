@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { expect, type Page, test } from '@playwright/test'
+import { request, type WebSocketRoute } from '@playwright/test'
+import { formatPrice } from '../lib/format.ts'
 import { truncate } from './support/database.ts'
 import { FrontEnd, port } from './support/front-end.ts'
 import { checkScreen } from './support/screen-check.ts'
@@ -176,7 +179,7 @@ test('when the API is down, the page says so and can be tried again', async ({ p
   // Passes calls on to the API, except those for the listings while it is down.
   let down = true
   const api = createServer(async (request, response) => {
-    if (down && request.url === '/api/my-listings') return response.destroy()
+    if (down && request.url?.split('?')[0] === '/api/my-listings') return response.destroy()
     const answer = await fetch(`${process.env.API_INTERNAL_URL}${request.url}`, {
       headers: { cookie: request.headers.cookie ?? '' },
     })
@@ -202,4 +205,229 @@ test('when the API is down, the page says so and can be tried again', async ({ p
     api.closeAllConnections()
     api.close()
   }
+})
+
+// STR-63: My listings follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
+
+function pythonCode(code: string) {
+  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
+}
+
+/**
+ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
+ * second before the one numbered below it, and all before every sample lot, so the copies come
+ * first when the soonest ending lead.
+ */
+function addCopies(seller: string, count: number) {
+  pythonCode(`
+import asyncio
+from datetime import timedelta
+from sqlalchemy import func, select
+from app.auctions import scheduling
+from app.db.engine import make_engine, make_sessions
+from app.db.models import Auction, Listing, ListingPhoto, User
+from app.settings import get_settings
+
+async def main():
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    sessions = make_sessions(engine)
+    async with sessions() as db:
+        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
+        photo = await db.scalar(
+            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
+            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
+        )
+        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
+        for n in range(1, ${count} + 1):
+            listing = Listing(
+                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
+                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
+                status="published", published_at=func.now(),
+            )
+            db.add(listing)
+            await db.flush()
+            db.add(ListingPhoto(
+                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
+                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
+            ))
+            auction = await scheduling.schedule(db, listing)
+            auction.ends_at = soonest - timedelta(seconds=n)
+            await db.commit()
+    await engine.dispose()
+
+asyncio.run(main())
+`)
+}
+
+const root = new URL('../../', import.meta.url).pathname
+// Tries come at growing waits, so a return can take a few seconds.
+const back = { timeout: 15_000 }
+const pager = (page: Page) => page.getByRole('main').getByRole('navigation', { name: 'Pages' })
+const row = (page: Page, title: string) => rows(page).filter({ has: page.getByRole('link', { name: title, exact: true }) })
+const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
+
+/** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
+async function bid(baseURL: string, email: string, lot: number, dollars: number) {
+  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
+  const api = await request.newContext({
+    baseURL,
+    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
+  })
+  const { csrf_token } = await (await api.get('/api/session')).json()
+  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
+  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
+    headers: { 'X-CSRF-Token': csrf_token },
+    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
+  })
+  expect(answer.status(), await answer.text()).toBe(201)
+  const now: { price_cents: number; bid_count: number; title: string } = await (
+    await api.get(`/api/lots/${lot}`)
+  ).json()
+  await api.dispose()
+  return now
+}
+
+/** The page's live connection, through a switch that can cut it and let it back. */
+async function cuttable(page: Page) {
+  let cut = false
+  const open: WebSocketRoute[] = []
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    if (cut) {
+      void socket.close()
+      return
+    }
+    const server = socket.connectToServer()
+    socket.onMessage((message) => server.send(message))
+    server.onMessage((message) => socket.send(message))
+    open.push(socket)
+  })
+  return {
+    async cut() {
+      cut = true
+      for (const socket of open.splice(0)) await socket.close()
+    },
+    restore() {
+      cut = false
+    },
+  }
+}
+
+/** What the worker's loop does each quarter second, until lot 1312 has opened. */
+function openWhenDue() {
+  pythonCode(`
+import asyncio
+from sqlalchemy import select
+from app.auctions import opening
+from app.db.engine import make_engine, make_sessions
+from app.db.models import Auction, Listing
+from app.settings import get_settings
+
+async def main():
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    sessions = make_sessions(engine)
+    for _ in range(80):
+        await opening.open_due(sessions)
+        async with sessions() as db:
+            status = await db.scalar(
+                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
+                .where(Listing.lot_number == 1312)
+            )
+        if status == "live":
+            break
+        await asyncio.sleep(0.25)
+    await engine.dispose()
+
+asyncio.run(main())
+`)
+}
+
+test('37 listings: 24 on the first page and 13 on the next, with previous and next', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  addCopies('theo@example.com', 24)
+  await signIn(context, baseURL!, 'theo@example.com')
+  await openMyListings(page)
+  await expect(rows(page)).toHaveCount(24)
+  await expect(pager(page)).toContainText('Page 1 of 2')
+  await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
+  await pager(page).getByRole('link', { name: 'Next' }).click()
+  await expect(page).toHaveURL(/\/my-listings\?page=2$/)
+  await expect(rows(page)).toHaveCount(13)
+  await expect(pager(page)).toContainText('Page 2 of 2')
+  await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
+  await pager(page).getByRole('link', { name: 'Previous' }).click()
+  await expect(rows(page)).toHaveCount(24)
+})
+
+test("a bid on the seller's listing changes its price and bid count within a second", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signIn(context, baseURL!, 'theo@example.com')
+  const frames: string[] = []
+  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
+  await openMyListings(page)
+  await expect.poll(() => frames.some((frame) => JSON.parse(frame).lot_number === 1268)).toBe(true)
+  const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
+  const shown = row(page, now.title)
+  await expect(shown).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, { timeout: 1000 })
+})
+
+test('a Scheduled listing opens while the page is open: Live, with no bid count until its first bid', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  runSql(
+    `UPDATE auctions SET starts_at = now() + interval '4 seconds', ends_at = now() + interval '3 days 4 seconds'
+     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1312`,
+  )
+  await signIn(context, baseURL!, 'theo@example.com')
+  await openMyListings(page)
+  const masi = row(page, '1982 Masi Gran Criterium')
+  await expect(masi.getByText('Scheduled', { exact: true })).toBeVisible()
+  await expect(masi.getByRole('paragraph')).toHaveText(/^\$900 · starts /)
+
+  openWhenDue()
+  await expect(masi.getByText('Live', { exact: true })).toBeVisible({ timeout: 1000 })
+  await expect(masi.getByRole('paragraph')).toHaveText(/^\$900 · .+ left$/)
+  await expect(masi.getByRole('paragraph')).not.toContainText('bid')
+
+  await bid(baseURL!, 'priya@example.com', 1312, 950)
+  await expect(masi.getByRole('paragraph')).toContainText('$900 · 1 bid · ', { timeout: 1000 })
+})
+
+test('the connection drops: prices are marked as last known, then caught up', async ({ page, context, baseURL }) => {
+  await signIn(context, baseURL!, 'theo@example.com')
+  const live = await cuttable(page)
+  await openMyListings(page)
+  const lot = await (await page.request.get('/api/lots/1268')).json()
+  const leica = row(page, lot.title)
+  await expect(leica).toContainText(`${formatPrice(lot.price_cents)} · ${bids(lot.bid_count)}`)
+  await expect(page.getByRole('main').getByText(/Last known/)).toHaveCount(0)
+
+  await live.cut()
+  await expect(page.getByRole('main').getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
+  await expect(leica).toContainText(`Last known · ${formatPrice(lot.price_cents)} · ${bids(lot.bid_count)}`)
+  // A closed listing's price is final, not last known.
+  await expect(rows(page).filter({ hasText: 'Sold' }).first()).not.toContainText('Last known')
+  const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
+  live.restore()
+
+  await expect(leica).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, back)
+  await expect(page.getByRole('main').getByText(/Last known/)).toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
+})
+
+test('a page past the last goes to the last page, never the empty state', async ({ page, context, baseURL }) => {
+  addCopies('theo@example.com', 24)
+  await signIn(context, baseURL!, 'theo@example.com')
+  await page.goto('/my-listings?page=3')
+  await expect(page).toHaveURL(/\/my-listings\?page=2$/)
+  await expect(rows(page)).toHaveCount(13)
+  await expect(pager(page)).toContainText('Page 2 of 2')
+  await expect(page.getByRole('main')).not.toContainText(nothingYet)
 })

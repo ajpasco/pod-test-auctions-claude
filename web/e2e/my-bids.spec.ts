@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { type Browser, expect, type Locator, type Page, request, test } from '@playwright/test'
+import { type WebSocketRoute } from '@playwright/test'
 import { truncate } from './support/database.ts'
 import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
@@ -302,4 +303,197 @@ test('another account sees only its own bids', async ({ browser, baseURL }) => {
 test('a visitor is asked to sign in', async ({ page }) => {
   await page.goto('/my-bids')
   await expect(page).toHaveURL(/\/sign-in$/)
+})
+
+// STR-63: My bids follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
+
+/**
+ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
+ * second before the one numbered below it, and all before every sample lot, so the copies come
+ * first when the soonest ending lead.
+ */
+function addCopies(seller: string, count: number) {
+  pythonCode(`
+import asyncio
+from datetime import timedelta
+from sqlalchemy import func, select
+from app.auctions import scheduling
+from app.db.engine import make_engine, make_sessions
+from app.db.models import Auction, Listing, ListingPhoto, User
+from app.settings import get_settings
+
+async def main():
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    sessions = make_sessions(engine)
+    async with sessions() as db:
+        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
+        photo = await db.scalar(
+            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
+            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
+        )
+        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
+        for n in range(1, ${count} + 1):
+            listing = Listing(
+                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
+                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
+                status="published", published_at=func.now(),
+            )
+            db.add(listing)
+            await db.flush()
+            db.add(ListingPhoto(
+                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
+                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
+            ))
+            auction = await scheduling.schedule(db, listing)
+            auction.ends_at = soonest - timedelta(seconds=n)
+            await db.commit()
+    await engine.dispose()
+
+asyncio.run(main())
+`)
+}
+
+const pythonCode = python
+
+/** A new account with a bid of $1,000,000 on each of the `count` live lots ending soonest. The
+ * bids are dated two minutes back, past the limit of 20 a minute. */
+function bidOnMany(email: string, count: number) {
+  sql(`INSERT INTO users (email, display_name, email_confirmed_at) VALUES ('${email}', 'Many Bids', now())`)
+  python(`
+import asyncio, uuid
+from datetime import timedelta
+from sqlalchemy import select, update
+from app.auctions import bidding
+from app.db.engine import make_engine, make_sessions
+from app.db.models import Auction, Bid, User
+from app.settings import get_settings
+
+async def main():
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    sessions = make_sessions(engine)
+    async with sessions() as db:
+        user = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(email)}))
+        lots = list(await db.scalars(
+            select(Auction.id).where(Auction.status == "live").order_by(Auction.ends_at, Auction.id).limit(${count})
+        ))
+        for auction_id in lots:
+            await bidding.place(db, auction_id, user, 1_000_000_00, uuid.uuid4())
+            await db.commit()
+            await db.execute(update(Bid).where(Bid.auction_id == auction_id)
+                .values(accepted_at=Bid.accepted_at - timedelta(minutes=2)))
+            await db.commit()
+    await engine.dispose()
+
+asyncio.run(main())
+`)
+}
+
+/** The page's live connection, through a switch that can cut it and let it back. */
+async function cuttable(page: Page) {
+  let cut = false
+  const open: WebSocketRoute[] = []
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    if (cut) {
+      void socket.close()
+      return
+    }
+    const server = socket.connectToServer()
+    socket.onMessage((message) => server.send(message))
+    server.onMessage((message) => socket.send(message))
+    open.push(socket)
+  })
+  return {
+    async cut() {
+      cut = true
+      for (const socket of open.splice(0)) await socket.close()
+    },
+    restore() {
+      cut = false
+    },
+  }
+}
+
+const pager = (page: Page) => main(page).getByRole('navigation', { name: 'Pages' })
+// Tries come at growing waits, so a return can take a few seconds.
+const back = { timeout: 15_000 }
+
+test('30 lots: 24 on the first page and 6 on the next, with previous and next', async ({ browser, baseURL }) => {
+  addCopies('theo@example.com', 24)
+  bidOnMany('many.bids@example.com', 30)
+  const page = await pageFor(browser, baseURL!, 'many.bids@example.com')
+  await open(page, '/my-bids')
+  await expect(rows(page)).toHaveCount(24)
+  await expect(pager(page)).toContainText('Page 1 of 2')
+  await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
+  await pager(page).getByRole('link', { name: 'Next' }).click()
+  await expect(page).toHaveURL(/\/my-bids\?page=2$/)
+  await expect(rows(page)).toHaveCount(6)
+  await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
+  await pager(page).getByRole('link', { name: 'Previous' }).click()
+  await expect(rows(page)).toHaveCount(24)
+})
+
+test('outbid, then the lot closes while the page is open: Lost, never the page-load Leading in between', async ({
+  browser,
+  baseURL,
+}) => {
+  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
+  const page = await pageFor(browser, baseURL!, 'priya@example.com')
+  const heard = frames(page)
+  await open(page, '/my-bids')
+  const porscheRow = row(page, porsche)
+  await expectLabel(porscheRow, 'Leading')
+  await hears(heard, 1308, 'leading')
+  await bid(baseURL!, 'theo@example.com', 1308, 140_000)
+  await expect(label(porscheRow, 'Outbid')).toBeVisible({ timeout: 1000 })
+
+  // Every label the row shows from now on.
+  await porscheRow.evaluate((element) => {
+    const seen: string[] = []
+    ;(window as unknown as { seen: string[] }).seen = seen
+    new MutationObserver(() => seen.push(element.textContent ?? '')).observe(element, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    })
+  })
+  endSoon([1308], 2)
+  closeWhenDue([1308])
+  await expectLabel(porscheRow, 'Lost')
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+  expect(seen.filter((text) => text.includes('Leading'))).toEqual([])
+})
+
+test('the connection drops: prices are marked as last known, then caught up', async ({ browser, baseURL }) => {
+  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
+  const page = await pageFor(browser, baseURL!, 'priya@example.com')
+  const live = await cuttable(page)
+  await open(page, '/my-bids')
+  const porscheRow = row(page, porsche)
+  await expect(porscheRow).toContainText('$129,500 · your maximum $131,000')
+  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
+
+  await live.cut()
+  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
+  await expect(porscheRow).toContainText('Last known · $129,500 · your maximum $131,000')
+  // A closed lot's price is final, not last known.
+  await expect(row(page, technics)).not.toContainText('Last known')
+  await bid(baseURL!, 'theo@example.com', 1308, 140_000)
+  live.restore()
+
+  await expect(porscheRow).toContainText('$131,500 · your maximum $131,000', back)
+  await expectLabel(porscheRow, 'Outbid')
+  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
+  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
+})
+
+test('a page past the last goes to the last page, never the empty state', async ({ browser, baseURL }) => {
+  addCopies('theo@example.com', 24)
+  bidOnMany('many.bids@example.com', 30)
+  const page = await pageFor(browser, baseURL!, 'many.bids@example.com')
+  await open(page, '/my-bids?page=3')
+  await expect(page).toHaveURL(/\/my-bids\?page=2$/)
+  await expect(rows(page)).toHaveCount(6)
+  await expect(pager(page)).toContainText('Page 2 of 2')
+  await expect(main(page)).not.toContainText("You haven't bid yet.")
 })

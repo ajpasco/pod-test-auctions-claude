@@ -1,0 +1,3474 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.lwP7Cv1Za6/policy/AGENTS.md", Rules for all work)
+
+### fbb220d STR-63 tests again: three lists follow their lots live, 24 a page
+The same tests as 8bd0150, which the review ruled invalid and 7e8da9a put back. This time every
+existing line stays as it was: the names the new tests need come in on lines of their own
+(`select` from sqlalchemy.sql, `models.Bid` through `from app.db import models`, and `request`
+and `WebSocketRoute` from a second @playwright/test import).
+
+Tests: STR-63
+Test-change: STR-38 adds STR-63's tests to test_watches.py and watchlist.spec.ts
+Test-change: STR-39 adds STR-63's tests to test_my_bids.py and my-bids.spec.ts
+Test-change: STR-21 adds STR-63's tests to test_my_listings.py and my-listings.spec.ts
+Why: only lines are added to these six files; none is removed or changed, so no check is removed or loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/auctions/test_my_bids.py b/api/tests/auctions/test_my_bids.py
+index 3cf137c..49ea63c 100644
+--- a/api/tests/auctions/test_my_bids.py
++++ b/api/tests/auctions/test_my_bids.py
+@@ -1,23 +1,32 @@
+ """My bids: every lot the person bid on, where they stand, their own maximum and the price
+ (REQ-7 AC5, AC6)."""
+ 
++import time
+ from datetime import datetime, timedelta
+ from typing import Any
+ from uuid import uuid4
+ 
+ import pytest
++from fastapi import FastAPI
+ from httpx import AsyncClient
+ from sqlalchemy import func, update
+ from sqlalchemy.ext.asyncio import AsyncSession
++from sqlalchemy.sql import select
+ 
+ from app.auctions import bidding, closing, scheduling
++from app.db import models
+ from app.db.models import Auction, Listing, ListingPhoto, User
+ from app.settings import get_settings
+ from tests.auctions.test_extension import ends_in
++from tests.live import test_live
++from tests.live.test_own_status import page, ticket_for, until
+ from tests.support.accounts import add_user, sign_in
+ 
+ pytestmark = pytest.mark.anyio
+ 
++# An API copy in this process, for the live connection.
++copy = test_live.copy
++
+ 
+ async def publish(db: AsyncSession, seller: User, number: int) -> Auction:
+     """A published, live lot with one photo and a starting price of $100."""
+@@ -266,3 +275,116 @@ async def test_a_visitor_is_asked_to_sign_in(
+     response = await client.get("/api/my-bids")
+     assert (response.status_code, response.json()["code"]) == (401, "not_signed_in")
+     assert "bids" not in response.json()
++
++
++# STR-63: 24 a page (REQ-21 AC2), every lot without `page` for one release (REQ-21 AC3), and live
++# standing for the 100 ending soonest (REQ-21 AC5).
++
++
++async def bids_page(
++    client: AsyncClient, db: AsyncSession, user: User, number: int
++) -> dict[str, Any]:
++    response = await client.get(
++        "/api/my-bids", headers=await sign_in(db, user), params={"page": number}
++    )
++    assert response.status_code == 200, response.text
++    body: dict[str, Any] = response.json()
++    return body
++
++
++def lots(found: list[dict[str, Any]]) -> list[int]:
++    return [each["lot_number"] for each in found]
++
++
++async def bid_on_many(
++    db: AsyncSession, seller: User, bidder: User, count: int
++) -> list[int]:
++    """`count` live lots the bidder leads, each ending a minute after the one before. Returns
++    their numbers, ending soonest first."""
++    numbers = [5000 + n for n in range(1, count + 1)]
++    for n, number in enumerate(numbers, start=1):
++        auction = await publish(db, seller, number)
++        await bid(db, auction, bidder, 120_00)
++        # Placed long ago, as far as the limit of 20 bids a minute counts.
++        await db.execute(
++            update(models.Bid)
++            .where(models.Bid.auction_id == auction.id)
++            .values(accepted_at=models.Bid.accepted_at - timedelta(minutes=2))
++        )
++        await ends_in(db, auction.id, timedelta(hours=1, minutes=n))
++    return numbers
++
++
++async def test_30_lots_make_24_on_the_first_page_and_6_on_the_next(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    numbers = await bid_on_many(db, theo, priya, 30)
++    first = await bids_page(client, db, priya, 1)
++    second = await bids_page(client, db, priya, 2)
++    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
++    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
++    assert lots(first["bids"]) == numbers[:24]
++    assert lots(second["bids"]) == numbers[24:]
++
++
++async def test_without_a_page_every_lot_is_there(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    numbers = await bid_on_many(db, theo, priya, 30)
++    assert lots(await my_bids(client, db, priya)) == numbers
++
++
++async def test_a_page_past_the_last_is_empty_with_the_right_total(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    await bid_on_many(db, theo, priya, 30)
++    past = await bids_page(client, db, priya, 3)
++    assert (past["bids"], past["page"], past["pages"], past["total"]) == ([], 3, 2, 30)
++
++
++async def test_a_page_counts_only_this_accounts_lots(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, sam: User
++) -> None:
++    await bid_on_many(db, theo, priya, 30)
++    await bid(db, await publish(db, theo, 3001), sam, 120_00)
++    mine = await bids_page(client, db, sam, 1)
++    assert (lots(mine["bids"]), mine["total"], mine["pages"]) == ([3001], 1, 1)
++
++
++async def test_a_bidder_with_101_live_lots_hears_about_the_100_ending_soonest(
++    copy: FastAPI,
++    client: AsyncClient,
++    db: AsyncSession,
++    theo: User,
++    priya: User,
++    sam: User,
++) -> None:
++    numbers = await bid_on_many(db, theo, priya, 101)
++    async with page(await ticket_for(client, db, priya)) as viewer:
++        heard: set[int] = set()
++        end = time.monotonic() + 5
++        while len(heard) < 100 and (left := end - time.monotonic()) > 0:
++            message = await viewer.next(left)
++            assert message.get("standing") == "leading"
++            heard.add(message["lot_number"])
++        assert heard == set(numbers[:100])
++
++        # Outbid on the one ending last: nothing comes, as it is not followed.
++        latest = (await lots_by_number(db))[numbers[100]]
++        await bid(db, latest, sam, 200_00)
++        assert await viewer.all_for(0.5) == []
++
++        # Outbid on the one ending soonest: the notice comes within a second.
++        soonest = (await lots_by_number(db))[numbers[0]]
++        await bid(db, soonest, sam, 200_00)
++        message = await until(viewer, numbers[0], "outbid")
++        assert message["title"] == f"Lot {numbers[0]}"
++
++
++async def lots_by_number(db: AsyncSession) -> dict[int, Auction]:
++    rows = await db.execute(
++        select(Listing.lot_number, Auction).join(
++            Auction, Auction.listing_id == Listing.id
++        )
++    )
++    return {number: auction for number, auction in rows if number is not None}
+diff --git a/api/tests/listings/test_my_listings.py b/api/tests/listings/test_my_listings.py
+index 246ac7c..60c88cf 100644
+--- a/api/tests/listings/test_my_listings.py
++++ b/api/tests/listings/test_my_listings.py
+@@ -1,18 +1,27 @@
+ """Every listing a seller published (REQ-2 AC6)."""
+ 
+ import os
++import time
+ from datetime import UTC, datetime, timedelta
+ from typing import Any
+ 
+ import pytest
++from fastapi import FastAPI
+ from httpx import AsyncClient
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
++from app.auctions import opening
+ from app.db.models import Auction, Listing, ListingPhoto, Order, User
++from tests.live import test_live
++from tests.live.test_live import watching
+ from tests.support.accounts import add_user, sign_in
++from tests.support.servers import port
+ 
+ pytestmark = pytest.mark.anyio
+ 
++# An API copy in this process, for the live connection.
++copy = test_live.copy
++
+ START = datetime(2026, 12, 20, 12, tzinfo=UTC)
+ LENGTH = timedelta(days=3)
+ 
+@@ -195,3 +204,100 @@ async def test_a_visitor_is_asked_to_sign_in(
+     await publish(db, await add_user(db, "Theo Lindqvist"), 1, "live")
+     response = await client.get("/api/my-listings")
+     assert (response.status_code, response.json()["code"]) == (401, "not_signed_in")
++
++
++# STR-63: 24 a page (REQ-21 AC2), every listing without `page` for one release (REQ-21 AC3),
++# and a lot that opens tells open pages so (BUG-128).
++
++
++async def listings_page(
++    client: AsyncClient, db: AsyncSession, user: User, page: int
++) -> dict[str, Any]:
++    response = await client.get(
++        "/api/my-listings", headers=await sign_in(db, user), params={"page": page}
++    )
++    assert response.status_code == 200, response.text
++    body: dict[str, Any] = response.json()
++    return body
++
++
++def lot_numbers(listings: list[dict[str, Any]]) -> list[int]:
++    return [each["lot_number"] for each in listings]
++
++
++async def thirty_listings(db: AsyncSession, seller: User) -> None:
++    for number in range(1, 31):
++        await publish(db, seller, number, "live")
++
++
++# Newest first: lot 30 was published last.
++NEWEST_FIRST = list(range(30, 0, -1))
++
++
++async def test_30_listings_make_24_on_the_first_page_and_6_on_the_next(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    await thirty_listings(db, theo)
++    first = await listings_page(client, db, theo, 1)
++    second = await listings_page(client, db, theo, 2)
++    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
++    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
++    assert lot_numbers(first["listings"]) == NEWEST_FIRST[:24]
++    assert lot_numbers(second["listings"]) == NEWEST_FIRST[24:]
++
++
++async def test_without_a_page_every_listing_is_there(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    await thirty_listings(db, theo)
++    assert lot_numbers(await listings_of(client, db, theo)) == NEWEST_FIRST
++
++
++async def test_a_page_past_the_last_is_empty_with_the_right_total(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    await thirty_listings(db, theo)
++    past = await listings_page(client, db, theo, 3)
++    assert (past["listings"], past["page"], past["pages"], past["total"]) == (
++        [],
++        3,
++        2,
++        30,
++    )
++
++
++async def test_a_page_counts_only_the_sellers_own_listings(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    priya = await add_user(db, "Priya Raman")
++    await thirty_listings(db, theo)
++    await publish(db, priya, 31, "live")
++    mine = await listings_page(client, db, priya, 1)
++    assert (lot_numbers(mine["listings"]), mine["total"], mine["pages"]) == (
++        [31],
++        1,
++        1,
++    )
++
++
++async def test_a_listing_that_opens_tells_a_page_following_it_within_a_second(
++    copy: FastAPI, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    # Its start has passed, so the worker's next turn opens it.
++    auction = await publish(db, theo, 7, "scheduled")
++    async with watching(port(4), 7) as viewer:
++        opened_at = time.monotonic()
++        await opening.open(db, auction.id)
++        await db.commit()
++        message = await viewer.next()
++        assert time.monotonic() - opened_at < 1
++        assert (message["lot_number"], message["status"], message["bid_count"]) == (
++            7,
++            "live",
++            0,
++        )
+diff --git a/api/tests/listings/test_watches.py b/api/tests/listings/test_watches.py
+index f05e529..8d805a3 100644
+--- a/api/tests/listings/test_watches.py
++++ b/api/tests/listings/test_watches.py
+@@ -224,3 +224,65 @@ async def test_the_watchlist_shows_open_lots_first_ending_soonest(
+     for each in (closed, later, sooner):
+         await watch(client, pia, each.id)
+     assert numbers(await watchlist(client, pia)) == [1302, 1301, 1303]
++
++
++# STR-63: 24 a page (REQ-21 AC2), and every lot without `page` for one release (REQ-21 AC3).
++
++
++async def watched_page(
++    client: AsyncClient, headers: dict[str, str], page: int
++) -> dict[str, Any]:
++    response = await client.get("/api/watches", headers=headers, params={"page": page})
++    assert response.status_code == 200, response.text
++    body: dict[str, Any] = response.json()
++    return body
++
++
++async def thirty_watched(
++    client: AsyncClient, db: AsyncSession, seller: User, headers: dict[str, str]
++) -> None:
++    for number in range(1, 31):
++        lot = await add_lot(db, seller, 4000 + number, ends_in=timedelta(hours=number))
++        await watch(client, headers, lot.id)
++
++
++async def test_30_watched_lots_make_24_on_the_first_page_and_6_on_the_next(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    pia = await signed_in(db, "Pia Rossi")
++    await thirty_watched(client, db, seller, pia)
++    first = await watched_page(client, pia, 1)
++    second = await watched_page(client, pia, 2)
++    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
++    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
++    assert numbers(first["lots"]) == [4000 + n for n in range(1, 25)]
++    assert numbers(second["lots"]) == [4000 + n for n in range(25, 31)]
++    assert first["now"] and second["now"]
++
++
++async def test_without_a_page_the_watchlist_still_has_every_lot(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    pia = await signed_in(db, "Pia Rossi")
++    await thirty_watched(client, db, seller, pia)
++    assert numbers(await watchlist(client, pia)) == [4000 + n for n in range(1, 31)]
++
++
++async def test_a_page_past_the_last_is_empty_with_the_right_total(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    pia = await signed_in(db, "Pia Rossi")
++    await thirty_watched(client, db, seller, pia)
++    past = await watched_page(client, pia, 3)
++    assert (past["lots"], past["page"], past["pages"], past["total"]) == ([], 3, 2, 30)
++
++
++async def test_a_page_counts_only_the_lots_this_account_watches(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    pia = await signed_in(db, "Pia Rossi")
++    sam = await signed_in(db, "Sam Ortiz")
++    await thirty_watched(client, db, seller, pia)
++    await watch(client, sam, (await add_lot(db, seller, 4100)).id)
++    mine = await watched_page(client, sam, 1)
++    assert (numbers(mine["lots"]), mine["total"], mine["pages"]) == ([4100], 1, 1)
+diff --git a/web/e2e/my-bids.spec.ts b/web/e2e/my-bids.spec.ts
+index 8700e5b..9650b3d 100644
+--- a/web/e2e/my-bids.spec.ts
++++ b/web/e2e/my-bids.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { randomUUID } from 'node:crypto'
+ import { type Browser, expect, type Locator, type Page, request, test } from '@playwright/test'
++import { type WebSocketRoute } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -303,3 +304,185 @@ test('a visitor is asked to sign in', async ({ page }) => {
+   await page.goto('/my-bids')
+   await expect(page).toHaveURL(/\/sign-in$/)
+ })
++
++// STR-63: My bids follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
++
++/**
++ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
++ * second before the one numbered below it, and all before every sample lot, so the copies come
++ * first when the soonest ending lead.
++ */
++function addCopies(seller: string, count: number) {
++  pythonCode(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
++        for n in range(1, ${count} + 1):
++            listing = Listing(
++                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
++                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            auction.ends_at = soonest - timedelta(seconds=n)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const pythonCode = python
++
++/** A new account with a bid of $1,000,000 on each of the `count` live lots ending soonest. The
++ * bids are dated two minutes back, past the limit of 20 a minute. */
++function bidOnMany(email: string, count: number) {
++  sql(`INSERT INTO users (email, display_name, email_confirmed_at) VALUES ('${email}', 'Many Bids', now())`)
++  python(`
++import asyncio, uuid
++from datetime import timedelta
++from sqlalchemy import select, update
++from app.auctions import bidding
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Bid, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        user = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(email)}))
++        lots = list(await db.scalars(
++            select(Auction.id).where(Auction.status == "live").order_by(Auction.ends_at, Auction.id).limit(${count})
++        ))
++        for auction_id in lots:
++            await bidding.place(db, auction_id, user, 1_000_000_00, uuid.uuid4())
++            await db.commit()
++            await db.execute(update(Bid).where(Bid.auction_id == auction_id)
++                .values(accepted_at=Bid.accepted_at - timedelta(minutes=2)))
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** The page's live connection, through a switch that can cut it and let it back. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    const server = socket.connectToServer()
++    socket.onMessage((message) => server.send(message))
++    server.onMessage((message) => socket.send(message))
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++const pager = (page: Page) => main(page).getByRole('navigation', { name: 'Pages' })
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++
++test('30 lots: 24 on the first page and 6 on the next, with previous and next', async ({ browser, baseURL }) => {
++  addCopies('theo@example.com', 24)
++  bidOnMany('many.bids@example.com', 30)
++  const page = await pageFor(browser, baseURL!, 'many.bids@example.com')
++  await open(page, '/my-bids')
++  await expect(rows(page)).toHaveCount(24)
++  await expect(pager(page)).toContainText('Page 1 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Next' }).click()
++  await expect(page).toHaveURL(/\/my-bids\?page=2$/)
++  await expect(rows(page)).toHaveCount(6)
++  await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Previous' }).click()
++  await expect(rows(page)).toHaveCount(24)
++})
++
++test('outbid, then the lot closes while the page is open: Lost, never the page-load Leading in between', async ({
++  browser,
++  baseURL,
++}) => {
++  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
++  const page = await pageFor(browser, baseURL!, 'priya@example.com')
++  const heard = frames(page)
++  await open(page, '/my-bids')
++  const porscheRow = row(page, porsche)
++  await expectLabel(porscheRow, 'Leading')
++  await hears(heard, 1308, 'leading')
++  await bid(baseURL!, 'theo@example.com', 1308, 140_000)
++  await expect(label(porscheRow, 'Outbid')).toBeVisible({ timeout: 1000 })
++
++  // Every label the row shows from now on.
++  await porscheRow.evaluate((element) => {
++    const seen: string[] = []
++    ;(window as unknown as { seen: string[] }).seen = seen
++    new MutationObserver(() => seen.push(element.textContent ?? '')).observe(element, {
++      subtree: true,
++      childList: true,
++      characterData: true,
++    })
++  })
++  endSoon([1308], 2)
++  closeWhenDue([1308])
++  await expectLabel(porscheRow, 'Lost')
++  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
++  expect(seen.filter((text) => text.includes('Leading'))).toEqual([])
++})
++
++test('the connection drops: prices are marked as last known, then caught up', async ({ browser, baseURL }) => {
++  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
++  const page = await pageFor(browser, baseURL!, 'priya@example.com')
++  const live = await cuttable(page)
++  await open(page, '/my-bids')
++  const porscheRow = row(page, porsche)
++  await expect(porscheRow).toContainText('$129,500 · your maximum $131,000')
++  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++
++  await live.cut()
++  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(porscheRow).toContainText('Last known · $129,500 · your maximum $131,000')
++  // A closed lot's price is final, not last known.
++  await expect(row(page, technics)).not.toContainText('Last known')
++  await bid(baseURL!, 'theo@example.com', 1308, 140_000)
++  live.restore()
++
++  await expect(porscheRow).toContainText('$131,500 · your maximum $131,000', back)
++  await expectLabel(porscheRow, 'Outbid')
++  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
++})
+diff --git a/web/e2e/my-listings.spec.ts b/web/e2e/my-listings.spec.ts
+index 2553783..8b849f0 100644
+--- a/web/e2e/my-listings.spec.ts
++++ b/web/e2e/my-listings.spec.ts
+@@ -1,6 +1,9 @@
+ import { execFileSync } from 'node:child_process'
+ import { createServer } from 'node:http'
++import { randomUUID } from 'node:crypto'
+ import { expect, type Page, test } from '@playwright/test'
++import { request, type WebSocketRoute } from '@playwright/test'
++import { formatPrice } from '../lib/format.ts'
+ import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+@@ -203,3 +206,218 @@ test('when the API is down, the page says so and can be tried again', async ({ p
+     api.close()
+   }
+ })
++
++// STR-63: My listings follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
++
++function pythonCode(code: string) {
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
++}
++
++/**
++ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
++ * second before the one numbered below it, and all before every sample lot, so the copies come
++ * first when the soonest ending lead.
++ */
++function addCopies(seller: string, count: number) {
++  pythonCode(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
++        for n in range(1, ${count} + 1):
++            listing = Listing(
++                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
++                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            auction.ends_at = soonest - timedelta(seconds=n)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const root = new URL('../../', import.meta.url).pathname
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++const pager = (page: Page) => page.getByRole('main').getByRole('navigation', { name: 'Pages' })
++const row = (page: Page, title: string) => rows(page).filter({ has: page.getByRole('link', { name: title, exact: true }) })
++const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
++
++/** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
++async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  const now: { price_cents: number; bid_count: number; title: string } = await (
++    await api.get(`/api/lots/${lot}`)
++  ).json()
++  await api.dispose()
++  return now
++}
++
++/** The page's live connection, through a switch that can cut it and let it back. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    const server = socket.connectToServer()
++    socket.onMessage((message) => server.send(message))
++    server.onMessage((message) => socket.send(message))
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++/** What the worker's loop does each quarter second, until lot 1312 has opened. */
++function openWhenDue() {
++  pythonCode(`
++import asyncio
++from sqlalchemy import select
++from app.auctions import opening
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await opening.open_due(sessions)
++        async with sessions() as db:
++            status = await db.scalar(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == 1312)
++            )
++        if status == "live":
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++test('37 listings: 24 on the first page and 13 on the next, with previous and next', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  addCopies('theo@example.com', 24)
++  await signIn(context, baseURL!, 'theo@example.com')
++  await openMyListings(page)
++  await expect(rows(page)).toHaveCount(24)
++  await expect(pager(page)).toContainText('Page 1 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Next' }).click()
++  await expect(page).toHaveURL(/\/my-listings\?page=2$/)
++  await expect(rows(page)).toHaveCount(13)
++  await expect(pager(page)).toContainText('Page 2 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Previous' }).click()
++  await expect(rows(page)).toHaveCount(24)
++})
++
++test("a bid on the seller's listing changes its price and bid count within a second", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'theo@example.com')
++  const frames: string[] = []
++  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
++  await openMyListings(page)
++  await expect.poll(() => frames.some((frame) => JSON.parse(frame).lot_number === 1268)).toBe(true)
++  const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
++  const shown = row(page, now.title)
++  await expect(shown).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, { timeout: 1000 })
++})
++
++test('a Scheduled listing opens while the page is open: Live, with no bid count until its first bid', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  runSql(
++    `UPDATE auctions SET starts_at = now() + interval '4 seconds', ends_at = now() + interval '3 days 4 seconds'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1312`,
++  )
++  await signIn(context, baseURL!, 'theo@example.com')
++  await openMyListings(page)
++  const masi = row(page, '1982 Masi Gran Criterium')
++  await expect(masi.getByText('Scheduled', { exact: true })).toBeVisible()
++  await expect(masi.getByRole('paragraph')).toHaveText(/^\$900 · starts /)
++
++  openWhenDue()
++  await expect(masi.getByText('Live', { exact: true })).toBeVisible({ timeout: 1000 })
++  await expect(masi.getByRole('paragraph')).toHaveText(/^\$900 · .+ left$/)
++  await expect(masi.getByRole('paragraph')).not.toContainText('bid')
++
++  await bid(baseURL!, 'priya@example.com', 1312, 950)
++  await expect(masi.getByRole('paragraph')).toContainText('$900 · 1 bid · ', { timeout: 1000 })
++})
++
++test('the connection drops: prices are marked as last known, then caught up', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'theo@example.com')
++  const live = await cuttable(page)
++  await openMyListings(page)
++  const lot = await (await page.request.get('/api/lots/1268')).json()
++  const leica = row(page, lot.title)
++  await expect(leica).toContainText(`${formatPrice(lot.price_cents)} · ${bids(lot.bid_count)}`)
++  await expect(page.getByRole('main').getByText(/Last known/)).toHaveCount(0)
++
++  await live.cut()
++  await expect(page.getByRole('main').getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(leica).toContainText(`Last known · ${formatPrice(lot.price_cents)} · ${bids(lot.bid_count)}`)
++  // A closed listing's price is final, not last known.
++  await expect(rows(page).filter({ hasText: 'Sold' }).first()).not.toContainText('Last known')
++  const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
++  live.restore()
++
++  await expect(leica).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, back)
++  await expect(page.getByRole('main').getByText(/Last known/)).toHaveCount(0)
++  await expect(page.getByRole('main').getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
++})
+diff --git a/web/e2e/watchlist.spec.ts b/web/e2e/watchlist.spec.ts
+index 7e1e3d1..3b61adf 100644
+--- a/web/e2e/watchlist.spec.ts
++++ b/web/e2e/watchlist.spec.ts
+@@ -1,5 +1,8 @@
+ import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
+ import { expect, type Locator, type Page, test } from '@playwright/test'
++import { request, type WebSocketRoute } from '@playwright/test'
++import { formatPrice } from '../lib/format.ts'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -485,3 +488,199 @@ test('a visitor who selects a heart is asked to sign in, and nothing is saved',
+   await open(page, '/watchlist')
+   await expect(page).toHaveURL(/\/sign-in$/)
+ })
++
++/**
++ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
++ * second before the one numbered below it, and all before every sample lot, so the copies come
++ * first when the soonest ending lead.
++ */
++function addCopies(seller: string, count: number) {
++  pythonCode(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
++        for n in range(1, ${count} + 1):
++            listing = Listing(
++                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
++                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            auction.ends_at = soonest - timedelta(seconds=n)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++function pythonCode(code: string) {
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
++}
++
++// STR-63: Watchlist follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
++test.describe('24 a page, followed live', () => {
++  const root = new URL('../../', import.meta.url).pathname
++  // Tries come at growing waits, so a return can take a few seconds.
++  const back = { timeout: 15_000 }
++
++  /** The sample's live lots, ending soonest first, as Watchlist orders them. */
++  function soonest(count: number): number[] {
++    const code =
++      'import os, psycopg, sys\n' +
++      'rows = psycopg.connect(os.environ["DATABASE_URL"]).execute(' +
++      '"SELECT lot_number FROM listings JOIN auctions ON auctions.listing_id = listings.id ' +
++      "WHERE auctions.status = 'live' ORDER BY ends_at, auctions.id LIMIT %s\", (int(sys.argv[1]),)).fetchall()\n" +
++      'print(" ".join(str(row[0]) for row in rows))'
++    const out = execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, String(count)], {
++      encoding: 'utf8',
++    })
++    return out.trim().split(' ').map(Number)
++  }
++
++
++
++  /** Priya watches these lots. */
++  function watchAll(lots: number[]) {
++    sql(
++      `INSERT INTO watches (user_id, auction_id)
++       SELECT users.id, auctions.id FROM users, auctions JOIN listings ON listings.id = auctions.listing_id
++       WHERE users.email = 'priya@example.com' AND lot_number IN (${lots.join(', ')})`,
++    )
++  }
++
++  /** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
++  async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++    const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++    const api = await request.newContext({
++      baseURL,
++      extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++    })
++    const { csrf_token } = await (await api.get('/api/session')).json()
++    const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++    const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++      headers: { 'X-CSRF-Token': csrf_token },
++      data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++    })
++    expect(answer.status(), await answer.text()).toBe(201)
++    const now: { price_cents: number; bid_count: number; title: string } = await (
++      await api.get(`/api/lots/${lot}`)
++    ).json()
++    await api.dispose()
++    return now
++  }
++
++  const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
++  const pager = (page: Page) => main(page).getByRole('navigation', { name: 'Pages' })
++
++  /** The page's live connection, through a switch that can cut it and let it back. */
++  async function cuttable(page: Page) {
++    let cut = false
++    const open: WebSocketRoute[] = []
++    await page.routeWebSocket(/\/ws$/, (socket) => {
++      if (cut) {
++        void socket.close()
++        return
++      }
++      const server = socket.connectToServer()
++      socket.onMessage((message) => server.send(message))
++      server.onMessage((message) => socket.send(message))
++      open.push(socket)
++    })
++    return {
++      async cut() {
++        cut = true
++        for (const socket of open.splice(0)) await socket.close()
++      },
++      restore() {
++        cut = false
++      },
++    }
++  }
++
++  test.beforeEach(async ({ context, baseURL }) => {
++    await signIn(context, baseURL!, 'priya@example.com')
++  })
++
++  test('30 watched lots: 24 on the first page and 6 on the next, with previous and next', async ({ page }) => {
++    addCopies('theo@example.com', 24)
++    const lots = soonest(30)
++    watchAll(lots)
++    await open(page, '/watchlist')
++    await expect(cards(page)).toHaveCount(24)
++    await expect(pager(page)).toContainText('Page 1 of 2')
++    await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
++    await pager(page).getByRole('link', { name: 'Next' }).click()
++    await expect(page).toHaveURL(/\/watchlist\?page=2$/)
++    await expect(cards(page)).toHaveCount(6)
++    await expect(pager(page)).toContainText('Page 2 of 2')
++    await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
++    await pager(page).getByRole('link', { name: 'Previous' }).click()
++    await expect(page).toHaveURL(/\/watchlist(\?page=1)?$/)
++    await expect(cards(page)).toHaveCount(24)
++  })
++
++  test('a bid on a lot on the second page changes its price and bid count within a second', async ({
++    page,
++    baseURL,
++  }) => {
++    addCopies('theo@example.com', 24)
++    const lots = soonest(30)
++    watchAll(lots)
++    const frames: string[] = []
++    page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
++    await open(page, '/watchlist?page=2')
++    await expect(cards(page)).toHaveCount(6)
++    // The Leica, a sample lot, ends after the 24 copies and two more.
++    const lot = lots[27]!
++    await expect.poll(() => frames.some((frame) => JSON.parse(frame).lot_number === lot)).toBe(true)
++    // The second page follows its own six lots, and none of the first page's.
++    expect(frames.some((frame) => JSON.parse(frame).lot_number === lots[0])).toBe(false)
++
++    const now = await bid(baseURL!, 'garage@example.com', lot, 1_000_000)
++    const shown = card(page, now.title)
++    await expect(shown).toContainText(formatPrice(now.price_cents), { timeout: 1000 })
++    await expect(shown).toContainText(bids(now.bid_count), { timeout: 1000 })
++  })
++
++  test('the connection drops: prices are marked as last known, then caught up', async ({ page, baseURL }) => {
++    const lots = soonest(3)
++    watchAll(lots)
++    const live = await cuttable(page)
++    await open(page, '/watchlist')
++    await expect(cards(page)).toHaveCount(3)
++    await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++
++    await live.cut()
++    await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++    await expect(cards(page).filter({ hasText: 'Last known' })).toHaveCount(3)
++    const now = await bid(baseURL!, 'garage@example.com', lots[0]!, 1_000_000)
++    live.restore()
++
++    await expect(card(page, now.title)).toContainText(formatPrice(now.price_cents), back)
++    await expect(card(page, now.title)).toContainText(bids(now.bid_count))
++    await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++    await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
++  })
++})
+
+### 0744000 STR-21 test: the API-down check matches My listings' address with a page too
+Applies 983d579 again, unchanged. dd49e7d undid it only so that 8bd0150 could be put back
+exactly; the STR-63 review ruled 983d579 valid.
+
+The test's stand-in API drops the call for the listings while the API is "down". It matched the
+address exactly, so it no longer recognised `/api/my-listings?page=1`, which the page now sends.
+
+Test-change: STR-21 the stand-in API matches /api/my-listings with or without its query
+Why: the check `request.url === '/api/my-listings'` compared the whole address, query included. It now compares the address without its query. No assertion is removed or loosened: the page must still show the shared message while the call fails, show no empty state, and show the listing after Try again.
+To pass as written: the front end would have to ask for /api/my-listings without `page`, which answers with every listing. Then My listings would show and follow every listing on one page, breaking STR-63's 24 a page (REQ-21 AC2) and rule 23 of rules/nextjs.md, and the new pager test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/my-listings.spec.ts b/web/e2e/my-listings.spec.ts
+index 8b849f0..22c6f2b 100644
+--- a/web/e2e/my-listings.spec.ts
++++ b/web/e2e/my-listings.spec.ts
+@@ -179,7 +179,7 @@ test('when the API is down, the page says so and can be tried again', async ({ p
+   // Passes calls on to the API, except those for the listings while it is down.
+   let down = true
+   const api = createServer(async (request, response) => {
+-    if (down && request.url === '/api/my-listings') return response.destroy()
++    if (down && request.url?.split('?')[0] === '/api/my-listings') return response.destroy()
+     const answer = await fetch(`${process.env.API_INTERNAL_URL}${request.url}`, {
+       headers: { cookie: request.headers.cookie ?? '' },
+     })
+
+### 4fa361d STR-63 tests: an empty page that is not the whole list keeps the pager, not the empty state
+From the review's second finding. On Watchlist, unwatching the only lot on the second page leaves
+no empty state and keeps the way back. On all three pages, a page past the last goes to the last
+page instead of saying the person has nothing.
+
+Test-change: STR-63 adds tests for the review's empty-page finding to the three browser specs
+Why: only new tests are added to watchlist.spec.ts, my-bids.spec.ts and my-listings.spec.ts; no line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/web/e2e/my-bids.spec.ts b/web/e2e/my-bids.spec.ts
+index 9650b3d..4c6b6f9 100644
+--- a/web/e2e/my-bids.spec.ts
++++ b/web/e2e/my-bids.spec.ts
+@@ -486,3 +486,14 @@ test('the connection drops: prices are marked as last known, then caught up', as
+   await expect(main(page).getByText(/Last known/)).toHaveCount(0)
+   await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
+ })
++
++test('a page past the last goes to the last page, never the empty state', async ({ browser, baseURL }) => {
++  addCopies('theo@example.com', 24)
++  bidOnMany('many.bids@example.com', 30)
++  const page = await pageFor(browser, baseURL!, 'many.bids@example.com')
++  await open(page, '/my-bids?page=3')
++  await expect(page).toHaveURL(/\/my-bids\?page=2$/)
++  await expect(rows(page)).toHaveCount(6)
++  await expect(pager(page)).toContainText('Page 2 of 2')
++  await expect(main(page)).not.toContainText("You haven't bid yet.")
++})
+diff --git a/web/e2e/my-listings.spec.ts b/web/e2e/my-listings.spec.ts
+index 22c6f2b..d226d2a 100644
+--- a/web/e2e/my-listings.spec.ts
++++ b/web/e2e/my-listings.spec.ts
+@@ -421,3 +421,13 @@ test('the connection drops: prices are marked as last known, then caught up', as
+   await expect(page.getByRole('main').getByText(/Last known/)).toHaveCount(0)
+   await expect(page.getByRole('main').getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
+ })
++
++test('a page past the last goes to the last page, never the empty state', async ({ page, context, baseURL }) => {
++  addCopies('theo@example.com', 24)
++  await signIn(context, baseURL!, 'theo@example.com')
++  await page.goto('/my-listings?page=3')
++  await expect(page).toHaveURL(/\/my-listings\?page=2$/)
++  await expect(rows(page)).toHaveCount(13)
++  await expect(pager(page)).toContainText('Page 2 of 2')
++  await expect(page.getByRole('main')).not.toContainText(nothingYet)
++})
+diff --git a/web/e2e/watchlist.spec.ts b/web/e2e/watchlist.spec.ts
+index 3b61adf..aa05ef5 100644
+--- a/web/e2e/watchlist.spec.ts
++++ b/web/e2e/watchlist.spec.ts
+@@ -683,4 +683,29 @@ test.describe('24 a page, followed live', () => {
+     await expect(main(page).getByText(/Last known/)).toHaveCount(0)
+     await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
+   })
++
++  test('unwatching the only lot on the second page leaves the pager, not the empty state', async ({ page }) => {
++    addCopies('theo@example.com', 24)
++    watchAll(soonest(25))
++    await open(page, '/watchlist?page=2')
++    await expect(cards(page)).toHaveCount(1)
++    const title = (await cards(page).getByRole('heading').textContent())!
++    await stopButton(card(page, title), title).click()
++    await expect(cards(page)).toHaveCount(0)
++    await expect(main(page)).not.toContainText(empty)
++    await expect(pager(page)).toContainText('Page 2 of 2')
++    await pager(page).getByRole('link', { name: 'Previous' }).click()
++    await expect(cards(page)).toHaveCount(24)
++  })
++
++  test('a page past the last goes to the last page, never the empty state', async ({ page }) => {
++    addCopies('theo@example.com', 24)
++    watchAll(soonest(30))
++    await open(page, '/watchlist?page=3')
++    await expect(page).toHaveURL(/\/watchlist\?page=2$/)
++    await expect(cards(page)).toHaveCount(6)
++    await expect(pager(page)).toContainText('Page 2 of 2')
++    await expect(main(page)).not.toContainText(empty)
++  })
++
+ })
+
+## Test changes put back exactly (checked by run-role; no ruling needed)
+
+- 983d579 STR-21 test: the API-down check matches My listings' address with a page too
+  put back by dd49e7d Put back 983d579 for now, so 8bd0150 can be put back exactly
+- 8bd0150 STR-63 tests: three lists follow their lots live, 24 a page
+  put back by 7e8da9a Put back 8bd0150, the STR-63 tests the review ruled invalid
+
+## All commits and the whole change
+
+8bd0150 STR-63 tests: three lists follow their lots live, 24 a page
+Each endpoint with `page` gives 24 lots, `page`, `pages` and `total`; a page past the last is empty
+with the right total; without `page` every lot comes, as before. A lot that opens tells a page
+following it. A bidder with 101 live lots hears about the 100 ending soonest. In the browser:
+pagers on all three, a bid on page 2 of Watchlist, a bid on the seller's listing, a Scheduled
+listing that opens, a close on My bids after an outbid, and a dropped connection on each page.
+
+Tests: STR-63
+Test-change: STR-38 adds STR-63's tests to test_watches.py and watchlist.spec.ts
+Test-change: STR-39 adds STR-63's tests to test_my_bids.py and my-bids.spec.ts
+Test-change: STR-21 adds STR-63's tests to test_my_listings.py and my-listings.spec.ts
+Why: only new tests are added to these six files. The five lines that change are import lines, widened to name what the new tests use (select, Bid, request, WebSocketRoute); no check is removed or loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+983d579 STR-21 test: the API-down check matches My listings' address with a page too
+The test's stand-in API drops the call for the listings while the API is "down". It matched the
+address exactly, so it no longer recognised `/api/my-listings?page=1`, which the page now sends.
+
+Test-change: STR-21 the stand-in API matches /api/my-listings with or without its query
+Why: the check `request.url === '/api/my-listings'` compared the whole address, query included. It now compares the address without its query. No assertion is removed or loosened: the page must still show the shared message while the call fails, show no empty state, and show the listing after Try again.
+To pass as written: the front end would have to ask for /api/my-listings without `page`, which answers with every listing. Then My listings would show and follow every listing on one page, breaking STR-63's 24 a page (REQ-21 AC2) and rule 23 of rules/nextjs.md, and the new pager test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a2c8045 STR-63: Watchlist, My bids and My listings follow their lots live, 24 a page
+The three endpoints take `page` and answer with 24 lots, `page`, `pages` and `total`; a page
+past the last is empty with the right total. Without `page` each still answers with every lot,
+for one release (REQ-21 AC3). The pages read `?page=` and show components/pager/.
+
+While the connection is down each page says Reconnecting and marks live prices as last known.
+My bids keeps the last live standing when a lot closes, so it never falls back to the page-load
+label before Won or Lost. My listings shows no bid count for a listing that opened on the page
+until its first bid. Opening an auction now sends the same NOTIFY as a bid (BUG-128), so open
+pages see it turn Live.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+25c2ef2 Add the STR-63 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6b10fdd Merge remote-tracking branch 'origin/planning/live-lists' into story/STR-63
+
+5357bd7 Add the STR-63 review report: changes
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+dd49e7d Put back 983d579 for now, so 8bd0150 can be put back exactly
+The STR-63 review ruled 8bd0150 invalid. Its put-back must reverse it file for file, and 983d579
+changed one of its files since, so 983d579 is undone first. A later commit applies it again as
+it was; the review ruled it valid.
+
+Test-change: STR-21 put back 983d579
+Restores: 983d579
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7e8da9a Put back 8bd0150, the STR-63 tests the review ruled invalid
+The review ruled 8bd0150 invalid: it changed five import lines in locked files without a
+`To pass as written:` line. This returns the six files to how they were before it. The next
+commit adds the same tests again, with the original import lines unchanged.
+
+Test-change: STR-63 put back 8bd0150
+Restores: 8bd0150
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+fbb220d STR-63 tests again: three lists follow their lots live, 24 a page
+The same tests as 8bd0150, which the review ruled invalid and 7e8da9a put back. This time every
+existing line stays as it was: the names the new tests need come in on lines of their own
+(`select` from sqlalchemy.sql, `models.Bid` through `from app.db import models`, and `request`
+and `WebSocketRoute` from a second @playwright/test import).
+
+Tests: STR-63
+Test-change: STR-38 adds STR-63's tests to test_watches.py and watchlist.spec.ts
+Test-change: STR-39 adds STR-63's tests to test_my_bids.py and my-bids.spec.ts
+Test-change: STR-21 adds STR-63's tests to test_my_listings.py and my-listings.spec.ts
+Why: only lines are added to these six files; none is removed or changed, so no check is removed or loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0744000 STR-21 test: the API-down check matches My listings' address with a page too
+Applies 983d579 again, unchanged. dd49e7d undid it only so that 8bd0150 could be put back
+exactly; the STR-63 review ruled 983d579 valid.
+
+The test's stand-in API drops the call for the listings while the API is "down". It matched the
+address exactly, so it no longer recognised `/api/my-listings?page=1`, which the page now sends.
+
+Test-change: STR-21 the stand-in API matches /api/my-listings with or without its query
+Why: the check `request.url === '/api/my-listings'` compared the whole address, query included. It now compares the address without its query. No assertion is removed or loosened: the page must still show the shared message while the call fails, show no empty state, and show the listing after Try again.
+To pass as written: the front end would have to ask for /api/my-listings without `page`, which answers with every listing. Then My listings would show and follow every listing on one page, breaking STR-63's 24 a page (REQ-21 AC2) and rule 23 of rules/nextjs.md, and the new pager test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4fa361d STR-63 tests: an empty page that is not the whole list keeps the pager, not the empty state
+From the review's second finding. On Watchlist, unwatching the only lot on the second page leaves
+no empty state and keeps the way back. On all three pages, a page past the last goes to the last
+page instead of saying the person has nothing.
+
+Test-change: STR-63 adds tests for the review's empty-page finding to the three browser specs
+Why: only new tests are added to watchlist.spec.ts, my-bids.spec.ts and my-listings.spec.ts; no line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f1c3c12 STR-63: an empty page of a longer list keeps the pager, not the empty state
+From the review's second finding. Each page shows its empty state only when the person has no
+lots at all, from `total` (on Watchlist, less the lots unwatched on this page). A page past the
+last, as from an old link after the list shrank, goes to the last page. The empty states' text
+is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+bf8855a Add the STR-63 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+8827248 Add the STR-63 build report, round 2
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b11905e Merge remote-tracking branch 'origin/planning/live-lists' into story/STR-63
+
+
+diff --git a/api/app/auctions/my_bids.py b/api/app/auctions/my_bids.py
+index 9d28af8..831e47d 100644
+--- a/api/app/auctions/my_bids.py
++++ b/api/app/auctions/my_bids.py
+@@ -10,6 +10,7 @@ from sqlalchemy.orm import aliased
+ 
+ from app.db.models import Auction, AuctionBidder, Bid, Listing, Order
+ from app.listings import photos
++from app.listings.browse import PAGE_SIZE
+ 
+ Standing = Literal["leading", "outbid", "won", "lost", "cancelled"]
+ 
+@@ -30,9 +31,21 @@ class MyBid:
+     order_id: int | None = None
+ 
+ 
+-async def of_bidder(db: AsyncSession, user_id: int) -> list[MyBid]:
+-    """One row for each lot the person bid on, however many bids: the live ones first, ending
+-    soonest, then the rest, latest first. Only this person's own bids are read."""
++@dataclass(frozen=True)
++class MyBidsPage:
++    bids: list[MyBid]
++    # The page asked for, or None when every lot was asked for at once (REQ-21 AC3).
++    page: int | None
++    pages: int
++    total: int
++
++
++async def of_bidder(
++    db: AsyncSession, user_id: int, page: int | None = None
++) -> MyBidsPage:
++    """One row for each lot the person bid on, however many bids, 24 a page, or every one when
++    `page` is None: the live ones first, ending soonest, then the rest, latest first. A page past
++    the last is empty. Only this person's own bids are read."""
+     mine = (
+         select(
+             AuctionBidder.auction_id,
+@@ -50,31 +63,32 @@ async def of_bidder(db: AsyncSession, user_id: int) -> list[MyBid]:
+     )
+     leading = aliased(Bid)
+     live = Auction.status == "live"
+-    rows = (
+-        await db.execute(
+-            select(
+-                Auction,
+-                Listing,
+-                mine.c.bidder_number,
+-                mine.c.maximum_cents,
+-                leading.bidder_number,
+-                Order.buyer_id,
+-                Order.id,
+-            )
+-            .join(mine, mine.c.auction_id == Auction.id)
+-            .join(Listing, Listing.id == Auction.listing_id)
+-            .outerjoin(leading, leading.id == Auction.leading_bid_id)
+-            .outerjoin(Order, Order.auction_id == Auction.id)
+-            .order_by(
+-                ~live,
+-                case((live, Auction.ends_at)),
+-                Auction.ends_at.desc(),
+-                Auction.id,
+-            )
++    query = (
++        select(
++            Auction,
++            Listing,
++            mine.c.bidder_number,
++            mine.c.maximum_cents,
++            leading.bidder_number,
++            Order.buyer_id,
++            Order.id,
++        )
++        .join(mine, mine.c.auction_id == Auction.id)
++        .join(Listing, Listing.id == Auction.listing_id)
++        .outerjoin(leading, leading.id == Auction.leading_bid_id)
++        .outerjoin(Order, Order.auction_id == Auction.id)
++        .order_by(
++            ~live,
++            case((live, Auction.ends_at)),
++            Auction.ends_at.desc(),
++            Auction.id,
+         )
+-    ).all()
++    )
++    if page is not None:
++        query = query.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
++    rows = (await db.execute(query)).all()
+     first_photos = await photos.first_of(db, [listing.id for _, listing, *_ in rows])
+-    return [
++    bids = [
+         MyBid(
+             auction_id=auction.id,
+             lot_number=listing.lot_number,
+@@ -88,6 +102,10 @@ async def of_bidder(db: AsyncSession, user_id: int) -> list[MyBid]:
+         )
+         for auction, listing, number, maximum, leader, buyer_id, order_id in rows
+     ]
++    if page is None:
++        return MyBidsPage(bids, None, 1, len(bids))
++    total = await db.scalar(select(func.count()).select_from(mine)) or 0
++    return MyBidsPage(bids, page, max(1, -(-total // PAGE_SIZE)), total)
+ 
+ 
+ def _standing(status: str, is_leading: bool, is_buyer: bool) -> Standing:
+diff --git a/api/app/auctions/opening.py b/api/app/auctions/opening.py
+index b0d5a97..a75b003 100644
+--- a/api/app/auctions/opening.py
++++ b/api/app/auctions/opening.py
+@@ -1,10 +1,13 @@
+ """Opening an auction at its start."""
+ 
+ import asyncio
++import json
+ 
+-from sqlalchemy import select
++from sqlalchemy import func, select
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
++# A module, not its names: bidding imports this module too.
++from app.auctions import bidding
+ from app.auctions.clock import db_now, in_ms
+ from app.db.models import Auction
+ from app.log import entries
+@@ -43,6 +46,9 @@ async def open(db: AsyncSession, auction_id: int) -> None:
+             "seller": SELLER,
+         },
+     )
++    # PostgreSQL sends it when the transaction commits, so open pages show it Live (BUG-128).
++    notice = json.dumps({"auction_id": auction.id})
++    await db.execute(select(func.pg_notify(bidding.CHANNEL, notice)))
+ 
+ 
+ async def open_due(sessions: async_sessionmaker[AsyncSession]) -> None:
+diff --git a/api/app/listings/my_listings.py b/api/app/listings/my_listings.py
+index 2f8e858..2461434 100644
+--- a/api/app/listings/my_listings.py
++++ b/api/app/listings/my_listings.py
+@@ -3,11 +3,12 @@
+ from dataclasses import dataclass
+ from datetime import datetime
+ 
+-from sqlalchemy import select
++from sqlalchemy import func, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.db.models import Auction, Listing, Order
+ from app.listings import photos
++from app.listings.browse import PAGE_SIZE
+ 
+ 
+ @dataclass(frozen=True)
+@@ -28,19 +29,32 @@ class MyListing:
+     order_status: str | None
+ 
+ 
+-async def of_seller(db: AsyncSession, seller_id: int) -> list[MyListing]:
+-    """Every listing the seller published, newest first. A draft has no auction, so it is not one."""
+-    rows = (
+-        await db.execute(
+-            select(Listing, Auction, Order)
+-            .join(Auction, Auction.listing_id == Listing.id)
+-            .outerjoin(Order, Order.auction_id == Auction.id)
+-            .where(Listing.seller_id == seller_id)
+-            .order_by(Listing.published_at.desc(), Listing.id.desc())
+-        )
+-    ).all()
++@dataclass(frozen=True)
++class MyListingsPage:
++    listings: list[MyListing]
++    # The page asked for, or None when every listing was asked for at once (REQ-21 AC3).
++    page: int | None
++    pages: int
++    total: int
++
++
++async def of_seller(
++    db: AsyncSession, seller_id: int, page: int | None = None
++) -> MyListingsPage:
++    """The listings the seller published, newest first, 24 a page, or every one when `page` is
++    None. A page past the last is empty. A draft has no auction, so it is not one."""
++    query = (
++        select(Listing, Auction, Order)
++        .join(Auction, Auction.listing_id == Listing.id)
++        .outerjoin(Order, Order.auction_id == Auction.id)
++        .where(Listing.seller_id == seller_id)
++        .order_by(Listing.published_at.desc(), Listing.id.desc())
++    )
++    if page is not None:
++        query = query.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
++    rows = (await db.execute(query)).all()
+     first_photos = await photos.first_of(db, [listing.id for listing, _, _ in rows])
+-    return [
++    listings = [
+         MyListing(
+             id=listing.id,
+             lot_number=listing.lot_number,
+@@ -57,6 +71,18 @@ async def of_seller(db: AsyncSession, seller_id: int) -> list[MyListing]:
+         )
+         for listing, auction, order in rows
+     ]
++    if page is None:
++        return MyListingsPage(listings, None, 1, len(listings))
++    total = (
++        await db.scalar(
++            select(func.count())
++            .select_from(Listing)
++            .join(Auction, Auction.listing_id == Listing.id)
++            .where(Listing.seller_id == seller_id)
++        )
++        or 0
++    )
++    return MyListingsPage(listings, page, max(1, -(-total // PAGE_SIZE)), total)
+ 
+ 
+ def _can_change(auction: Auction) -> bool:
+diff --git a/api/app/listings/watches.py b/api/app/listings/watches.py
+index 0c18564..67bfc98 100644
+--- a/api/app/listings/watches.py
++++ b/api/app/listings/watches.py
+@@ -3,13 +3,13 @@
+ from dataclasses import dataclass
+ from datetime import datetime
+ 
+-from sqlalchemy import delete, exists
++from sqlalchemy import delete, exists, func, select
+ from sqlalchemy.dialects.postgresql import insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.auctions.clock import db_now
+ from app.db.models import Auction, Watch
+-from app.listings.browse import CLOSED, Card, cards
++from app.listings.browse import CLOSED, PAGE_SIZE, Card, cards
+ from app.listings.errors import LotNotFound
+ 
+ 
+@@ -18,6 +18,10 @@ class Watchlist:
+     # The database's clock, which countdowns follow.
+     now: datetime
+     lots: list[Card]
++    # The page asked for, or None when every lot was asked for at once (REQ-21 AC3).
++    page: int | None
++    pages: int
++    total: int
+ 
+ 
+ async def watch(db: AsyncSession, user_id: int, auction_id: int) -> None:
+@@ -41,9 +45,18 @@ async def stop(db: AsyncSession, user_id: int, auction_id: int) -> None:
+     await db.commit()
+ 
+ 
+-async def watched(db: AsyncSession, user_id: int) -> Watchlist:
+-    """Every lot this person watches: the open ones first, ending soonest, then the closed and
+-    cancelled ones with their status."""
++async def watched(db: AsyncSession, user_id: int, page: int | None = None) -> Watchlist:
++    """The lots this person watches, 24 a page, or every one when `page` is None: the open ones
++    first, ending soonest, then the closed and cancelled ones with their status. A page past the
++    last is empty."""
+     mine = exists().where(Watch.user_id == user_id, Watch.auction_id == Auction.id)
+     order = (Auction.status.in_(CLOSED), Auction.ends_at, Auction.id)
+-    return Watchlist(await db_now(db), await cards(db, [mine], order, user_id))
++    now = await db_now(db)
++    if page is None:
++        lots = await cards(db, [mine], order, user_id)
++        return Watchlist(now, lots, None, 1, len(lots))
++    total = await db.scalar(select(func.count()).select_from(Auction).where(mine)) or 0
++    lots = await cards(
++        db, [mine], order, user_id, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE
++    )
++    return Watchlist(now, lots, page, max(1, -(-total // PAGE_SIZE)), total)
+diff --git a/api/app/routers/my_bids.py b/api/app/routers/my_bids.py
+index d6ebbdc..b75b05a 100644
+--- a/api/app/routers/my_bids.py
++++ b/api/app/routers/my_bids.py
+@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
+ from app.auctions import my_bids
+ from app.dependencies import CurrentUser, DbSession, current_user
+ from app.schemas.my_bids import MyBidsOut
++from app.schemas.pages import Page
+ 
+ router = APIRouter(
+     prefix="/api/my-bids", tags=["my bids"], dependencies=[Depends(current_user)]
+@@ -12,7 +13,11 @@ router = APIRouter(
+ 
+ 
+ @router.get("")
+-async def read_my_bids(db: DbSession, user: CurrentUser) -> MyBidsOut:
++async def read_my_bids(
++    db: DbSession, user: CurrentUser, page: Page | None = None
++) -> MyBidsOut:
++    """The lots the person bid on, 24 a page. Without `page`, every one, as the last release's
++    front end asks (REQ-21 AC3)."""
+     return MyBidsOut.model_validate(
+-        {"bids": await my_bids.of_bidder(db, user.id)}, from_attributes=True
++        await my_bids.of_bidder(db, user.id, page), from_attributes=True
+     )
+diff --git a/api/app/routers/my_listings.py b/api/app/routers/my_listings.py
+index 6fa28a6..a977e00 100644
+--- a/api/app/routers/my_listings.py
++++ b/api/app/routers/my_listings.py
+@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
+ from app.dependencies import CurrentUser, DbSession, current_user
+ from app.listings import my_listings
+ from app.schemas.my_listings import MyListingsOut
++from app.schemas.pages import Page
+ 
+ router = APIRouter(
+     prefix="/api/my-listings",
+@@ -14,7 +15,11 @@ router = APIRouter(
+ 
+ 
+ @router.get("")
+-async def read_my_listings(db: DbSession, user: CurrentUser) -> MyListingsOut:
++async def read_my_listings(
++    db: DbSession, user: CurrentUser, page: Page | None = None
++) -> MyListingsOut:
++    """The listings the person published, 24 a page. Without `page`, every one, as the last
++    release's front end asks (REQ-21 AC3)."""
+     return MyListingsOut.model_validate(
+-        {"listings": await my_listings.of_seller(db, user.id)}, from_attributes=True
++        await my_listings.of_seller(db, user.id, page), from_attributes=True
+     )
+diff --git a/api/app/routers/watches.py b/api/app/routers/watches.py
+index ebf640e..8c912e3 100644
+--- a/api/app/routers/watches.py
++++ b/api/app/routers/watches.py
+@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
+ from app.dependencies import CurrentUser, DbSession, csrf_check, current_user
+ from app.listings import watches
+ from app.schemas.fields import Id
++from app.schemas.pages import Page
+ from app.schemas.watches import WatchesOut
+ 
+ router = APIRouter(
+@@ -13,10 +14,13 @@ router = APIRouter(
+ 
+ 
+ @router.get("/watches")
+-async def read_watches(db: DbSession, user: CurrentUser) -> WatchesOut:
+-    """Every lot the person watches, closed and cancelled ones too."""
++async def read_watches(
++    db: DbSession, user: CurrentUser, page: Page | None = None
++) -> WatchesOut:
++    """The lots the person watches, closed and cancelled ones too, 24 a page. Without `page`,
++    every one, as the last release's front end asks (REQ-21 AC3)."""
+     return WatchesOut.model_validate(
+-        await watches.watched(db, user.id), from_attributes=True
++        await watches.watched(db, user.id, page), from_attributes=True
+     )
+ 
+ 
+diff --git a/api/app/schemas/my_bids.py b/api/app/schemas/my_bids.py
+index ef3c777..60e5fb2 100644
+--- a/api/app/schemas/my_bids.py
++++ b/api/app/schemas/my_bids.py
+@@ -3,6 +3,7 @@ from typing import Literal
+ from pydantic import AwareDatetime, BaseModel
+ 
+ from app.schemas.listing_photos import PhotoCopiesOut
++from app.schemas.pages import ListPageOut
+ 
+ 
+ class MyBidOut(BaseModel):
+@@ -19,5 +20,5 @@ class MyBidOut(BaseModel):
+     order_id: int | None
+ 
+ 
+-class MyBidsOut(BaseModel):
++class MyBidsOut(ListPageOut):
+     bids: list[MyBidOut]
+diff --git a/api/app/schemas/my_listings.py b/api/app/schemas/my_listings.py
+index c4a5e78..766fe09 100644
+--- a/api/app/schemas/my_listings.py
++++ b/api/app/schemas/my_listings.py
+@@ -3,6 +3,7 @@ from pydantic import AwareDatetime, BaseModel
+ from app.schemas.listing_photos import PhotoCopiesOut
+ from app.schemas.listings import ListingStatus
+ from app.schemas.orders import OrderStatus
++from app.schemas.pages import ListPageOut
+ 
+ 
+ class MyListingOut(BaseModel):
+@@ -23,5 +24,5 @@ class MyListingOut(BaseModel):
+     order_status: OrderStatus | None
+ 
+ 
+-class MyListingsOut(BaseModel):
++class MyListingsOut(ListPageOut):
+     listings: list[MyListingOut]
+diff --git a/api/app/schemas/pages.py b/api/app/schemas/pages.py
+index a830f5c..2841352 100644
+--- a/api/app/schemas/pages.py
++++ b/api/app/schemas/pages.py
+@@ -18,6 +18,16 @@ def _or_first(value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+ Page = Annotated[int, Field(ge=1, le=_MOST), WrapValidator(_or_first)]
+ 
+ 
++class ListPageOut(BaseModel):
++    """Which page of a person's own list this is, of how many, and how many lots the list holds.
++    Without `page` in the request, every lot comes at once: `page` is empty and `pages` is 1, so
++    the front end of the last release keeps working (REQ-21 AC3). A page past the last is empty."""
++
++    page: int | None
++    pages: int
++    total: int
++
++
+ class PageOut(BaseModel):
+     """Which page of a list this is, of how many. An empty list has one page."""
+ 
+diff --git a/api/app/schemas/watches.py b/api/app/schemas/watches.py
+index 44eafa4..121fe47 100644
+--- a/api/app/schemas/watches.py
++++ b/api/app/schemas/watches.py
+@@ -1,9 +1,10 @@
+-from pydantic import AwareDatetime, BaseModel
++from pydantic import AwareDatetime
+ 
+ from app.schemas.lots import LotCardOut
++from app.schemas.pages import ListPageOut
+ 
+ 
+-class WatchesOut(BaseModel):
++class WatchesOut(ListPageOut):
+     lots: list[LotCardOut]
+     # The database's clock, which countdowns follow.
+     now: AwareDatetime
+diff --git a/api/openapi.json b/api/openapi.json
+index 3ef8b93..04165cf 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -2225,7 +2225,28 @@
+           "my bids"
+         ],
+         "summary": "Read My Bids",
++        "description": "The lots the person bid on, 24 a page. Without `page`, every one, as the last release's\nfront end asks (REQ-21 AC3).",
+         "operationId": "read_my_bids",
++        "parameters": [
++          {
++            "name": "page",
++            "in": "query",
++            "required": false,
++            "schema": {
++              "anyOf": [
++                {
++                  "type": "integer",
++                  "maximum": 1000000,
++                  "minimum": 1
++                },
++                {
++                  "type": "null"
++                }
++              ],
++              "title": "Page"
++            }
++          }
++        ],
+         "responses": {
+           "200": {
+             "description": "Successful Response",
+@@ -2264,7 +2285,28 @@
+           "my listings"
+         ],
+         "summary": "Read My Listings",
++        "description": "The listings the person published, 24 a page. Without `page`, every one, as the last\nrelease's front end asks (REQ-21 AC3).",
+         "operationId": "read_my_listings",
++        "parameters": [
++          {
++            "name": "page",
++            "in": "query",
++            "required": false,
++            "schema": {
++              "anyOf": [
++                {
++                  "type": "integer",
++                  "maximum": 1000000,
++                  "minimum": 1
++                },
++                {
++                  "type": "null"
++                }
++              ],
++              "title": "Page"
++            }
++          }
++        ],
+         "responses": {
+           "200": {
+             "description": "Successful Response",
+@@ -2975,8 +3017,28 @@
+           "watches"
+         ],
+         "summary": "Read Watches",
+-        "description": "Every lot the person watches, closed and cancelled ones too.",
++        "description": "The lots the person watches, closed and cancelled ones too, 24 a page. Without `page`,\nevery one, as the last release's front end asks (REQ-21 AC3).",
+         "operationId": "read_watches",
++        "parameters": [
++          {
++            "name": "page",
++            "in": "query",
++            "required": false,
++            "schema": {
++              "anyOf": [
++                {
++                  "type": "integer",
++                  "maximum": 1000000,
++                  "minimum": 1
++                },
++                {
++                  "type": "null"
++                }
++              ],
++              "title": "Page"
++            }
++          }
++        ],
+         "responses": {
+           "200": {
+             "description": "Successful Response",
+@@ -4978,6 +5040,25 @@
+       },
+       "MyBidsOut": {
+         "properties": {
++          "page": {
++            "anyOf": [
++              {
++                "type": "integer"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Page"
++          },
++          "pages": {
++            "type": "integer",
++            "title": "Pages"
++          },
++          "total": {
++            "type": "integer",
++            "title": "Total"
++          },
+           "bids": {
+             "items": {
+               "$ref": "#/components/schemas/MyBidOut"
+@@ -4988,6 +5069,9 @@
+         },
+         "type": "object",
+         "required": [
++          "page",
++          "pages",
++          "total",
+           "bids"
+         ],
+         "title": "MyBidsOut"
+@@ -5090,6 +5174,25 @@
+       },
+       "MyListingsOut": {
+         "properties": {
++          "page": {
++            "anyOf": [
++              {
++                "type": "integer"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Page"
++          },
++          "pages": {
++            "type": "integer",
++            "title": "Pages"
++          },
++          "total": {
++            "type": "integer",
++            "title": "Total"
++          },
+           "listings": {
+             "items": {
+               "$ref": "#/components/schemas/MyListingOut"
+@@ -5100,6 +5203,9 @@
+         },
+         "type": "object",
+         "required": [
++          "page",
++          "pages",
++          "total",
+           "listings"
+         ],
+         "title": "MyListingsOut"
+@@ -5986,6 +6092,25 @@
+       },
+       "WatchesOut": {
+         "properties": {
++          "page": {
++            "anyOf": [
++              {
++                "type": "integer"
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Page"
++          },
++          "pages": {
++            "type": "integer",
++            "title": "Pages"
++          },
++          "total": {
++            "type": "integer",
++            "title": "Total"
++          },
+           "lots": {
+             "items": {
+               "$ref": "#/components/schemas/LotCardOut"
+@@ -6001,6 +6126,9 @@
+         },
+         "type": "object",
+         "required": [
++          "page",
++          "pages",
++          "total",
+           "lots",
+           "now"
+         ],
+diff --git a/api/tests/auctions/test_my_bids.py b/api/tests/auctions/test_my_bids.py
+index 3cf137c..49ea63c 100644
+--- a/api/tests/auctions/test_my_bids.py
++++ b/api/tests/auctions/test_my_bids.py
+@@ -1,23 +1,32 @@
+ """My bids: every lot the person bid on, where they stand, their own maximum and the price
+ (REQ-7 AC5, AC6)."""
+ 
++import time
+ from datetime import datetime, timedelta
+ from typing import Any
+ from uuid import uuid4
+ 
+ import pytest
++from fastapi import FastAPI
+ from httpx import AsyncClient
+ from sqlalchemy import func, update
+ from sqlalchemy.ext.asyncio import AsyncSession
++from sqlalchemy.sql import select
+ 
+ from app.auctions import bidding, closing, scheduling
++from app.db import models
+ from app.db.models import Auction, Listing, ListingPhoto, User
+ from app.settings import get_settings
+ from tests.auctions.test_extension import ends_in
++from tests.live import test_live
++from tests.live.test_own_status import page, ticket_for, until
+ from tests.support.accounts import add_user, sign_in
+ 
+ pytestmark = pytest.mark.anyio
+ 
++# An API copy in this process, for the live connection.
++copy = test_live.copy
++
+ 
+ async def publish(db: AsyncSession, seller: User, number: int) -> Auction:
+     """A published, live lot with one photo and a starting price of $100."""
+@@ -266,3 +275,116 @@ async def test_a_visitor_is_asked_to_sign_in(
+     response = await client.get("/api/my-bids")
+     assert (response.status_code, response.json()["code"]) == (401, "not_signed_in")
+     assert "bids" not in response.json()
++
++
++# STR-63: 24 a page (REQ-21 AC2), every lot without `page` for one release (REQ-21 AC3), and live
++# standing for the 100 ending soonest (REQ-21 AC5).
++
++
++async def bids_page(
++    client: AsyncClient, db: AsyncSession, user: User, number: int
++) -> dict[str, Any]:
++    response = await client.get(
++        "/api/my-bids", headers=await sign_in(db, user), params={"page": number}
++    )
++    assert response.status_code == 200, response.text
++    body: dict[str, Any] = response.json()
++    return body
++
++
++def lots(found: list[dict[str, Any]]) -> list[int]:
++    return [each["lot_number"] for each in found]
++
++
++async def bid_on_many(
++    db: AsyncSession, seller: User, bidder: User, count: int
++) -> list[int]:
++    """`count` live lots the bidder leads, each ending a minute after the one before. Returns
++    their numbers, ending soonest first."""
++    numbers = [5000 + n for n in range(1, count + 1)]
++    for n, number in enumerate(numbers, start=1):
++        auction = await publish(db, seller, number)
++        await bid(db, auction, bidder, 120_00)
++        # Placed long ago, as far as the limit of 20 bids a minute counts.
++        await db.execute(
++            update(models.Bid)
++            .where(models.Bid.auction_id == auction.id)
++            .values(accepted_at=models.Bid.accepted_at - timedelta(minutes=2))
++        )
++        await ends_in(db, auction.id, timedelta(hours=1, minutes=n))
++    return numbers
++
++
++async def test_30_lots_make_24_on_the_first_page_and_6_on_the_next(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    numbers = await bid_on_many(db, theo, priya, 30)
++    first = await bids_page(client, db, priya, 1)
++    second = await bids_page(client, db, priya, 2)
++    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
++    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
++    assert lots(first["bids"]) == numbers[:24]
++    assert lots(second["bids"]) == numbers[24:]
++
++
++async def test_without_a_page_every_lot_is_there(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    numbers = await bid_on_many(db, theo, priya, 30)
++    assert lots(await my_bids(client, db, priya)) == numbers
++
++
++async def test_a_page_past_the_last_is_empty_with_the_right_total(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    await bid_on_many(db, theo, priya, 30)
++    past = await bids_page(client, db, priya, 3)
++    assert (past["bids"], past["page"], past["pages"], past["total"]) == ([], 3, 2, 30)
++
++
++async def test_a_page_counts_only_this_accounts_lots(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, sam: User
++) -> None:
++    await bid_on_many(db, theo, priya, 30)
++    await bid(db, await publish(db, theo, 3001), sam, 120_00)
++    mine = await bids_page(client, db, sam, 1)
++    assert (lots(mine["bids"]), mine["total"], mine["pages"]) == ([3001], 1, 1)
++
++
++async def test_a_bidder_with_101_live_lots_hears_about_the_100_ending_soonest(
++    copy: FastAPI,
++    client: AsyncClient,
++    db: AsyncSession,
++    theo: User,
++    priya: User,
++    sam: User,
++) -> None:
++    numbers = await bid_on_many(db, theo, priya, 101)
++    async with page(await ticket_for(client, db, priya)) as viewer:
++        heard: set[int] = set()
++        end = time.monotonic() + 5
++        while len(heard) < 100 and (left := end - time.monotonic()) > 0:
++            message = await viewer.next(left)
++            assert message.get("standing") == "leading"
++            heard.add(message["lot_number"])
++        assert heard == set(numbers[:100])
++
++        # Outbid on the one ending last: nothing comes, as it is not followed.
++        latest = (await lots_by_number(db))[numbers[100]]
++        await bid(db, latest, sam, 200_00)
++        assert await viewer.all_for(0.5) == []
++
++        # Outbid on the one ending soonest: the notice comes within a second.
++        soonest = (await lots_by_number(db))[numbers[0]]
++        await bid(db, soonest, sam, 200_00)
++        message = await until(viewer, numbers[0], "outbid")
++        assert message["title"] == f"Lot {numbers[0]}"
++
++
++async def lots_by_number(db: AsyncSession) -> dict[int, Auction]:
++    rows = await db.execute(
++        select(Listing.lot_number, Auction).join(
++            Auction, Auction.listing_id == Listing.id
++        )
++    )
++    return {number: auction for number, auction in rows if number is not None}
+diff --git a/api/tests/listings/test_my_listings.py b/api/tests/listings/test_my_listings.py
+index 246ac7c..60c88cf 100644
+--- a/api/tests/listings/test_my_listings.py
++++ b/api/tests/listings/test_my_listings.py
+@@ -1,18 +1,27 @@
+ """Every listing a seller published (REQ-2 AC6)."""
+ 
+ import os
++import time
+ from datetime import UTC, datetime, timedelta
+ from typing import Any
+ 
+ import pytest
++from fastapi import FastAPI
+ from httpx import AsyncClient
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
++from app.auctions import opening
+ from app.db.models import Auction, Listing, ListingPhoto, Order, User
++from tests.live import test_live
++from tests.live.test_live import watching
+ from tests.support.accounts import add_user, sign_in
++from tests.support.servers import port
+ 
+ pytestmark = pytest.mark.anyio
+ 
++# An API copy in this process, for the live connection.
++copy = test_live.copy
++
+ START = datetime(2026, 12, 20, 12, tzinfo=UTC)
+ LENGTH = timedelta(days=3)
+ 
+@@ -195,3 +204,100 @@ async def test_a_visitor_is_asked_to_sign_in(
+     await publish(db, await add_user(db, "Theo Lindqvist"), 1, "live")
+     response = await client.get("/api/my-listings")
+     assert (response.status_code, response.json()["code"]) == (401, "not_signed_in")
++
++
++# STR-63: 24 a page (REQ-21 AC2), every listing without `page` for one release (REQ-21 AC3),
++# and a lot that opens tells open pages so (BUG-128).
++
++
++async def listings_page(
++    client: AsyncClient, db: AsyncSession, user: User, page: int
++) -> dict[str, Any]:
++    response = await client.get(
++        "/api/my-listings", headers=await sign_in(db, user), params={"page": page}
++    )
++    assert response.status_code == 200, response.text
++    body: dict[str, Any] = response.json()
++    return body
++
++
++def lot_numbers(listings: list[dict[str, Any]]) -> list[int]:
++    return [each["lot_number"] for each in listings]
++
++
++async def thirty_listings(db: AsyncSession, seller: User) -> None:
++    for number in range(1, 31):
++        await publish(db, seller, number, "live")
++
++
++# Newest first: lot 30 was published last.
++NEWEST_FIRST = list(range(30, 0, -1))
++
++
++async def test_30_listings_make_24_on_the_first_page_and_6_on_the_next(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    await thirty_listings(db, theo)
++    first = await listings_page(client, db, theo, 1)
++    second = await listings_page(client, db, theo, 2)
++    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
++    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
++    assert lot_numbers(first["listings"]) == NEWEST_FIRST[:24]
++    assert lot_numbers(second["listings"]) == NEWEST_FIRST[24:]
++
++
++async def test_without_a_page_every_listing_is_there(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    await thirty_listings(db, theo)
++    assert lot_numbers(await listings_of(client, db, theo)) == NEWEST_FIRST
++
++
++async def test_a_page_past_the_last_is_empty_with_the_right_total(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    await thirty_listings(db, theo)
++    past = await listings_page(client, db, theo, 3)
++    assert (past["listings"], past["page"], past["pages"], past["total"]) == (
++        [],
++        3,
++        2,
++        30,
++    )
++
++
++async def test_a_page_counts_only_the_sellers_own_listings(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    priya = await add_user(db, "Priya Raman")
++    await thirty_listings(db, theo)
++    await publish(db, priya, 31, "live")
++    mine = await listings_page(client, db, priya, 1)
++    assert (lot_numbers(mine["listings"]), mine["total"], mine["pages"]) == (
++        [31],
++        1,
++        1,
++    )
++
++
++async def test_a_listing_that_opens_tells_a_page_following_it_within_a_second(
++    copy: FastAPI, db: AsyncSession
++) -> None:
++    theo = await add_user(db, "Theo Lindqvist")
++    # Its start has passed, so the worker's next turn opens it.
++    auction = await publish(db, theo, 7, "scheduled")
++    async with watching(port(4), 7) as viewer:
++        opened_at = time.monotonic()
++        await opening.open(db, auction.id)
++        await db.commit()
++        message = await viewer.next()
++        assert time.monotonic() - opened_at < 1
++        assert (message["lot_number"], message["status"], message["bid_count"]) == (
++            7,
++            "live",
++            0,
++        )
+diff --git a/api/tests/listings/test_watches.py b/api/tests/listings/test_watches.py
+index f05e529..8d805a3 100644
+--- a/api/tests/listings/test_watches.py
++++ b/api/tests/listings/test_watches.py
+@@ -224,3 +224,65 @@ async def test_the_watchlist_shows_open_lots_first_ending_soonest(
+     for each in (closed, later, sooner):
+         await watch(client, pia, each.id)
+     assert numbers(await watchlist(client, pia)) == [1302, 1301, 1303]
++
++
++# STR-63: 24 a page (REQ-21 AC2), and every lot without `page` for one release (REQ-21 AC3).
++
++
++async def watched_page(
++    client: AsyncClient, headers: dict[str, str], page: int
++) -> dict[str, Any]:
++    response = await client.get("/api/watches", headers=headers, params={"page": page})
++    assert response.status_code == 200, response.text
++    body: dict[str, Any] = response.json()
++    return body
++
++
++async def thirty_watched(
++    client: AsyncClient, db: AsyncSession, seller: User, headers: dict[str, str]
++) -> None:
++    for number in range(1, 31):
++        lot = await add_lot(db, seller, 4000 + number, ends_in=timedelta(hours=number))
++        await watch(client, headers, lot.id)
++
++
++async def test_30_watched_lots_make_24_on_the_first_page_and_6_on_the_next(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    pia = await signed_in(db, "Pia Rossi")
++    await thirty_watched(client, db, seller, pia)
++    first = await watched_page(client, pia, 1)
++    second = await watched_page(client, pia, 2)
++    assert (first["page"], first["pages"], first["total"]) == (1, 2, 30)
++    assert (second["page"], second["pages"], second["total"]) == (2, 2, 30)
++    assert numbers(first["lots"]) == [4000 + n for n in range(1, 25)]
++    assert numbers(second["lots"]) == [4000 + n for n in range(25, 31)]
++    assert first["now"] and second["now"]
++
++
++async def test_without_a_page_the_watchlist_still_has_every_lot(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    pia = await signed_in(db, "Pia Rossi")
++    await thirty_watched(client, db, seller, pia)
++    assert numbers(await watchlist(client, pia)) == [4000 + n for n in range(1, 31)]
++
++
++async def test_a_page_past_the_last_is_empty_with_the_right_total(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    pia = await signed_in(db, "Pia Rossi")
++    await thirty_watched(client, db, seller, pia)
++    past = await watched_page(client, pia, 3)
++    assert (past["lots"], past["page"], past["pages"], past["total"]) == ([], 3, 2, 30)
++
++
++async def test_a_page_counts_only_the_lots_this_account_watches(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    pia = await signed_in(db, "Pia Rossi")
++    sam = await signed_in(db, "Sam Ortiz")
++    await thirty_watched(client, db, seller, pia)
++    await watch(client, sam, (await add_lot(db, seller, 4100)).id)
++    mine = await watched_page(client, sam, 1)
++    assert (numbers(mine["lots"]), mine["total"], mine["pages"]) == ([4100], 1, 1)
+diff --git a/web/app/(account)/my-bids/page.tsx b/web/app/(account)/my-bids/page.tsx
+index db0f191..d25c5f4 100644
+--- a/web/app/(account)/my-bids/page.tsx
++++ b/web/app/(account)/my-bids/page.tsx
+@@ -8,15 +8,23 @@ import { env } from '@/lib/env'
+ 
+ export const metadata: Metadata = { title: 'My bids · Lotline' }
+ 
+-export default async function MyBidsPage() {
++interface Props {
++  searchParams: Promise<{ page?: string | string[] }>
++}
++
++export default async function MyBidsPage({ searchParams }: Props) {
+   const cookie = (await headers()).get('cookie') ?? ''
+-  const read = await getMyBids(env().API_INTERNAL_URL, cookie)
++  const read = await getMyBids(env().API_INTERNAL_URL, cookie, Number((await searchParams).page ?? 1))
+   if (!read) redirect('/sign-in')
++  // A page past the last, as from an old link after the list shrank, shows the last page.
++  if (read.total > 0 && read.page > read.pages) {
++    redirect(read.pages === 1 ? '/my-bids' : `/my-bids?page=${read.pages}`)
++  }
+   return (
+     <>
+       <SiteHeader />
+       <main>
+-        <MyBids bids={read.bids} now={read.now} />
++        <MyBids bids={read.bids} now={read.now} page={read.page} pages={read.pages} total={read.total} />
+       </main>
+     </>
+   )
+diff --git a/web/app/(account)/watchlist/page.tsx b/web/app/(account)/watchlist/page.tsx
+index 8168dca..c23f788 100644
+--- a/web/app/(account)/watchlist/page.tsx
++++ b/web/app/(account)/watchlist/page.tsx
+@@ -8,10 +8,18 @@ import { env } from '@/lib/env'
+ 
+ export const metadata: Metadata = { title: 'Watchlist · Lotline' }
+ 
+-export default async function WatchlistPage() {
++interface Props {
++  searchParams: Promise<{ page?: string | string[] }>
++}
++
++export default async function WatchlistPage({ searchParams }: Props) {
+   const cookie = (await headers()).get('cookie') ?? ''
+-  const watches = await getWatches(env().API_INTERNAL_URL, cookie)
++  const watches = await getWatches(env().API_INTERNAL_URL, cookie, Number((await searchParams).page ?? 1))
+   if (!watches) redirect('/sign-in')
++  // A page past the last, as from an old link after the list shrank, shows the last page.
++  if (watches.total > 0 && (watches.page ?? 1) > watches.pages) {
++    redirect(watches.pages === 1 ? '/watchlist' : `/watchlist?page=${watches.pages}`)
++  }
+   return (
+     <>
+       <SiteHeader />
+diff --git a/web/app/(sell)/my-listings/page.tsx b/web/app/(sell)/my-listings/page.tsx
+index ce2e3b1..4ef4013 100644
+--- a/web/app/(sell)/my-listings/page.tsx
++++ b/web/app/(sell)/my-listings/page.tsx
+@@ -9,16 +9,23 @@ import { env } from '@/lib/env'
+ 
+ export const metadata: Metadata = { title: 'My listings · Lotline' }
+ 
+-export default async function MyListingsPage() {
++interface Props {
++  searchParams: Promise<{ page?: string | string[] }>
++}
++
++export default async function MyListingsPage({ searchParams }: Props) {
+   const cookie = (await headers()).get('cookie') ?? ''
+   const session = await getSession(env().API_INTERNAL_URL, cookie)
+   if (!session) redirect('/sign-in')
+-  const { listings, now } = await getMyListings(env().API_INTERNAL_URL, cookie)
++  const asked = Number((await searchParams).page ?? 1)
++  const { listings, now, page, pages, total } = await getMyListings(env().API_INTERNAL_URL, cookie, asked)
++  // A page past the last, as from an old link after the list shrank, shows the last page.
++  if (total > 0 && page > pages) redirect(pages === 1 ? '/my-listings' : `/my-listings?page=${pages}`)
+   return (
+     <>
+       <SiteHeader />
+       <main>
+-        <MyListings listings={listings} now={now} csrfToken={session.csrf_token} />
++        <MyListings listings={listings} now={now} page={page} pages={pages} total={total} csrfToken={session.csrf_token} />
+       </main>
+     </>
+   )
+diff --git a/web/components/my-bids/my-bids.tsx b/web/components/my-bids/my-bids.tsx
+index 0a9b6d3..c65a203 100644
+--- a/web/components/my-bids/my-bids.tsx
++++ b/web/components/my-bids/my-bids.tsx
+@@ -1,11 +1,13 @@
+ 'use client'
+ 
+ import { useRouter } from 'next/navigation'
+-import { useEffect, useMemo } from 'react'
++import { useEffect, useMemo, useState } from 'react'
+ import { ButtonLink } from '@/components/button/button'
+ import { Countdown } from '@/components/countdown/countdown'
+ import { EmptyState } from '@/components/empty-state/empty-state'
+-import { useLive, useOwnStanding } from '@/components/live-provider/live-provider'
++import { useLive, useOwnStanding, useReconnecting } from '@/components/live-provider/live-provider'
++import { Reconnecting } from '@/components/live-provider/reconnecting'
++import { Pager } from '@/components/pager/pager'
+ import { Tag } from '@/components/tag/tag'
+ import type { MyBidOut } from '@/lib/api/generated/types.gen'
+ import { formatPrice } from '@/lib/format'
+@@ -51,14 +53,24 @@ interface Props {
+   bids: MyBidOut[]
+   /** When the server read them. */
+   now: number
++  page: number
++  pages: number
++  /** Every lot on every page. */
++  total: number
+ }
+ 
+-/** Every lot the person bid on, or the way to the live auctions (REQ-7 AC5, AC6). */
+-export function MyBids({ bids, now }: Props) {
++/** The address of a page of My bids. */
++const pageAddress = (page: number) => (page === 1 ? '/my-bids' : `/my-bids?page=${page}`)
++
++/** One page of the lots the person bid on, 24 a page, or the way to the live auctions (REQ-7 AC5,
++ * AC6, REQ-21 AC2). */
++export function MyBids({ bids, now, page, pages, total }: Props) {
++  const reconnecting = useReconnecting() && bids.some((bid) => statuses[bid.standing] === 'live')
+   return (
+     <div className={styles.middle}>
+       <h1 className={styles.title}>My bids</h1>
+-      {bids.length === 0 ? (
++      {reconnecting && <Reconnecting />}
++      {total === 0 ? (
+         <EmptyState icon="clock" text="You haven't bid yet.">
+           <ButtonLink kind="primary" href="/">
+             See live auctions
+@@ -71,6 +83,7 @@ export function MyBids({ bids, now }: Props) {
+           ))}
+         </ul>
+       )}
++      <Pager page={page} pages={pages} href={pageAddress} />
+     </div>
+   )
+ }
+@@ -94,12 +107,23 @@ function Row({ bid, now }: { bid: MyBidOut; now: number }) {
+   )
+   const lot = useLive(read)
+   const own = useOwnStanding(bid.lot_number)
++  // The last standing the live connection gave. A lot that closes loses its standing at once, and
++  // keeps showing this one, not the page's first reading, until the page is read again.
++  const [lastOwn, setLastOwn] = useState(own)
++  if (own && own !== lastOwn) setLastOwn(own)
+   const isOpen = lot.status === 'live'
+   const hasClosed = read.status === 'live' && !isOpen
+   useEffect(() => {
+     if (hasClosed) router.refresh()
+   }, [hasClosed, router])
+-  const standing: Standing = lot.status === 'cancelled' ? 'cancelled' : isOpen ? (own ?? bid.standing) : bid.standing
++  const standing: Standing =
++    lot.status === 'cancelled'
++      ? 'cancelled'
++      : isOpen || hasClosed
++        ? (own ?? lastOwn ?? bid.standing)
++        : bid.standing
++  // Until the connection is back, a live lot's price is the last known one (REQ-5 AC2).
++  const lastKnown = useReconnecting() && isOpen
+   const maximum = formatPrice(bid.maximum_cents)
+   return (
+     <li className={styles.row}>
+@@ -115,6 +139,7 @@ function Row({ bid, now }: { bid: MyBidOut; now: number }) {
+             `Your maximum ${maximum}`
+           ) : (
+             <>
++              {lastKnown && 'Last known · '}
+               {formatPrice(lot.price_cents)} · your maximum {maximum}
+               {isOpen && (
+                 <>
+diff --git a/web/components/my-listings/my-listings.tsx b/web/components/my-listings/my-listings.tsx
+index c33c9a9..f7e47af 100644
+--- a/web/components/my-listings/my-listings.tsx
++++ b/web/components/my-listings/my-listings.tsx
+@@ -5,7 +5,9 @@ import { ButtonLink } from '@/components/button/button'
+ import { CancelListing } from '@/components/cancel-listing/cancel-listing'
+ import { Countdown } from '@/components/countdown/countdown'
+ import { EmptyState } from '@/components/empty-state/empty-state'
+-import { useLive } from '@/components/live-provider/live-provider'
++import { useLive, useReconnecting } from '@/components/live-provider/live-provider'
++import { Reconnecting } from '@/components/live-provider/reconnecting'
++import { Pager } from '@/components/pager/pager'
+ import { StatusTag } from '@/components/tag/status-tag'
+ import type { MyListingOut } from '@/lib/api/generated/types.gen'
+ import { formatPrice } from '@/lib/format'
+@@ -21,12 +23,21 @@ interface Props {
+   listings: MyListingOut[]
+   /** When the server read them. */
+   now: number
++  page: number
++  pages: number
++  /** Every listing on every page. */
++  total: number
+   /** The session's, for cancelling. */
+   csrfToken: string
+ }
+ 
+-/** Every listing a seller published, or the way to a first one. */
+-export function MyListings({ listings, now, csrfToken }: Props) {
++/** The address of a page of My listings. */
++const pageAddress = (page: number) => (page === 1 ? '/my-listings' : `/my-listings?page=${page}`)
++
++/** One page of the listings a seller published, 24 a page, or the way to a first one (REQ-2 AC6,
++ * REQ-21 AC2). */
++export function MyListings({ listings, now, page, pages, total, csrfToken }: Props) {
++  const reconnecting = useReconnecting() && listings.some((listing) => listing.status === 'live')
+   const sell = (
+     <ButtonLink kind="primary" href="/sell">
+       Sell an item
+@@ -36,9 +47,10 @@ export function MyListings({ listings, now, csrfToken }: Props) {
+     <div className={styles.middle}>
+       <div className={styles.bar}>
+         <h1>My listings</h1>
+-        {listings.length > 0 && sell}
++        {total > 0 && sell}
+       </div>
+-      {listings.length === 0 ? (
++      {reconnecting && <Reconnecting />}
++      {total === 0 ? (
+         <EmptyState icon="plus" text="You haven't listed anything yet.">
+           {sell}
+         </EmptyState>
+@@ -49,6 +61,7 @@ export function MyListings({ listings, now, csrfToken }: Props) {
+           ))}
+         </ul>
+       )}
++      <Pager page={page} pages={pages} href={pageAddress} />
+     </div>
+   )
+ }
+@@ -64,6 +77,11 @@ function Row({
+   csrfToken: string
+ }) {
+   const listing = useLive(first)
++  // Until the connection is back, a live lot's price is the last known one (REQ-5 AC2).
++  const lastKnown = useReconnecting() && listing.status === 'live'
++  // A Scheduled listing shows no bid count (REQ-2 AC6, BUG-82), nor once it opens on this page,
++  // until its first bid.
++  const showsBids = listing.status !== 'scheduled' && !(first.status === 'scheduled' && listing.bid_count === 0)
+   return (
+     <li className={styles.row}>
+       <img src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
+@@ -75,8 +93,9 @@ function Row({
+         </h2>
+         {/* A Scheduled listing shows no bid count (REQ-2 AC6, BUG-82). */}
+         <p>
++          {lastKnown && 'Last known · '}
+           {formatPrice(listing.price_cents)}
+-          {listing.status !== 'scheduled' && ` · ${listing.bid_count} ${listing.bid_count === 1 ? 'bid' : 'bids'}`}
++          {showsBids && ` · ${listing.bid_count} ${listing.bid_count === 1 ? 'bid' : 'bids'}`}
+           <When listing={listing} now={now} />
+         </p>
+       </div>
+diff --git a/web/components/watch-heart/watched-lots.tsx b/web/components/watch-heart/watched-lots.tsx
+index 2f8844a..aa60b03 100644
+--- a/web/components/watch-heart/watched-lots.tsx
++++ b/web/components/watch-heart/watched-lots.tsx
+@@ -2,20 +2,31 @@
+ 
+ import { ButtonLink } from '@/components/button/button'
+ import { EmptyState } from '@/components/empty-state/empty-state'
++import { useReconnecting } from '@/components/live-provider/live-provider'
++import { Reconnecting } from '@/components/live-provider/reconnecting'
+ import { LotCard } from '@/components/lot-card/lot-card'
++import { Pager } from '@/components/pager/pager'
+ import type { WatchesOut } from '@/lib/api/generated/types.gen'
+ import { useStillWatched } from './watch-store'
+ import styles from './watched-lots.module.css'
+ 
+-/** The Watchlist page's lots. One the person stops watching leaves the list at once, and comes back
+- * if that does not go through. */
++/** The address of a page of the Watchlist. */
++const pageAddress = (page: number) => (page === 1 ? '/watchlist' : `/watchlist?page=${page}`)
++
++/** One page of the Watchlist's lots, 24 a page, each followed live (REQ-21 AC2). One the person
++ * stops watching leaves the list at once, and comes back if that does not go through. */
+ export function WatchedLots({ watches }: { watches: WatchesOut }) {
+   const stillWatched = useStillWatched(watches.lots)
+   const lots = watches.lots.filter((lot) => stillWatched.has(lot.auction_id))
++  // The empty state is for a person who watches nothing, not for an empty page of a longer list.
++  const total = watches.total - (watches.lots.length - lots.length)
++  // While the connection is down, the cards mark their prices as the last known (REQ-5 AC2).
++  const reconnecting = useReconnecting() && lots.some((lot) => lot.status === 'live')
+   return (
+     <>
+       <h1 className={styles.title}>Watchlist</h1>
+-      {lots.length === 0 ? (
++      {reconnecting && <Reconnecting />}
++      {total === 0 ? (
+         <EmptyState icon="heart" text="Nothing saved yet. Select the heart on a lot to watch it.">
+           <ButtonLink kind="primary" href="/">
+             See live auctions
+@@ -28,6 +39,7 @@ export function WatchedLots({ watches }: { watches: WatchesOut }) {
+           ))}
+         </div>
+       )}
++      <Pager page={watches.page ?? 1} pages={watches.pages} href={pageAddress} />
+     </>
+   )
+ }
+diff --git a/web/e2e/my-bids.spec.ts b/web/e2e/my-bids.spec.ts
+index 8700e5b..4c6b6f9 100644
+--- a/web/e2e/my-bids.spec.ts
++++ b/web/e2e/my-bids.spec.ts
+@@ -1,6 +1,7 @@
+ import { execFileSync } from 'node:child_process'
+ import { randomUUID } from 'node:crypto'
+ import { type Browser, expect, type Locator, type Page, request, test } from '@playwright/test'
++import { type WebSocketRoute } from '@playwright/test'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -303,3 +304,196 @@ test('a visitor is asked to sign in', async ({ page }) => {
+   await page.goto('/my-bids')
+   await expect(page).toHaveURL(/\/sign-in$/)
+ })
++
++// STR-63: My bids follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
++
++/**
++ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
++ * second before the one numbered below it, and all before every sample lot, so the copies come
++ * first when the soonest ending lead.
++ */
++function addCopies(seller: string, count: number) {
++  pythonCode(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
++        for n in range(1, ${count} + 1):
++            listing = Listing(
++                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
++                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            auction.ends_at = soonest - timedelta(seconds=n)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const pythonCode = python
++
++/** A new account with a bid of $1,000,000 on each of the `count` live lots ending soonest. The
++ * bids are dated two minutes back, past the limit of 20 a minute. */
++function bidOnMany(email: string, count: number) {
++  sql(`INSERT INTO users (email, display_name, email_confirmed_at) VALUES ('${email}', 'Many Bids', now())`)
++  python(`
++import asyncio, uuid
++from datetime import timedelta
++from sqlalchemy import select, update
++from app.auctions import bidding
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Bid, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        user = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(email)}))
++        lots = list(await db.scalars(
++            select(Auction.id).where(Auction.status == "live").order_by(Auction.ends_at, Auction.id).limit(${count})
++        ))
++        for auction_id in lots:
++            await bidding.place(db, auction_id, user, 1_000_000_00, uuid.uuid4())
++            await db.commit()
++            await db.execute(update(Bid).where(Bid.auction_id == auction_id)
++                .values(accepted_at=Bid.accepted_at - timedelta(minutes=2)))
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** The page's live connection, through a switch that can cut it and let it back. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    const server = socket.connectToServer()
++    socket.onMessage((message) => server.send(message))
++    server.onMessage((message) => socket.send(message))
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++const pager = (page: Page) => main(page).getByRole('navigation', { name: 'Pages' })
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++
++test('30 lots: 24 on the first page and 6 on the next, with previous and next', async ({ browser, baseURL }) => {
++  addCopies('theo@example.com', 24)
++  bidOnMany('many.bids@example.com', 30)
++  const page = await pageFor(browser, baseURL!, 'many.bids@example.com')
++  await open(page, '/my-bids')
++  await expect(rows(page)).toHaveCount(24)
++  await expect(pager(page)).toContainText('Page 1 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Next' }).click()
++  await expect(page).toHaveURL(/\/my-bids\?page=2$/)
++  await expect(rows(page)).toHaveCount(6)
++  await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Previous' }).click()
++  await expect(rows(page)).toHaveCount(24)
++})
++
++test('outbid, then the lot closes while the page is open: Lost, never the page-load Leading in between', async ({
++  browser,
++  baseURL,
++}) => {
++  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
++  const page = await pageFor(browser, baseURL!, 'priya@example.com')
++  const heard = frames(page)
++  await open(page, '/my-bids')
++  const porscheRow = row(page, porsche)
++  await expectLabel(porscheRow, 'Leading')
++  await hears(heard, 1308, 'leading')
++  await bid(baseURL!, 'theo@example.com', 1308, 140_000)
++  await expect(label(porscheRow, 'Outbid')).toBeVisible({ timeout: 1000 })
++
++  // Every label the row shows from now on.
++  await porscheRow.evaluate((element) => {
++    const seen: string[] = []
++    ;(window as unknown as { seen: string[] }).seen = seen
++    new MutationObserver(() => seen.push(element.textContent ?? '')).observe(element, {
++      subtree: true,
++      childList: true,
++      characterData: true,
++    })
++  })
++  endSoon([1308], 2)
++  closeWhenDue([1308])
++  await expectLabel(porscheRow, 'Lost')
++  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
++  expect(seen.filter((text) => text.includes('Leading'))).toEqual([])
++})
++
++test('the connection drops: prices are marked as last known, then caught up', async ({ browser, baseURL }) => {
++  await bid(baseURL!, 'priya@example.com', 1308, 131_000)
++  const page = await pageFor(browser, baseURL!, 'priya@example.com')
++  const live = await cuttable(page)
++  await open(page, '/my-bids')
++  const porscheRow = row(page, porsche)
++  await expect(porscheRow).toContainText('$129,500 · your maximum $131,000')
++  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++
++  await live.cut()
++  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(porscheRow).toContainText('Last known · $129,500 · your maximum $131,000')
++  // A closed lot's price is final, not last known.
++  await expect(row(page, technics)).not.toContainText('Last known')
++  await bid(baseURL!, 'theo@example.com', 1308, 140_000)
++  live.restore()
++
++  await expect(porscheRow).toContainText('$131,500 · your maximum $131,000', back)
++  await expectLabel(porscheRow, 'Outbid')
++  await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++  await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
++})
++
++test('a page past the last goes to the last page, never the empty state', async ({ browser, baseURL }) => {
++  addCopies('theo@example.com', 24)
++  bidOnMany('many.bids@example.com', 30)
++  const page = await pageFor(browser, baseURL!, 'many.bids@example.com')
++  await open(page, '/my-bids?page=3')
++  await expect(page).toHaveURL(/\/my-bids\?page=2$/)
++  await expect(rows(page)).toHaveCount(6)
++  await expect(pager(page)).toContainText('Page 2 of 2')
++  await expect(main(page)).not.toContainText("You haven't bid yet.")
++})
+diff --git a/web/e2e/my-listings.spec.ts b/web/e2e/my-listings.spec.ts
+index 2553783..d226d2a 100644
+--- a/web/e2e/my-listings.spec.ts
++++ b/web/e2e/my-listings.spec.ts
+@@ -1,6 +1,9 @@
+ import { execFileSync } from 'node:child_process'
+ import { createServer } from 'node:http'
++import { randomUUID } from 'node:crypto'
+ import { expect, type Page, test } from '@playwright/test'
++import { request, type WebSocketRoute } from '@playwright/test'
++import { formatPrice } from '../lib/format.ts'
+ import { truncate } from './support/database.ts'
+ import { FrontEnd, port } from './support/front-end.ts'
+ import { checkScreen } from './support/screen-check.ts'
+@@ -176,7 +179,7 @@ test('when the API is down, the page says so and can be tried again', async ({ p
+   // Passes calls on to the API, except those for the listings while it is down.
+   let down = true
+   const api = createServer(async (request, response) => {
+-    if (down && request.url === '/api/my-listings') return response.destroy()
++    if (down && request.url?.split('?')[0] === '/api/my-listings') return response.destroy()
+     const answer = await fetch(`${process.env.API_INTERNAL_URL}${request.url}`, {
+       headers: { cookie: request.headers.cookie ?? '' },
+     })
+@@ -203,3 +206,228 @@ test('when the API is down, the page says so and can be tried again', async ({ p
+     api.close()
+   }
+ })
++
++// STR-63: My listings follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
++
++function pythonCode(code: string) {
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
++}
++
++/**
++ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
++ * second before the one numbered below it, and all before every sample lot, so the copies come
++ * first when the soonest ending lead.
++ */
++function addCopies(seller: string, count: number) {
++  pythonCode(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
++        for n in range(1, ${count} + 1):
++            listing = Listing(
++                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
++                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            auction.ends_at = soonest - timedelta(seconds=n)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const root = new URL('../../', import.meta.url).pathname
++// Tries come at growing waits, so a return can take a few seconds.
++const back = { timeout: 15_000 }
++const pager = (page: Page) => page.getByRole('main').getByRole('navigation', { name: 'Pages' })
++const row = (page: Page, title: string) => rows(page).filter({ has: page.getByRole('link', { name: title, exact: true }) })
++const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
++
++/** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
++async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  const now: { price_cents: number; bid_count: number; title: string } = await (
++    await api.get(`/api/lots/${lot}`)
++  ).json()
++  await api.dispose()
++  return now
++}
++
++/** The page's live connection, through a switch that can cut it and let it back. */
++async function cuttable(page: Page) {
++  let cut = false
++  const open: WebSocketRoute[] = []
++  await page.routeWebSocket(/\/ws$/, (socket) => {
++    if (cut) {
++      void socket.close()
++      return
++    }
++    const server = socket.connectToServer()
++    socket.onMessage((message) => server.send(message))
++    server.onMessage((message) => socket.send(message))
++    open.push(socket)
++  })
++  return {
++    async cut() {
++      cut = true
++      for (const socket of open.splice(0)) await socket.close()
++    },
++    restore() {
++      cut = false
++    },
++  }
++}
++
++/** What the worker's loop does each quarter second, until lot 1312 has opened. */
++function openWhenDue() {
++  pythonCode(`
++import asyncio
++from sqlalchemy import select
++from app.auctions import opening
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await opening.open_due(sessions)
++        async with sessions() as db:
++            status = await db.scalar(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == 1312)
++            )
++        if status == "live":
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++test('37 listings: 24 on the first page and 13 on the next, with previous and next', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  addCopies('theo@example.com', 24)
++  await signIn(context, baseURL!, 'theo@example.com')
++  await openMyListings(page)
++  await expect(rows(page)).toHaveCount(24)
++  await expect(pager(page)).toContainText('Page 1 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Next' }).click()
++  await expect(page).toHaveURL(/\/my-listings\?page=2$/)
++  await expect(rows(page)).toHaveCount(13)
++  await expect(pager(page)).toContainText('Page 2 of 2')
++  await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
++  await pager(page).getByRole('link', { name: 'Previous' }).click()
++  await expect(rows(page)).toHaveCount(24)
++})
++
++test("a bid on the seller's listing changes its price and bid count within a second", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'theo@example.com')
++  const frames: string[] = []
++  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
++  await openMyListings(page)
++  await expect.poll(() => frames.some((frame) => JSON.parse(frame).lot_number === 1268)).toBe(true)
++  const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
++  const shown = row(page, now.title)
++  await expect(shown).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, { timeout: 1000 })
++})
++
++test('a Scheduled listing opens while the page is open: Live, with no bid count until its first bid', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  runSql(
++    `UPDATE auctions SET starts_at = now() + interval '4 seconds', ends_at = now() + interval '3 days 4 seconds'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1312`,
++  )
++  await signIn(context, baseURL!, 'theo@example.com')
++  await openMyListings(page)
++  const masi = row(page, '1982 Masi Gran Criterium')
++  await expect(masi.getByText('Scheduled', { exact: true })).toBeVisible()
++  await expect(masi.getByRole('paragraph')).toHaveText(/^\$900 · starts /)
++
++  openWhenDue()
++  await expect(masi.getByText('Live', { exact: true })).toBeVisible({ timeout: 1000 })
++  await expect(masi.getByRole('paragraph')).toHaveText(/^\$900 · .+ left$/)
++  await expect(masi.getByRole('paragraph')).not.toContainText('bid')
++
++  await bid(baseURL!, 'priya@example.com', 1312, 950)
++  await expect(masi.getByRole('paragraph')).toContainText('$900 · 1 bid · ', { timeout: 1000 })
++})
++
++test('the connection drops: prices are marked as last known, then caught up', async ({ page, context, baseURL }) => {
++  await signIn(context, baseURL!, 'theo@example.com')
++  const live = await cuttable(page)
++  await openMyListings(page)
++  const lot = await (await page.request.get('/api/lots/1268')).json()
++  const leica = row(page, lot.title)
++  await expect(leica).toContainText(`${formatPrice(lot.price_cents)} · ${bids(lot.bid_count)}`)
++  await expect(page.getByRole('main').getByText(/Last known/)).toHaveCount(0)
++
++  await live.cut()
++  await expect(page.getByRole('main').getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++  await expect(leica).toContainText(`Last known · ${formatPrice(lot.price_cents)} · ${bids(lot.bid_count)}`)
++  // A closed listing's price is final, not last known.
++  await expect(rows(page).filter({ hasText: 'Sold' }).first()).not.toContainText('Last known')
++  const now = await bid(baseURL!, 'priya@example.com', 1268, 1_000_000)
++  live.restore()
++
++  await expect(leica).toContainText(`${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`, back)
++  await expect(page.getByRole('main').getByText(/Last known/)).toHaveCount(0)
++  await expect(page.getByRole('main').getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
++})
++
++test('a page past the last goes to the last page, never the empty state', async ({ page, context, baseURL }) => {
++  addCopies('theo@example.com', 24)
++  await signIn(context, baseURL!, 'theo@example.com')
++  await page.goto('/my-listings?page=3')
++  await expect(page).toHaveURL(/\/my-listings\?page=2$/)
++  await expect(rows(page)).toHaveCount(13)
++  await expect(pager(page)).toContainText('Page 2 of 2')
++  await expect(page.getByRole('main')).not.toContainText(nothingYet)
++})
+diff --git a/web/e2e/watchlist.spec.ts b/web/e2e/watchlist.spec.ts
+index 7e1e3d1..aa05ef5 100644
+--- a/web/e2e/watchlist.spec.ts
++++ b/web/e2e/watchlist.spec.ts
+@@ -1,5 +1,8 @@
+ import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
+ import { expect, type Locator, type Page, test } from '@playwright/test'
++import { request, type WebSocketRoute } from '@playwright/test'
++import { formatPrice } from '../lib/format.ts'
+ import { truncate } from './support/database.ts'
+ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+@@ -485,3 +488,224 @@ test('a visitor who selects a heart is asked to sign in, and nothing is saved',
+   await open(page, '/watchlist')
+   await expect(page).toHaveURL(/\/sign-in$/)
+ })
++
++/**
++ * Adds `count` live copies of the Leica, lots 9001 up, listed by `seller` just now. Each ends a
++ * second before the one numbered below it, and all before every sample lot, so the copies come
++ * first when the soonest ending lead.
++ */
++function addCopies(seller: string, count: number) {
++  pythonCode(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    async with sessions() as db:
++        seller = await db.scalar(select(User.id).where(User.email == ${JSON.stringify(seller)}))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        soonest = await db.scalar(select(func.min(Auction.ends_at)).where(Auction.status == "live"))
++        for n in range(1, ${count} + 1):
++            listing = Listing(
++                seller_id=seller, lot_number=9000 + n, title=f"Leica copy {n}", description="A copy.",
++                category="Cameras", location="Boulder, CO", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/copy-{n}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            auction.ends_at = soonest - timedelta(seconds=n)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++function pythonCode(code: string) {
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
++}
++
++// STR-63: Watchlist follows its lots live, 24 a page (REQ-21 AC2, REQ-5 AC2).
++test.describe('24 a page, followed live', () => {
++  const root = new URL('../../', import.meta.url).pathname
++  // Tries come at growing waits, so a return can take a few seconds.
++  const back = { timeout: 15_000 }
++
++  /** The sample's live lots, ending soonest first, as Watchlist orders them. */
++  function soonest(count: number): number[] {
++    const code =
++      'import os, psycopg, sys\n' +
++      'rows = psycopg.connect(os.environ["DATABASE_URL"]).execute(' +
++      '"SELECT lot_number FROM listings JOIN auctions ON auctions.listing_id = listings.id ' +
++      "WHERE auctions.status = 'live' ORDER BY ends_at, auctions.id LIMIT %s\", (int(sys.argv[1]),)).fetchall()\n" +
++      'print(" ".join(str(row[0]) for row in rows))'
++    const out = execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, String(count)], {
++      encoding: 'utf8',
++    })
++    return out.trim().split(' ').map(Number)
++  }
++
++
++
++  /** Priya watches these lots. */
++  function watchAll(lots: number[]) {
++    sql(
++      `INSERT INTO watches (user_id, auction_id)
++       SELECT users.id, auctions.id FROM users, auctions JOIN listings ON listings.id = auctions.listing_id
++       WHERE users.email = 'priya@example.com' AND lot_number IN (${lots.join(', ')})`,
++    )
++  }
++
++  /** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
++  async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++    const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++    const api = await request.newContext({
++      baseURL,
++      extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++    })
++    const { csrf_token } = await (await api.get('/api/session')).json()
++    const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++    const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++      headers: { 'X-CSRF-Token': csrf_token },
++      data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++    })
++    expect(answer.status(), await answer.text()).toBe(201)
++    const now: { price_cents: number; bid_count: number; title: string } = await (
++      await api.get(`/api/lots/${lot}`)
++    ).json()
++    await api.dispose()
++    return now
++  }
++
++  const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
++  const pager = (page: Page) => main(page).getByRole('navigation', { name: 'Pages' })
++
++  /** The page's live connection, through a switch that can cut it and let it back. */
++  async function cuttable(page: Page) {
++    let cut = false
++    const open: WebSocketRoute[] = []
++    await page.routeWebSocket(/\/ws$/, (socket) => {
++      if (cut) {
++        void socket.close()
++        return
++      }
++      const server = socket.connectToServer()
++      socket.onMessage((message) => server.send(message))
++      server.onMessage((message) => socket.send(message))
++      open.push(socket)
++    })
++    return {
++      async cut() {
++        cut = true
++        for (const socket of open.splice(0)) await socket.close()
++      },
++      restore() {
++        cut = false
++      },
++    }
++  }
++
++  test.beforeEach(async ({ context, baseURL }) => {
++    await signIn(context, baseURL!, 'priya@example.com')
++  })
++
++  test('30 watched lots: 24 on the first page and 6 on the next, with previous and next', async ({ page }) => {
++    addCopies('theo@example.com', 24)
++    const lots = soonest(30)
++    watchAll(lots)
++    await open(page, '/watchlist')
++    await expect(cards(page)).toHaveCount(24)
++    await expect(pager(page)).toContainText('Page 1 of 2')
++    await expect(pager(page).getByRole('button', { name: 'Previous' })).toBeDisabled()
++    await pager(page).getByRole('link', { name: 'Next' }).click()
++    await expect(page).toHaveURL(/\/watchlist\?page=2$/)
++    await expect(cards(page)).toHaveCount(6)
++    await expect(pager(page)).toContainText('Page 2 of 2')
++    await expect(pager(page).getByRole('button', { name: 'Next' })).toBeDisabled()
++    await pager(page).getByRole('link', { name: 'Previous' }).click()
++    await expect(page).toHaveURL(/\/watchlist(\?page=1)?$/)
++    await expect(cards(page)).toHaveCount(24)
++  })
++
++  test('a bid on a lot on the second page changes its price and bid count within a second', async ({
++    page,
++    baseURL,
++  }) => {
++    addCopies('theo@example.com', 24)
++    const lots = soonest(30)
++    watchAll(lots)
++    const frames: string[] = []
++    page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
++    await open(page, '/watchlist?page=2')
++    await expect(cards(page)).toHaveCount(6)
++    // The Leica, a sample lot, ends after the 24 copies and two more.
++    const lot = lots[27]!
++    await expect.poll(() => frames.some((frame) => JSON.parse(frame).lot_number === lot)).toBe(true)
++    // The second page follows its own six lots, and none of the first page's.
++    expect(frames.some((frame) => JSON.parse(frame).lot_number === lots[0])).toBe(false)
++
++    const now = await bid(baseURL!, 'garage@example.com', lot, 1_000_000)
++    const shown = card(page, now.title)
++    await expect(shown).toContainText(formatPrice(now.price_cents), { timeout: 1000 })
++    await expect(shown).toContainText(bids(now.bid_count), { timeout: 1000 })
++  })
++
++  test('the connection drops: prices are marked as last known, then caught up', async ({ page, baseURL }) => {
++    const lots = soonest(3)
++    watchAll(lots)
++    const live = await cuttable(page)
++    await open(page, '/watchlist')
++    await expect(cards(page)).toHaveCount(3)
++    await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++
++    await live.cut()
++    await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toBeVisible()
++    await expect(cards(page).filter({ hasText: 'Last known' })).toHaveCount(3)
++    const now = await bid(baseURL!, 'garage@example.com', lots[0]!, 1_000_000)
++    live.restore()
++
++    await expect(card(page, now.title)).toContainText(formatPrice(now.price_cents), back)
++    await expect(card(page, now.title)).toContainText(bids(now.bid_count))
++    await expect(main(page).getByText(/Last known/)).toHaveCount(0)
++    await expect(main(page).getByRole('status').filter({ hasText: /^Reconnecting$/ })).toHaveCount(0)
++  })
++
++  test('unwatching the only lot on the second page leaves the pager, not the empty state', async ({ page }) => {
++    addCopies('theo@example.com', 24)
++    watchAll(soonest(25))
++    await open(page, '/watchlist?page=2')
++    await expect(cards(page)).toHaveCount(1)
++    const title = (await cards(page).getByRole('heading').textContent())!
++    await stopButton(card(page, title), title).click()
++    await expect(cards(page)).toHaveCount(0)
++    await expect(main(page)).not.toContainText(empty)
++    await expect(pager(page)).toContainText('Page 2 of 2')
++    await pager(page).getByRole('link', { name: 'Previous' }).click()
++    await expect(cards(page)).toHaveCount(24)
++  })
++
++  test('a page past the last goes to the last page, never the empty state', async ({ page }) => {
++    addCopies('theo@example.com', 24)
++    watchAll(soonest(30))
++    await open(page, '/watchlist?page=3')
++    await expect(page).toHaveURL(/\/watchlist\?page=2$/)
++    await expect(cards(page)).toHaveCount(6)
++    await expect(pager(page)).toContainText('Page 2 of 2')
++    await expect(main(page)).not.toContainText(empty)
++  })
++
++})
+diff --git a/web/lib/api/generated/sdk.gen.ts b/web/lib/api/generated/sdk.gen.ts
+index 3bf68fb..f01bf46 100644
+--- a/web/lib/api/generated/sdk.gen.ts
++++ b/web/lib/api/generated/sdk.gen.ts
+@@ -376,11 +376,17 @@ export const readMe = <ThrowOnError extends boolean = false>(options?: Options<R
+ 
+ /**
+  * Read My Bids
++ *
++ * The lots the person bid on, 24 a page. Without `page`, every one, as the last release's
++ * front end asks (REQ-21 AC3).
+  */
+ export const readMyBids = <ThrowOnError extends boolean = false>(options?: Options<ReadMyBidsData, ThrowOnError>): RequestResult<ReadMyBidsResponses, ReadMyBidsErrors, ThrowOnError> => (options?.client ?? client).get<ReadMyBidsResponses, ReadMyBidsErrors, ThrowOnError>({ url: '/api/my-bids', ...options });
+ 
+ /**
+  * Read My Listings
++ *
++ * The listings the person published, 24 a page. Without `page`, every one, as the last
++ * release's front end asks (REQ-21 AC3).
+  */
+ export const readMyListings = <ThrowOnError extends boolean = false>(options?: Options<ReadMyListingsData, ThrowOnError>): RequestResult<ReadMyListingsResponses, ReadMyListingsErrors, ThrowOnError> => (options?.client ?? client).get<ReadMyListingsResponses, ReadMyListingsErrors, ThrowOnError>({ url: '/api/my-listings', ...options });
+ 
+@@ -519,7 +525,8 @@ export const receiveStripeEvent = <ThrowOnError extends boolean = false>(options
+ /**
+  * Read Watches
+  *
+- * Every lot the person watches, closed and cancelled ones too.
++ * The lots the person watches, closed and cancelled ones too, 24 a page. Without `page`,
++ * every one, as the last release's front end asks (REQ-21 AC3).
+  */
+ export const readWatches = <ThrowOnError extends boolean = false>(options?: Options<ReadWatchesData, ThrowOnError>): RequestResult<ReadWatchesResponses, ReadWatchesErrors, ThrowOnError> => (options?.client ?? client).get<ReadWatchesResponses, ReadWatchesErrors, ThrowOnError>({ url: '/api/watches', ...options });
+ 
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index ad3790c..94ba3e3 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -1124,6 +1124,18 @@ export type MyBidOut = {
+  * MyBidsOut
+  */
+ export type MyBidsOut = {
++    /**
++     * Page
++     */
++    page: number | null;
++    /**
++     * Pages
++     */
++    pages: number;
++    /**
++     * Total
++     */
++    total: number;
+     /**
+      * Bids
+      */
+@@ -1187,6 +1199,18 @@ export type MyListingOut = {
+  * MyListingsOut
+  */
+ export type MyListingsOut = {
++    /**
++     * Page
++     */
++    page: number | null;
++    /**
++     * Pages
++     */
++    pages: number;
++    /**
++     * Total
++     */
++    total: number;
+     /**
+      * Listings
+      */
+@@ -1760,6 +1784,18 @@ export type VersionOut = {
+  * WatchesOut
+  */
+ export type WatchesOut = {
++    /**
++     * Page
++     */
++    page: number | null;
++    /**
++     * Pages
++     */
++    pages: number;
++    /**
++     * Total
++     */
++    total: number;
+     /**
+      * Lots
+      */
+@@ -3057,7 +3093,12 @@ export type ReadMeResponse = ReadMeResponses[keyof ReadMeResponses];
+ export type ReadMyBidsData = {
+     body?: never;
+     path?: never;
+-    query?: never;
++    query?: {
++        /**
++         * Page
++         */
++        page?: number | null;
++    };
+     url: '/api/my-bids';
+ };
+ 
+@@ -3084,7 +3125,12 @@ export type ReadMyBidsResponse = ReadMyBidsResponses[keyof ReadMyBidsResponses];
+ export type ReadMyListingsData = {
+     body?: never;
+     path?: never;
+-    query?: never;
++    query?: {
++        /**
++         * Page
++         */
++        page?: number | null;
++    };
+     url: '/api/my-listings';
+ };
+ 
+@@ -3525,7 +3571,12 @@ export type ReceiveStripeEventResponse = ReceiveStripeEventResponses[keyof Recei
+ export type ReadWatchesData = {
+     body?: never;
+     path?: never;
+-    query?: never;
++    query?: {
++        /**
++         * Page
++         */
++        page?: number | null;
++    };
+     url: '/api/watches';
+ };
+ 
+diff --git a/web/lib/api/my-bids.ts b/web/lib/api/my-bids.ts
+index 9713fa4..20bca6c 100644
+--- a/web/lib/api/my-bids.ts
++++ b/web/lib/api/my-bids.ts
+@@ -6,20 +6,26 @@ interface Read {
+   bids: MyBidOut[]
+   /** When they were read, for the time left. */
+   now: number
++  page: number
++  pages: number
++  /** Every lot on every page. */
++  total: number
+ }
+ 
+ /**
+- * Every lot the signed-in person bid on, or null when nobody is signed in. For server components,
+- * which pass on the cookies of the person asking.
++ * One page of the lots the signed-in person bid on, 24 a page, or null when nobody is signed in.
++ * For server components, which pass on the cookies of the person asking. The API reads anything
++ * that is not a page number as the first page.
+  */
+-export async function getMyBids(apiUrl: string, cookie: string): Promise<Read | null> {
++export async function getMyBids(apiUrl: string, cookie: string, page: number): Promise<Read | null> {
+   const { data, response, error } = await readMyBids({
+     client: createClient({ baseUrl: apiUrl }),
+     headers: { cookie },
++    query: { page },
+     cache: 'no-store',
+     signal: AbortSignal.timeout(10_000),
+   })
+-  if (data) return { bids: data.bids, now: Date.now() }
++  if (data) return { bids: data.bids, now: Date.now(), page: data.page ?? page, pages: data.pages, total: data.total }
+   if (response?.status === 401) return null
+   throw new Error(`The API did not give the bids: ${response?.status ?? 'no answer'}`, { cause: error })
+ }
+diff --git a/web/lib/api/my-listings.ts b/web/lib/api/my-listings.ts
+index 45e2395..ddf071b 100644
+--- a/web/lib/api/my-listings.ts
++++ b/web/lib/api/my-listings.ts
+@@ -6,20 +6,26 @@ interface Read {
+   listings: MyListingOut[]
+   /** When they were read, for the time left. */
+   now: number
++  page: number
++  pages: number
++  /** Every lot on every page. */
++  total: number
+ }
+ 
+ /**
+- * Every listing the signed-in person published, newest first. For server components, which pass on
+- * the cookies of the person asking.
++ * One page of the listings the signed-in person published, newest first, 24 a page. For server
++ * components, which pass on the cookies of the person asking. The API reads anything that is not
++ * a page number as the first page.
+  */
+-export async function getMyListings(apiUrl: string, cookie: string): Promise<Read> {
++export async function getMyListings(apiUrl: string, cookie: string, page: number): Promise<Read> {
+   const { data, response, error } = await readMyListings({
+     client: createClient({ baseUrl: apiUrl }),
+     headers: { cookie },
++    query: { page },
+     cache: 'no-store',
+     signal: AbortSignal.timeout(10_000),
+   })
+-  if (data) return { listings: data.listings, now: Date.now() }
++  if (data) return { listings: data.listings, now: Date.now(), page: data.page ?? page, pages: data.pages, total: data.total }
+   throw new Error(`The API did not give the listings: ${response?.status ?? 'no answer'}`, {
+     cause: error,
+   })
+diff --git a/web/lib/api/watches.ts b/web/lib/api/watches.ts
+index fc914af..b846a1c 100644
+--- a/web/lib/api/watches.ts
++++ b/web/lib/api/watches.ts
+@@ -4,13 +4,15 @@ import { readSession, readWatches, stopWatching, watch } from './generated/sdk.g
+ import type { SessionOut, WatchesOut } from './generated/types.gen.ts'
+ 
+ /**
+- * The lots the signed-in person watches, or null when nobody is signed in. For server components,
+- * which pass on the cookies of the person asking.
++ * One page of the lots the signed-in person watches, 24 a page, or null when nobody is signed in.
++ * For server components, which pass on the cookies of the person asking. The API reads anything
++ * that is not a page number as the first page.
+  */
+-export async function getWatches(apiUrl: string, cookie: string): Promise<WatchesOut | null> {
++export async function getWatches(apiUrl: string, cookie: string, page: number): Promise<WatchesOut | null> {
+   const { data, response, error } = await readWatches({
+     client: createClient({ baseUrl: apiUrl }),
+     headers: { cookie },
++    query: { page },
+     cache: 'no-store',
+     signal: AbortSignal.timeout(10_000),
+   })
