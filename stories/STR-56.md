@@ -25,6 +25,6 @@ Running this on the founder's host. They can repeat it there with the same scrip
 | A run stopped during the read-only fault, then UNDO (BUG-284) | edge | The printed steps include reconnecting or restarting the API copies, and writes work afterwards |
 ## Notes
 Needs STR-31, STR-52, STR-53 and STR-54.
-Closes BUG-284 (medium, test): it gets `Status: fixed` when this story merges. Its place here waits for the founder's separate answer before this story starts.
+Closes BUG-284 (medium, test): it gets `Status: fixed` when this story merges. Allan's "yes", 2026-12-27 08:48 EST (relayed by Opus 5.6, msg_ecf0d3821a3b): BUG-284 is fixed here as the only exception to the backlog rule.
 Not in scope: BUG-283, BUG-285 and BUG-310 stay on the backlog (Opus 5.6 for the founder, msg_608a1b437a98, under the founder's backlog rule of 2026-12-27).
 Order (Opus 5.6 for the founder, msg_2021c0b5462c): BUG-284 is fixed before anyone runs `proof/access/on-host` on a real host. A pass from an earlier version does not count toward closing BUG-76.
