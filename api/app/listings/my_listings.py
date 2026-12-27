@@ -3,11 +3,12 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Auction, Listing, Order
 from app.listings import photos
+from app.listings.browse import PAGE_SIZE
 
 
 @dataclass(frozen=True)
@@ -28,19 +29,32 @@ class MyListing:
     order_status: str | None
 
 
-async def of_seller(db: AsyncSession, seller_id: int) -> list[MyListing]:
-    """Every listing the seller published, newest first. A draft has no auction, so it is not one."""
-    rows = (
-        await db.execute(
-            select(Listing, Auction, Order)
-            .join(Auction, Auction.listing_id == Listing.id)
-            .outerjoin(Order, Order.auction_id == Auction.id)
-            .where(Listing.seller_id == seller_id)
-            .order_by(Listing.published_at.desc(), Listing.id.desc())
-        )
-    ).all()
+@dataclass(frozen=True)
+class MyListingsPage:
+    listings: list[MyListing]
+    # The page asked for, or None when every listing was asked for at once (REQ-21 AC3).
+    page: int | None
+    pages: int
+    total: int
+
+
+async def of_seller(
+    db: AsyncSession, seller_id: int, page: int | None = None
+) -> MyListingsPage:
+    """The listings the seller published, newest first, 24 a page, or every one when `page` is
+    None. A page past the last is empty. A draft has no auction, so it is not one."""
+    query = (
+        select(Listing, Auction, Order)
+        .join(Auction, Auction.listing_id == Listing.id)
+        .outerjoin(Order, Order.auction_id == Auction.id)
+        .where(Listing.seller_id == seller_id)
+        .order_by(Listing.published_at.desc(), Listing.id.desc())
+    )
+    if page is not None:
+        query = query.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
+    rows = (await db.execute(query)).all()
     first_photos = await photos.first_of(db, [listing.id for listing, _, _ in rows])
-    return [
+    listings = [
         MyListing(
             id=listing.id,
             lot_number=listing.lot_number,
@@ -57,6 +71,18 @@ async def of_seller(db: AsyncSession, seller_id: int) -> list[MyListing]:
         )
         for listing, auction, order in rows
     ]
+    if page is None:
+        return MyListingsPage(listings, None, 1, len(listings))
+    total = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Listing)
+            .join(Auction, Auction.listing_id == Listing.id)
+            .where(Listing.seller_id == seller_id)
+        )
+        or 0
+    )
+    return MyListingsPage(listings, page, max(1, -(-total // PAGE_SIZE)), total)
 
 
 def _can_change(auction: Auction) -> bool:

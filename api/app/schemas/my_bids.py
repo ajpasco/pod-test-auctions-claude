@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel
 
 from app.schemas.listing_photos import PhotoCopiesOut
+from app.schemas.pages import ListPageOut
 
 
 class MyBidOut(BaseModel):
@@ -19,5 +20,5 @@ class MyBidOut(BaseModel):
     order_id: int | None
 
 
-class MyBidsOut(BaseModel):
+class MyBidsOut(ListPageOut):
     bids: list[MyBidOut]

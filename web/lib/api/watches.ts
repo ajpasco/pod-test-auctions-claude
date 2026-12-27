@@ -4,13 +4,15 @@ import { readSession, readWatches, stopWatching, watch } from './generated/sdk.g
 import type { SessionOut, WatchesOut } from './generated/types.gen.ts'
 
 /**
- * The lots the signed-in person watches, or null when nobody is signed in. For server components,
- * which pass on the cookies of the person asking.
+ * One page of the lots the signed-in person watches, 24 a page, or null when nobody is signed in.
+ * For server components, which pass on the cookies of the person asking. The API reads anything
+ * that is not a page number as the first page.
  */
-export async function getWatches(apiUrl: string, cookie: string): Promise<WatchesOut | null> {
+export async function getWatches(apiUrl: string, cookie: string, page: number): Promise<WatchesOut | null> {
   const { data, response, error } = await readWatches({
     client: createClient({ baseUrl: apiUrl }),
     headers: { cookie },
+    query: { page },
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000),
   })

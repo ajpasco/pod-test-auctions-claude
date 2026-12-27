@@ -3,13 +3,13 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, exists
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.clock import db_now
 from app.db.models import Auction, Watch
-from app.listings.browse import CLOSED, Card, cards
+from app.listings.browse import CLOSED, PAGE_SIZE, Card, cards
 from app.listings.errors import LotNotFound
 
 
@@ -18,6 +18,10 @@ class Watchlist:
     # The database's clock, which countdowns follow.
     now: datetime
     lots: list[Card]
+    # The page asked for, or None when every lot was asked for at once (REQ-21 AC3).
+    page: int | None
+    pages: int
+    total: int
 
 
 async def watch(db: AsyncSession, user_id: int, auction_id: int) -> None:
@@ -41,9 +45,18 @@ async def stop(db: AsyncSession, user_id: int, auction_id: int) -> None:
     await db.commit()
 
 
-async def watched(db: AsyncSession, user_id: int) -> Watchlist:
-    """Every lot this person watches: the open ones first, ending soonest, then the closed and
-    cancelled ones with their status."""
+async def watched(db: AsyncSession, user_id: int, page: int | None = None) -> Watchlist:
+    """The lots this person watches, 24 a page, or every one when `page` is None: the open ones
+    first, ending soonest, then the closed and cancelled ones with their status. A page past the
+    last is empty."""
     mine = exists().where(Watch.user_id == user_id, Watch.auction_id == Auction.id)
     order = (Auction.status.in_(CLOSED), Auction.ends_at, Auction.id)
-    return Watchlist(await db_now(db), await cards(db, [mine], order, user_id))
+    now = await db_now(db)
+    if page is None:
+        lots = await cards(db, [mine], order, user_id)
+        return Watchlist(now, lots, None, 1, len(lots))
+    total = await db.scalar(select(func.count()).select_from(Auction).where(mine)) or 0
+    lots = await cards(
+        db, [mine], order, user_id, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE
+    )
+    return Watchlist(now, lots, page, max(1, -(-total // PAGE_SIZE)), total)
