@@ -1,0 +1,592 @@
+  admin-accounts.spec.ts:109:1 › an admin finds accounts by part of a name or by email, and the term is in no address
+  admin-accounts.spec.ts:177:1 › a reason is needed, and what was typed stays
+  admin-accounts.spec.ts:212:1 › suspending a seller cancels their scheduled lot, keeps the live one, and is logged
+  admin-accounts.spec.ts:242:1 › the suspended person is told so where they bid, sell and rate
+  admin-accounts.spec.ts:274:1 › restoring lets them bid again, and the cancelled lot stays cancelled
+  admin-accounts.spec.ts:305:1 › an admin's own row has no Suspend button
+  admin-accounts.spec.ts:313:1 › an ordinary account is told there is nothing here
+  admin-drawn.spec.ts:126:1 › Accounts at 390: each tag and button start at the left edge, under the name, in line with the avatar
+  admin-drawn.spec.ts:148:1 › Accounts at 1280: tag and button at the row’s right, and every email in the monospaced face
+  admin-drawn.spec.ts:170:1 › avatars are the night token with white initials, in light and dark
+  admin-drawn.spec.ts:182:1 › a long name at 390 is not cut off and nothing scrolls sideways
+  admin-drawn.spec.ts:198:1 › an admin’s ratings have no heading, and the stars sit with Remove at 1280 and 390
+  admin-drawn.spec.ts:291:3 › “Remove this listing?” has no close (X) button, at 1280 and 390
+  admin-drawn.spec.ts:291:3 › “Remove this rating?” has no close (X) button, at 1280 and 390
+  admin-drawn.spec.ts:291:3 › “Restore this account?” has no close (X) button, at 1280 and 390
+  admin-drawn.spec.ts:291:3 › “Suspend this account?” has no close (X) button, at 1280 and 390
+  admin-drawn.spec.ts:306:3 › Escape closes “Remove this listing?” and sends nothing
+  admin-drawn.spec.ts:306:3 › Escape closes “Remove this rating?” and sends nothing
+  admin-drawn.spec.ts:306:3 › Escape closes “Restore this account?” and sends nothing
+  admin-drawn.spec.ts:306:3 › Escape closes “Suspend this account?” and sends nothing
+  admin-header.spec.ts:33:1 › the admin Menu and account buttons sit at the right edge at 960, 740 and 390, as in a-menu
+  admin-header.spec.ts:57:1 › the public header still ends at its right edge
+  admin-invites.spec.ts:117:1 › a refused invite says why and keeps what was typed
+  admin-invites.spec.ts:140:1 › the 21st invite in a day is refused
+  admin-invites.spec.ts:162:1 › an invite that fails shows the shared message and keeps what was typed
+  admin-invites.spec.ts:176:1 › a visitor and an ordinary user are refused
+  admin-invites.spec.ts:69:1 › an admin opens the admin pages from the profile menu and invites a person
+  admin-invites.spec.ts:92:1 › the admin pages have their own header and menu
+  admin-listings.spec.ts:117:1 › a removal cancels the lot, which says an admin removed it
+  admin-listings.spec.ts:145:1 › a lot that ended while the dialog was open is refused, and stays as it was
+  admin-listings.spec.ts:163:1 › each row starts with the lot’s photo, and a lot with none still lines up
+  admin-listings.spec.ts:69:1 › an admin finds a lot by part of its title or its number, or is told none match
+  admin-listings.spec.ts:95:1 › a reason is needed, and what was typed stays
+  admin-log.spec.ts:154:1 › an empty log says so
+  admin-log.spec.ts:164:1 › a long log has pages with next and previous
+  admin-log.spec.ts:200:1 › a visitor and an ordinary user are refused
+  admin-log.spec.ts:58:1 › an admin opens the log from the admin pages and reads both invites, newest first
+  admin-log.spec.ts:91:1 › each kind of entry says what was done, to whom and why
+  admin-ratings.spec.ts:138:1 › a reason is needed and at most 500 characters, and what was typed stays
+  admin-ratings.spec.ts:165:1 › removing the only rating leaves "No ratings yet."
+  admin-ratings.spec.ts:183:1 › a rating whose writer deleted their account names no one, to the admin too
+  admin-ratings.spec.ts:205:3 › a visitor sees no writer and no Remove
+  admin-ratings.spec.ts:205:3 › another account sees no writer and no Remove
+  admin-ratings.spec.ts:205:3 › the rated person sees no writer and no Remove
+  admin-ratings.spec.ts:98:1 › an admin sees each writer and removes the abusive rating
+  banner-dialog-focus.spec.ts:48:1 › the banner heart's sign-in dialog shows its focus outline, while the banner's own stays light
+  bid-log.spec.ts:129:1 › a visitor opens the log of lot 1308, newest first with every maximum sealed
+  bid-log.spec.ts:159:1 › show earlier bids to the end gives every bid once, then the opened entry
+  bid-log.spec.ts:173:1 › save log on a live lot downloads the pinned JSON with no maximum or salt
+  bid-log.spec.ts:215:1 › neither the API's answer nor the file names anybody
+  bid-log.spec.ts:232:1 › a lot with no bids has only its opened entry
+  bid-log.spec.ts:241:1 › a cancelled lot shows the end of its log, with every maximum still sealed
+  bid-log.spec.ts:277:1 › the log of an unknown auction is not found
+  bid-log.spec.ts:285:1 › a log that fails to load shows the shared message and can be tried again
+  bid-refused.spec.ts:132:1 › the auction ends during review: "This auction has ended." and no receipt
+  bid-refused.spec.ts:159:1 › the API takes the bid but its answer is lost: Confirm bid again gives one bid and its receipt
+  bid-refused.spec.ts:188:1 › Edit bid after a lost answer still places one bid
+  bid-refused.spec.ts:209:1 › no answer for 10 seconds: the shared message, the amount kept and no receipt
+  bid-refused.spec.ts:232:1 › the 21st bid in a minute is refused, and works a minute later
+  bid-refused.spec.ts:266:1 › a leader holding the price down is warned the price may rise, and it does
+  bid-refused.spec.ts:287:1 › a leader whose maximum is not holding the price sees no warning
+  bid-refused.spec.ts:306:1 › a suspended account opening a live lot sees why it cannot bid, with no form
+  bid-refused.spec.ts:322:1 › an admin opening a live lot sees that admins cannot bid, with no form
+  bid-refused.spec.ts:397:1 › another bid while the price-moved screen is open: its price, bids and time left follow the lot
+  bid-refused.spec.ts:416:1 › the connection drops on a refusal screen: the price is marked last known, then catches up
+  bid-refused.spec.ts:442:1 › Bid not accepted shows the lot's price and bids, and marks them last known while the connection is down
+  bid-refused.spec.ts:91:1 › a rival passes the maximum during review: the new minimum, the amount kept, no receipt
+  bid.spec.ts:144:1 › $129,000 on lot 1308 is accepted but outbid, with Raise bid
+  bid.spec.ts:171:1 › a wrong amount stays in the field with the range, and nothing is reviewed
+  bid.spec.ts:197:1 › $129,000.50 is accepted
+  bid.spec.ts:206:1 › at the $1,000,000 limit each person sees their own message and no review
+  bid.spec.ts:240:1 › Edit bid keeps the amount and sends nothing
+  bid.spec.ts:263:1 › Confirm bid is disabled while pending, and a double click places one bid
+  bid.spec.ts:294:1 › plus and minus move by one increment, which changes at $100
+  bid.spec.ts:313:1 › the receipt code can be copied, and the button says so
+  bid.spec.ts:333:1 › another signed-in person never sees this bidder's maximum
+  bid.spec.ts:361:1 › the Review bid button is in view on a 390 by 700 phone
+  bid.spec.ts:371:1 › a lot past its end offers no bid form
+  bid.spec.ts:383:1 › Review bid stays in view on a 390 by 700 phone when outbid and when winning
+  bid.spec.ts:413:1 › the standing sits above the price, and a leader sees their maximum on its own line
+  bid.spec.ts:445:1 › the receipt puts its standing, with an icon, above the title
+  bid.spec.ts:460:1 › amounts with cents fit the review and the receipt on a 390 pixel phone
+  bid.spec.ts:589:1 › a tied maximum: "Bid accepted. Another bidder is still ahead." at $129,000
+  bid.spec.ts:602:1 › a rival's higher maximum gives the same sentence, and never the old one
+  bid.spec.ts:619:1 › another bid while the receipt is open: its price and bid count change within a second
+  bid.spec.ts:639:1 › a late bid extends the end while the receipt is open: the new end and time left show within a second
+  bid.spec.ts:656:1 › the connection drops on the receipt: the price is marked last known, then catches up
+  bid.spec.ts:684:1 › the lot closes while the receipt is open: the receipt shows it closed
+  bid.spec.ts:76:1 › $131,000 on lot 1308 is reviewed, confirmed and leads at $129,500 as bid 48
+  browse-drawn.spec.ts:139:1 › the confirmed message sits 26 pixels below the header at 1280 and 16 at 390
+  browse-drawn.spec.ts:163:1 › with the lowest price above the highest, the message runs under both prices
+  browse-drawn.spec.ts:210:1 › the featured Porsche at 1200 shows its figures as b-browse draws them
+  browse-drawn.spec.ts:228:1 › from 671 to 960 each banner figure ends inside the copy column
+  browse-drawn.spec.ts:256:1 › on My listings the scheduled bicycle shows no bid count, and its time on one line
+  browse-drawn.spec.ts:299:1 › a profile has a dark avatar with white initials, a semibold rating line and grey captions
+  browse-drawn.spec.ts:330:1 › in the dark setting the avatar takes its colours from the tokens
+  browse-drawn.spec.ts:363:1 › at 390 a long name breaks between its words, and a word only when it cannot fit a line
+  browse-drawn.spec.ts:387:1 › tabbing through the banner shows a light outline on each control, light and dark
+  browse-drawn.spec.ts:422:1 › the buyer’s and the seller’s Unpaid tags show the word only; Paid and Awaiting payment keep their icons
+  browse-drawn.spec.ts:463:1 › a lot with four photos shows "1 of 4" clear of every control on small phones, bid form open
+  browse-drawn.spec.ts:523:1 › a closed lot shows both figures at 24 pixels at 670 and below, and 32 at 1280
+  browse-drawn.spec.ts:546:1 › lot 1302, removed by an admin, reads “Cancelled · Removed by an admin” on one line
+  browse.spec.ts:113:1 › anyone sees the live auctions, ending soonest first
+  browse.spec.ts:154:1 › the catalog has 4, 3 or 2 columns, and never scrolls sideways
+  browse.spec.ts:165:1 › there are 24 lots to a page, with previous and next
+  browse.spec.ts:193:1 › with no live auctions the page says so
+  browse.spec.ts:215:3 › the countdown follows the server when the device's clock is 3 minutes fast
+  browse.spec.ts:215:3 › the countdown follows the server when the device's clock is 3 minutes slow
+  browse.spec.ts:215:3 › the countdown follows the server when the device's clock is right
+  browse.spec.ts:231:1 › a page that took long to load does not put the countdown off
+  browse.spec.ts:241:1 › placeholder cards show until the auctions are there
+  browse.spec.ts:259:3 › when only the catalog is down the page says so, and Try again loads it
+  browse.spec.ts:259:3 › when the whole API is down the page says so, and Try again loads it
+  browse.spec.ts:279:1 › a title of 80 characters keeps the shape of its card
+  browse.spec.ts:302:1 › a card's heart is a 36-pixel circle 13 pixels in, with a 44-pixel target, and does not open the lot
+  browse.spec.ts:339:1 › after another tab signs out, a heart on a visitor page asks to sign in
+  cancel-listing.spec.ts:112:1 › a live listing is cancelled, and its log ends with the cancellation
+  cancel-listing.spec.ts:129:1 › Keep listing changes nothing
+  cancel-listing.spec.ts:141:1 › a bid that arrived first stops the cancellation
+  cancel-listing.spec.ts:158:1 › a listing with bids has no Cancel button
+  cancel-listing.spec.ts:169:1 › Cancel listing on the edit page asks first, then cancels
+  cancel-listing.spec.ts:194:1 › a cancelled listing's one-entry log says so in the singular
+  cancel-listing.spec.ts:73:1 › a scheduled listing is cancelled after the seller confirms
+  categories.spec.ts:107:1 › leaving an untouched price field keeps the page and the sort
+  categories.spec.ts:56:1 › the category row starts with All items, then the seven, each with its icon
+  categories.spec.ts:78:1 › Music brings the former Audio and Instruments lots
+  categories.spec.ts:94:1 › Fashion starts empty, with Clear filters
+  close.spec.ts:115:1 › the winner sees “You won”, and the other bidders do not
+  close.spec.ts:140:1 › the Technics sale shows its winning price, its winner and when it closed
+  close.spec.ts:153:1 › Priya won the Technics sale, and the lot tells her so
+  close.spec.ts:162:1 › the unsold lamp shows its starting price, its close, no winner and its log
+  close.spec.ts:94:1 › an open lot turns Sold with its result when it closes, without a reload
+  confirm-email.spec.ts:140:1 › a browser with no session confirms the email and is offered sign-in
+  confirm-email.spec.ts:150:1 › a used link shows the expired page, and Send again emails one that works
+  confirm-email.spec.ts:174:1 › an old link and a made-up one look the same, and neither shows an address
+  confirm-email.spec.ts:199:1 › a failure shows the shared message, and trying again works
+  confirm-email.spec.ts:219:1 › the check-email page is for someone signed in, and limits Send again
+  confirm-email.spec.ts:240:1 › the browse page says confirmed only when it is true
+  confirm-email.spec.ts:247:1 › the shared notice says to confirm, and sends the link again
+  confirm-email.spec.ts:95:1 › a person joins, sends the email again and opens the new link
+  countdown.spec.ts:126:1 › at 390 wide, a card ticking from 10h 00m 00s to 09h 59m 59s stays on one line at one width
+  countdown.spec.ts:151:1 › with the device's clock an hour wrong, and jumping back while the page is open, the countdown follows the server
+  countdown.spec.ts:168:1 › when the first tries to read the server's time fail, it keeps trying until one answers
+  countdown.spec.ts:191:1 › under 15 minutes it is still red, and the lighter red on the banner
+  countdown.spec.ts:82:1 › a lot ending in 3 hours ticks each second in each of the eight places
+  delete-account.spec.ts:105:1 › an account with something unsettled is told why, and can go to My bids
+  delete-account.spec.ts:124:1 › deleting signs out this browser and every other one
+  delete-account.spec.ts:156:1 › a failed call shows the shared message and keeps what was typed
+  delete-account.spec.ts:62:1 › Settings offers Delete account, which says what is erased
+  delete-account.spec.ts:86:1 › a wrong password is refused beside the field and keeps the account
+  edit-listing.spec.ts:119:1 › a bid that arrived first stops the change
+  edit-listing.spec.ts:133:1 › going live while the form is open locks the terms and keeps what was typed
+  edit-listing.spec.ts:153:1 › removing every photo is refused
+  edit-listing.spec.ts:163:1 › another seller cannot open the edit page
+  edit-listing.spec.ts:173:1 › a listing with bids has no Edit button
+  edit-listing.spec.ts:180:1 › a locked start sits in the left column, as the mockup draws it
+  edit-listing.spec.ts:69:1 › a live listing with no bids gets a new title, and the lot and search show it
+  edit-listing.spec.ts:97:1 › a scheduled listing changes its start, price and length
+  errors.spec.ts:11:1 › an error on the server or in the browser carries no private value
+  extension.spec.ts:40:1 › a bid with a minute left says it extended the auction and gives the new end
+  extension.spec.ts:73:1 › a bid with hours left says nothing about an extension
+  extension.spec.ts:84:1 › the extended receipt is laid out like the mockup: ends in, then the notice, then the maximum
+  featured-space.spec.ts:103:1 › with both calls held, the heading, the controls and the placeholder cards show at once
+  featured-space.spec.ts:126:3 › at 1280, the heading and the controls keep their place when a late banner arrives
+  featured-space.spec.ts:126:3 › at 390, the heading and the controls keep their place when a late banner arrives
+  featured-space.spec.ts:154:3 › when the banner's call fails, no gap stays
+  featured-space.spec.ts:154:3 › when the banner's call has no lots, no gap stays
+  featured.spec.ts:123:1 › the banner goes while searching, filtering or looking at closed lots
+  featured.spec.ts:153:1 › two live lots show two, one shows no buttons, and none shows no banner
+  featured.spec.ts:179:1 › lots with equal bids come in the same order on every load
+  featured.spec.ts:199:1 › when the banner's call fails, the catalog still shows, with no banner
+  featured.spec.ts:209:1 › 12 minutes left shows the lighter red on the dark banner
+  featured.spec.ts:232:1 › the text sits over the photo at 1280, and under it at 390, with no sideways scroll
+  featured.spec.ts:285:1 › at 1,200 by 750 the photo fills the banner, about 350 pixels tall, and the first cards show
+  featured.spec.ts:303:1 › the label, the figures and the dots
+  featured.spec.ts:335:1 › a screen reader hears "1 of 3", and the dots themselves are hidden from it
+  featured.spec.ts:343:1 › next and previous move the longer dot with the auction
+  featured.spec.ts:364:1 › the heart and the arrows are drawn on the photo
+  featured.spec.ts:391:3 › signed in › watching from the banner fills its circle red, and the card and the lot agree
+  featured.spec.ts:412:3 › signed in › with an 80-character title, the heart's failure message shows whole
+  featured.spec.ts:437:1 › an 80-character title wraps and the banner grows; nothing is cut off
+  featured.spec.ts:466:1 › two featured auctions show two dots; one shows no dots and no buttons
+  featured.spec.ts:484:1 › at 670 and below the photo is above the copy on dark, with the label and centred dots
+  featured.spec.ts:505:1 › in the dark setting the text meets 4.5:1, and View auction keeps dark text
+  featured.spec.ts:517:1 › the browser takes the photo's 1,600-pixel copy at 1,200 pixels
+  featured.spec.ts:529:1 › BUG-113: the title drops to 32 pixels at 960 and below
+  featured.spec.ts:537:1 › BUG-114: the browse page stays when the featured list gets shorter after a sort
+  featured.spec.ts:79:1 › the banner shows the three live lots with the most bids, one at a time
+  filters-dialog.spec.ts:35:3 › at 390 wide Filters opens the panel hung from the button, as wide as the page's content
+  filters-dialog.spec.ts:35:3 › at 740 wide Filters opens the panel hung from the button, as wide as the page's content
+  filters-dialog.spec.ts:81:3 › at 1280 wide Filters opens the panel hung from the button, not a modal
+  filters-dialog.spec.ts:81:3 › at 741 wide Filters opens the panel hung from the button, not a modal
+  filters-dialog.spec.ts:93:1 › the panel spans the content width as the window narrows, and hangs at the right as it widens, keeping what was typed
+  filters-focus.spec.ts:59:3 › at 1280 wide Tab from Clear filters never lands under the panel
+  filters-focus.spec.ts:59:3 › at 390 wide Tab from Clear filters never lands under the panel
+  filters-focus.spec.ts:66:3 › at 1280 wide Tab round the page never lands under the panel
+  filters-focus.spec.ts:66:3 › at 390 wide Tab round the page never lands under the panel
+  filters-focus.spec.ts:74:3 › at 1280 wide Shift+Tab back round the page never lands under the panel
+  filters-focus.spec.ts:74:3 › at 390 wide Shift+Tab back round the page never lands under the panel
+  filters-focus.spec.ts:83:3 › at 1280 wide Tab inside the panel keeps it open
+  filters-focus.spec.ts:83:3 › at 390 wide Tab inside the panel keeps it open
+  filters-focus.spec.ts:94:3 › at 1280 wide what was typed, and its error, are there when the panel opens again
+  filters-focus.spec.ts:94:3 › at 390 wide what was typed, and its error, are there when the panel opens again
+  filters-panel.spec.ts:44:3 › at 1280 wide the panel hangs under Filters, with no pop-up, Close button or veil
+  filters-panel.spec.ts:44:3 › at 390 wide the panel hangs under Filters, with no pop-up, Close button or veil
+  filters-panel.spec.ts:44:3 › at 740 wide the panel hangs under Filters, with no pop-up, Close button or veil
+  filters-panel.spec.ts:64:1 › the heading is the same small size at 390 as at 1280
+  filters-panel.spec.ts:74:3 › at 390 wide the two prices stack, with the price error
+  filters-panel.spec.ts:74:3 › at 390 wide the two prices stack, without an error
+  filters-panel.spec.ts:88:3 › at 1280 wide the two prices stay side by side, with the price error
+  filters-panel.spec.ts:88:3 › at 1280 wide the two prices stay side by side, without an error
+  filters-panel.spec.ts:98:3 › at 1280 wide Escape closes the panel with focus off the controls (BUG-231)
+  filters-panel.spec.ts:98:3 › at 390 wide Escape closes the panel with focus off the controls (BUG-231)
+  filters.spec.ts:102:1 › everyone gets the same controls above the catalog
+  filters.spec.ts:118:1 › Cameras with a highest price of $2,600 leave only the Hasselblad
+  filters.spec.ts:139:1 › each sort is the order the API gives, and the same on every load
+  filters.spec.ts:154:1 › each Show value lists only lots of that status
+  filters.spec.ts:195:1 › wrong price bounds show the message, and the typed values and last results stay
+  filters.spec.ts:226:1 › a lowest price equal to the highest lists lots at exactly that price
+  filters.spec.ts:234:1 › with no match the page says so, and Clear filters shows every live lot
+  filters.spec.ts:253:1 › filters are kept on reload, Back and the next page
+  filters.spec.ts:312:1 › the heading line holds the live icon, Filters and Ending soon, with the panel closed
+  filters.spec.ts:356:1 › Show Live and a lowest price of $100 are two filters; a chip is not counted
+  filters.spec.ts:377:1 › Clear filters in the panel clears every panel filter
+  filters.spec.ts:390:1 › a reload with filters in the address keeps the results and the count, with the panel closed
+  filters.spec.ts:401:1 › at 390 wide Filters and the sort sit on one line under the heading, and the panel is full width
+  filters.spec.ts:424:1 › a visitor and a signed-in user get the same controls on the Closed view
+  filters.spec.ts:438:1 › clearing both prices and applying takes the price message away
+  filters.spec.ts:453:1 › with a price typed, a chip and then a search each keep the other
+  filters.spec.ts:479:1 › with no live auctions and only the sort changed, the page says there are none
+  filters.spec.ts:487:1 › a search of 201 characters still loads the catalog
+  forms-drawn.spec.ts:101:1 › an invite refused shows its error directly under Email, with no hint
+  forms-drawn.spec.ts:135:1 › Create your account with wrong fields shows each error under its field, no hints and no invited line
+  forms-drawn.spec.ts:179:1 › removing a listing with no reason shows the error under Reason, then its hint
+  forms-drawn.spec.ts:210:1 › a 501-character rating comment shows the error, then the comment’s hint
+  forms-drawn.spec.ts:240:1 › a live listing’s edit form shows its start like the app and only the drawn hints
+  forms-drawn.spec.ts:303:3 › publishing for later puts “Scheduled” above “Your listing is published”
+  forms-drawn.spec.ts:303:3 › publishing now puts “Live” above “Your listing is published”
+  frame.spec.ts:121:1 › the menu closes when a link or anything outside it is chosen
+  frame.spec.ts:133:3 › the lot dialog keeps to its size, holds focus and closes with Escape
+  frame.spec.ts:133:3 › the small dialog keeps to its size, holds focus and closes with Escape
+  frame.spec.ts:174:1 › a countdown ticks by itself and is red only below 15 minutes
+  frame.spec.ts:210:1 › a call that fails, or has no answer for 10 seconds, keeps what was typed
+  frame.spec.ts:240:1 › each field is tied to its label, hint and error, and its outline crosses none
+  frame.spec.ts:266:1 › every part is readable in light and dark, at every width
+  frame.spec.ts:278:1 › nothing moves when the device asks for less motion
+  frame.spec.ts:290:1 › the app ships its own font
+  frame.spec.ts:298:1 › an unknown address shows a not-found page with a link to the auctions
+  frame.spec.ts:313:1 › a page that finds nothing to show keeps one header
+  frame.spec.ts:319:1 › the screen check finds each kind of problem
+  frame.spec.ts:34:1 › navigation is in the header from 961 pixels and in a menu below
+  frame.spec.ts:57:1 › the header is 80 pixels high, and 67 on a phone
+  frame.spec.ts:64:1 › a signed-in person also sees the features meant for them
+  frame.spec.ts:76:1 › a short header link is at least 44 pixels wide, with its text in the middle
+  frame.spec.ts:94:1 › the menu holds focus, and Escape gives it back to its button
+  header.spec.ts:103:1 › at 390 pixels the logo still shows, and the search icon opens the field with the cursor in it
+  header.spec.ts:114:1 › a screen reader hears "Lotline" on the logo and nothing of the search hint
+  header.spec.ts:127:1 › the current page's red underline sits on the header's bottom rule
+  header.spec.ts:145:1 › Verify a bid has the shield before its name, in the header and the menu
+  header.spec.ts:167:1 › Sell is in the navigation for a signed-in user only
+  header.spec.ts:175:1 › pressing "/" on the page puts the cursor in search
+  header.spec.ts:190:1 › "/" in a text field, or with Ctrl, Cmd or Alt held, moves nothing
+  header.spec.ts:210:1 › the account button shows the initials and a down arrow, in a 44-pixel target
+  header.spec.ts:234:1 › an admin page has the same logo
+  header.spec.ts:244:1 › in the dark setting every new colour comes from the tokens
+  header.spec.ts:260:1 › the header as drawn, light and dark, at 1,280 and 390 pixels
+  header.spec.ts:71:1 › at 1,200 pixels the logo is about 28 pixels, Auctions comes first and search is up to 360 wide
+  header.spec.ts:86:1 › from 961 pixels search fills the space between the navigation and the icons
+  join.spec.ts:103:1 › an invited person creates an account and is signed in
+  join.spec.ts:133:1 › each field shows its message and the others keep their text
+  join.spec.ts:163:1 › an expired, made-up or missing token shows the expired page
+  join.spec.ts:180:1 › a link used while the form was open shows the expired page
+  join.spec.ts:189:1 › joining that fails shows the shared message and keeps what was typed
+  join.spec.ts:198:1 › someone signed in goes to the browse page, and the invite stays unused
+  live.spec.ts:100:1 › a page asks the API for the lots it shows, and nothing private comes back
+  live.spec.ts:56:1 › another browser on the lot sees the new price, count and end within a second
+  live.spec.ts:76:1 › the lot on a card and in the banner both change
+  live.spec.ts:91:1 › the seller’s listings change too
+  lot-drawn.spec.ts:139:1 › lot 1302, removed by an admin, shows the message and then its log, with no price
+  lot-drawn.spec.ts:154:1 › a lot its seller cancelled shows no price block either
+  lot-drawn.spec.ts:162:1 › the four photos’ buttons have no border and sit 8 pixels apart, at 1280 and 390
+  lot-drawn.spec.ts:198:1 › at 360 by 640, with the bid form open, no photo control overlaps another, Watch or Close
+  lot-drawn.spec.ts:261:3 › with a scrollbar style added › a live lot at 1280 with a classic scrollbar shows both figures at 32 pixels
+  lot-drawn.spec.ts:278:1 › the same lot at 670, 600 and 390 shows them at 24 pixels, side by side
+  lot-drawn.spec.ts:322:1 › every receipt code is in Geist Mono: in bid logs, a receipt and on Verify a bid
+  lot-drawn.spec.ts:390:3 › signed in, with classic scrollbars drawn › at 360 by 640, with the bid form open, no photo control overlaps
+  lot-drawn.spec.ts:95:1 › the unsold lamp’s closed entry says Unsold at its right, at 1280 and 390
+  lot.spec.ts:117:1 › the lot's own address shows the same dialog, also after a reload
+  lot.spec.ts:141:1 › a lot opened from My listings is over the catalog and closes to My listings
+  lot.spec.ts:157:1 › the dialog shows everything about a live lot
+  lot.spec.ts:191:1 › each person sees their own message where the bidding is
+  lot.spec.ts:229:1 › a scheduled lot shows its start and starting price, and no countdown
+  lot.spec.ts:245:1 › an unknown lot or a draft is not found, with a link to the auctions
+  lot.spec.ts:260:1 › a lot that cannot be loaded says so over the catalog, and can be tried again
+  lot.spec.ts:295:1 › a long description scrolls inside the dialog on a phone
+  lot.spec.ts:315:1 › on a phone the photo comes first, then the bidding, then the description
+  lot.spec.ts:57:1 › a card opens its lot over the catalog, which keeps its place
+  lot.spec.ts:92:1 › the lot keeps the page of the catalog it was opened from
+  mockup-small.spec.ts:111:5 › classic scrollbars drawn › at 390 the lot shows its scrollbar, and Close sits on the photo
+  mockup-small.spec.ts:111:5 › classic scrollbars drawn › at 740 the lot shows its scrollbar, and Close sits on the photo
+  mockup-small.spec.ts:133:3 › at 360 by 640 with the bid form open, leading, Watch and Close sit on the photo
+  mockup-small.spec.ts:133:3 › at 360 by 640 with the bid form open, not leading, Watch and Close sit on the photo
+  mockup-small.spec.ts:205:3 › the four reason dialogs › Remove a listing
+  mockup-small.spec.ts:214:3 › the four reason dialogs › Suspend and Restore
+  mockup-small.spec.ts:230:3 › the four reason dialogs › Remove a rating
+  mockup-small.spec.ts:253:1 › Receipt found for a closed Technics receipt shows "$790 maximum", as v-receipt draws it
+  mockup-small.spec.ts:275:1 › an expired confirmation link says "This link won’t work", with the curly apostrophe
+  mockup-small.spec.ts:318:5 › the banner arriving late › at 1200 the first sample title takes two lines, and the heading stays put
+  mockup-small.spec.ts:318:5 › the banner arriving late › at 1280 the first sample title takes two lines, and the heading stays put
+  mockup-small.spec.ts:318:5 › the banner arriving late › at 961 the first sample title takes two lines, and the heading stays put
+  mockup-small.spec.ts:318:5 › the banner arriving late › at 965 the first sample title takes two lines, and the heading stays put
+  mockup-small.spec.ts:318:5 › the banner arriving late › at 975 the first sample title takes two lines, and the heading stays put
+  mockup-small.spec.ts:318:5 › the banner arriving late › at 980 the first sample title takes two lines, and the heading stays put
+  mockup-small.spec.ts:346:3 › focus on a control 5.25 pixels below the open Filters panel closes it
+  mockup-small.spec.ts:346:3 › focus on a control 5.75 pixels below the open Filters panel closes it
+  my-bids.spec.ts:149:1 › one lot in each of the five states has its label, price and maximum
+  my-bids.spec.ts:212:1 › three bids on one lot make one row, with the highest maximum
+  my-bids.spec.ts:223:1 › selecting a lot opens it
+  my-bids.spec.ts:234:1 › outbid while the page is open, Leading becomes Outbid within a second
+  my-bids.spec.ts:250:1 › the auction closes while the page is open: Won or Lost, with no countdown
+  my-bids.spec.ts:270:1 › with no bids, it says so and links to the live auctions
+  my-bids.spec.ts:288:1 › another account sees only its own bids
+  my-bids.spec.ts:303:1 › a visitor is asked to sign in
+  my-bids.spec.ts:420:1 › 30 lots: 24 on the first page and 6 on the next, with previous and next
+  my-bids.spec.ts:436:1 › outbid, then the lot closes while the page is open: Lost, never the page-load Leading in between
+  my-bids.spec.ts:467:1 › the connection drops: prices are marked as last known, then caught up
+  my-bids.spec.ts:490:1 › a page past the last goes to the last page, never the empty state
+  my-listings.spec.ts:126:1 › a draft is not listed until it is published, and the published dialog leads here
+  my-listings.spec.ts:172:1 › a visitor is asked to sign in
+  my-listings.spec.ts:178:1 › when the API is down, the page says so and can be tried again
+  my-listings.spec.ts:344:1 › 37 listings: 24 on the first page and 13 on the next, with previous and next
+  my-listings.spec.ts:364:1 › a bid on the seller's listing changes its price and bid count within a second
+  my-listings.spec.ts:379:1 › a Scheduled listing opens while the page is open: Live, with no bid count until its first bid
+  my-listings.spec.ts:403:1 › the connection drops: prices are marked as last known, then caught up
+  my-listings.spec.ts:425:1 › a page past the last goes to the last page, never the empty state
+  my-listings.spec.ts:62:1 › a seller opens the page from the profile menu and reads a listing in each status
+  notices.spec.ts:105:1 › the bell sits between search and the account button, and before it where there is no search
+  notices.spec.ts:134:1 › a visitor sees no bell
+  notices.spec.ts:140:1 › an unseen outbid notice shows a red dot, and opening the panel lists it and takes the dot away
+  notices.spec.ts:168:1 › selecting a notice opens its lot
+  notices.spec.ts:179:1 › a notice that arrives after the panel opened stays new
+  notices.spec.ts:191:1 › 25 unseen notices: the 20 newest show, and opening marks all 25 as seen
+  notices.spec.ts:215:1 › the notice shows with its email turned off
+  notices.spec.ts:225:1 › confirmation and reset emails are never listed and leave the dot off
+  notices.spec.ts:237:1 › each kind of auction event is listed
+  notices.spec.ts:252:1 › with no notices the panel reads "No notices yet."
+  notices.spec.ts:264:1 › from 741 pixels the panel hangs from the bell and scrolls; at 740 and below it is full width
+  notices.spec.ts:304:1 › Escape closes the panel and puts focus back on the bell
+  notices.spec.ts:317:1 › a seller's sold notice shows when the tab regains focus
+  notices.spec.ts:326:1 › a seller's sold notice shows within a minute with the tab left alone
+  order-drawn.spec.ts:188:1 › after a declined card the order shows one line, the message and Pay
+  order-drawn.spec.ts:201:1 › choosing Pay and leaving without paying shows the same screen
+  order-drawn.spec.ts:218:1 › an order awaiting payment with no failure keeps the seller, the figures and the notice
+  order-drawn.spec.ts:245:1 › at 390 the order's photo spans the content, as b-order draws it
+  order-drawn.spec.ts:277:1 › at 1280 the order's photo is as before and Pay is in view
+  order-drawn.spec.ts:293:1 › with payments stopped, BUG-256's message stays in place of Pay
+  order-drawn.spec.ts:311:1 › the buyer's Unpaid order says the mockup's sentence, and the seller's is unchanged
+  order.spec.ts:131:1 › the buyer opens the order from the won lot, My bids and the won email, with no fee
+  order.spec.ts:219:1 › the seller opens the same order from My listings and the sold email, with the fee and amount owed
+  order.spec.ts:274:1 › a third account and an admin find no order, and a visitor is asked to sign in
+  order.spec.ts:297:1 › each status has its words for the buyer and the seller
+  order.spec.ts:339:1 › a suspended buyer can still open their order
+  outbid.spec.ts:109:1 › a leader who raises their own maximum gets no notice
+  outbid.spec.ts:122:1 › outbid on two lots at once, both notices can be read and opened
+  outbid.spec.ts:148:1 › another person on the same lot gets no status that is not theirs
+  outbid.spec.ts:170:1 › after signing out with the page open, status messages stop
+  outbid.spec.ts:191:1 › a screen reader hears the notice, and the keyboard reaches and closes it
+  outbid.spec.ts:217:1 › signed in through the form, the page says where they stand without a reload
+  outbid.spec.ts:240:3 › on a desktop, the notice sits above the lot, clear of it and its close button
+  outbid.spec.ts:240:3 › on a phone, the notice sits above the lot, clear of it and its close button
+  outbid.spec.ts:70:1 › outbid while on the lot, the status changes within a second, with words and an icon
+  outbid.spec.ts:90:1 › outbid while on another page, a notice names the lot and opens it ready to raise
+  password-reset.spec.ts:111:1 › a person asks for a link, sets a password and signs in with it
+  password-reset.spec.ts:147:1 › an unknown email gets the same message, and a malformed one its own
+  password-reset.spec.ts:165:1 › a used, old or made-up link has expired, with a button for a new one
+  password-reset.spec.ts:186:1 › a link used while its form is open has expired when the form is sent
+  password-reset.spec.ts:193:1 › wrong passwords show their messages, and the link still works
+  password-reset.spec.ts:213:1 › a failure shows the shared message and keeps what was typed
+  password-reset.spec.ts:232:1 › a reset during a sign-in pause lets the person in at once
+  password-reset.spec.ts:255:1 › someone signed in can ask for a link and reset, and is signed out
+  pay.spec.ts:110:1 › a good test card shows Confirming, then Paid, with one email to each side
+  pay.spec.ts:196:1 › the card-data check catches card details but not chance digits
+  pay.spec.ts:208:1 › a declined card, and leaving the payment page, keep the order waiting with the message
+  pay.spec.ts:251:1 › Pay in two tabs opens the same Stripe page
+  pay.spec.ts:265:1 › when Stripe can't be reached, the shared message shows and the order still waits
+  pay.spec.ts:296:1 › a suspended buyer can pay
+  pay.spec.ts:308:1 › the seller sees no Pay
+  payments-stopped.spec.ts:65:1 › the buyer's order says why payments are stopped, in place of Pay
+  payments-stopped.spec.ts:99:1 › Pay says why when payments stop while the order is open
+  photo-place-standing.spec.ts:103:3 › "1 of 4" shows clear of every control on a 60 pixel photo, outbid, bid form open
+  photo-place-standing.spec.ts:103:3 › "1 of 4" shows clear of every control on a 60 pixel photo, reconnecting, bid form open
+  photo-place-standing.spec.ts:103:3 › "1 of 4" shows clear of every control on a 60 pixel photo, winning, bid form open
+  photos.spec.ts:165:1 › Escape closes only the zoom, and focus returns to its button
+  photos.spec.ts:188:1 › a photo that fails to load shows its description, and the buttons still work
+  photos.spec.ts:230:1 › close, zoom and photo buttons never overlap and are 44 pixels, at 1280 and 390
+  photos.spec.ts:264:1 › the place lines up with the photo buttons along the foot, as the mockup draws
+  photos.spec.ts:50:1 › next and previous move through the photos, and the place moves with them
+  photos.spec.ts:70:1 › next on the last photo and previous on the first wrap round
+  photos.spec.ts:81:1 › a lot with one photo has no place or photo buttons, and still zooms
+  photos.spec.ts:96:1 › zoom shows the current photo, and dragging and the arrow keys move it to each edge
+  profile.spec.ts:100:1 › a new account opens its own profile from the profile menu
+  profile.spec.ts:147:1 › an admin sees how many orders the buyer left unpaid
+  profile.spec.ts:168:3 › a member sees no unpaid count
+  profile.spec.ts:168:3 › a suspended admin sees no unpaid count
+  profile.spec.ts:168:3 › a the account itself sees no unpaid count
+  profile.spec.ts:168:3 › a visitor sees no unpaid count
+  profile.spec.ts:200:1 › an unknown or deleted account is not found
+  profile.spec.ts:231:1 › a comment names no writer, even one whose account is deleted
+  profile.spec.ts:444:3 › a bid on one of the profile's live listings changes its price and bid count within a second, for a signed-in member
+  profile.spec.ts:444:3 › a bid on one of the profile's live listings changes its price and bid count within a second, for a visitor
+  profile.spec.ts:463:1 › a listing closes while the profile is open: Sold or Unsold
+  profile.spec.ts:481:1 › 30 listings: 24 on the first page and 6 on the next, with previous and next
+  profile.spec.ts:507:1 › a live listing under a day from its end ticks each second
+  profile.spec.ts:515:1 › the connection drops: prices are marked as last known, then caught up
+  profile.spec.ts:59:1 › a visitor opens the sample seller from "Sold by" on a lot
+  publish.spec.ts:108:1 › a double click publishes once
+  publish.spec.ts:123:1 › a start that passed during the preview is refused, and the draft stays
+  publish.spec.ts:138:1 › a photo that is not ready is refused, and the draft stays
+  publish.spec.ts:151:1 › when the answer is lost, trying again shows the same lot
+  publish.spec.ts:169:1 › Escape while it is being published does not hide the answer
+  publish.spec.ts:71:1 › a seller publishes with Now, and the next listing starts empty
+  publish.spec.ts:95:1 › a later start is Scheduled, at the same time as the preview said
+  published-copy.spec.ts:110:1 › until it is published, the result says so and links nowhere
+  published-copy.spec.ts:121:1 › once published, the final fingerprint sits beside Compare with the public copy
+  published-copy.spec.ts:143:1 › an unsold lot is published too
+  rate.spec.ts:144:1 › the seller's paid order has no rating form
+  rate.spec.ts:159:1 › with no stars it asks for them and keeps the comment
+  rate.spec.ts:184:1 › a comment of 501 characters is refused, and one of 500 is taken
+  rate.spec.ts:209:1 › a double click posts one rating
+  rate.spec.ts:223:1 › an order awaiting payment or Unpaid has no rating form, and the Unpaid one no photo
+  rate.spec.ts:243:1 › a suspended buyer is told so, and nothing is posted
+  rate.spec.ts:262:1 › a comment with HTML in it shows as plain text
+  rate.spec.ts:93:1 › the buyer posts 5 stars with a comment, and the order and Theo's profile show it
+  receipt-standing.spec.ts:105:1 › a rival outbids a leading receipt: it says outbid and offers Raise bid within a second
+  receipt-standing.spec.ts:126:1 › a leading receipt on a lot that closes says "You won", as the lot does
+  receipt-standing.spec.ts:144:1 › an outbid receipt on a lot that closes no longer says another bidder is still ahead
+  reconnect.spec.ts:104:1 › cut the connection with a lot open: Reconnecting, the last known price and end, no bidding
+  reconnect.spec.ts:130:1 › a rival bids during the cut: on return the new price shows, and bidding works
+  reconnect.spec.ts:167:1 › a late bid extends the end during the cut: on return the lot shows the new end
+  reconnect.spec.ts:194:1 › an amount already typed stays through a cut
+  reconnect.spec.ts:211:1 › cut it during review: Confirm bid is disabled and the amount is kept
+  reconnect.spec.ts:237:1 › a cut shorter than a second loses no update
+  report-refusal.spec.ts:109:1 › price moved: the moved panel shows the address and Report a problem
+  report-refusal.spec.ts:125:1 › too fast: the review shows the address and Report a problem
+  report-refusal.spec.ts:155:3 › cancelled: the review shows the address and Report a problem
+  report-refusal.spec.ts:155:3 › not open yet: the review shows the address and Report a problem
+  report-refusal.spec.ts:155:3 › own listing: the review shows the address and Report a problem
+  report-refusal.spec.ts:155:3 › suspended account: the review shows the address and Report a problem
+  report-refusal.spec.ts:155:3 › unconfirmed email: the review shows the address and Report a problem
+  report-refusal.spec.ts:166:1 › the $1,000,000 limit, or a maximum already at it: the review shows the report
+  report-refusal.spec.ts:196:1 › the link for lot 1308: its subject, and a body with the lot, title, time and message but no maximum
+  report-refusal.spec.ts:217:1 › a title with "&", accents and a line break arrives whole, percent-encoded
+  report-refusal.spec.ts:242:1 › an ended session goes to sign-in, with no address and no report
+  report-refusal.spec.ts:251:1 › no answer within 10 seconds: the shared message with no report
+  report-refusal.spec.ts:261:1 › the confirm-email, suspended, own-listing and limit panels offer no report
+  report-refusal.spec.ts:298:1 › BUG-116: Edit bid after the price moved keeps the amount just reviewed
+  report-refusal.spec.ts:316:1 › BUG-183: a new amount after a lost answer says the first bid stands and places the new one
+  report-refusal.spec.ts:347:1 › BUG-120: the too-fast and failed reviews are the short ones the mockup draws
+  report-refusal.spec.ts:99:1 › ended: Bid not accepted shows the address and Report a problem
+  search.spec.ts:129:1 › with no match the text stays, and Clear filters clears the search too
+  search.spec.ts:149:1 › odd text gives no error and lists nothing unexpected
+  search.spec.ts:160:1 › a search from another page opens the catalog
+  search.spec.ts:52:1 › the header has a search box from 741 pixels, and an icon that opens it below
+  search.spec.ts:77:1 › a search looks in title, description, category, lot number and location
+  search.spec.ts:99:1 › a search combines with the filters and keeps to the view
+  sell-form.spec.ts:136:1 › a seller fills in every field, previews the lot and goes back to edit
+  sell-form.spec.ts:191:1 › what was typed is saved without choosing Preview
+  sell-form.spec.ts:209:1 › an empty form shows every message and no preview
+  sell-form.spec.ts:247:1 › only text within its limit and prices from $1 to $10,000 pass
+  sell-form.spec.ts:275:1 › a wrong field shows its message, and the others are still saved
+  sell-form.spec.ts:287:1 › a wrong value never replaces the last right one
+  sell-form.spec.ts:311:1 › a message stays until its field is right
+  sell-form.spec.ts:332:1 › the message to wait for a photo goes once the photo is ready
+  sell-form.spec.ts:352:1 › a set start must be within the next 7 days
+  sell-form.spec.ts:380:1 › a save that fails says so and keeps what was typed
+  sell-form.spec.ts:397:1 › another seller does not see the draft
+  sell-form.spec.ts:406:1 › the Sell form offers the seven categories, in the category row's order (STR-68)
+  sell-photos.spec.ts:110:1 › a seller adds a JPEG, a PNG and a HEIC, and each appears
+  sell-photos.spec.ts:133:1 › a HEIC whose type the browser does not know is added
+  sell-photos.spec.ts:143:1 › a PDF and an 11 MB JPEG show the message and are not sent
+  sell-photos.spec.ts:178:1 › a text file named .jpg is refused after it is sent
+  sell-photos.spec.ts:196:1 › a ninth photo is refused
+  sell-photos.spec.ts:207:1 › a removed photo stays gone, and the rest keep their order
+  sell-photos.spec.ts:225:1 › an upload that fails midway says so, and the other photos stay
+  sell-photos.spec.ts:248:1 › a photo that cannot be removed stays, with the message
+  sell-photos.spec.ts:258:1 › an unconfirmed seller is asked to confirm, and can send the link again
+  sell-photos.spec.ts:268:1 › a suspended seller is told so
+  sell-photos.spec.ts:276:1 › each seller sees only their own draft, and a visitor signs in first
+  settings.spec.ts:102:3 › the Settings page › the Back button shows what was saved
+  settings.spec.ts:11:3 › the front end refuses to start without API_HOST
+  settings.spec.ts:11:3 › the front end refuses to start without API_INTERNAL_URL
+  settings.spec.ts:11:3 › the front end refuses to start without APP_HOST
+  settings.spec.ts:11:3 › the front end refuses to start without RELEASE_COMMIT
+  settings.spec.ts:11:3 › the front end refuses to start without SENTRY_DSN_WEB
+  settings.spec.ts:114:3 › the Settings page › saving that fails shows the shared message and keeps the choices
+  settings.spec.ts:133:3 › the Settings page › everything lines up on the left (BUG-4)
+  settings.spec.ts:158:3 › the Settings page › a visitor is asked to sign in
+  settings.spec.ts:70:3 › the Settings page › opens from the profile menu, and what is turned off stays off
+  sign-in.spec.ts:100:1 › five wrong passwords pause sign-in for that email
+  sign-in.spec.ts:120:1 › the sign-in button works again when the pause is over
+  sign-in.spec.ts:136:1 › a sign-in that fails shows the shared message and keeps what was typed
+  sign-in.spec.ts:145:1 › a page left open after signing in elsewhere goes to the browse page
+  sign-in.spec.ts:153:1 › signing out from the profile menu ends the session
+  sign-in.spec.ts:194:1 › a session 30 days old shows the page signed out
+  sign-in.spec.ts:50:1 › the right email and password lead to the browse page, signed in
+  sign-in.spec.ts:74:1 › a visitor's phone menu lists Sign in last, and it opens the sign-in page
+  sign-in.spec.ts:87:1 › a wrong password shows the message and keeps what was typed
+  start-page.spec.ts:27:1 › each account sees only its own name
+  start-page.spec.ts:49:1 › with no session no name is shown and the API refuses
+  start-page.spec.ts:5:3 › the start page shows Lotline at 1280
+  start-page.spec.ts:5:3 › the start page shows Lotline at 390
+  start-page.spec.ts:62:1 › every page has the security headers, with a nonce of its own
+  start-page.spec.ts:82:1 › both apps report the release commit
+  truncate.spec.ts:74:3 › the reset empties the tables when a request reads its user at the same time
+  truncate.spec.ts:74:3 › the reset empties the tables when a write checks its user at the same time
+  typing-while-loading.spec.ts:34:1 › text typed while a search loads stays when that search arrives
+  typing-while-loading.spec.ts:65:1 › a price typed while a chip loads stays when the chip arrives
+  unpaid.spec.ts:120:1 › the sample order can be paid as loaded
+  unpaid.spec.ts:132:1 › Pay after the deadline is refused and opens no payment page
+  unpaid.spec.ts:152:1 › after 48 hours the buyer and the seller see the order Unpaid, for good
+  verify-bid.spec.ts:111:1 › anyone opens Verify a bid from the menu and sees the receipt code field
+  verify-bid.spec.ts:122:1 › bid, then Check receipt: bid number, time, fingerprint pass and time to close
+  verify-bid.spec.ts:157:1 › a Technics code: two passes, and the entry marked in its log
+  verify-bid.spec.ts:179:1 › the winning code and a losing code say whether that bid won
+  verify-bid.spec.ts:190:1 › a live code says neither sentence: no one has won
+  verify-bid.spec.ts:198:1 › an unknown code stays in the field with its message, and an empty one asks for a code
+  verify-bid.spec.ts:214:1 › a code with spaces around it or capital letters is found
+  verify-bid.spec.ts:222:1 › a visitor enters another bidder’s live code: found, and its maximum stays sealed
+  verify-bid.spec.ts:245:1 › Priya picks a saved receipt; an account with no bids has no list
+  verify-bid.spec.ts:271:1 › a cancelled auction’s code is found: the fingerprint passes and the maximum stays sealed
+  verify-bid.spec.ts:287:1 › a receipt whose log entry was tampered with shows the failed check
+  verify-bid.spec.ts:305:1 › View bid log after Verify result shows the file that was checked, without asking again
+  verify-drawn.spec.ts:126:3 › Checking the result › a slow log at 1280 and 390: no close button, and the running line in a grey panel
+  verify-drawn.spec.ts:156:3 › Checking the result › Escape while checking closes it, and no result follows
+  verify-drawn.spec.ts:171:3 › Checking the result › in the dark setting the panel is the dark grey token
+  verify-drawn.spec.ts:189:3 › the seller’s dialogs › “Cancel this listing?” has no close button at 1280 and 390, and Escape closes it
+  verify-drawn.spec.ts:222:3 › the seller’s dialogs › “Your listing is published” has no close button at 1280 and 390; Escape and See my listings close it
+  verify-drawn.spec.ts:287:3 › Verify a bid › the column is 472 pixels wide at 1280, and fills the page at 390
+  verify-drawn.spec.ts:312:3 › Verify a bid › a Technics code shows the code only in its marked entry, at 1280 and 390
+  verify-drawn.spec.ts:337:3 › Verify a bid › its Verify result runs the checks at once, with no lot dialog
+  verify-drawn.spec.ts:366:3 › Verify a bid › a live receipt keeps its copy box
+  verify-drawn.spec.ts:411:3 › the email link pages at 390 › “Check your email”
+  verify-drawn.spec.ts:422:3 › the email link pages at 390 › a used or expired confirmation link
+  verify-failed.spec.ts:109:1 › a changed maximum shows Check failed, names the bid, and the log marks it
+  verify-failed.spec.ts:133:1 › the failed maximum lines up with its badge (BUG-4)
+  verify-failed.spec.ts:148:1 › a changed recorded winner fails only the winner-and-price check
+  verify-failed.spec.ts:169:1 › a removed entry is named at the entry after it
+  verify-failed.spec.ts:186:1 › two changed entries are both named and marked
+  verify-failed.spec.ts:205:1 › two changed bid entries in a served log are both marked
+  verify-failed.spec.ts:232:1 › View bid log and Save log work after a failure, and the file holds the log as it is
+  verify-failed.spec.ts:262:1 › a log that cannot be fetched shows the shared message, not Check failed
+  verify-list.spec.ts:166:1 › a visitor sees closed auctions below the code field, newest closed first
+  verify-list.spec.ts:184:1 › a signed-in bidder sees them below the saved receipts
+  verify-list.spec.ts:194:1 › selecting the Technics runs its checks: nine matching bids, $790, $770 and $780
+  verify-list.spec.ts:214:1 › selecting an Unsold auction says there is no winner or price, with its two checks
+  verify-list.spec.ts:232:1 › a cancelled auction is not listed
+  verify-list.spec.ts:239:1 › 30 closed auctions show 24, then 6 on the next page
+  verify-list.spec.ts:258:1 › BUG-249: Check receipt from the catalog’s lot dialog leaves no lot dialog over Verify a bid
+  verify-list.spec.ts:287:1 › BUG-250: a receipt on a tampered log shows Check failed and no won or lost sentence
+  verify-list.spec.ts:312:1 › BUG-250: a receipt on a clean log shows no Check failed
+  verify-result.spec.ts:141:1 › Verify result on the Technics sale runs the checks in the browser and passes all five
+  verify-result.spec.ts:177:1 › the log is fetched once, and no server says pass or fail
+  verify-result.spec.ts:196:1 › a lot with no bids passes its two checks and says there is no winner or price
+  verify-result.spec.ts:214:1 › one bidder only wins at the starting price, with no runner-up row
+  verify-result.spec.ts:225:1 › an auction with extensions, ties and a leader’s raise passes every check
+  verify-result.spec.ts:234:1 › each spoiled log fails the right check in the browser
+  verify-result.spec.ts:256:1 › a clean log of another lot is refused
+  verify-result.spec.ts:267:1 › a sold lot served an empty scheduled file or a cut-off live file is refused
+  verify-result.spec.ts:295:1 › the closed bid log shows each revealed maximum and that it matches its seal
+  verify-result.spec.ts:316:1 › Save log on a closed lot holds every maximum and salt, and the result
+  verify-result.spec.ts:335:1 › a live or cancelled lot has no Verify result, and its maximums stay sealed
+  watchlist.spec.ts:115:3 › signed in › the heart on the lot watches it, and the card behind it shows so
+  watchlist.spec.ts:132:3 › signed in › on a phone the heart and the close button sit level, inside the photo
+  watchlist.spec.ts:150:3 › signed in › unwatching from Watchlist takes it off, and an empty list says so
+  watchlist.spec.ts:179:3 › signed in › when the call fails, the heart goes back and the shared message shows
+  watchlist.spec.ts:193:3 › signed in › on a phone the failure message stays on the screen, even on the left card
+  watchlist.spec.ts:210:3 › signed in › on a phone the failure message covers neither a card's time nor the banner's arrows
+  watchlist.spec.ts:244:3 › signed in › at 390, 768 and 1280 wide, with a 65-character title, the failure message is whole and covers nothing
+  watchlist.spec.ts:313:3 › signed in › a heart changed before a change of account does not show to the next account
+  watchlist.spec.ts:349:3 › signed in › two quick selections end as the last one asked
+  watchlist.spec.ts:378:3 › signed in › a watched lot that closed or was cancelled stays listed, with its status
+  watchlist.spec.ts:396:3 › signed in › another account sees its own watchlist, not this one
+  watchlist.spec.ts:410:3 › signed in › the heart works from the keyboard, and its name says what it does and to which lot
+  watchlist.spec.ts:430:1 › a page drawn for a visitor sends no heart for an account signed in elsewhere, and keeps none
+  watchlist.spec.ts:465:1 › a visitor who selects a heart is asked to sign in, and nothing is saved
+  watchlist.spec.ts:626:3 › 24 a page, followed live › 30 watched lots: 24 on the first page and 6 on the next, with previous and next
+  watchlist.spec.ts:644:3 › 24 a page, followed live › a bid on a lot on the second page changes its price and bid count within a second
+  watchlist.spec.ts:667:3 › 24 a page, followed live › the connection drops: prices are marked as last known, then caught up
+  watchlist.spec.ts:687:3 › 24 a page, followed live › unwatching the only lot on the second page leaves the pager, not the empty state
+  watchlist.spec.ts:701:3 › 24 a page, followed live › a page past the last goes to the last page, never the empty state
+  watchlist.spec.ts:72:3 › signed in › filter to the Hasselblad, watch it and reload: the heart is on, and it is in Watchlist
+  watchlist.spec.ts:95:3 › signed in › watching a lot on its card changes the banner too, and the lot does not open
