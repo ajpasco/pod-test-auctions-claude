@@ -1,0 +1,182 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.3rRGHQEL7h/policy/AGENTS.md", Rules for all work)
+
+### 24cf6b5 BUG-309: while payments are stopped, only the buyer hears so
+Why: adds one test for BUG-309 to the account-stop tests; no line is
+removed or changed, so no check is loosened.
+
+Tests: BUG-309
+Test-change: BUG-256 add the BUG-309 regression test beside the stop tests
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/payments/test_account.py b/api/tests/payments/test_account.py
+index 9a3bda6..ec6a77a 100644
+--- a/api/tests/payments/test_account.py
++++ b/api/tests/payments/test_account.py
+@@ -240,6 +240,41 @@ async def test_another_accounts_key_with_no_page_yet_makes_none(
+     assert (await reread(db, order)).stripe_session_id is None
+ 
+ 
++async def test_while_stopped_only_the_buyer_hears_so_and_others_get_the_usual_refusal(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    theo: User,
++    priya: User,
++    order: Order,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """BUG-309: who may pay is settled before the account is checked."""
++    await sweep(sessions)
++    use_key(monkeypatch, OTHER_ACCOUNT)
++    ines = await add_user(db, "Ines Okafor 2")
++    as_ines = await headers_for(db, ines)
++    as_theo = await headers_for(db, theo)
++    as_priya = await headers_for(db, priya)
++    for path in ("", "/check"):
++        address = f"/api/orders/{order.id}/payment{path}"
++        third = await client.post(address, headers=as_ines)
++        assert third.status_code == 404, path
++        assert third.json()["code"] == "order_not_found", path
++        missing = await client.post(
++            f"/api/orders/{order.id + 1000}/payment{path}", headers=as_priya
++        )
++        assert missing.status_code == 404, path
++        assert missing.json()["code"] == "order_not_found", path
++        seller = await client.post(address, headers=as_theo)
++        assert seller.status_code == 403, path
++        assert seller.json()["code"] == "not_the_buyer", path
++        buyer = await client.post(address, headers=as_priya)
++        assert buyer.status_code == 409, path
++        assert buyer.json()["code"] == "payments_stopped", path
++    assert (await reread(db, order)).stripe_session_id is None
++
++
+ async def test_another_mode_for_the_same_account_also_stops_payments(
+     client: AsyncClient,
+     db: AsyncSession,
+
+## All commits and the whole change
+
+24cf6b5 BUG-309: while payments are stopped, only the buyer hears so
+Why: adds one test for BUG-309 to the account-stop tests; no line is
+removed or changed, so no check is loosened.
+
+Tests: BUG-309
+Test-change: BUG-256 add the BUG-309 regression test beside the stop tests
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f884b1e BUG-309: check the buyer before the payment account
+While payments were stopped, anyone signed in got payments_stopped for
+any order, and the first such call asked Stripe before the caller was
+known to own it. Pay and the return now check the buyer first, unlocked,
+then the account, then lock the order: ensure may commit, so the lock
+still comes after it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+52b6ddf Add the BUG-309 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+c23b9d6 Merge remote-tracking branch 'origin/planning/live-lists' into story/BUG-309
+
+
+diff --git a/api/app/payments/checkout.py b/api/app/payments/checkout.py
+index 0a9fe57..45849ed 100644
+--- a/api/app/payments/checkout.py
++++ b/api/app/payments/checkout.py
+@@ -30,7 +30,9 @@ async def start(db: AsyncSession, order_id: int, user: User) -> str:
+     tabs share it, and a new one is made only once it has expired. None is made after the
+     deadline. The order's row lock keeps a second tab waiting until the first has its session,
+     and Stripe's library gives its own retries an idempotency key. None is made, and no page
+-    read, while payments are stopped (REQ-8 AC10)."""
++    read, while payments are stopped (REQ-8 AC10). Only the buyer is told payments are stopped,
++    and Stripe is asked nothing before the user is known to be the buyer (BUG-309)."""
++    await settle.buyers_order(db, order_id, user, lock=False)
+     await account.ensure(db)
+     order = await settle.buyers_order(db, order_id, user)
+     if order.status == "paid":
+diff --git a/api/app/payments/settle.py b/api/app/payments/settle.py
+index 6017d2e..69b65e6 100644
+--- a/api/app/payments/settle.py
++++ b/api/app/payments/settle.py
+@@ -81,11 +81,17 @@ def locked(order_id: int) -> Select[Order]:
+     )
+ 
+ 
+-async def buyers_order(db: AsyncSession, order_id: int, user: User) -> Order:
++async def buyers_order(
++    db: AsyncSession, order_id: int, user: User, *, lock: bool = True
++) -> Order:
+     """The order, locked until the commit, if the user bought it. The seller is told only the
+     buyer can pay, and anyone else that there is no such order (REQ-8 AC8). A suspended buyer
+-    can still pay."""
+-    order = await db.scalar(locked(order_id))
++    can still pay. With `lock=False` it only checks, unlocked, so the check can come before
++    `account.ensure`, which may commit (BUG-309)."""
++    query = locked(order_id)
++    if not lock:
++        query = select(Order).where(Order.id == order_id)
++    order = await db.scalar(query)
+     if order is None or user.id not in (order.buyer_id, order.seller_id):
+         raise OrderNotFound
+     if user.id != order.buyer_id:
+@@ -190,7 +196,9 @@ async def mark_processed(db: AsyncSession, order: Order) -> None:
+ 
+ async def check(db: AsyncSession, order_id: int, user: User) -> Outcome:
+     """The buyer is back from Stripe's page: settles their order now, so it does not wait for
+-    the event (REQ-8 AC6). Refused while payments are stopped (REQ-8 AC10)."""
++    the event (REQ-8 AC6). Refused while payments are stopped (REQ-8 AC10), once the user is
++    known to be the buyer (BUG-309)."""
++    await buyers_order(db, order_id, user, lock=False)
+     await account.ensure(db)
+     order = await buyers_order(db, order_id, user)
+     outcome = await _settle_locked(db, order)
+diff --git a/api/tests/payments/test_account.py b/api/tests/payments/test_account.py
+index 9a3bda6..ec6a77a 100644
+--- a/api/tests/payments/test_account.py
++++ b/api/tests/payments/test_account.py
+@@ -240,6 +240,41 @@ async def test_another_accounts_key_with_no_page_yet_makes_none(
+     assert (await reread(db, order)).stripe_session_id is None
+ 
+ 
++async def test_while_stopped_only_the_buyer_hears_so_and_others_get_the_usual_refusal(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    theo: User,
++    priya: User,
++    order: Order,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """BUG-309: who may pay is settled before the account is checked."""
++    await sweep(sessions)
++    use_key(monkeypatch, OTHER_ACCOUNT)
++    ines = await add_user(db, "Ines Okafor 2")
++    as_ines = await headers_for(db, ines)
++    as_theo = await headers_for(db, theo)
++    as_priya = await headers_for(db, priya)
++    for path in ("", "/check"):
++        address = f"/api/orders/{order.id}/payment{path}"
++        third = await client.post(address, headers=as_ines)
++        assert third.status_code == 404, path
++        assert third.json()["code"] == "order_not_found", path
++        missing = await client.post(
++            f"/api/orders/{order.id + 1000}/payment{path}", headers=as_priya
++        )
++        assert missing.status_code == 404, path
++        assert missing.json()["code"] == "order_not_found", path
++        seller = await client.post(address, headers=as_theo)
++        assert seller.status_code == 403, path
++        assert seller.json()["code"] == "not_the_buyer", path
++        buyer = await client.post(address, headers=as_priya)
++        assert buyer.status_code == 409, path
++        assert buyer.json()["code"] == "payments_stopped", path
++    assert (await reread(db, order)).stripe_session_id is None
++
++
+ async def test_another_mode_for_the_same_account_also_stops_payments(
+     client: AsyncClient,
+     db: AsyncSession,
