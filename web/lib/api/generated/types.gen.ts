@@ -2257,6 +2257,10 @@ export type ReadBidLogData = {
          * Before
          */
         before?: number | null;
+        /**
+         * Only
+         */
+        only?: 'bids' | null;
     };
     url: '/api/auctions/{auction_id}/log';
 };

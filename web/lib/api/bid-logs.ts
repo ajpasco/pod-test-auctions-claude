@@ -13,3 +13,13 @@ export function getLogPage(auctionId: number, before?: number): Promise<Answer<B
 export function getSavedLog(auctionId: number): Promise<Answer<SavedLogOut>> {
   return call((options) => readSavedLog({ ...options, path: { auction_id: auctionId } }))
 }
+
+/**
+ * A lot's bid history: its newest bids, or the newest before entry `before`. On a closed lot the
+ * first page also holds the reveal entry, which gives the maximums. From the browser.
+ */
+export function getBidHistory(auctionId: number, before?: number): Promise<Answer<BidLogOut>> {
+  return call((options) =>
+    readBidLog({ ...options, path: { auction_id: auctionId }, query: { before, only: 'bids' } }),
+  )
+}
