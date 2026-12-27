@@ -394,6 +394,7 @@ test('the history stays after bidding, as the leader and then outbid', async ({ 
   await expect(rows(page)).toHaveCount(4)
   await page.reload()
   await expect(lotDialog(page)).toContainText("You've been outbid")
+  await expect(rows(page)).toHaveCount(4)
   expect(await numbers(page)).toEqual([49, 48, 47, 46])
   await checkScreens(page)
 })
