@@ -166,3 +166,54 @@ test('a receipt shows the lot as its bid left it, until the lot is newer (STR-61
   const later = { ...loaded, price_cents: 130_000_00, bid_count: 49 }
   assert.equal(withBid(later, bid), later)
 })
+
+/** A signed-in page's connection that counts each time it is told to load the notices again. */
+function signedIn() {
+  FakeSocket.made = []
+  const got: LotState[] = []
+  const heard = { notices: 0 }
+  const connection = new Live(
+    'wss://api.example.com/ws',
+    (each) => got.push(each),
+    (address) => new FakeSocket(address),
+    async () => 'a-ticket',
+    { wait: () => 0, onNotices: () => (heard.notices += 1) },
+  )
+  const socket = () => FakeSocket.made.at(-1)!
+  return { connection, got, heard, socket }
+}
+
+const turn = () => new Promise((done) => setTimeout(done, 5))
+
+test('the notices sign tells the page to load the list, and is no lot’s state (STR-71)', async () => {
+  const { connection, got, heard, socket } = signedIn()
+  connection.follow([1308])
+  socket().open()
+  await turn()
+  assert.equal(heard.notices, 0, 'the first connection loads nothing extra')
+  socket().receive(JSON.stringify({ notices: true }))
+  assert.equal(heard.notices, 1)
+  assert.deepEqual(got, [])
+  for (const other of [{ notices: false }, { notices: 'yes' }, { notice: true }, null]) {
+    socket().receive(JSON.stringify(other))
+  }
+  socket().receive('junk')
+  assert.equal(heard.notices, 1)
+  connection.close()
+})
+
+test('when the connection drops and returns, the list is loaded again (STR-71)', async () => {
+  const { connection, heard, socket } = signedIn()
+  connection.follow([])
+  socket().open()
+  await turn()
+  assert.equal(heard.notices, 0)
+  socket().onclose?.()
+  await turn()
+  assert.equal(FakeSocket.made.length, 2)
+  assert.equal(heard.notices, 0, 'nothing is loaded while it is down')
+  socket().open()
+  await turn()
+  assert.equal(heard.notices, 1)
+  connection.close()
+})

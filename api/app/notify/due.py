@@ -58,14 +58,17 @@ async def _add_ending_soon(db: AsyncSession) -> None:
             AuctionBidder.user_id.is_not(None),
         ),
     ).subquery()
-    await db.execute(
+    added = await db.scalars(
         insert(Notification)
         .from_select(
             ["user_id", "kind", "subject_id"],
             select(people.c.user_id, literal("ending_soon"), people.c.auction_id),
         )
         .on_conflict_do_nothing()
+        .returning(Notification.user_id)
     )
+    for user_id in sorted({user_id for user_id in added if user_id is not None}):
+        await queue.tell(db, user_id)
     ended = select(Auction.id).where(
         or_(Auction.status != "live", Auction.ends_at <= now)
     )

@@ -4,12 +4,14 @@ import Link from 'next/link'
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { holdFocus } from '@/components/dialog/hold-focus'
 import { Icon, type IconName } from '@/components/icon/icon'
+import { useNoticesHeard } from '@/components/live-provider/live-provider'
 import type { NoticeOut } from '@/lib/api/generated/types.gen'
 import { markSeen, readNoticesNow } from '@/lib/api/notices'
 import { formatTime } from '@/lib/format'
 import styles from './notice-bell.module.css'
 
-// The list is read again this often, and when the tab regains focus (REQ-23 AC9).
+// The list is read again this often, when the tab regains focus, and at once when the live
+// connection says a notice was written or is back after a drop (REQ-23 AC9).
 const EVERY = 60_000
 
 /** Each kind's icon, as docs/mockup.html #b-notices draws them. The words say what happened. */
@@ -58,6 +60,8 @@ export function NoticeBell({ csrfToken }: { csrfToken: string }) {
       window.removeEventListener('focus', load)
     }
   }, [load])
+
+  useNoticesHeard(load)
 
   useEffect(() => {
     if (!open) return
