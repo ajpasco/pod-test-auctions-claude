@@ -408,3 +408,25 @@ test('on a phone, Close stays clear of the bid history once the lot scrolls (BUG
   expect(await content(page).evaluate((element) => element.scrollTop), 'opened scrolled').toBeGreaterThan(0)
   expect(await rowsUnder(page), 'after View lot').toEqual([])
 })
+
+test('on a phone, the bid history keeps the mockup full width until it reaches Close (BUG-360)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  await signIn(context, baseURL!, 'priya@example.com')
+  await open(page, '/lots/1308')
+  const lot = dialog(page).first()
+  const history = lot.getByRole('region', { name: 'Bid history' })
+  const rows = history.getByRole('listitem')
+  await expect(rows).toHaveCount(4)
+
+  // Unscrolled, as #b-lot draws it: each row ends at the history's right edge, under the price.
+  expect(await content(page).evaluate((element) => element.scrollTop)).toBe(0)
+  const edge = (await history.boundingBox())!
+  for (const row of await rows.all()) {
+    const box = (await row.boundingBox())!
+    expect(box.x + box.width, `${await row.textContent()} unscrolled`).toBeCloseTo(edge.x + edge.width, 0)
+  }
+})
