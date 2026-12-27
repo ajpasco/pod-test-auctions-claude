@@ -355,3 +355,56 @@ test('on a phone the photo comes first, then the bidding, then the description',
   expect(close.y - photo.y).toBeCloseTo(8, 0)
   expect(photo.x + photo.width - close.x - close.width).toBeCloseTo(8, 0)
 })
+
+/** The history rows that `close` covers: their boxes, as drawn, where they meet the button. */
+async function rowsUnder(page: Page) {
+  const close = (await dialog(page).first().getByRole('button', { name: 'Close' }).boundingBox())!
+  const rows = dialog(page).first().getByRole('region', { name: 'Bid history' }).getByRole('listitem')
+  const under: string[] = []
+  for (const row of await rows.all()) {
+    const box = (await row.boundingBox())!
+    const meets =
+      box.x < close.x + close.width &&
+      close.x < box.x + box.width &&
+      box.y < close.y + close.height &&
+      close.y < box.y + box.height
+    if (meets) under.push((await row.textContent()) ?? '')
+  }
+  return under
+}
+
+test('on a phone, Close stays clear of the bid history once the lot scrolls (BUG-360)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  await signIn(context, baseURL!, 'priya@example.com')
+  await open(page, '/lots/1308')
+  const lot = dialog(page).first()
+  const close = lot.getByRole('button', { name: 'Close' })
+  const rows = lot.getByRole('region', { name: 'Bid history' }).getByRole('listitem')
+  await expect(rows).toHaveCount(4)
+
+  // Scrolled to Review bid, then a row at a time past the button.
+  await lot.getByRole('button', { name: 'Review bid' }).scrollIntoViewIfNeeded()
+  await expect(close).toBeInViewport()
+  expect(await rowsUnder(page), 'scrolled to Review bid').toEqual([])
+  for (const row of await rows.all()) {
+    const top = (await row.boundingBox())!.y - (await close.boundingBox())!.y
+    await content(page).evaluate((element, by) => element.scrollBy(0, by), top)
+    expect(await rowsUnder(page), `${await row.textContent()} at the top`).toEqual([])
+  }
+
+  // On arrival from the receipt's View lot, which opens the lot already scrolled.
+  await content(page).evaluate((element) => element.scrollTo(0, 0))
+  await page.getByRole('textbox', { name: /maximum/ }).fill('$131,000')
+  await page.getByRole('button', { name: 'Review bid' }).click()
+  await page.getByRole('dialog', { name: 'Review bid' }).getByRole('button', { name: 'Confirm bid' }).click()
+  await page.getByRole('dialog', { name: 'Bid accepted' }).getByRole('button', { name: 'View lot' }).click()
+  await expect(lot).toContainText("You're winning")
+  await expect(rows.first()).toContainText('Bid 48')
+  await expect(close).toBeInViewport()
+  expect(await content(page).evaluate((element) => element.scrollTop), 'opened scrolled').toBeGreaterThan(0)
+  expect(await rowsUnder(page), 'after View lot').toEqual([])
+})
