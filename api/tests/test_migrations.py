@@ -142,3 +142,27 @@ def test_a_later_choice_is_mapped_back_by_the_reverse_table(
         "New music": "Audio",
         "New other": "Other",
     }
+
+
+# The bell's revision (REQ-23 AC6, STR-70): the seen mark and the index of each user's notices.
+BEFORE_NOTICES = "0007"
+
+
+def test_the_bell_revision_downgrade_drops_its_column_and_index() -> None:
+    def present() -> tuple[object, object]:
+        [(column,)] = sql(
+            "SELECT count(*) FROM information_schema.columns"
+            " WHERE table_name = 'users' AND column_name = 'notices_seen_id'"
+        )
+        [(index,)] = sql(
+            "SELECT count(*) FROM pg_indexes WHERE indexname = 'notifications_user_notices_idx'"
+        )
+        return column, index
+
+    assert present() == (1, 1)
+    alembic("downgrade", BEFORE_NOTICES)
+    try:
+        assert present() == (0, 0)
+    finally:
+        alembic("upgrade", "heads")
+    assert present() == (1, 1)
