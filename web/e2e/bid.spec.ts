@@ -364,7 +364,7 @@ test('the Review bid button is in view on a 390 by 700 phone', async ({ page, co
   // The second has the longest title of the sample lots.
   for (const number of [1308, 1301]) {
     await open(page, `/lots/${number}`)
-    await expect(reviewButton(page), String(number)).toBeInViewport({ ratio: 1 })
+    await expectReachable(page, String(number))
   }
 })
 
@@ -395,9 +395,19 @@ test('Review bid stays in view on a 390 by 700 phone when outbid and when winnin
     await placeBid(page, amount)
     await open(page, '/lots/1308')
     await expect(lotDialog(page), standing).toContainText(standing)
-    await expect(reviewButton(page), standing).toBeInViewport({ ratio: 1 })
+    await expectReachable(page, standing)
   }
 })
+
+/** The bid history comes before the form (REQ-24), and Review bid is reached by scrolling inside the dialog. */
+async function expectReachable(page: Page, what: string) {
+  const history = page.getByRole('dialog').first().getByRole('region', { name: 'Bid history' })
+  await expect(history.getByRole('listitem').first(), what).toBeVisible()
+  expect((await history.boundingBox())!.y, what).toBeLessThan((await reviewButton(page).boundingBox())!.y)
+  await reviewButton(page).scrollIntoViewIfNeeded()
+  await expect(reviewButton(page), what).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => scrollY), what).toBe(0)
+}
 
 type Locator = ReturnType<Page['locator']>
 

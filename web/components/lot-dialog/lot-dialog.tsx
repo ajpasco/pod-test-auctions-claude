@@ -2,6 +2,7 @@
 
 import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
 import { BidPanel, BidStanding } from '@/components/bid-panel/bid-panel'
+import { BidHistory } from '@/components/bid-log/bid-history'
 import { BidLog } from '@/components/bid-log/bid-log'
 import { BidCount } from '@/components/bid-log/bid-count'
 import { ClosedTerms, isClosed } from '@/components/closed-result/closed-result'
@@ -104,6 +105,9 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
               )}
             </dl>
           )}
+          {/* After the countdown and before the increment and the bidding, at every width (REQ-24).
+              A cancelled lot shows its log further down instead. */}
+          {lot.status !== 'cancelled' && <BidHistory lot={lot} />}
           {lot.status === 'live' && (
             <p className={styles.increment}>Bids rise by {formatPrice(lot.increment_cents)}.</p>
           )}

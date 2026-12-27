@@ -654,7 +654,7 @@
           "bid logs"
         ],
         "summary": "Read Bid Log",
-        "description": "The newest entries, or the ones before `before`.",
+        "description": "The newest entries, or the ones before `before`. With `only=bids`, the lot's bid history:\nits bids, and on the first page of a closed lot the reveal that gives their maximums.",
         "operationId": "read_bid_log",
         "parameters": [
           {
@@ -684,6 +684,23 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "bids",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Only"
             }
           }
         ],
