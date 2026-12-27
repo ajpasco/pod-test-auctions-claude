@@ -43,7 +43,9 @@ export function Dialog({
   children,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const hasClose = modal && closeButton
 
   // A layout effect, because focus returns only if the dialog closes while still on the page.
   useLayoutEffect(() => {
@@ -57,6 +59,20 @@ export function Dialog({
     }
     return () => element?.close()
   }, [modal])
+
+  // A lot's Close is placed from its scrolling part's inner edge, so a classic scrollbar, which
+  // narrows the photo, cannot push Close off it (BUG-286). Its width follows the scrollbar as it
+  // comes and goes.
+  useLayoutEffect(() => {
+    const [element, scroller] = [dialog.current, content.current]
+    if (size !== 'lot' || !element || !scroller) return
+    const measure = () =>
+      element.style.setProperty('--scrollbar', `${scroller.offsetWidth - scroller.clientWidth}px`)
+    measure()
+    const watcher = new ResizeObserver(measure)
+    watcher.observe(scroller)
+    return () => watcher.disconnect()
+  }, [size])
 
   function cancel(event: SyntheticEvent) {
     // A file field inside the dialog sends this event too, when no file is chosen.
@@ -74,14 +90,16 @@ export function Dialog({
     <dialog
       ref={dialog}
       id={id}
-      className={[styles.dialog, styles[size], className].filter(Boolean).join(' ')}
+      className={[styles.dialog, styles[size], hasClose ? undefined : styles.bare, className]
+        .filter(Boolean)
+        .join(' ')}
       aria-labelledby={label ? undefined : titleId}
       aria-label={label}
       onCancel={cancel}
       onClose={closed}
       onKeyDown={modal ? holdFocus : undefined}
     >
-      {modal && closeButton && (
+      {hasClose && (
         <div className={styles.close}>
           <IconButton icon="x" label="Close" onClick={onClose} />
         </div>
@@ -90,7 +108,9 @@ export function Dialog({
       <h2 id={titleId} className={styles.title} hidden={size === 'lot'}>
         {title}
       </h2>
-      <div className={styles.content}>{children}</div>
+      <div ref={content} className={styles.content}>
+        {children}
+      </div>
     </dialog>
   )
 }

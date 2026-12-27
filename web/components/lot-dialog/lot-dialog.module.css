@@ -1,13 +1,3 @@
-/* At 740 pixels and below the photo spans the dialog and Close sits on its corner, placed from the
-   dialog's edge. A classic scrollbar would narrow the photo and leave Close past it, so the lot's
-   scrolling part draws none here; it still scrolls, and phones show overlay scrollbars anyway
-   (BUG-147, REQ-14 AC4). It is the part holding the lot: signed in, the notices come after it. */
-@media (max-width: 740px) {
-  .dialog > :has(> .lot) {
-    scrollbar-width: none;
-  }
-}
-
 .lot {
   display: grid;
   grid-template: 'photo side' auto 'text side' 1fr / 1fr 1fr;
@@ -127,8 +117,10 @@
     padding: 8px 12px;
   }
 
+  /* Never lower than the heart and Close, 44 pixels each and 8 in from its top corners, with 8 to
+     spare below them, so they stay on the photo (BUG-288). */
   .lot:has(form):has(.side > [role='status']) .photo {
-    max-height: max(48px, 90dvh - 600px);
+    max-height: max(60px, 90dvh - 600px);
     /* At its lowest the photo's place ("1 of 4") lies just under it (lot-photos, BUG-294). */
     overflow: visible;
   }
