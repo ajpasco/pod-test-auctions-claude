@@ -27,6 +27,14 @@ class WrongSealKey(Exception):
     """SEAL_KEY is not the key that encrypted this salt, or the stored salt is damaged."""
 
 
+class CopyNotPublished(Exception):
+    """GitHub could not be reached, or did not answer, so the public copy waits for another try."""
+
+
+class TokenRefused(Exception):
+    """GitHub refused FINGERPRINT_REPO_TOKEN, or it may not write FINGERPRINT_REPO."""
+
+
 class LogNotFound(LogError):
     """No published lot has this auction. A draft has none."""
 

@@ -18,6 +18,16 @@ def _or_first(value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
 Page = Annotated[int, Field(ge=1, le=_MOST), WrapValidator(_or_first)]
 
 
+class ListPageOut(BaseModel):
+    """Which page of a person's own list this is, of how many, and how many lots the list holds.
+    Without `page` in the request, every lot comes at once: `page` is empty and `pages` is 1, so
+    the front end of the last release keeps working (REQ-21 AC3). A page past the last is empty."""
+
+    page: int | None
+    pages: int
+    total: int
+
+
 class PageOut(BaseModel):
     """Which page of a list this is, of how many. An empty list has one page."""
 

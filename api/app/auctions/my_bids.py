@@ -10,6 +10,7 @@ from sqlalchemy.orm import aliased
 
 from app.db.models import Auction, AuctionBidder, Bid, Listing, Order
 from app.listings import photos
+from app.listings.browse import PAGE_SIZE
 
 Standing = Literal["leading", "outbid", "won", "lost", "cancelled"]
 
@@ -30,9 +31,21 @@ class MyBid:
     order_id: int | None = None
 
 
-async def of_bidder(db: AsyncSession, user_id: int) -> list[MyBid]:
-    """One row for each lot the person bid on, however many bids: the live ones first, ending
-    soonest, then the rest, latest first. Only this person's own bids are read."""
+@dataclass(frozen=True)
+class MyBidsPage:
+    bids: list[MyBid]
+    # The page asked for, or None when every lot was asked for at once (REQ-21 AC3).
+    page: int | None
+    pages: int
+    total: int
+
+
+async def of_bidder(
+    db: AsyncSession, user_id: int, page: int | None = None
+) -> MyBidsPage:
+    """One row for each lot the person bid on, however many bids, 24 a page, or every one when
+    `page` is None: the live ones first, ending soonest, then the rest, latest first. A page past
+    the last is empty. Only this person's own bids are read."""
     mine = (
         select(
             AuctionBidder.auction_id,
@@ -50,31 +63,32 @@ async def of_bidder(db: AsyncSession, user_id: int) -> list[MyBid]:
     )
     leading = aliased(Bid)
     live = Auction.status == "live"
-    rows = (
-        await db.execute(
-            select(
-                Auction,
-                Listing,
-                mine.c.bidder_number,
-                mine.c.maximum_cents,
-                leading.bidder_number,
-                Order.buyer_id,
-                Order.id,
-            )
-            .join(mine, mine.c.auction_id == Auction.id)
-            .join(Listing, Listing.id == Auction.listing_id)
-            .outerjoin(leading, leading.id == Auction.leading_bid_id)
-            .outerjoin(Order, Order.auction_id == Auction.id)
-            .order_by(
-                ~live,
-                case((live, Auction.ends_at)),
-                Auction.ends_at.desc(),
-                Auction.id,
-            )
+    query = (
+        select(
+            Auction,
+            Listing,
+            mine.c.bidder_number,
+            mine.c.maximum_cents,
+            leading.bidder_number,
+            Order.buyer_id,
+            Order.id,
         )
-    ).all()
+        .join(mine, mine.c.auction_id == Auction.id)
+        .join(Listing, Listing.id == Auction.listing_id)
+        .outerjoin(leading, leading.id == Auction.leading_bid_id)
+        .outerjoin(Order, Order.auction_id == Auction.id)
+        .order_by(
+            ~live,
+            case((live, Auction.ends_at)),
+            Auction.ends_at.desc(),
+            Auction.id,
+        )
+    )
+    if page is not None:
+        query = query.limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
+    rows = (await db.execute(query)).all()
     first_photos = await photos.first_of(db, [listing.id for _, listing, *_ in rows])
-    return [
+    bids = [
         MyBid(
             auction_id=auction.id,
             lot_number=listing.lot_number,
@@ -88,6 +102,10 @@ async def of_bidder(db: AsyncSession, user_id: int) -> list[MyBid]:
         )
         for auction, listing, number, maximum, leader, buyer_id, order_id in rows
     ]
+    if page is None:
+        return MyBidsPage(bids, None, 1, len(bids))
+    total = await db.scalar(select(func.count()).select_from(mine)) or 0
+    return MyBidsPage(bids, page, max(1, -(-total // PAGE_SIZE)), total)
 
 
 def _standing(status: str, is_leading: bool, is_buyer: bool) -> Standing:

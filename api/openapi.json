@@ -2225,7 +2225,28 @@
           "my bids"
         ],
         "summary": "Read My Bids",
+        "description": "The lots the person bid on, 24 a page. Without `page`, every one, as the last release's\nfront end asks (REQ-21 AC3).",
         "operationId": "read_my_bids",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1000000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2264,7 +2285,28 @@
           "my listings"
         ],
         "summary": "Read My Listings",
+        "description": "The listings the person published, 24 a page. Without `page`, every one, as the last\nrelease's front end asks (REQ-21 AC3).",
         "operationId": "read_my_listings",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1000000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2975,8 +3017,28 @@
           "watches"
         ],
         "summary": "Read Watches",
-        "description": "Every lot the person watches, closed and cancelled ones too.",
+        "description": "The lots the person watches, closed and cancelled ones too, 24 a page. Without `page`,\nevery one, as the last release's front end asks (REQ-21 AC3).",
         "operationId": "read_watches",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1000000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4978,6 +5040,25 @@
       },
       "MyBidsOut": {
         "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
           "bids": {
             "items": {
               "$ref": "#/components/schemas/MyBidOut"
@@ -4988,6 +5069,9 @@
         },
         "type": "object",
         "required": [
+          "page",
+          "pages",
+          "total",
           "bids"
         ],
         "title": "MyBidsOut"
@@ -5090,6 +5174,25 @@
       },
       "MyListingsOut": {
         "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
           "listings": {
             "items": {
               "$ref": "#/components/schemas/MyListingOut"
@@ -5100,6 +5203,9 @@
         },
         "type": "object",
         "required": [
+          "page",
+          "pages",
+          "total",
           "listings"
         ],
         "title": "MyListingsOut"
@@ -5986,6 +6092,25 @@
       },
       "WatchesOut": {
         "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
           "lots": {
             "items": {
               "$ref": "#/components/schemas/LotCardOut"
@@ -6001,6 +6126,9 @@
         },
         "type": "object",
         "required": [
+          "page",
+          "pages",
+          "total",
           "lots",
           "now"
         ],
