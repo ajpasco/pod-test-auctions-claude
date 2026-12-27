@@ -2655,6 +2655,7 @@
           "profiles"
         ],
         "summary": "Read Profile",
+        "description": "An account's public profile, with its listings 24 a page. Without `page`, every listing,\nas the last release's front end asks (REQ-21 AC3).",
         "operationId": "read_profile",
         "parameters": [
           {
@@ -2666,6 +2667,24 @@
               "maximum": 9223372036854775807,
               "minimum": 1,
               "title": "Account Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1000000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
             }
           }
         ],
@@ -5435,6 +5454,11 @@
           "bid_count": {
             "type": "integer",
             "title": "Bid Count"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
           }
         },
         "type": "object",
@@ -5444,7 +5468,8 @@
           "photo",
           "status",
           "price_cents",
-          "bid_count"
+          "bid_count",
+          "ends_at"
         ],
         "title": "ProfileListingOut"
       },
@@ -5497,6 +5522,39 @@
             },
             "type": "array",
             "title": "Listings"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
           }
         },
         "type": "object",

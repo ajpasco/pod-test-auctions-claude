@@ -1372,6 +1372,10 @@ export type ProfileListingOut = {
      * Bid Count
      */
     bid_count: number;
+    /**
+     * Ends At
+     */
+    ends_at: string;
 };
 
 /**
@@ -1408,6 +1412,18 @@ export type ProfileOut = {
      * Listings
      */
     listings: Array<ProfileListingOut>;
+    /**
+     * Page
+     */
+    page?: number | null;
+    /**
+     * Pages
+     */
+    pages?: number | null;
+    /**
+     * Total
+     */
+    total?: number | null;
 };
 
 /**
@@ -3345,7 +3361,12 @@ export type ReadProfileData = {
          */
         account_id: number;
     };
-    query?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number | null;
+    };
     url: '/api/profiles/{account_id}';
 };
 

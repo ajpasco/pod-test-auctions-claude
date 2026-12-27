@@ -1,18 +1,29 @@
 import type { ReactNode } from 'react'
 import { Icon } from '@/components/icon/icon'
-import { StatusTag } from '@/components/tag/status-tag'
 import type { ProfileOut } from '@/lib/api/generated/types.gen'
-import { formatMonth, formatPrice, formatStars } from '@/lib/format'
+import { formatMonth, formatStars } from '@/lib/format'
+import { ProfileListings } from './profile-listings'
 import styles from './profile.module.css'
+
+interface Props {
+  profile: ProfileOut
+  /** When the server read it, for the time left. */
+  now: number
+  /** The page of listings, of how many, and how many listings there are. */
+  page: number
+  pages: number
+  total: number
+  ratings?: ReactNode
+}
 
 const count = (number: number, one: string, many: string) => `${number} ${number === 1 ? one : many}`
 
 /**
  * What everyone can see of an account: ratings, comments and listings. The API sends the unpaid
  * count to an admin only (REQ-8 AC4). An admin's `ratings` list every rating with its writer in
- * place of the comments (D-24).
+ * place of the comments (D-24). The listings come 24 a page and follow their lots live (REQ-21 AC1).
  */
-export function Profile({ profile, ratings }: { profile: ProfileOut; ratings?: ReactNode }) {
+export function Profile({ profile, now, page, pages, total, ratings }: Props) {
   const unpaid =
     profile.unpaid_order_count == null
       ? null
@@ -65,29 +76,14 @@ export function Profile({ profile, ratings }: { profile: ProfileOut; ratings?: R
           </ul>
         </>
       ))}
-      <h2 id="listings">Listings</h2>
-      {profile.listings.length === 0 ? (
-        <p className={styles.none}>No listings yet.</p>
-      ) : (
-        <ul aria-labelledby="listings">
-          {profile.listings.map((listing) => (
-            <li key={listing.lot_number} className={styles.listing}>
-              <img src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
-              <div className={styles.what}>
-                <h3>
-                  {/* Not a `Link`: the lot opens over the catalog, which this page is not. */}
-                  <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
-                </h3>
-                <p>
-                  {formatPrice(listing.price_cents)} ·{' '}
-                  {count(listing.bid_count, 'bid', 'bids')}
-                </p>
-              </div>
-              <StatusTag status={listing.status} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <ProfileListings
+        listings={profile.listings}
+        now={now}
+        page={page}
+        pages={pages}
+        total={total}
+        path={`/profiles/${profile.account_id}`}
+      />
     </div>
   )
 }

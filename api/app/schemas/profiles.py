@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from app.schemas.listing_photos import PhotoCopiesOut
 from app.schemas.listings import ListingStatus
@@ -20,6 +20,7 @@ class ProfileListingOut(BaseModel):
     status: ListingStatus
     price_cents: int
     bid_count: int
+    ends_at: AwareDatetime
 
 
 class ProfileOut(BaseModel):
@@ -36,3 +37,8 @@ class ProfileOut(BaseModel):
     )
     comments: list[CommentOut]
     listings: list[ProfileListingOut]
+    # The listings' page, of how many, and how many listings there are: only when a page was asked
+    # for. Without `page`, every listing comes and these are left out, as before (REQ-21 AC3).
+    page: int | None = Field(default=None, exclude_if=lambda page: page is None)
+    pages: int | None = Field(default=None, exclude_if=lambda pages: pages is None)
+    total: int | None = Field(default=None, exclude_if=lambda total: total is None)
