@@ -1,9 +1,10 @@
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime
 
 from app.schemas.lots import LotCardOut
+from app.schemas.pages import ListPageOut
 
 
-class WatchesOut(BaseModel):
+class WatchesOut(ListPageOut):
     lots: list[LotCardOut]
     # The database's clock, which countdowns follow.
     now: AwareDatetime

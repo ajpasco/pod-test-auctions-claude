@@ -10,6 +10,8 @@ export interface Feature {
   place: 'main' | 'profile' | 'admin'
   /** Whom it is shown to. The API decides what each person may do. */
   audience: 'everyone' | 'signed-in' | 'admins'
+  /** An icon before the label, in the header and the menu (REQ-29 AC4). */
+  icon?: 'shield'
   /** Its story sets this to true. Until then it is in no menu and its page answers 404. */
   ready: boolean
 }

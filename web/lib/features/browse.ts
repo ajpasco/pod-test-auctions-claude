@@ -1,7 +1,7 @@
 import type { Feature } from './feature.ts'
 
 export const browse: Feature = {
-  label: 'Live auctions',
+  label: 'Auctions',
   href: '/',
   place: 'main',
   audience: 'everyone',

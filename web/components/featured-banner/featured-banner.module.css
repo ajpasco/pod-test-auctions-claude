@@ -164,6 +164,15 @@
   outline-color: var(--on-night);
 }
 
+/* Just above 960 the copy keeps half the banner but its narrower sides, so the first sample lot's
+   58 pixel title, "1989 Porsche 911 Turbo", fits the two lines its space holds and the page does
+   not drop when the banner comes (BUG-305, BUG-119). */
+@media (max-width: 980px) {
+  .copy {
+    padding-inline: 32px;
+  }
+}
+
 /* Narrower, the copy takes more of the banner and the figures shrink, so the current bid and the
    countdown stay inside the copy, clear of the photo, down to 671 (REQ-27 AC1, BUG-210). The shade
    reaches further, under the wider copy. */

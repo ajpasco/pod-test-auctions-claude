@@ -907,6 +907,10 @@ export type LotCardOut = {
      * Is Watched
      */
     is_watched: boolean;
+    /**
+     * Closed At
+     */
+    closed_at: string | null;
 };
 
 /**
@@ -951,6 +955,10 @@ export type LotOut = {
      */
     is_watched: boolean;
     /**
+     * Closed At
+     */
+    closed_at: string | null;
+    /**
      * Description
      */
     description: string;
@@ -982,10 +990,6 @@ export type LotOut = {
      * Increment Cents
      */
     increment_cents: number;
-    /**
-     * Closed At
-     */
-    closed_at: string | null;
     /**
      * Winner Bidder Number
      */
@@ -1125,6 +1129,18 @@ export type MyBidOut = {
  */
 export type MyBidsOut = {
     /**
+     * Page
+     */
+    page: number | null;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Total
+     */
+    total: number;
+    /**
      * Bids
      */
     bids: Array<MyBidOut>;
@@ -1187,6 +1203,18 @@ export type MyListingOut = {
  * MyListingsOut
  */
 export type MyListingsOut = {
+    /**
+     * Page
+     */
+    page: number | null;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Total
+     */
+    total: number;
     /**
      * Listings
      */
@@ -1348,6 +1376,10 @@ export type ProfileListingOut = {
      * Bid Count
      */
     bid_count: number;
+    /**
+     * Ends At
+     */
+    ends_at: string;
 };
 
 /**
@@ -1384,6 +1416,18 @@ export type ProfileOut = {
      * Listings
      */
     listings: Array<ProfileListingOut>;
+    /**
+     * Page
+     */
+    page?: number | null;
+    /**
+     * Pages
+     */
+    pages?: number | null;
+    /**
+     * Total
+     */
+    total?: number | null;
 };
 
 /**
@@ -1760,6 +1804,18 @@ export type VersionOut = {
  * WatchesOut
  */
 export type WatchesOut = {
+    /**
+     * Page
+     */
+    page: number | null;
+    /**
+     * Pages
+     */
+    pages: number;
+    /**
+     * Total
+     */
+    total: number;
     /**
      * Lots
      */
@@ -2946,7 +3002,11 @@ export type ReadLotsData = {
         /**
          * Sort
          */
-        sort?: 'ending_soon' | 'newest' | 'most_bids' | 'lowest_price' | 'highest_price';
+        sort?: 'ending_soon' | 'newest' | 'most_bids' | 'lowest_price' | 'highest_price' | 'recently_closed';
+        /**
+         * Status
+         */
+        status?: Array<'sold' | 'unsold'>;
         /**
          * Category
          */
@@ -3057,7 +3117,12 @@ export type ReadMeResponse = ReadMeResponses[keyof ReadMeResponses];
 export type ReadMyBidsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number | null;
+    };
     url: '/api/my-bids';
 };
 
@@ -3084,7 +3149,12 @@ export type ReadMyBidsResponse = ReadMyBidsResponses[keyof ReadMyBidsResponses];
 export type ReadMyListingsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number | null;
+    };
     url: '/api/my-listings';
 };
 
@@ -3299,7 +3369,12 @@ export type ReadProfileData = {
          */
         account_id: number;
     };
-    query?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number | null;
+    };
     url: '/api/profiles/{account_id}';
 };
 
@@ -3525,7 +3600,12 @@ export type ReceiveStripeEventResponse = ReceiveStripeEventResponses[keyof Recei
 export type ReadWatchesData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number | null;
+    };
     url: '/api/watches';
 };
 

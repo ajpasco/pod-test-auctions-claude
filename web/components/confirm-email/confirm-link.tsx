@@ -91,7 +91,7 @@ export function ConfirmLink({ token, csrfToken }: Props) {
           <EmptyState
             fills
             icon="clock"
-            title="This link won't work"
+            title="This link won’t work"
             text="This confirmation link has been used or has expired. Links work once, for 24 hours."
           >
             <Button kind="primary" busy={busy} onClick={sendAgain}>

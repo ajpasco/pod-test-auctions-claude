@@ -24,6 +24,23 @@ export async function getLots(apiUrl: string, cookie: string, query: LotsQuery):
 }
 
 /**
+ * Verify a bid's closed auctions: one page of sold and unsold lots, most recently closed first, 24 a
+ * page (REQ-25). Null when the API did not give them. For server components.
+ */
+export async function getClosedLots(apiUrl: string, cookie: string, page: number): Promise<LotsOut | null> {
+  try {
+    return await getLots(apiUrl, cookie, {
+      show: 'closed',
+      sort: 'recently_closed',
+      status: ['sold', 'unsold'],
+      page,
+    })
+  } catch {
+    return null
+  }
+}
+
+/**
  * Asks from the browser for the lots a query chooses, to learn whether the API takes it. A price
  * bound may be the text that was typed, when it is not a price, so that the API refuses it.
  */

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from app.dependencies import CurrentUser, DbSession, csrf_check, current_user
 from app.listings import watches
 from app.schemas.fields import Id
+from app.schemas.pages import Page
 from app.schemas.watches import WatchesOut
 
 router = APIRouter(
@@ -13,10 +14,13 @@ router = APIRouter(
 
 
 @router.get("/watches")
-async def read_watches(db: DbSession, user: CurrentUser) -> WatchesOut:
-    """Every lot the person watches, closed and cancelled ones too."""
+async def read_watches(
+    db: DbSession, user: CurrentUser, page: Page | None = None
+) -> WatchesOut:
+    """The lots the person watches, closed and cancelled ones too, 24 a page. Without `page`,
+    every one, as the last release's front end asks (REQ-21 AC3)."""
     return WatchesOut.model_validate(
-        await watches.watched(db, user.id), from_attributes=True
+        await watches.watched(db, user.id, page), from_attributes=True
     )
 
 

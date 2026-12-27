@@ -1,10 +1,13 @@
 """Opening an auction at its start."""
 
 import asyncio
+import json
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+# A module, not its names: bidding imports this module too.
+from app.auctions import bidding
 from app.auctions.clock import db_now, in_ms
 from app.db.models import Auction
 from app.log import entries
@@ -43,6 +46,9 @@ async def open(db: AsyncSession, auction_id: int) -> None:
             "seller": SELLER,
         },
     )
+    # PostgreSQL sends it when the transaction commits, so open pages show it Live (BUG-128).
+    notice = json.dumps({"auction_id": auction.id})
+    await db.execute(select(func.pg_notify(bidding.CHANNEL, notice)))
 
 
 async def open_due(sessions: async_sessionmaker[AsyncSession]) -> None:

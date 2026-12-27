@@ -3,6 +3,7 @@ from pydantic import AwareDatetime, BaseModel
 from app.schemas.listing_photos import PhotoCopiesOut
 from app.schemas.listings import ListingStatus
 from app.schemas.orders import OrderStatus
+from app.schemas.pages import ListPageOut
 
 
 class MyListingOut(BaseModel):
@@ -23,5 +24,5 @@ class MyListingOut(BaseModel):
     order_status: OrderStatus | None
 
 
-class MyListingsOut(BaseModel):
+class MyListingsOut(ListPageOut):
     listings: list[MyListingOut]

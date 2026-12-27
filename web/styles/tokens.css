@@ -48,6 +48,9 @@
   --size-label: 12px;
   /* The red live icon after the "Live auctions" heading (REQ-28 AC1). */
   --size-heading-icon: 26px;
+  /* The header's "Lotline", and on a phone (REQ-29 AC2). */
+  --size-wordmark: 28px;
+  --size-wordmark-small: 22px;
   /* The Filters panel, wider than 740 pixels (REQ-28 AC3). */
   --width-filters: 380px;
 
@@ -57,6 +60,8 @@
   --radius-pill: 999px;
   --radius-round: 50%;
   --radius-dot: 3px;
+  /* The search field's "/" hint (REQ-29 AC5). */
+  --radius-key: 6px;
   --lift: 0 16px 48px rgb(0 0 0 / 0.24);
   /* The banner's arrows: a fine light outline. */
   --outline-fine: inset 0 0 0 1px rgb(255 255 255 / 0.6);

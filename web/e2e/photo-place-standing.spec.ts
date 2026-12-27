@@ -6,7 +6,7 @@ import { checkScreen } from './support/screen-check.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
 // BUG-294 (and BUG-281). On a 320 by 568, 360 by 640 or 375 by 667 phone with the bid form open, a
-// bidder who is winning or outbid, or who sees Reconnecting, gets a photo 48 pixels tall. Lot 1308,
+// bidder who is winning or outbid, or who sees Reconnecting, gets a photo 60 pixels tall (48 before BUG-288). Lot 1308,
 // the Porsche, has four photos, a price of $128,500 and a hidden leader at $129,000: Priya's $129,000
 // is outbid (the earlier bid leads) and her $140,000 is winning.
 const porsche = '1989 Porsche 911 Turbo'
@@ -100,7 +100,7 @@ for (const [state, message, dollars] of [
   ['winning', "You're winning", 140_000],
   ['reconnecting', 'Reconnecting', null],
 ] as const) {
-  test(`"1 of 4" shows clear of every control on a 48 pixel photo, ${state}, bid form open`, async ({
+  test(`"1 of 4" shows clear of every control on a 60 pixel photo, ${state}, bid form open`, async ({
     page,
     context,
     baseURL,
@@ -124,7 +124,7 @@ for (const [state, message, dollars] of [
       await expect(status, size).toBeVisible()
       const image = lot.getByRole('img', { name: /photo 1 of 4/ })
       // The state this bug is about: the photo at its lowest.
-      expect(Math.round((await box(image)).height), size).toBe(48)
+      expect(Math.round((await box(image)).height), size).toBe(60)
       await page.screenshot({ path: `${shots}after-${state}-${width}x${height}.png` })
 
       const place = lot.getByText('1 of 4', { exact: true })

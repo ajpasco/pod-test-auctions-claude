@@ -28,7 +28,7 @@ async function open(page: Page, width: number) {
 
 /**
  * Where focus is: inside the panel, on the page with the panel closed, or on a control under the
- * open panel, its 3-pixel outline and 2-pixel offset included.
+ * open panel, its 3-pixel outline and 3-pixel offset included.
  */
 const focusPlace = (page: Page) =>
   page.evaluate(() => {
@@ -38,7 +38,7 @@ const focusPlace = (page: Page) =>
     if (!open) return 'page'
     if (open.contains(focused)) return 'panel'
     const [a, b] = [open.getBoundingClientRect(), focused.getBoundingClientRect()]
-    const ring = 5
+    const ring = 6
     const covered =
       b.left - ring < a.right && a.left < b.right + ring && b.top - ring < a.bottom && a.top < b.bottom + ring
     return covered ? `covered: ${focused.outerHTML.slice(0, 120)}` : 'page'

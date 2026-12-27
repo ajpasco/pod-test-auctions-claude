@@ -79,7 +79,7 @@ async function open(page: Page, address: string) {
 }
 
 async function expectExpired(page: Page) {
-  await expect(heading(page)).toHaveText("This link won't work")
+  await expect(heading(page)).toHaveText('This link won’t work')
   await expect(main(page)).toContainText(expired)
   await expect(sendAgain(page)).toBeVisible()
   // People arrive from an email, so the page says whose it is (BUG-3).

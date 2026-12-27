@@ -82,9 +82,45 @@
   color: var(--muted);
 }
 
+/* The fingerprint itself is read and compared character by character, as the mockup draws it. */
+.fingerprint > .hash {
+  color: var(--text);
+  font-family: var(--mono);
+}
+
+.same {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.compare {
+  margin-top: 8px;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-underline-offset: 3px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 20px;
+}
+
+/* An Unsold result's log, as v-unsold-result draws it. */
+.heading {
+  margin-top: 16px;
+  font-size: var(--size-body);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.log {
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
 }

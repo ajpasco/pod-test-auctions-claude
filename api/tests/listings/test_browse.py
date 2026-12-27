@@ -221,6 +221,8 @@ async def test_a_lot_says_nothing_private(
         "price_cents": 2_425_00,
         "bid_count": 1,
         "is_watched": False,
+        # Null until it closes (REQ-25).
+        "closed_at": None,
     }
     # The leader is told no more than a visitor.
     for headers in (None, await sign_in(db, priya), await sign_in(db, seller)):

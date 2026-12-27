@@ -81,11 +81,17 @@ def locked(order_id: int) -> Select[Order]:
     )
 
 
-async def buyers_order(db: AsyncSession, order_id: int, user: User) -> Order:
+async def buyers_order(
+    db: AsyncSession, order_id: int, user: User, *, lock: bool = True
+) -> Order:
     """The order, locked until the commit, if the user bought it. The seller is told only the
     buyer can pay, and anyone else that there is no such order (REQ-8 AC8). A suspended buyer
-    can still pay."""
-    order = await db.scalar(locked(order_id))
+    can still pay. With `lock=False` it only checks, unlocked, so the check can come before
+    `account.ensure`, which may commit (BUG-309)."""
+    query = locked(order_id)
+    if not lock:
+        query = select(Order).where(Order.id == order_id)
+    order = await db.scalar(query)
     if order is None or user.id not in (order.buyer_id, order.seller_id):
         raise OrderNotFound
     if user.id != order.buyer_id:
@@ -190,7 +196,9 @@ async def mark_processed(db: AsyncSession, order: Order) -> None:
 
 async def check(db: AsyncSession, order_id: int, user: User) -> Outcome:
     """The buyer is back from Stripe's page: settles their order now, so it does not wait for
-    the event (REQ-8 AC6). Refused while payments are stopped (REQ-8 AC10)."""
+    the event (REQ-8 AC6). Refused while payments are stopped (REQ-8 AC10), once the user is
+    known to be the buyer (BUG-309)."""
+    await buyers_order(db, order_id, user, lock=False)
     await account.ensure(db)
     order = await buyers_order(db, order_id, user)
     outcome = await _settle_locked(db, order)
