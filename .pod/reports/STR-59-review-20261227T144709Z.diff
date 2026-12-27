@@ -1,0 +1,330 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.vqIeC1laqk/policy/AGENTS.md", Rules for all work)
+
+### 868e719 Add the STR-59 tests: a backup before every release that changes any file
+The comparison ./release makes, with release.config's pattern, finds a
+change in web/, api/alembic/, the top folder and dot files, and none when
+the last release and main are the same. bin/backup says it failed, with no
+password, when the dump is not stored.
+
+Tests: STR-59
+Test-change: STR-0 add STR-59's release comparison and backup failure tests to the files STR-0 locked
+Why: Only adds tests to api/tests/test_scripts.py and api/tests/ops/test_backup.py, plus one import; no line is removed or changed and no check is loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/ops/test_backup.py b/api/tests/ops/test_backup.py
+index a093062..debb86e 100644
+--- a/api/tests/ops/test_backup.py
++++ b/api/tests/ops/test_backup.py
+@@ -6,6 +6,7 @@ import stat
+ from pathlib import Path
+ 
+ import pytest
++from psycopg.conninfo import conninfo_to_dict
+ from sqlalchemy import select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+@@ -87,3 +88,38 @@ async def test_backup_names_a_missing_setting(
+     done = run("bin/backup", env=env)
+     assert done.returncode != 0
+     assert "R2_BUCKET" in done.stderr
++
++
++PG_DUMP_FAILS = """#!/usr/bin/env bash
++echo "pg_dump: error: connection to server failed" >&2
++exit 1
++"""
++
++
++@pytest.mark.parametrize("failure", ["storage refuses", "pg_dump fails"])
++async def test_a_backup_not_stored_says_so_with_no_password(
++    failure: str, db: AsyncSession, recorder: Recorder, tmp_path: Path
++) -> None:
++    """STR-59: `./release` stops before merging when `bin/backup` exits with an error."""
++
++    class Refuse(dict[str, tuple[int, str]]):
++        def get(self, key: str, default: object = None) -> tuple[int, str]:
++            return (403, "")
++
++    env = backup_env(recorder, tmp_path)
++    if failure == "storage refuses":
++        recorder.answers = Refuse()
++    else:
++        (tmp_path / "pg_dump").write_text(PG_DUMP_FAILS)
++    done = run("bin/backup", env=env)
++
++    assert done.returncode != 0
++    assert done.stdout == ""
++    assert "The backup failed" in done.stderr
++    password = str(conninfo_to_dict(os.environ["DATABASE_URL"])["password"])
++    for secret in (password, os.environ["R2_SECRET_ACCESS_KEY"]):
++        assert secret not in done.stdout + done.stderr
++    if failure == "pg_dump fails":
++        assert [method for method, _, _ in recorder.requests if method == "PUT"] == []
++    backup = (await db.scalars(select(OpsRun))).one()
++    assert (backup.result, backup.stored_file) == ("failed", None)
+diff --git a/api/tests/test_scripts.py b/api/tests/test_scripts.py
+index e187db0..fc31a2d 100644
+--- a/api/tests/test_scripts.py
++++ b/api/tests/test_scripts.py
+@@ -632,3 +632,75 @@ def test_a_shallow_checkout_fetches_the_newest_tag(
+     assert "cannot reach GitHub" not in done.stderr
+     assert NEWEST in done.stdout + done.stderr
+     assert "removed path" in done.stderr
++
++
++# STR-59: `./release merge` backs up before every release that changes any file (REQ-32, REQ-16).
++# The comparison `./release` makes, run with the pattern `release.config` sets.
++
++RELEASED = (
++    "web/app/page.tsx",
++    "api/alembic/versions/0001_start.py",
++    "README.md",
++    ".gitignore",
++)
++
++
++def release_pattern() -> str:
++    lines = (ROOT / "release.config").read_text().splitlines()
++    found = [
++        line.partition("=")[2]
++        for line in lines
++        if line.startswith("release.migrations=")
++    ]
++    assert found == ["**/*"]
++    return found[0]
++
++
++def released(scratch: Scratch) -> None:
++    """Commits a file in each kind of place and tags it as the last release."""
++    for name in RELEASED:
++        (scratch.work / name).parent.mkdir(parents=True, exist_ok=True)
++        (scratch.work / name).write_text("released\n")
++    scratch.git("add", "--all")
++    scratch.git("commit", "--quiet", "--message=Released")
++    scratch.git("tag", "release-2027-01-05-1")
++
++
++def finds_a_change(scratch: Scratch) -> bool:
++    pathspec = f":(top,glob){release_pattern()}"
++    done = subprocess.run(
++        ("git", "diff", "--quiet", "release-2027-01-05-1", "main", "--", pathspec),
++        cwd=scratch.work,
++        env=scratch.env,
++        capture_output=True,
++        text=True,
++    )
++    assert done.returncode in (0, 1), done.stderr
++    return done.returncode == 1
++
++
++@pytest.mark.parametrize(
++    "name",
++    [
++        "web/app/page.tsx",
++        "api/alembic/versions/0002_add.py",
++        "README.md",
++        "release.config",
++        ".gitignore",
++        "web/.env.example",
++    ],
++)
++def test_a_release_that_changes_any_file_takes_a_backup(
++    name: str, scratch: Scratch
++) -> None:
++    released(scratch)
++    (scratch.work / name).parent.mkdir(parents=True, exist_ok=True)
++    (scratch.work / name).write_text("changed\n")
++    scratch.git("add", "--all")
++    scratch.git("commit", "--quiet", "--message=Change one file")
++    assert finds_a_change(scratch)
++
++
++def test_a_release_that_changes_nothing_takes_no_backup(scratch: Scratch) -> None:
++    released(scratch)
++    assert not finds_a_change(scratch)
+
+## All commits and the whole change
+
+868e719 Add the STR-59 tests: a backup before every release that changes any file
+The comparison ./release makes, with release.config's pattern, finds a
+change in web/, api/alembic/, the top folder and dot files, and none when
+the last release and main are the same. bin/backup says it failed, with no
+password, when the dump is not stored.
+
+Tests: STR-59
+Test-change: STR-0 add STR-59's release comparison and backup failure tests to the files STR-0 locked
+Why: Only adds tests to api/tests/test_scripts.py and api/tests/ops/test_backup.py, plus one import; no line is removed or changed and no check is loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e654057 Say that every release now takes a backup and needs the production settings
+release.config's release.migrations=**/* makes ./release merge run
+bin/backup before every release that changes any file, and stop before
+merging when the dump is not stored. The README and docs/deploy.md now say
+so, and that the computer running a release needs DATABASE_URL and the R2
+settings.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+39b3b4f Add the STR-59 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a87080c Merge remote-tracking branch 'origin/planning/notices' into story/STR-59
+
+
+diff --git a/README.md b/README.md
+index 72bf0d3..a8d6601 100644
+--- a/README.md
++++ b/README.md
+@@ -183,4 +183,4 @@ No host is chosen yet, so nothing deploys by itself. [docs/deploy.md](docs/deplo
+ - [Back up](docs/deploy.md#back-up) and [restore](docs/deploy.md#restore). The worker backs up the database every 24 hours, keeps the latest 30, tests a restore every 30 days and alerts Sentry when either is overdue.
+ - [Upgrade Procrastinate](docs/deploy.md#upgrade-procrastinate)
+ 
+-A release is a pull request from `main` to `release`, opened and merged with `./release`. It runs `bin/backup` first when the release changes the database. Afterwards `bin/deployed-commit` prints the commit both apps run, and `bin/live-check` checks that both apps and the worker are healthy and that the newest closed auction's log verifies. Before launch, `bin/verify-all` and the rest of the [launch checklist](docs/deploy.md#launch-checklist) must pass.
++A release is a pull request from `main` to `release`, opened and merged with `./release`. It runs `bin/backup` first, and stops before merging if the dump is not stored, whenever the release changes any file. So every release needs the production `DATABASE_URL` and R2 settings (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`) on the computer that runs it; see [later deploys](docs/deploy.md#later-deploys). Afterwards `bin/deployed-commit` prints the commit both apps run, and `bin/live-check` checks that both apps and the worker are healthy and that the newest closed auction's log verifies. Before launch, `bin/verify-all` and the rest of the [launch checklist](docs/deploy.md#launch-checklist) must pass.
+diff --git a/api/tests/ops/test_backup.py b/api/tests/ops/test_backup.py
+index a093062..debb86e 100644
+--- a/api/tests/ops/test_backup.py
++++ b/api/tests/ops/test_backup.py
+@@ -6,6 +6,7 @@ import stat
+ from pathlib import Path
+ 
+ import pytest
++from psycopg.conninfo import conninfo_to_dict
+ from sqlalchemy import select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+@@ -87,3 +88,38 @@ async def test_backup_names_a_missing_setting(
+     done = run("bin/backup", env=env)
+     assert done.returncode != 0
+     assert "R2_BUCKET" in done.stderr
++
++
++PG_DUMP_FAILS = """#!/usr/bin/env bash
++echo "pg_dump: error: connection to server failed" >&2
++exit 1
++"""
++
++
++@pytest.mark.parametrize("failure", ["storage refuses", "pg_dump fails"])
++async def test_a_backup_not_stored_says_so_with_no_password(
++    failure: str, db: AsyncSession, recorder: Recorder, tmp_path: Path
++) -> None:
++    """STR-59: `./release` stops before merging when `bin/backup` exits with an error."""
++
++    class Refuse(dict[str, tuple[int, str]]):
++        def get(self, key: str, default: object = None) -> tuple[int, str]:
++            return (403, "")
++
++    env = backup_env(recorder, tmp_path)
++    if failure == "storage refuses":
++        recorder.answers = Refuse()
++    else:
++        (tmp_path / "pg_dump").write_text(PG_DUMP_FAILS)
++    done = run("bin/backup", env=env)
++
++    assert done.returncode != 0
++    assert done.stdout == ""
++    assert "The backup failed" in done.stderr
++    password = str(conninfo_to_dict(os.environ["DATABASE_URL"])["password"])
++    for secret in (password, os.environ["R2_SECRET_ACCESS_KEY"]):
++        assert secret not in done.stdout + done.stderr
++    if failure == "pg_dump fails":
++        assert [method for method, _, _ in recorder.requests if method == "PUT"] == []
++    backup = (await db.scalars(select(OpsRun))).one()
++    assert (backup.result, backup.stored_file) == ("failed", None)
+diff --git a/api/tests/test_scripts.py b/api/tests/test_scripts.py
+index e187db0..fc31a2d 100644
+--- a/api/tests/test_scripts.py
++++ b/api/tests/test_scripts.py
+@@ -632,3 +632,75 @@ def test_a_shallow_checkout_fetches_the_newest_tag(
+     assert "cannot reach GitHub" not in done.stderr
+     assert NEWEST in done.stdout + done.stderr
+     assert "removed path" in done.stderr
++
++
++# STR-59: `./release merge` backs up before every release that changes any file (REQ-32, REQ-16).
++# The comparison `./release` makes, run with the pattern `release.config` sets.
++
++RELEASED = (
++    "web/app/page.tsx",
++    "api/alembic/versions/0001_start.py",
++    "README.md",
++    ".gitignore",
++)
++
++
++def release_pattern() -> str:
++    lines = (ROOT / "release.config").read_text().splitlines()
++    found = [
++        line.partition("=")[2]
++        for line in lines
++        if line.startswith("release.migrations=")
++    ]
++    assert found == ["**/*"]
++    return found[0]
++
++
++def released(scratch: Scratch) -> None:
++    """Commits a file in each kind of place and tags it as the last release."""
++    for name in RELEASED:
++        (scratch.work / name).parent.mkdir(parents=True, exist_ok=True)
++        (scratch.work / name).write_text("released\n")
++    scratch.git("add", "--all")
++    scratch.git("commit", "--quiet", "--message=Released")
++    scratch.git("tag", "release-2027-01-05-1")
++
++
++def finds_a_change(scratch: Scratch) -> bool:
++    pathspec = f":(top,glob){release_pattern()}"
++    done = subprocess.run(
++        ("git", "diff", "--quiet", "release-2027-01-05-1", "main", "--", pathspec),
++        cwd=scratch.work,
++        env=scratch.env,
++        capture_output=True,
++        text=True,
++    )
++    assert done.returncode in (0, 1), done.stderr
++    return done.returncode == 1
++
++
++@pytest.mark.parametrize(
++    "name",
++    [
++        "web/app/page.tsx",
++        "api/alembic/versions/0002_add.py",
++        "README.md",
++        "release.config",
++        ".gitignore",
++        "web/.env.example",
++    ],
++)
++def test_a_release_that_changes_any_file_takes_a_backup(
++    name: str, scratch: Scratch
++) -> None:
++    released(scratch)
++    (scratch.work / name).parent.mkdir(parents=True, exist_ok=True)
++    (scratch.work / name).write_text("changed\n")
++    scratch.git("add", "--all")
++    scratch.git("commit", "--quiet", "--message=Change one file")
++    assert finds_a_change(scratch)
++
++
++def test_a_release_that_changes_nothing_takes_no_backup(scratch: Scratch) -> None:
++    released(scratch)
++    assert not finds_a_change(scratch)
+diff --git a/docs/deploy.md b/docs/deploy.md
+index 9385950..b802b59 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -114,7 +114,7 @@ Stored fingerprints are never rewritten, so a change to the formula only verifie
+ 
+ ## Later deploys
+ 
+-`./release` takes a backup first when a release changes anything under `api/alembic/`. It runs `bin/backup` from the checkout it starts in, while the database still has the deployed release's tables. The new commit's backup can need a column its migrations have not added yet, so start it from the deployed commit, with `APP_HOST` and `API_HOST` set (BUG-267):
++`./release` takes a backup first, and waits until it is stored, before every release that changes any file: `release.config` sets `release.migrations=**/*`. A release that changes no file takes no backup and deploys nothing new. If `bin/backup` exits with an error, `./release` stops before merging. So every release needs, on the computer that runs it, the production `DATABASE_URL`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET`, and the tools [`bin/backup` needs](#back-up). It runs `bin/backup` from the checkout it starts in, while the database still has the deployed release's tables. The new commit's backup can need a column its migrations have not added yet, so start it from the deployed commit, with `APP_HOST` and `API_HOST` set (BUG-267):
+ 
+ ```
+ git fetch origin
