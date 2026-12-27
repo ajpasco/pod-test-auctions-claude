@@ -8,8 +8,9 @@ root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 step() { printf "\n== %s\n" "$*"; }
 
 # Runs `<command> --shard=<n>/<groups>` once per group, side by side, from the current folder.
-# Each group has its own ports (POD_PORT, seven apart) and its own fresh database (POD_DATABASE
-# with _<n> added). Each output line starts with its group's label. Fails if any group fails.
+# Each group has its own ports (POD_PORT, ten apart: the app takes 0 to 2 and the tests 3 to 9)
+# and its own fresh database (POD_DATABASE with _<n> added). Each output line starts with its
+# group's label. Fails if any group fails.
 # With one group, runs `<command>` as it is, with this shell's ports and database.
 browser_groups() {
     local groups=${PLAYWRIGHT_GROUPS:-}
@@ -28,7 +29,7 @@ browser_groups() {
     for ((n = 1; n <= groups; n++)); do
         (
             (
-                export POD_PORT=$((port + 7 * (n - 1))) POD_DATABASE=${database}_$n
+                export POD_PORT=$((port + 10 * (n - 1))) POD_DATABASE=${database}_$n
                 export PLAYWRIGHT_GROUP=$n
                 # shellcheck source=checks/env.sh
                 . "$root/checks/env.sh"

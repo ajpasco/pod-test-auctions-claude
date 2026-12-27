@@ -170,6 +170,8 @@ npm --prefix web run test:e2e
 
 `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
 
+`PLAYWRIGHT_GROUPS` splits the Playwright tests into that many groups that run side by side, each with its own ten ports (`POD_PORT` plus 10 for each group, so locally it reaches past this worktree's own ten) and its own fresh database (`POD_DATABASE` with `_1`, `_2` and so on added). Each output line starts with its group, such as `[group 2/3]`, and the step fails if any group fails. On GitHub it is 3 unless set; elsewhere it is 1, as before.
+
 The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments` and `proof/run access` run the auction, payment and access ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
 
 After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
