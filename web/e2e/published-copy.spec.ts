@@ -143,7 +143,7 @@ test("once published, the final fingerprint sits beside Compare with the public 
 test("an unsold lot is published too", async ({ page }) => {
   publish(1249);
   const dialog = await verify(page, 1249, lamp);
-  await expect(dialog).toContainText("No bids, so there is no winner.");
+  await expect(dialog).toContainText("No bids, so there is no winner or price.");
   const copy = await expectPublished(page, dialog, 1249);
   expect([copy.status, copy.winner, copy.price]).toEqual([
     "unsold",
