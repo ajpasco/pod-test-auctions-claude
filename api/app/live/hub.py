@@ -14,8 +14,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.live import state
+from app.schemas.live import NoticesOut
 
 GAP = 0.2
+# Tells a signed-in page that a notice of its person's was written (REQ-23 AC9).
+NOTICES = NoticesOut().model_dump_json()
 log = logging.getLogger(__name__)
 
 
@@ -26,6 +29,7 @@ class Viewer:
     def __init__(self) -> None:
         self.user_id: int | None = None
         self._waiting: dict[int, str] = {}
+        self._notices = False
         self._ready = asyncio.Event()
         # Lots that have had a change since the page last asked, so their first state is older.
         self._changed: set[int] = set()
@@ -52,6 +56,11 @@ class Viewer:
         self._changed.add(auction_id)
         self._put(auction_id, message)
 
+    def notices(self) -> None:
+        """One sign however many notices come before it is sent."""
+        self._notices = True
+        self._ready.set()
+
     def _put(self, auction_id: int, message: str) -> None:
         self._waiting[auction_id] = message
         self._ready.set()
@@ -62,6 +71,9 @@ class Viewer:
         self._ready.clear()
         messages = list(self._waiting.values())
         self._waiting.clear()
+        if self._notices:
+            self._notices = False
+            messages.append(NOTICES)
         return messages
 
 
@@ -114,6 +126,18 @@ class Hub:
         for viewer in list(self._following):
             if viewer.user_id is not None:
                 viewer.recheck_now()
+
+    def notices(self, user_id: int) -> None:
+        """A notice of this person's was written: their pages load the list again now."""
+        for viewer in list(self._following):
+            if viewer.user_id == user_id:
+                viewer.notices()
+
+    def notices_any(self) -> None:
+        """After notices may have been missed: every signed-in page loads its list again."""
+        for viewer in list(self._following):
+            if viewer.user_id is not None:
+                viewer.notices()
 
     def holds_nothing(self) -> bool:
         return not (self._watchers or self._following or self._senders or self._dirty)
