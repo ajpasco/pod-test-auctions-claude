@@ -1,0 +1,105 @@
+/* From 741 pixels the panel hangs from the bell. At 740 and below it hangs from the header, the
+   nearest positioned element then, full width (REQ-23 AC10, docs/mockup.html #b-notices). */
+.frame {
+  position: relative;
+}
+
+.bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.bell:hover {
+  background: var(--soft);
+}
+
+/* A notice not yet seen. The button's name says so too (REQ-23 AC2). */
+.dot {
+  position: absolute;
+  top: 10px;
+  right: 11px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg);
+  border-radius: var(--radius-round);
+  background: var(--brand);
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 2;
+  width: 380px;
+  max-height: 480px;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-medium);
+  background: var(--bg);
+  box-shadow: var(--lift);
+}
+
+.heading {
+  margin: 0;
+  padding: 10px 12px 6px;
+  font-size: var(--size-lead);
+}
+
+.notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  padding: 12px;
+  border-radius: var(--radius-small);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.notice:hover {
+  background: var(--soft);
+}
+
+.notice time {
+  grid-column: 2;
+  color: var(--muted);
+}
+
+.out {
+  color: var(--orange);
+}
+
+.ok {
+  color: var(--green);
+}
+
+.none {
+  margin: 0;
+  padding: 24px 12px 28px;
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (max-width: 740px) {
+  .frame {
+    position: static;
+  }
+
+  .panel {
+    top: 100%;
+    left: 0;
+    width: auto;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+}

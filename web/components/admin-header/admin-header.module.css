@@ -4,3 +4,11 @@
 .end {
   margin-left: auto;
 }
+
+/* On a phone the longer name, Menu, the bell and the account button share one line, as #a-menu
+   draws them, so the name keeps no space of its own beyond the header's gap (REQ-23 AC1). */
+@media (max-width: 670px) {
+  a.logo {
+    margin-right: 0;
+  }
+}

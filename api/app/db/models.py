@@ -54,6 +54,9 @@ class User(Base):
     deleted_at: Mapped[datetime | None]
     # The one row that every deleted account's orders point to, so none leads back to its account.
     stands_for_deleted: Mapped[bool] = mapped_column(server_default=false())
+    # The newest notice the bell's panel has shown, empty until the first (REQ-23 AC6). No key:
+    # the rows it names may go.
+    notices_seen_id: Mapped[int | None]
 
 
 Index("users_email_key", func.lower(User.email), unique=True)
@@ -463,6 +466,8 @@ class Notification(Base):
             "id",
             postgresql_where=text("sent_at IS NULL AND skipped_at IS NULL"),
         ),
+        # The bell's list: a user's rows, newest first (REQ-23 AC5).
+        Index("notifications_user_notices_idx", "user_id", text("id DESC")),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)

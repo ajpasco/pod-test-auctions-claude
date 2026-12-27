@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Auction, Listing, Notification
 from app.notify.email import Email, Kind
+from app.notify.messages._notice import Notice
 
 
 async def _write(db: AsyncSession, notification: Notification) -> Email:
@@ -43,3 +44,10 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
 
 # Every bidder and the seller must hear of it, so it cannot be turned off.
 KIND = Kind(_write)
+
+
+def _removed(title: str, seller: bool) -> str:
+    return f"Your listing {title} was removed." if seller else f"{title} was cancelled."
+
+
+NOTICE = Notice("auction", _removed)

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auctions.bidding import dollars
 from app.db.models import Auction, Bid, Listing, Notification
 from app.notify.email import Email, Kind
+from app.notify.messages._notice import Notice
 
 # An account has no time zone, so the time names its own, as the invite's does.
 _ZONE = ZoneInfo("America/New_York")
@@ -43,3 +44,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
 
 
 KIND = Kind(_write, turn_off="Turn off outbid emails")
+NOTICE = Notice("bid", lambda title, _seller: f"You’ve been outbid on {title}.")
