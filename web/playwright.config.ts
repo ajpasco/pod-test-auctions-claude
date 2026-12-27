@@ -12,8 +12,12 @@ const inApi = { cwd: '../api', reuseExistingServer: false }
 
 export default defineConfig({
   testDir: 'e2e',
-  // The tests share one database and one set of ports.
+  // The tests share one database and one set of ports. checks/test gives each group of tests
+  // (`--shard`) its own of both, and here its own folder, as each run empties its folder first.
   workers: 1,
+  outputDir: process.env.PLAYWRIGHT_GROUP
+    ? `test-results/group-${process.env.PLAYWRIGHT_GROUP}`
+    : 'test-results',
   forbidOnly: process.env.GITHUB_ACTIONS === 'true',
   reporter: 'list',
   use: {
