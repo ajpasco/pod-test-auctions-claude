@@ -13,9 +13,11 @@ from uuid import uuid4
 import psycopg
 import pytest
 from httpx import AsyncClient
+from procrastinate.testing import InMemoryConnector
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+import app.tasks
 from app import worker
 from app.auctions import bidding, closing
 from app.auctions.clock import in_ms
@@ -605,3 +607,61 @@ async def test_the_sample_data_has_the_technics_sale_and_the_unsold_lamp(
     before = await every_row(db)
     assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
     assert await every_row(db) == before
+
+
+# The public copy (STR-37)
+
+
+def publishing(queue: InMemoryConnector) -> list[tuple[int, str]]:
+    """Each queued publication's auction and status."""
+    return sorted(
+        (job["args"]["auction_id"], job["status"])
+        for job in queue.jobs.values()
+        if job["task_name"] == "publish_log"
+    )
+
+
+async def test_the_close_queues_its_publishing_at_once(
+    people: People, db: AsyncSession, lot: int, sessions: Sessions
+) -> None:
+    await sale(people, lot)
+    unsold = await add_lot(db, (await people("Theo Lind")).user_id)
+    await end_now(db, lot)
+    await end_now(db, unsold)
+    queue = InMemoryConnector()
+    with app.tasks.app.replace_connector(queue):
+        await closing.close_due(sessions)
+    # Queued by the close itself, with no sweep run.
+    assert publishing(queue) == sorted([(lot, "todo"), (unsold, "todo")])
+    assert (await auction_row(db, lot)).status == "sold"
+
+
+async def test_a_close_that_rolls_back_queues_nothing(
+    people: People,
+    db: AsyncSession,
+    lot: int,
+    sessions: Sessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await sale(people, lot)
+    await end_now(db, lot)
+
+    async def fails(*_arguments: Any, **_options: Any) -> Order:
+        raise RuntimeError("failed on purpose")
+
+    monkeypatch.setattr(opening_orders, "open_order", fails)
+    queue = InMemoryConnector()
+    with app.tasks.app.replace_connector(queue):
+        with pytest.raises(ExceptionGroup):
+            await closing.close_due(sessions)
+    assert publishing(queue) == []
+    assert (await auction_row(db, lot)).status == "live"
+
+
+async def test_an_auction_before_its_end_queues_nothing(
+    db: AsyncSession, lot: int, sessions: Sessions
+) -> None:
+    queue = InMemoryConnector()
+    with app.tasks.app.replace_connector(queue):
+        await closing.close_due(sessions)
+    assert publishing(queue) == []
