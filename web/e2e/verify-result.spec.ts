@@ -193,15 +193,21 @@ test('the log is fetched once, and no server says pass or fail', async ({ page }
   expect(answer).not.toMatch(/pass|fail|verified|"checks?"/i)
 })
 
-test('a lot with no bids passes its checks and says there is no winner', async ({ page }) => {
+test('a lot with no bids passes its two checks and says there is no winner or price', async ({ page }) => {
   await open(page, 1249)
   const dialog = await verifyResult(page, lamp)
   await expect(dialog).toHaveAccessibleName('Result verified')
   await expect(dialog).toContainText(`${lamp} · Lot 1249`)
-  await expect(dialog).toContainText('No bids, so there is no winner.')
+  await expect(dialog).toContainText('No bids, so there is no winner or price.')
   await expect(dialog).not.toContainText('Winner')
   await expect(dialog).not.toContainText('maximum')
-  await expectAllPass(dialog)
+  // REQ-10 AC9: an Unsold result shows the two checks a log with no bids can fail.
+  const shown = dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')
+  await expect(shown).toHaveCount(2)
+  await expect(shown.nth(0)).toContainText(CHECKS[0])
+  await expect(shown.nth(1)).toContainText('The rules give no winner')
+  for (const place of [0, 1]) await expect(shown.nth(place)).toContainText('Pass')
+  await expect(dialog).not.toContainText('Fail')
   await checkScreens(page)
 })
 
@@ -276,7 +282,7 @@ test('a sold lot served an empty scheduled file or a cut-off live file is refuse
     await open(page, 1254)
     const dialog = await verifyResult(page)
     await expect(dialog, name).toHaveAccessibleName('Check failed')
-    await expect(dialog, name).not.toContainText('No bids, so there is no winner.')
+    await expect(dialog, name).not.toContainText('No bids, so there is no winner')
     // Every check ran: each one shows Pass or Fail by what it found.
     await expect(dialog.getByRole('listitem')).toHaveCount(5)
     for (const [place, other] of CHECKS.entries()) {
