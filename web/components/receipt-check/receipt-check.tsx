@@ -6,7 +6,7 @@ import { TextField } from '@/components/field/field'
 import { getSavedLog } from '@/lib/api/bid-logs'
 import type { ReceiptOut, SavedReceiptOut } from '@/lib/api/generated/types.gen'
 import { getReceipt } from '@/lib/api/receipts'
-import { checkReceipt, type ReceiptVerdict } from '@/lib/verify/checks'
+import { checkReceipt, type ReceiptVerdict, type Verdict, verify } from '@/lib/verify/checks'
 import type { SavedLog } from '@/lib/verify/types'
 import { ReceiptFound } from './receipt-found'
 import styles from './receipt-check.module.css'
@@ -25,6 +25,9 @@ export interface Checked {
   receipt: ReceiptOut
   log: SavedLog
   verdict: ReceiptVerdict
+  /** Every check of the whole file, once the auction has closed: a failed one says the log and the
+   * recorded result disagree, though the receipt's own entry checks out (BUG-250). */
+  result?: Verdict
   /** When it was read, for the time to close. */
   now: number
 }
@@ -58,7 +61,9 @@ export function ReceiptCheck({ saved, given }: Props) {
     const receipt = found.data
     const file = log.data as unknown as SavedLog
     const verdict = await checkReceipt(file, receipt.code, { lot: receipt.lot_number, status: receipt.status })
-    if (mine === run.current) setChecked({ receipt, log: file, verdict, now: Date.now() })
+    const closed = receipt.status === 'sold' || receipt.status === 'unsold'
+    const result = closed ? await verify(file) : undefined
+    if (mine === run.current) setChecked({ receipt, log: file, verdict, result, now: Date.now() })
   }
 
   // A receipt's **Check receipt** opens this page with its code, checked at once.

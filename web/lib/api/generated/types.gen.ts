@@ -907,6 +907,10 @@ export type LotCardOut = {
      * Is Watched
      */
     is_watched: boolean;
+    /**
+     * Closed At
+     */
+    closed_at: string | null;
 };
 
 /**
@@ -951,6 +955,10 @@ export type LotOut = {
      */
     is_watched: boolean;
     /**
+     * Closed At
+     */
+    closed_at: string | null;
+    /**
      * Description
      */
     description: string;
@@ -982,10 +990,6 @@ export type LotOut = {
      * Increment Cents
      */
     increment_cents: number;
-    /**
-     * Closed At
-     */
-    closed_at: string | null;
     /**
      * Winner Bidder Number
      */
@@ -2998,7 +3002,11 @@ export type ReadLotsData = {
         /**
          * Sort
          */
-        sort?: 'ending_soon' | 'newest' | 'most_bids' | 'lowest_price' | 'highest_price';
+        sort?: 'ending_soon' | 'newest' | 'most_bids' | 'lowest_price' | 'highest_price' | 'recently_closed';
+        /**
+         * Status
+         */
+        status?: Array<'sold' | 'unsold'>;
         /**
          * Category
          */

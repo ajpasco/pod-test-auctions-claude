@@ -21,7 +21,16 @@ SOON = timedelta(hours=1)
 CLOSED = ("sold", "unsold", "cancelled")
 
 Show = Literal["live", "ending_soon", "scheduled", "closed"]
-Sort = Literal["ending_soon", "newest", "most_bids", "lowest_price", "highest_price"]
+Sort = Literal[
+    "ending_soon",
+    "newest",
+    "most_bids",
+    "lowest_price",
+    "highest_price",
+    "recently_closed",
+]
+# The closed statuses a view may keep to: a cancelled lot has no result to verify (REQ-25 AC4).
+Closed = Literal["sold", "unsold"]
 
 # Each order ends with the auction's ID, so lots that tie keep one order on every load.
 _ORDERS = {
@@ -30,6 +39,7 @@ _ORDERS = {
     "most_bids": (Auction.bid_count.desc(), Auction.id),
     "lowest_price": (Auction.current_price_cents, Auction.id),
     "highest_price": (Auction.current_price_cents.desc(), Auction.id),
+    "recently_closed": (Auction.closed_at.desc().nulls_last(), Auction.id),
 }
 
 
@@ -46,6 +56,7 @@ class Card:
     ends_at: datetime
     # Whether the person looking watches it. Always false for a visitor.
     is_watched: bool = False
+    closed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +71,8 @@ class View:
     highest_price_cents: int | None = None
     search: str = ""
     page: int = 1
+    # Within the closed view, the statuses kept. Empty keeps every closed one.
+    status: tuple[Closed, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -78,7 +91,7 @@ def _shown(view: View, now: datetime) -> list[ColumnElement[bool]]:
     if view.show == "scheduled":
         conditions = [Auction.status == "scheduled"]
     elif view.show == "closed":
-        conditions = [Auction.status.in_(CLOSED)]
+        conditions = [Auction.status.in_(view.status or CLOSED)]
     else:
         conditions = [Auction.status == "live", Auction.ends_at > now]
     if view.show == "ending_soon":
@@ -170,6 +183,7 @@ async def cards(
             starts_at=auction.starts_at,
             ends_at=auction.ends_at,
             is_watched=watched,
+            closed_at=auction.closed_at,
         )
         for auction, listing, photo, watched in rows
     ]

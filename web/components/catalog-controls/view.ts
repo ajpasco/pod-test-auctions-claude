@@ -4,7 +4,8 @@ import { type Category, categories } from '@/lib/categories'
 /** What the API takes to choose the lots. */
 export type LotsQuery = NonNullable<ReadLotsData['query']>
 type Show = NonNullable<LotsQuery['show']>
-type Sort = NonNullable<LotsQuery['sort']>
+// The catalog's menu holds five sorts (REQ-28 AC2). `recently_closed` is Verify a bid's alone.
+type Sort = Exclude<NonNullable<LotsQuery['sort']>, 'recently_closed'>
 
 /** What is being browsed, as the page's address keeps it. Prices are in cents. */
 export interface View {

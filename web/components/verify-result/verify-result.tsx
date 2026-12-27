@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
+import { LogEntry } from '@/components/bid-log/log-entry'
 import { Button } from '@/components/button/button'
 import { Dialog } from '@/components/dialog/dialog'
 import { Message } from '@/components/message/message'
@@ -11,11 +12,14 @@ import { getSavedLog } from '@/lib/api/bid-logs'
 import type { Answer } from '@/lib/api/client'
 import type { LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
-import { CHECKS, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
+import { CHECKS, type Check, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
 import { label } from '@/lib/verify/explain'
 import type { SavedLog } from '@/lib/verify/types'
 import { entryFaults, explain, type Fault } from './faults'
 import styles from './verify-result.module.css'
+
+/** The checks a log with no bids can fail (REQ-10 AC9). */
+const UNSOLD: readonly Check[] = ['chain', 'rules']
 
 type Step =
   | { name: 'checking' }
@@ -175,9 +179,13 @@ interface ResultProps {
 /** What the checks found. A failed check names the entries it found fault with (REQ-10 AC11). */
 function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultProps) {
   const verified = CHECKS.every((check) => passes(verdict, check))
+  const unsold = lot.status === 'unsold'
+  // An Unsold result shows the two checks a log with no bids can fail, and any other that fails
+  // (REQ-10 AC9).
+  const shown = unsold ? CHECKS.filter((check) => UNSOLD.includes(check) || !passes(verdict, check)) : CHECKS
   return (
     <Dialog title={verified ? 'Result verified' : 'Check failed'} onClose={onClose}>
-      <p className={styles.about}>{about}</p>
+      <p className={styles.about}>{unsold ? `${about} · Unsold` : about}</p>
       {!verified ? (
         <div className={styles.disagree}>
           <Message kind="bad">
@@ -186,7 +194,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
         </div>
       ) : verdict.winner === null ? (
         <div className={styles.disagree}>
-          <Message>No bids, so there is no winner.</Message>
+          <Message>No bids, so there is no winner or price.</Message>
         </div>
       ) : (
         <dl className={styles.pairs}>
@@ -202,9 +210,9 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
         </dl>
       )}
       <ul className={styles.checks} aria-label="Checks">
-        {CHECKS.map((check) => (
+        {shown.map((check) => (
           <li key={check}>
-            {label(check, verdict.bids)}
+            {unsold && check === 'rules' ? 'The rules give no winner' : label(check, verdict.bids)}
             {/* A check that did not run is never shown as passing. */}
             {!passes(verdict, check) ? (
               <Tag kind="bad" icon="x">
@@ -218,6 +226,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
           </li>
         ))}
       </ul>
+      {unsold && verified && <UnsoldLog log={log} />}
       <FinalFingerprint log={log} />
       <div className={styles.actions}>
         <Button kind="primary" onClick={onLog}>
@@ -226,6 +235,21 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
         <SaveLog auctionId={lot.auction_id} lotNumber={lot.lot_number} checked={log} />
       </div>
     </Dialog>
+  )
+}
+
+/** An Unsold result's log, newest first: it has only its opened and closed entries (REQ-10 AC9). */
+function UnsoldLog({ log }: { log: SavedLog }) {
+  const entries = [...log.entries].reverse()
+  return (
+    <>
+      <h3 className={styles.heading}>Bid log</h3>
+      <ol className={styles.log} aria-label="Bid log">
+        {entries.map((entry) => (
+          <LogEntry key={entry.seq} entry={entry} />
+        ))}
+      </ol>
+    </>
   )
 }
 
