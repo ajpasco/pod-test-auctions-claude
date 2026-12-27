@@ -4,7 +4,8 @@
  *
  * A signed-in page first gets a one-minute ticket and sends it in its first message, never in the
  * address. The API then also sends the lots the person has bid on, wherever they are, each with
- * where they stand and the lot's title.
+ * where they stand and the lot's title, and `{"notices": true}` whenever a notice of theirs is
+ * written, so the bell loads its list again.
  */
 
 /** The most lots one page may ask for. The API refuses more. */
@@ -87,6 +88,20 @@ export function readMessage(data: unknown): LotState | null {
   return state
 }
 
+/**
+ * Whether the message is the sign that a notice of the person's was written, `{"notices": true}`:
+ * the page then loads the bell's list again (REQ-23 AC9).
+ */
+export function readNotices(data: unknown): boolean {
+  if (typeof data !== 'string') return false
+  try {
+    const parsed: unknown = JSON.parse(data)
+    return typeof parsed === 'object' && parsed !== null && (parsed as { notices?: unknown }).notices === true
+  } catch {
+    return false
+  }
+}
+
 /** The lot with its live state in place of what the page first had, when one has come. */
 export function withLive<Lot extends Omit<LotState, 'status'> & { status: string }>(
   lot: Lot,
@@ -133,6 +148,11 @@ export interface LiveOptions {
   onDown?: (down: boolean) => void
   /** The wait before each try, in milliseconds. */
   wait?: (attempt: number) => number
+  /**
+   * Told to load the notices again: when the API says one was written, and when the connection
+   * is back after a drop, as one may have come meanwhile.
+   */
+  onNotices?: () => void
 }
 
 /**
@@ -147,6 +167,7 @@ export class Live {
   private readonly ticket: (() => Promise<string | null>) | undefined
   private readonly onDown: (down: boolean) => void
   private readonly wait: (attempt: number) => number
+  private readonly onNotices: () => void
   private socket: LiveSocket | null = null
   private wanted: number[] = []
   private asked = ''
@@ -155,6 +176,8 @@ export class Live {
   private down = false
   // Tries since the connection was last back.
   private attempt = 0
+  // Whether the connection dropped since it was opened.
+  private dropped = false
   private retry: ReturnType<typeof setTimeout> | null = null
 
   /** `ticket`, for a signed-in person, makes the ticket the first message carries. */
@@ -163,7 +186,7 @@ export class Live {
     onState: (state: LotState) => void,
     open: (address: string) => LiveSocket = (at) => new WebSocket(at),
     ticket?: () => Promise<string | null>,
-    { onDown = () => {}, wait = reconnectWait }: LiveOptions = {},
+    { onDown = () => {}, wait = reconnectWait, onNotices = () => {} }: LiveOptions = {},
   ) {
     this.address = address
     this.onState = onState
@@ -171,6 +194,7 @@ export class Live {
     this.ticket = ticket
     this.onDown = onDown
     this.wait = wait
+    this.onNotices = onNotices
   }
 
   /**
@@ -202,6 +226,7 @@ export class Live {
     this.asked = ''
     this.started = false
     this.attempt = 0
+    this.dropped = false
     if (this.retry) clearTimeout(this.retry)
     this.retry = null
     this.setDown(false)
@@ -219,9 +244,17 @@ export class Live {
       socket.send(followMessage(this.wanted, ticket ?? undefined))
       this.asked = followMessage(this.wanted)
       this.started = true
+      if (this.dropped) {
+        this.dropped = false
+        this.onNotices()
+      }
     }
     socket.onmessage = ({ data }) => {
       if (this.socket !== socket) return
+      if (readNotices(data)) {
+        this.onNotices()
+        return
+      }
       const state = readMessage(data)
       if (!state) return
       // Back: the API sends the current state first.
@@ -234,6 +267,7 @@ export class Live {
       this.socket = null
       this.asked = ''
       this.started = false
+      this.dropped = true
       this.setDown(true)
       const wait = this.wait(this.attempt)
       this.attempt += 1
