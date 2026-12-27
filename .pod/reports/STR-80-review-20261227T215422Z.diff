@@ -1,0 +1,530 @@
+## Check script changes
+
+Report each as a founder finding.
+M	checks/test
+
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.Pd9ExEAGuW/policy/AGENTS.md", Rules for all work)
+
+### 0a62c6f Put the browser test groups ten ports apart, not seven (STR-80)
+Test-change: STR-80 groups seven ports apart share servers
+
+Why: test_on_github_three_groups_run_side_by_side_apart checked that group n's
+POD_PORT is POD_PORT + 7 * (n - 1). Each group needs ten ports, not three: the
+app takes WEB_PORT to WEB_PORT+2 and the browser tests start their own servers
+on WEB_PORT+3 to WEB_PORT+9 (web/e2e/support/front-end.ts `port()`). Seven apart,
+group 1's featured-space.spec.ts:72 started its front end on port(7), which is
+group 2's web port, and failed on the first local run with three groups
+(.pod/STR-80/full-run-1-seven-apart.log). The check now expects ten apart; the
+same ports, WEB_PORT/API_PORT/LOCAL_PORT and database checks stay, so nothing
+is loosened.
+To pass as written: browser_groups exporting POD_PORT=$((port + 7 * (n - 1))).
+That is wrong: it breaks the story's own line that no group can touch another's
+servers, and fails featured-space.spec.ts (a locked test) whenever group 1 and
+group 2 run together.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/test_browser_groups.py b/api/tests/test_browser_groups.py
+index de69068..d649c0e 100644
+--- a/api/tests/test_browser_groups.py
++++ b/api/tests/test_browser_groups.py
+@@ -113,7 +113,7 @@ def test_on_github_three_groups_run_side_by_side_apart(
+     assert sorted(found) == ["[group 1/3]", "[group 2/3]", "[group 3/3]"]
+     for n in (1, 2, 3):
+         report = found[f"[group {n}/3]"]
+-        own = port + 7 * (n - 1)
++        own = port + 10 * (n - 1)
+         assert report["args"] == ["--x", f"--shard={n}/3"]
+         assert report["POD_PORT"] == str(own)
+         assert (report["WEB_PORT"], report["API_PORT"], report["LOCAL_PORT"]) == (
+
+## All commits and the whole change
+
+24149f2 Test STR-80: the browser tests run in groups side by side on GitHub
+The tests load checks/test without running it and drive browser_groups with a
+stand-in for Playwright (ports, databases, labels, a failing group, one group
+off GitHub) and with Playwright's own --list (every test in exactly one group).
+
+Tests: STR-80
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+54ed559 Run the browser tests in three groups side by side on GitHub (STR-80)
+checks/test builds the web app once, then runs Playwright with --shard=<n>/3
+in three groups at once on GitHub, each with its own ports (seven apart) and
+its own fresh database, and each output line labelled with its group. The step
+fails if any group fails, naming it. Off GitHub it runs one group as before,
+unless PLAYWRIGHT_GROUPS asks for more. Each group keeps Playwright's output in
+its own folder, since a run empties its folder first.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0a62c6f Put the browser test groups ten ports apart, not seven (STR-80)
+Test-change: STR-80 groups seven ports apart share servers
+
+Why: test_on_github_three_groups_run_side_by_side_apart checked that group n's
+POD_PORT is POD_PORT + 7 * (n - 1). Each group needs ten ports, not three: the
+app takes WEB_PORT to WEB_PORT+2 and the browser tests start their own servers
+on WEB_PORT+3 to WEB_PORT+9 (web/e2e/support/front-end.ts `port()`). Seven apart,
+group 1's featured-space.spec.ts:72 started its front end on port(7), which is
+group 2's web port, and failed on the first local run with three groups
+(.pod/STR-80/full-run-1-seven-apart.log). The check now expects ten apart; the
+same ports, WEB_PORT/API_PORT/LOCAL_PORT and database checks stay, so nothing
+is loosened.
+To pass as written: browser_groups exporting POD_PORT=$((port + 7 * (n - 1))).
+That is wrong: it breaks the story's own line that no group can touch another's
+servers, and fails featured-space.spec.ts (a locked test) whenever group 1 and
+group 2 run together.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5bcee23 Space the browser test groups ten ports apart and document PLAYWRIGHT_GROUPS (STR-80)
+The tests use WEB_PORT+3 to +9 for servers of their own, so a group needs ten
+ports. README says what PLAYWRIGHT_GROUPS does.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+dda2ab3 Add the STR-80 build report and the browser test names before and after
+592 names each, identical (one group before; three groups after: 203, 193 and 196 tests).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+21ae82a Merge remote-tracking branch 'origin/planning/notices' into story/STR-80
+
+d59dad1 Add the STR-80 review report: changes (POD_PORT and POD_DATABASE unset on GitHub)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e404bf3 Merge remote-tracking branch 'origin/planning/notices' into story/STR-80
+
+ec90d9c Give checks/test the default POD_PORT and POD_DATABASE when unset (STR-80)
+GitHub sets neither, and the STR-80 pytest checks read both, so pytest
+failed before the browser tests ran (review finding 1). The defaults are
+the ones checks/env.sh already falls back to.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ebf5c59 Add the STR-80 build round 2 report and the test names on the current head
+606 names before (one group, the old config) and 606 after (three groups: 202, 208 and 196), identical, no duplicates. The batch added 14 tests since the first lists.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5dd2a6b Merge remote-tracking branch 'origin/planning/notices' into story/STR-80
+
+
+diff --git a/README.md b/README.md
+index a8d6601..e8f8996 100644
+--- a/README.md
++++ b/README.md
+@@ -170,6 +170,8 @@ npm --prefix web run test:e2e
+ 
+ `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
+ 
++`PLAYWRIGHT_GROUPS` splits the Playwright tests into that many groups that run side by side, each with its own ten ports (`POD_PORT` plus 10 for each group, so locally it reaches past this worktree's own ten) and its own fresh database (`POD_DATABASE` with `_1`, `_2` and so on added). Each output line starts with its group, such as `[group 2/3]`, and the step fails if any group fails. On GitHub it is 3 unless set; elsewhere it is 1, as before.
++
+ The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments` and `proof/run access` run the auction, payment and access ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
+ 
+ After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
+diff --git a/api/tests/test_browser_groups.py b/api/tests/test_browser_groups.py
+new file mode 100644
+index 0000000..d649c0e
+--- /dev/null
++++ b/api/tests/test_browser_groups.py
+@@ -0,0 +1,254 @@
++"""STR-80: `checks/test` runs the browser tests in groups side by side on GitHub.
++
++The tests load `checks/test` without running it and call its `browser_groups` with a stand-in
++for Playwright, or with Playwright's own `--list`.
++"""
++
++import json
++import os
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++import psycopg
++import pytest
++
++from tests.support.servers import ROOT
++
++# Stands in for `playwright test`: says where it runs, writes a row to its own database, waits
++# until every group has started, then reads back every row it can see. FAIL_SHARD fails one.
++STAND_IN = """
++import json, os, sys, time
++from pathlib import Path
++import psycopg
++
++shard = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--shard=")), "")
++with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
++    db.execute("CREATE TABLE IF NOT EXISTS str80_probe (shard text)")
++    db.execute("INSERT INTO str80_probe VALUES (%s)", (shard,))
++    started = Path(os.environ["STR80_STARTED"])
++    (started / (shard.replace("/", "-") or "one")).touch()
++    deadline = time.monotonic() + 120
++    while len(list(started.iterdir())) < int(os.environ["STR80_EXPECT"]):
++        if time.monotonic() > deadline:
++            sys.exit("the other groups never started")
++        time.sleep(0.1)
++    seen = [row[0] for row in db.execute("SELECT shard FROM str80_probe")]
++print("STR80 " + json.dumps({
++    "args": sys.argv[1:],
++    "seen": seen,
++    **{name: os.environ.get(name) for name in (
++        "POD_PORT", "POD_DATABASE", "WEB_PORT", "API_PORT", "LOCAL_PORT", "DATABASE_URL")},
++}), flush=True)
++if shard and shard == os.environ.get("FAIL_SHARD"):
++    print("  x  1 [chromium] > str80.spec.ts:3:5 > the test that fails", flush=True)
++    sys.exit(1)
++"""
++
++
++def environment(**changes: str | None) -> dict[str, str]:
++    env = {**os.environ, **changes}
++    return {name: value for name, value in env.items() if value is not None}
++
++
++def groups(
++    tmp_path: Path, *command: str, expect: int, cwd: Path = ROOT, **changes: str | None
++) -> subprocess.CompletedProcess[str]:
++    """Loads `checks/test` without running it, then runs `browser_groups <command>`."""
++    # Without this line, loading the script would run the whole regression from inside it.
++    guard = 'if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi'
++    assert guard in (ROOT / "checks/test").read_text().splitlines()
++    started = tmp_path / "started"
++    started.mkdir(exist_ok=True)
++    return subprocess.run(
++        [
++            "bash",
++            "-c",
++            f'source "{ROOT}/checks/test" && browser_groups "$@"',
++            "_",
++            *command,
++        ],
++        cwd=cwd,
++        env=environment(
++            STR80_STARTED=str(started), STR80_EXPECT=str(expect), **changes
++        ),
++        capture_output=True,
++        text=True,
++        timeout=600,
++    )
++
++
++def reports(output: str) -> dict[str, dict[str, object]]:
++    """Each stand-in's report, by the group label in front of it ("" for no label)."""
++    found = {}
++    for line in output.splitlines():
++        match = re.fullmatch(r"(\[group \d+/\d+\] )?STR80 (.*)", line)
++        if match:
++            found[(match[1] or "").strip()] = json.loads(match[2])
++    return found
++
++
++@pytest.fixture
++def stand_in(tmp_path: Path) -> list[str]:
++    script = tmp_path / "stand_in.py"
++    script.write_text(STAND_IN)
++    return [sys.executable, str(script)]
++
++
++def test_on_github_three_groups_run_side_by_side_apart(
++    tmp_path: Path, stand_in: list[str]
++) -> None:
++    port, database = int(os.environ["POD_PORT"]), os.environ["POD_DATABASE"]
++    done = groups(
++        tmp_path,
++        *stand_in,
++        "--x",
++        expect=3,
++        GITHUB_ACTIONS="true",
++        PLAYWRIGHT_GROUPS=None,
++    )
++    assert done.returncode == 0, done.stdout + done.stderr
++    found = reports(done.stdout)
++    assert sorted(found) == ["[group 1/3]", "[group 2/3]", "[group 3/3]"]
++    for n in (1, 2, 3):
++        report = found[f"[group {n}/3]"]
++        own = port + 10 * (n - 1)
++        assert report["args"] == ["--x", f"--shard={n}/3"]
++        assert report["POD_PORT"] == str(own)
++        assert (report["WEB_PORT"], report["API_PORT"], report["LOCAL_PORT"]) == (
++            str(own),
++            str(own + 1),
++            str(own + 2),
++        )
++        assert report["POD_DATABASE"] == f"{database}_{n}"
++        assert str(report["DATABASE_URL"]).endswith(f"/{database}_{n}")
++        # Its own database: no group sees another group's row.
++        assert report["seen"] == [f"{n}/3"]
++
++
++def test_a_failing_group_fails_the_step_and_is_named(
++    tmp_path: Path, stand_in: list[str]
++) -> None:
++    done = groups(
++        tmp_path,
++        *stand_in,
++        expect=3,
++        GITHUB_ACTIONS="true",
++        PLAYWRIGHT_GROUPS=None,
++        FAIL_SHARD="2/3",
++    )
++    assert done.returncode != 0
++    assert (
++        "[group 2/3]   x  1 [chromium] > str80.spec.ts:3:5 > the test that fails"
++        in (done.stdout.splitlines())
++    )
++    assert "Browser test group 2 of 3 failed." in done.stdout + done.stderr
++    # The others still ran to the end.
++    assert sorted(reports(done.stdout)) == ["[group 1/3]", "[group 2/3]", "[group 3/3]"]
++
++
++def test_off_github_one_group_runs_as_today(
++    tmp_path: Path, stand_in: list[str]
++) -> None:
++    done = groups(
++        tmp_path,
++        *stand_in,
++        "--x",
++        expect=1,
++        GITHUB_ACTIONS=None,
++        PLAYWRIGHT_GROUPS=None,
++    )
++    assert done.returncode == 0, done.stdout + done.stderr
++    found = reports(done.stdout)
++    assert list(found) == [""]
++    assert found[""]["args"] == ["--x"]
++    assert found[""]["POD_PORT"] == os.environ["POD_PORT"]
++    assert found[""]["DATABASE_URL"] == os.environ["DATABASE_URL"]
++    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
++        db.execute("DROP TABLE str80_probe")
++
++
++def test_off_github_playwright_groups_asks_for_more(
++    tmp_path: Path, stand_in: list[str]
++) -> None:
++    done = groups(
++        tmp_path, *stand_in, expect=2, GITHUB_ACTIONS=None, PLAYWRIGHT_GROUPS="2"
++    )
++    assert done.returncode == 0, done.stdout + done.stderr
++    found = reports(done.stdout)
++    assert sorted(found) == ["[group 1/2]", "[group 2/2]"]
++    assert [found[f"[group {n}/2]"]["seen"] for n in (1, 2)] == [["1/2"], ["2/2"]]
++
++
++@pytest.mark.parametrize("asked", ["0", "three", "-1"])
++def test_a_wrong_group_count_is_refused(
++    tmp_path: Path, stand_in: list[str], asked: str
++) -> None:
++    done = groups(tmp_path, *stand_in, expect=1, PLAYWRIGHT_GROUPS=asked)
++    assert done.returncode == 2
++    assert "PLAYWRIGHT_GROUPS" in done.stderr
++    assert "STR80" not in done.stdout
++
++
++def listed(output: str, label: str = "") -> list[str]:
++    """The test lines of `playwright test --list`, with the label taken off."""
++    names = []
++    for line in output.splitlines():
++        if not line.startswith(label):
++            continue
++        line = line[len(label) :]
++        if re.match(r"\s+\S+:\d+:\d+ › ", line):
++            names.append(line.strip())
++    return names
++
++
++def test_the_groups_list_every_test_once(tmp_path: Path) -> None:
++    web = ROOT / "web"
++    whole = subprocess.run(
++        ["npx", "playwright", "test", "--list"],
++        cwd=web,
++        env=environment(),
++        capture_output=True,
++        text=True,
++        timeout=300,
++    )
++    assert whole.returncode == 0, whole.stdout + whole.stderr
++    every = listed(whole.stdout)
++    total = re.search(r"Total: (\d+) tests? in", whole.stdout)
++    assert total and int(total[1]) == len(every) >= 592
++
++    done = groups(
++        tmp_path,
++        "npx",
++        "playwright",
++        "test",
++        "--list",
++        cwd=web,
++        expect=3,
++        GITHUB_ACTIONS="true",
++        PLAYWRIGHT_GROUPS=None,
++    )
++    assert done.returncode == 0, done.stdout + done.stderr
++    parts = [listed(done.stdout, f"[group {n}/3] ") for n in (1, 2, 3)]
++    assert all(parts)
++    together = [name for part in parts for name in part]
++    assert len(together) == len(every)
++    # The same names, each in exactly one group.
++    assert sorted(together) == sorted(every)
++
++
++def test_checks_test_runs_playwright_in_groups_after_the_others() -> None:
++    script = (ROOT / "checks/test").read_text()
++    order = [
++        script.index(step)
++        for step in (
++            "uv run alembic downgrade base",
++            "uv run pytest",
++            "npm --prefix web run test",
++            "checks/skip-slow docs/spec.md",
++            "next build",
++            "browser_groups npx playwright test",
++        )
++    ]
++    assert order == sorted(order)
+diff --git a/checks/test b/checks/test
+index 936a4a5..66a344e 100755
+--- a/checks/test
++++ b/checks/test
+@@ -1,36 +1,91 @@
+ #!/usr/bin/env bash
+ # The full regression: the migration round trip, pytest, Node's test runner and Playwright.
++# On GitHub the browser tests run in three groups side by side (STR-80); elsewhere in one,
++# unless PLAYWRIGHT_GROUPS asks for more.
+ set -euo pipefail
+-cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+-# shellcheck source=checks/env.sh
+-. checks/env.sh
+-bin/setup
+-# shellcheck source=bin/tools.sh
+-. bin/tools.sh
++root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ 
+ step() { printf "\n== %s\n" "$*"; }
+ 
+-step "Migrations: up, down and up again on a fresh database"
+-(
+-    cd api
+-    uv run python -m local.database reset
+-    uv run alembic upgrade app@head
+-    uv run alembic downgrade base
+-    uv run alembic upgrade heads
+-    uv run alembic current --check-heads
+-)
+-
+-step "pytest"
+-(cd api && uv run pytest)
+-
+-step "Node's test runner"
+-npm --prefix web run test
+-more=()
+-while IFS= read -r file; do more+=("$file"); done < <(
+-    find tests/vectors tools/verifier -name '*.test.*' 2>/dev/null | sort
+-)
+-if ((${#more[@]})); then node --test "${more[@]}"; fi
+-
+-step "Playwright"
+-if checks/skip-slow docs/spec.md; then exit 0; fi
+-npm --prefix web run test:e2e
++# Runs `<command> --shard=<n>/<groups>` once per group, side by side, from the current folder.
++# Each group has its own ports (POD_PORT, ten apart: the app takes 0 to 2 and the tests 3 to 9)
++# and its own fresh database (POD_DATABASE with _<n> added). Each output line starts with its
++# group's label. Fails if any group fails.
++# With one group, runs `<command>` as it is, with this shell's ports and database.
++browser_groups() {
++    local groups=${PLAYWRIGHT_GROUPS:-}
++    if [[ -z $groups ]]; then
++        if [[ ${GITHUB_ACTIONS:-} == true ]]; then groups=3; else groups=1; fi
++    fi
++    if [[ ! $groups =~ ^[1-9][0-9]*$ ]]; then
++        printf "PLAYWRIGHT_GROUPS must be a whole number above 0, not \"%s\".\n" "$groups" >&2
++        return 2
++    fi
++    if ((groups == 1)); then
++        "$@"
++        return
++    fi
++    local port=${POD_PORT:-3100} database=${POD_DATABASE:-lotline_test} n pids=() failed=()
++    for ((n = 1; n <= groups; n++)); do
++        (
++            (
++                export POD_PORT=$((port + 10 * (n - 1))) POD_DATABASE=${database}_$n
++                export PLAYWRIGHT_GROUP=$n
++                # shellcheck source=checks/env.sh
++                . "$root/checks/env.sh"
++                (
++                    cd "$root/api"
++                    uv run python -m local.database reset
++                    uv run alembic upgrade heads
++                )
++                "$@" --shard="$n/$groups"
++            ) 2>&1 | awk -v label="[group $n/$groups] " '{ print label $0; fflush() }'
++        ) &
++        pids+=($!)
++    done
++    for ((n = 1; n <= groups; n++)); do
++        wait "${pids[n - 1]}" || failed+=("$n")
++    done
++    for n in ${failed[@]+"${failed[@]}"}; do printf "Browser test group %s of %s failed.\n" "$n" "$groups"; done
++    ((${#failed[@]} == 0))
++}
++
++main() {
++    cd "$root"
++    # GitHub sets neither; pytest's group checks read both (STR-80). env.sh's own defaults.
++    export POD_PORT=${POD_PORT:-3100} POD_DATABASE=${POD_DATABASE:-lotline_test}
++    # shellcheck source=checks/env.sh
++    . checks/env.sh
++    bin/setup
++    # shellcheck source=bin/tools.sh
++    . bin/tools.sh
++
++    step "Migrations: up, down and up again on a fresh database"
++    (
++        cd api
++        uv run python -m local.database reset
++        uv run alembic upgrade app@head
++        uv run alembic downgrade base
++        uv run alembic upgrade heads
++        uv run alembic current --check-heads
++    )
++
++    step "pytest"
++    (cd api && uv run pytest)
++
++    step "Node's test runner"
++    npm --prefix web run test
++    more=()
++    while IFS= read -r file; do more+=("$file"); done < <(
++        find tests/vectors tools/verifier -name '*.test.*' 2>/dev/null | sort
++    )
++    if ((${#more[@]})); then node --test "${more[@]}"; fi
++
++    step "Playwright"
++    if checks/skip-slow docs/spec.md; then exit 0; fi
++    cd web
++    npx next build
++    browser_groups npx playwright test
++}
++
++if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
+diff --git a/web/playwright.config.ts b/web/playwright.config.ts
+index 4838840..6392225 100644
+--- a/web/playwright.config.ts
++++ b/web/playwright.config.ts
+@@ -12,8 +12,12 @@ const inApi = { cwd: '../api', reuseExistingServer: false }
+ 
+ export default defineConfig({
+   testDir: 'e2e',
+-  // The tests share one database and one set of ports.
++  // The tests share one database and one set of ports. checks/test gives each group of tests
++  // (`--shard`) its own of both, and here its own folder, as each run empties its folder first.
+   workers: 1,
++  outputDir: process.env.PLAYWRIGHT_GROUP
++    ? `test-results/group-${process.env.PLAYWRIGHT_GROUP}`
++    : 'test-results',
+   forbidOnly: process.env.GITHUB_ACTIONS === 'true',
+   reporter: 'list',
+   use: {
