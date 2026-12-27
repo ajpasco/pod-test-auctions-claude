@@ -52,6 +52,8 @@ browser_groups() {
 
 main() {
     cd "$root"
+    # GitHub sets neither; pytest's group checks read both (STR-80). env.sh's own defaults.
+    export POD_PORT=${POD_PORT:-3100} POD_DATABASE=${POD_DATABASE:-lotline_test}
     # shellcheck source=checks/env.sh
     . checks/env.sh
     bin/setup
