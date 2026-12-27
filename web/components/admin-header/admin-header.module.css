@@ -1,0 +1,6 @@
+/* At 960 pixels and below the navigation is hidden, so nothing else pushes Menu and the account button to
+   the header's right edge (BUG-311, docs/mockup.html #a-menu). Above 960 the navigation's flex fills the room
+   first and this margin is 0. */
+.end {
+  margin-left: auto;
+}
