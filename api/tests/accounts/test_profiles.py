@@ -523,7 +523,15 @@ async def test_a_page_holds_no_draft_and_nothing_kept_from_everyone(
     assert answer["total"] == 2
     assert all(
         set(each)
-        == {"lot_number", "title", "photo", "status", "price_cents", "bid_count", "ends_at"}
+        == {
+            "lot_number",
+            "title",
+            "photo",
+            "status",
+            "price_cents",
+            "bid_count",
+            "ends_at",
+        }
         for each in answer["listings"]
     )
     text = response.text
