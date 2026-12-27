@@ -147,7 +147,7 @@ function Check({ name, passed }: { name: string; passed: boolean }) {
 }
 
 /** The receipt's entry in the log, marked, between the entries beside it, newest first. The reveal
- * is left out: each bid shows its own revealed maximum. */
+ * is left out: each bid shows its own revealed maximum, as "$790 maximum" (v-receipt, BUG-295). */
 function Place({ entries, seq }: { entries: LogEntryOut[]; seq: number }) {
   const shown = entries.filter((entry) => entry.kind !== 'revealed')
   const at = shown.findIndex((entry) => entry.seq === seq)
@@ -162,6 +162,7 @@ function Place({ entries, seq }: { entries: LogEntryOut[]; seq: number }) {
             key={entry.seq}
             entry={entry}
             receipt={entry.seq === seq}
+            plain
             revealed={entry.kind === 'bid' ? revealed.get(entry.data.bid as number) : undefined}
           />
         ))}

@@ -1,0 +1,1207 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.R6mBlNeNl5/policy/AGENTS.md", Rules for all work)
+
+### d2b44d4 Test STR-79's seven small mockup differences
+Adds web/e2e/mockup-small.spec.ts, one test per matrix row: the lot's scrollbar and Close at 740
+and 390 (BUG-286), Watch and Close on the photo at 360x640 leading and not (BUG-288), the four
+reason dialogs' title room at 390 and 1280 (BUG-291), "$790 maximum" on Receipt found (BUG-295),
+the curly apostrophe (BUG-296), the banner at 961 to 1280 held then let through (BUG-305), and a
+control 5 to 6 pixels from the open Filters panel (BUG-307).
+
+Why: filters-focus.spec.ts gives the focus ring 5 pixels ("3-pixel outline, 2 pixels out"), but the page's ring (web/styles/global.css :focus-visible) is a 3-pixel outline 3 pixels out, reaching 6 (BUG-307); the only loosened check becomes stricter (5 to 6), which is safe. confirm-email.spec.ts:82 expects "This link won't work" with a straight apostrophe, where v-confirm-expired draws a curly one (BUG-296); STR-8 asks for the mockup's words and never the straight form. No check is removed.
+To pass as written: a focus check counting 5 pixels passes filters-focus.spec.ts unchanged, but leaves 1 pixel of a ring under the open panel for a control 5 to 6 pixels away, which breaks REQ-14 AC7 and STR-79's BUG-307 row; a title with the straight apostrophe passes confirm-email.spec.ts unchanged, but differs from v-confirm-expired, which breaks STR-79's BUG-296 row.
+
+Tests: STR-79
+Test-change: BUG-297 the focus ring reaches 6 pixels, not 5 (BUG-307)
+Test-change: STR-8 the expired link's title has the mockup's curly apostrophe (BUG-296)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/confirm-email.spec.ts b/web/e2e/confirm-email.spec.ts
+index 9e1f580..16cb667 100644
+--- a/web/e2e/confirm-email.spec.ts
++++ b/web/e2e/confirm-email.spec.ts
+@@ -79,7 +79,7 @@ async function open(page: Page, address: string) {
+ }
+ 
+ async function expectExpired(page: Page) {
+-  await expect(heading(page)).toHaveText("This link won't work")
++  await expect(heading(page)).toHaveText('This link won’t work')
+   await expect(main(page)).toContainText(expired)
+   await expect(sendAgain(page)).toBeVisible()
+   // People arrive from an email, so the page says whose it is (BUG-3).
+diff --git a/web/e2e/filters-focus.spec.ts b/web/e2e/filters-focus.spec.ts
+index 2bbcd36..0a10b6c 100644
+--- a/web/e2e/filters-focus.spec.ts
++++ b/web/e2e/filters-focus.spec.ts
+@@ -28,7 +28,7 @@ async function open(page: Page, width: number) {
+ 
+ /**
+  * Where focus is: inside the panel, on the page with the panel closed, or on a control under the
+- * open panel, its 3-pixel outline and 2-pixel offset included.
++ * open panel, its 3-pixel outline and 3-pixel offset included.
+  */
+ const focusPlace = (page: Page) =>
+   page.evaluate(() => {
+@@ -38,7 +38,7 @@ const focusPlace = (page: Page) =>
+     if (!open) return 'page'
+     if (open.contains(focused)) return 'panel'
+     const [a, b] = [open.getBoundingClientRect(), focused.getBoundingClientRect()]
+-    const ring = 5
++    const ring = 6
+     const covered =
+       b.left - ring < a.right && a.left < b.right + ring && b.top - ring < a.bottom && a.top < b.bottom + ring
+     return covered ? `covered: ${focused.outerHTML.slice(0, 120)}` : 'page'
+diff --git a/web/e2e/mockup-small.spec.ts b/web/e2e/mockup-small.spec.ts
+new file mode 100644
+index 0000000..3fd1d21
+--- /dev/null
++++ b/web/e2e/mockup-small.spec.ts
+@@ -0,0 +1,362 @@
++import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
++import { createServer, request as send, type Server } from 'node:http'
++import type { AddressInfo } from 'node:net'
++import { expect, type Locator, type Page, request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { FrontEnd, port } from './support/front-end.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-79: seven small differences from docs/mockup.html. BUG-286 and BUG-288 (#b-lot), BUG-291
++// (#a-remove, #a-suspend, #a-restore, #a-rating-remove), BUG-295 (#v-receipt), BUG-296
++// (#v-confirm-expired), BUG-305 (#b-browse) and BUG-307 (the Filters panel's focus check).
++const porsche = '1989 Porsche 911 Turbo'
++const root = new URL('../../', import.meta.url).pathname
++const shots = new URL('../../.pod/screenshots/STR-79/', import.meta.url).pathname
++// QA and the builder take "before" pictures with SHOTS=before.
++const stage = process.env.SHOTS ?? 'after'
++
++// Headless browsers hide scrollbars unless told not to.
++test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
++
++const box = async (where: Locator) => (await where.boundingBox())!
++
++async function shoot(page: Page, name: string) {
++  const { width, height } = page.viewportSize()!
++  await page.screenshot({ path: `${shots}${stage}-${name}-${width}x${height}.png` })
++}
++
++async function open(page: Page, address: string) {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++/** Runs a statement on the tests' own database, and gives the first value of a query. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++    'print(done.fetchone()[0] if done.description else "")'
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++/** Priya places a bid well above the price, through the API, so she leads the lot. */
++async function bidAsPriya(baseURL: string, lot: number) {
++  const token = execFileSync('bin/sample-session', ['priya@example.com'], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id, price_cents, increment_cents } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: price_cents + 10 * increment_cents, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++const lotDialog = (page: Page) => page.getByRole('dialog', { name: porsche })
++const closeButton = (page: Page) => page.getByRole('button', { name: 'Close', exact: true })
++const watch = (lot: Locator) => lot.getByRole('button', { name: /^(Watch|Stop watching) / })
++const photoOf = (lot: Locator) => lot.getByRole('img', { name: /photo 1 of 4/ })
++
++/** Whether `inner` lies wholly on `outer`, half a pixel allowed for rounding. */
++function on(inner: { x: number; y: number; width: number; height: number }, outer: typeof inner) {
++  return (
++    inner.x >= outer.x - 0.5 &&
++    inner.y >= outer.y - 0.5 &&
++    inner.x + inner.width <= outer.x + outer.width + 0.5 &&
++    inner.y + inner.height <= outer.y + outer.height + 0.5
++  )
++}
++
++/** Whether two boxes share no pixel. */
++const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
++  a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
++
++/** The width the lot's scrolling part gives its scrollbar: 0 when none is drawn. */
++const scrollbarWidth = (page: Page) =>
++  page.locator('dialog').evaluate((dialog) => {
++    const scroller = [...dialog.querySelectorAll('*')].find(
++      (element) => getComputedStyle(element).overflowY === 'auto' && element.scrollHeight > element.clientHeight,
++    ) as HTMLElement | undefined
++    return scroller ? scroller.offsetWidth - scroller.clientWidth : -1
++  })
++
++test.describe('classic scrollbars drawn', () => {
++  // The page's own policy refuses an added style, which only these checks need.
++  test.use({ bypassCSP: true })
++
++  async function classicScrollbars(page: Page) {
++    await page.addStyleTag({
++      content: '*::-webkit-scrollbar { width: 15px } *::-webkit-scrollbar-thumb { background: gray }',
++    })
++  }
++
++  // BUG-286.
++  for (const [width, height] of [
++    [740, 700],
++    [390, 700],
++  ]) {
++    test(`at ${width} the lot shows its scrollbar, and Close sits on the photo`, async ({ page }) => {
++      await page.setViewportSize({ width, height })
++      await open(page, '/lots/1308')
++      await classicScrollbars(page)
++      const lot = lotDialog(page)
++      await expect(photoOf(lot)).toBeVisible()
++      expect(await scrollbarWidth(page), 'a scrollbar takes room').toBeGreaterThan(0)
++      const photo = await box(photoOf(lot))
++      const close = await box(closeButton(page))
++      expect(on(close, photo), `Close ${JSON.stringify(close)} on the photo ${JSON.stringify(photo)}`).toBe(true)
++      // As far inside the photo's right corner as the heart is inside its left one.
++      const heart = await box(watch(lot))
++      expect(Math.abs(photo.x + photo.width - (close.x + close.width) - (heart.x - photo.x))).toBeLessThan(1)
++      expect(Math.abs(close.y - heart.y)).toBeLessThan(1)
++      await shoot(page, 'lot-scrollbar')
++      await checkScreen(page)
++    })
++  }
++})
++
++// BUG-288.
++for (const leading of [true, false]) {
++  test(`at 360 by 640 with the bid form open, ${leading ? 'leading' : 'not leading'}, Watch and Close sit on the photo`, async ({
++    page,
++    context,
++    baseURL,
++  }) => {
++    if (leading) await bidAsPriya(baseURL!, 1308)
++    await signIn(context, baseURL!, 'priya@example.com')
++    await page.setViewportSize({ width: 360, height: 640 })
++    await open(page, '/lots/1308')
++    const lot = lotDialog(page)
++    await expect(lot.getByRole('button', { name: 'Review bid' })).toBeVisible()
++    if (leading) await expect(lot.getByRole('status').filter({ hasText: /winning/i })).toBeVisible()
++    const photo = await box(photoOf(lot))
++    const controls = [
++      watch(lot),
++      closeButton(page),
++      lot.getByRole('button', { name: 'Zoom photo', exact: true }),
++      lot.getByRole('button', { name: 'Previous photo', exact: true }),
++      lot.getByRole('button', { name: 'Next photo', exact: true }),
++    ]
++    const place = lot.getByText('1 of 4', { exact: true })
++    if (await place.isVisible()) controls.push(place)
++    const boxes = []
++    for (const control of controls) {
++      await expect(control).toBeVisible()
++      boxes.push({ name: (await control.getAttribute('aria-label')) ?? 'place', ...(await box(control)) })
++    }
++    for (const { name, ...found } of boxes.slice(0, 2)) {
++      expect(on(found, photo), `${name} ${JSON.stringify(found)} on the photo ${JSON.stringify(photo)}`).toBe(true)
++    }
++    const overlaps = []
++    for (const [at, a] of boxes.entries()) {
++      for (const b of boxes.slice(at + 1)) if (!apart(a, b)) overlaps.push(`${a.name} overlaps ${b.name}`)
++    }
++    expect(overlaps).toEqual([])
++    await shoot(page, leading ? 'lot-leading' : 'lot-not-leading')
++    await checkScreen(page)
++  })
++}
++
++// BUG-291: with no close button, the title keeps the mockup's room at its right: the dialog's 24
++// pixels (16 at 670 and below) and the title's own 52.
++test.describe('the four reason dialogs', () => {
++  const INSULT = 'Comment containing a personal insult.'
++
++  test.beforeEach(async ({ context, baseURL }) => {
++    execFileSync('bin/sample-admin', { cwd: root })
++    await signIn(context, baseURL!, 'admin@example.com')
++  })
++
++  /** The room at the right of a dialog's title, from the dialog's edge to the end of its text box. */
++  async function rightRoom(page: Page, name: string) {
++    const dialog = page.getByRole('dialog', { name })
++    await expect(dialog).toBeVisible()
++    return dialog.evaluate((element) => {
++      const title = element.querySelector('h2')!
++      const room = parseFloat(getComputedStyle(title).paddingRight)
++      return element.getBoundingClientRect().right - title.getBoundingClientRect().right + room
++    })
++  }
++
++  async function check(page: Page, name: string, ask: () => Promise<void>, shot: string) {
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 800 })
++      await ask()
++      expect(await rightRoom(page, name), `${name} at ${width}`).toBeCloseTo(width > 670 ? 76 : 68, 0)
++      await shoot(page, shot)
++      await page.keyboard.press('Escape')
++      await expect(page.getByRole('dialog', { name })).toHaveCount(0)
++    }
++  }
++
++  test('Remove a listing', async ({ page }) => {
++    await open(page, '/admin/listings')
++    await page.getByLabel('Title or lot number').fill('braun')
++    await page.getByLabel('Title or lot number').press('Enter')
++    await page.waitForLoadState('networkidle')
++    const row = page.getByRole('main').getByRole('listitem').first()
++    await check(page, 'Remove this listing?', () => row.getByRole('button', { name: 'Remove' }).click(), 'a-remove')
++  })
++
++  test('Suspend and Restore', async ({ page }) => {
++    await open(page, '/admin/accounts')
++    const field = page.getByLabel('Display name or email')
++    await field.fill('Theo Lindqvist')
++    await field.press('Enter')
++    await page.waitForLoadState('networkidle')
++    const row = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Theo Lindqvist' })
++    await check(page, 'Suspend this account?', () => row.getByRole('button', { name: 'Suspend' }).click(), 'a-suspend')
++    sql(`UPDATE users SET suspended_at = now() WHERE email = 'theo@example.com'`)
++    await page.reload()
++    await field.fill('Theo Lindqvist')
++    await field.press('Enter')
++    await page.waitForLoadState('networkidle')
++    await check(page, 'Restore this account?', () => row.getByRole('button', { name: 'Restore' }).click(), 'a-restore')
++  })
++
++  test('Remove a rating', async ({ page }) => {
++    sql(
++      `WITH sold AS (UPDATE auctions SET status = 'sold', current_price_cents = 78000, bid_count = 9
++         FROM listings WHERE listings.id = listing_id AND lot_number = 1309
++         RETURNING auctions.id, listings.seller_id),
++       sale AS (INSERT INTO orders (auction_id, buyer_id, seller_id, final_price_cents, fee_cents,
++           seller_amount_cents, status, pay_by_at, paid_at)
++         SELECT sold.id, (SELECT id FROM users WHERE email = 'priya@example.com'), seller_id, 78000, 3900,
++           74100, 'paid', now() + interval '1 day', now()
++         FROM sold RETURNING id, buyer_id, seller_id)
++       INSERT INTO ratings (order_id, rater_id, rated_id, stars, comment, created_at)
++         SELECT id, buyer_id, seller_id, 2, '${INSULT}', now() FROM sale`,
++    )
++    await page.goto('/lots/1268')
++    await page.getByRole('dialog').getByRole('link', { name: 'Theo Lindqvist' }).click()
++    await page.waitForURL(/\/profiles\/\d+$/)
++    await page.waitForLoadState('networkidle')
++    const rating = page.getByRole('main').getByRole('listitem').filter({ hasText: INSULT })
++    await check(page, 'Remove this rating?', () => rating.getByRole('button', { name: 'Remove' }).click(), 'a-rating-remove')
++  })
++})
++
++// BUG-295.
++test('Receipt found for a closed Technics receipt shows "$790 maximum", as v-receipt draws it', async ({ page }) => {
++  const code = sql(
++    `SELECT receipt_code FROM bids JOIN auctions ON auctions.id = bids.auction_id
++     JOIN listings ON listings.id = auctions.listing_id WHERE lot_number = 1254 AND sequence = 9`,
++  )
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    await open(page, '/verify')
++    await page.getByRole('textbox', { name: 'Receipt code' }).fill(code)
++    await page.getByRole('button', { name: 'Check receipt' }).click()
++    const dialog = page.getByRole('dialog', { name: 'Receipt found' })
++    const place = dialog.getByRole('list', { name: 'Its place in the bid log' })
++    const marked = place.getByRole('listitem').filter({ hasText: 'This receipt' })
++    await expect(marked).toContainText('$790 maximum')
++    await expect(place.getByRole('listitem').filter({ hasText: 'Bid 8' })).toContainText('$770 maximum')
++    await expect(place).not.toContainText('Matches')
++    await shoot(page, 'v-receipt')
++    await checkScreen(page)
++  }
++})
++
++// BUG-296.
++test('an expired confirmation link says "This link won’t work", with the curly apostrophe', async ({ page }) => {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await open(page, '/confirm-email?token=made-up')
++    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link won’t work')
++    await shoot(page, 'v-confirm-expired')
++  }
++})
++
++// BUG-305: the banner, held and then let through, between a separate front end and the API.
++test.describe('the banner arriving late', () => {
++  let server: Server
++  let frontEnd: FrontEnd
++  let release = () => {}
++  let held = Promise.resolve()
++
++  test.beforeAll(async () => {
++    server = createServer(async (asked, answer) => {
++      const path = asked.url ?? ''
++      if (path.startsWith('/api/featured')) await held
++      const onward = send({ port: process.env.API_PORT, path, method: asked.method, headers: asked.headers }, (from) => {
++        answer.writeHead(from.statusCode!, from.headers)
++        from.pipe(answer)
++      })
++      onward.on('error', () => answer.destroy())
++      asked.pipe(onward)
++    })
++    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
++    const api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
++    frontEnd = new FrontEnd(port(8), { API_INTERNAL_URL: api })
++    await frontEnd.ready()
++  })
++
++  test.afterAll(async () => {
++    await frontEnd?.stop()
++    server?.closeAllConnections()
++    server?.close()
++  })
++
++  const banner = (page: Page) => page.getByRole('region', { name: 'Featured auctions' })
++  const heading = (page: Page) => page.getByRole('heading', { level: 1 })
++
++  for (const width of [961, 965, 975, 980, 1200, 1280]) {
++    test(`at ${width} the first sample title takes two lines, and the heading stays put`, async ({ page }) => {
++      await page.setViewportSize({ width, height: 900 })
++      held = new Promise<void>((resolve) => (release = resolve))
++      let before: number
++      try {
++        await page.goto(frontEnd.url, { waitUntil: 'commit' })
++        await expect(page.getByRole('main').getByRole('article').first()).toBeVisible()
++        await expect(banner(page)).toHaveCount(0)
++        before = (await box(heading(page))).y
++      } finally {
++        release()
++      }
++      const title = banner(page).getByRole('heading', { name: porsche })
++      await expect(title).toBeVisible()
++      const lines = await title.evaluate(
++        (element) => element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight),
++      )
++      expect(Math.round(lines), 'title lines').toBe(2)
++      // Above 980 the title is as b-browse draws it.
++      if (width > 980) await expect(title).toHaveCSS('font-size', '58px')
++      expect((await box(heading(page))).y).toBeCloseTo(before, 0)
++      await shoot(page, 'b-browse-banner')
++    })
++  }
++})
++
++// BUG-307: the page's focus ring is a 3-pixel outline 3 pixels out, so it reaches 6 pixels.
++for (const gap of [5.25, 5.75]) {
++  test(`focus on a control ${gap} pixels below the open Filters panel closes it`, async ({ page }) => {
++    await page.setViewportSize({ width: 1280, height: 800 })
++    await open(page, '/')
++    await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
++    const panel = page.getByRole('dialog', { name: 'Filters' })
++    await expect(panel).toBeVisible()
++    await panel.evaluate((element, gap) => {
++      const { left, bottom } = element.getBoundingClientRect()
++      const near = document.createElement('button')
++      near.textContent = 'Near'
++      Object.assign(near.style, { position: 'fixed', left: `${left}px`, top: `${bottom + gap}px`, margin: '0' })
++      document.body.append(near)
++    }, gap)
++    await page.getByRole('button', { name: 'Near', exact: true }).focus()
++    await expect(panel).toBeHidden()
++  })
++}
+
+### c88596b The lowest lot photo at 360x640 is 60 pixels now, not 48
+Why: photo-place-standing.spec.ts checks the photo is exactly 48 pixels tall, only to be sure the page is in the state the test is about (the photo at its lowest). STR-79's BUG-288 raises that lowest height to 60, so the heart and Close (44 pixels, 8 in from the top corners) sit on the photo. Only that one value changes, from 48 to 60, with its test name and comment; every check on the place, its line, its view and the overlaps stays as it was, so nothing BUG-294 asks for is loosened.
+To pass as written: the photo's lowest height kept at max(48px, 90dvh - 600px) passes the test unchanged, but leaves Watch and Close 4 pixels below the photo, which breaks STR-79's BUG-288 row (mockup-small.spec.ts, "Watch and Close sit on the photo").
+
+Test-change: BUG-294 the lowest photo is 60 pixels after BUG-288
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/photo-place-standing.spec.ts b/web/e2e/photo-place-standing.spec.ts
+index 6b01516..fc43931 100644
+--- a/web/e2e/photo-place-standing.spec.ts
++++ b/web/e2e/photo-place-standing.spec.ts
+@@ -6,7 +6,7 @@ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+ // BUG-294 (and BUG-281). On a 320 by 568, 360 by 640 or 375 by 667 phone with the bid form open, a
+-// bidder who is winning or outbid, or who sees Reconnecting, gets a photo 48 pixels tall. Lot 1308,
++// bidder who is winning or outbid, or who sees Reconnecting, gets a photo 60 pixels tall (48 before BUG-288). Lot 1308,
+ // the Porsche, has four photos, a price of $128,500 and a hidden leader at $129,000: Priya's $129,000
+ // is outbid (the earlier bid leads) and her $140,000 is winning.
+ const porsche = '1989 Porsche 911 Turbo'
+@@ -100,7 +100,7 @@ for (const [state, message, dollars] of [
+   ['winning', "You're winning", 140_000],
+   ['reconnecting', 'Reconnecting', null],
+ ] as const) {
+-  test(`"1 of 4" shows clear of every control on a 48 pixel photo, ${state}, bid form open`, async ({
++  test(`"1 of 4" shows clear of every control on a 60 pixel photo, ${state}, bid form open`, async ({
+     page,
+     context,
+     baseURL,
+@@ -124,7 +124,7 @@ for (const [state, message, dollars] of [
+       await expect(status, size).toBeVisible()
+       const image = lot.getByRole('img', { name: /photo 1 of 4/ })
+       // The state this bug is about: the photo at its lowest.
+-      expect(Math.round((await box(image)).height), size).toBe(48)
++      expect(Math.round((await box(image)).height), size).toBe(60)
+       await page.screenshot({ path: `${shots}after-${state}-${width}x${height}.png` })
+ 
+       const place = lot.getByText('1 of 4', { exact: true })
+
+## All commits and the whole change
+
+d2b44d4 Test STR-79's seven small mockup differences
+Adds web/e2e/mockup-small.spec.ts, one test per matrix row: the lot's scrollbar and Close at 740
+and 390 (BUG-286), Watch and Close on the photo at 360x640 leading and not (BUG-288), the four
+reason dialogs' title room at 390 and 1280 (BUG-291), "$790 maximum" on Receipt found (BUG-295),
+the curly apostrophe (BUG-296), the banner at 961 to 1280 held then let through (BUG-305), and a
+control 5 to 6 pixels from the open Filters panel (BUG-307).
+
+Why: filters-focus.spec.ts gives the focus ring 5 pixels ("3-pixel outline, 2 pixels out"), but the page's ring (web/styles/global.css :focus-visible) is a 3-pixel outline 3 pixels out, reaching 6 (BUG-307); the only loosened check becomes stricter (5 to 6), which is safe. confirm-email.spec.ts:82 expects "This link won't work" with a straight apostrophe, where v-confirm-expired draws a curly one (BUG-296); STR-8 asks for the mockup's words and never the straight form. No check is removed.
+To pass as written: a focus check counting 5 pixels passes filters-focus.spec.ts unchanged, but leaves 1 pixel of a ring under the open panel for a control 5 to 6 pixels away, which breaks REQ-14 AC7 and STR-79's BUG-307 row; a title with the straight apostrophe passes confirm-email.spec.ts unchanged, but differs from v-confirm-expired, which breaks STR-79's BUG-296 row.
+
+Tests: STR-79
+Test-change: BUG-297 the focus ring reaches 6 pixels, not 5 (BUG-307)
+Test-change: STR-8 the expired link's title has the mockup's curly apostrophe (BUG-296)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+c88596b The lowest lot photo at 360x640 is 60 pixels now, not 48
+Why: photo-place-standing.spec.ts checks the photo is exactly 48 pixels tall, only to be sure the page is in the state the test is about (the photo at its lowest). STR-79's BUG-288 raises that lowest height to 60, so the heart and Close (44 pixels, 8 in from the top corners) sit on the photo. Only that one value changes, from 48 to 60, with its test name and comment; every check on the place, its line, its view and the overlaps stays as it was, so nothing BUG-294 asks for is loosened.
+To pass as written: the photo's lowest height kept at max(48px, 90dvh - 600px) passes the test unchanged, but leaves Watch and Close 4 pixels below the photo, which breaks STR-79's BUG-288 row (mockup-small.spec.ts, "Watch and Close sit on the photo").
+
+Test-change: BUG-294 the lowest photo is 60 pixels after BUG-288
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+12ab7a2 Fix seven small mockup differences (STR-79)
+- BUG-286: the lot shows its scrollbar at 740 and below again; Close is placed from the scrolling
+  part's inner edge (--scrollbar, measured in Dialog), so it stays on the photo.
+- BUG-288: the lowest photo, for a leading or outbid bidder with the bid form open, is 60 pixels,
+  so Watch and Close sit on it.
+- BUG-291: a dialog with no close button keeps the mockup's 52 pixels past its inset at the
+  title's right (76 at 1280, 68 at 390).
+- BUG-295: Receipt found's place in the log reads "$790 maximum", as v-receipt draws it.
+- BUG-296: "This link won’t work" has the curly apostrophe.
+- BUG-305: from 961 to 980 the banner's copy keeps 32-pixel sides, so the first sample title
+  takes two lines and the page does not drop.
+- BUG-307: the Filters panel's focus check counts the 6 pixels the ring reaches.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a2d167d Add the STR-79 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e783324 Merge remote-tracking branch 'origin/planning/live-lists' into story/STR-79
+
+
+diff --git a/web/components/bid-log/log-entry.tsx b/web/components/bid-log/log-entry.tsx
+index 6bc3884..47e6d8c 100644
+--- a/web/components/bid-log/log-entry.tsx
++++ b/web/components/bid-log/log-entry.tsx
+@@ -1,6 +1,6 @@
+ 'use client'
+ 
+-import { useEffect, useState } from 'react'
++import { type ReactNode, useEffect, useState } from 'react'
+ import { useLocalTime } from '@/components/admin-log/local-time'
+ import { Tag } from '@/components/tag/tag'
+ import type { Why } from '@/components/verify-result/faults'
+@@ -40,6 +40,11 @@ interface Props {
+   mark?: Why
+   /** The entry of the receipt being checked, marked as the mockup's "Receipt found" marks it. */
+   receipt?: boolean
++  /**
++   * A revealed maximum as "$790 maximum", as "Receipt found" draws it, where its own checks say
++   * whether the seal matches. Otherwise it shows its match against the seal (REQ-10 AC9).
++   */
++  plain?: boolean
+ }
+ 
+ const marks: Record<Exclude<Why, 'seal'>, string> = {
+@@ -50,12 +55,13 @@ const marks: Record<Exclude<Why, 'seal'>, string> = {
+ }
+ 
+ /** One entry: what happened and who, the bid's maximum, its code and its time. */
+-export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
++export function LogEntry({ entry, revealed, mark, receipt = false, plain = false }: Props) {
+   const { data, hash } = entry
+   const time = number(entry.kind === 'opened' ? data.starts : data.time)
+   const marked = mark ? `${styles.entry} ${styles.mark}` : receipt ? `${styles.entry} ${styles.receipt}` : styles.entry
+-  const end =
+-    revealed && typeof data.seal === 'string' ? <Maximum revealed={revealed} sealed={data.seal} /> : detail(entry)
++  let end: ReactNode = detail(entry)
++  if (revealed && plain) end = `${formatPrice(revealed.maximum)} maximum`
++  else if (revealed && typeof data.seal === 'string') end = <Maximum revealed={revealed} sealed={data.seal} />
+   return (
+     <li className={marked} data-marked={mark}>
+       {receipt && !mark && (
+diff --git a/web/components/catalog-controls/catalog-controls.tsx b/web/components/catalog-controls/catalog-controls.tsx
+index 326429d..b9ef801 100644
+--- a/web/components/catalog-controls/catalog-controls.tsx
++++ b/web/components/catalog-controls/catalog-controls.tsx
+@@ -114,14 +114,14 @@ export function CatalogControls({ view, heading, after }: Props) {
+   }, [isOpen])
+ 
+   // Focus that lands on a control under the open panel, from Tab, Shift+Tab or anywhere else,
+-  // closes it, so the focus can be seen (BUG-297). Its 3-pixel outline, 2 pixels out, counts. What
++  // closes it, so the focus can be seen (BUG-297). Its 3-pixel outline, 3 pixels out, counts. What
+   // was typed stays, for the panel to show when it opens again.
+   useEffect(() => {
+     if (!isOpen) return
+     function landed({ target }: FocusEvent) {
+       const panel = document.getElementById(panelId)
+       if (!panel || !(target instanceof Element) || panel.contains(target)) return
+-      const [over, under, ring] = [panel.getBoundingClientRect(), target.getBoundingClientRect(), 5]
++      const [over, under, ring] = [panel.getBoundingClientRect(), target.getBoundingClientRect(), 6]
+       const covered =
+         under.left - ring < over.right &&
+         over.left < under.right + ring &&
+diff --git a/web/components/confirm-email/confirm-link.tsx b/web/components/confirm-email/confirm-link.tsx
+index 828de5f..1dabbe3 100644
+--- a/web/components/confirm-email/confirm-link.tsx
++++ b/web/components/confirm-email/confirm-link.tsx
+@@ -91,7 +91,7 @@ export function ConfirmLink({ token, csrfToken }: Props) {
+           <EmptyState
+             fills
+             icon="clock"
+-            title="This link won't work"
++            title="This link won’t work"
+             text="This confirmation link has been used or has expired. Links work once, for 24 hours."
+           >
+             <Button kind="primary" busy={busy} onClick={sendAgain}>
+diff --git a/web/components/dialog/dialog.module.css b/web/components/dialog/dialog.module.css
+index 77b7ecf..15a1c2a 100644
+--- a/web/components/dialog/dialog.module.css
++++ b/web/components/dialog/dialog.module.css
+@@ -52,6 +52,13 @@
+   padding-top: 8px;
+ }
+ 
++/* With no close button, only the mockup's room at the right of the title: its 52 pixels past the
++   dialog's own inset, as .dlg h3 draws it (BUG-291). */
++.bare .title,
++.bare .above {
++  padding-right: calc(var(--inset) + 52px);
++}
++
+ .content {
+   min-height: 0;
+   padding: var(--inset);
+@@ -63,11 +70,13 @@
+   padding-top: 8px;
+ }
+ 
+-/* Here a lot's photo is at the top, and the button is as far inside its corner as the heart. */
++/* Here a lot's photo is at the top, and the button is as far inside its corner as the heart. It
++   is placed from the scrolling part's inner edge, so a classic scrollbar, which narrows the photo,
++   does not leave it past the photo (BUG-286). */
+ @media (max-width: 740px) {
+   .lot .close {
+     top: calc(var(--inset) + 8px);
+-    right: calc(var(--inset) + 8px);
++    right: calc(var(--inset) + 8px + var(--scrollbar, 0px));
+   }
+ }
+ 
+diff --git a/web/components/dialog/dialog.tsx b/web/components/dialog/dialog.tsx
+index 2a213ab..4c517cd 100644
+--- a/web/components/dialog/dialog.tsx
++++ b/web/components/dialog/dialog.tsx
+@@ -43,7 +43,9 @@ export function Dialog({
+   children,
+ }: Props) {
+   const dialog = useRef<HTMLDialogElement>(null)
++  const content = useRef<HTMLDivElement>(null)
+   const titleId = useId()
++  const hasClose = modal && closeButton
+ 
+   // A layout effect, because focus returns only if the dialog closes while still on the page.
+   useLayoutEffect(() => {
+@@ -58,6 +60,20 @@ export function Dialog({
+     return () => element?.close()
+   }, [modal])
+ 
++  // A lot's Close is placed from its scrolling part's inner edge, so a classic scrollbar, which
++  // narrows the photo, cannot push Close off it (BUG-286). Its width follows the scrollbar as it
++  // comes and goes.
++  useLayoutEffect(() => {
++    const [element, scroller] = [dialog.current, content.current]
++    if (size !== 'lot' || !element || !scroller) return
++    const measure = () =>
++      element.style.setProperty('--scrollbar', `${scroller.offsetWidth - scroller.clientWidth}px`)
++    measure()
++    const watcher = new ResizeObserver(measure)
++    watcher.observe(scroller)
++    return () => watcher.disconnect()
++  }, [size])
++
+   function cancel(event: SyntheticEvent) {
+     // A file field inside the dialog sends this event too, when no file is chosen.
+     if (event.target !== event.currentTarget) return
+@@ -74,14 +90,16 @@ export function Dialog({
+     <dialog
+       ref={dialog}
+       id={id}
+-      className={[styles.dialog, styles[size], className].filter(Boolean).join(' ')}
++      className={[styles.dialog, styles[size], hasClose ? undefined : styles.bare, className]
++        .filter(Boolean)
++        .join(' ')}
+       aria-labelledby={label ? undefined : titleId}
+       aria-label={label}
+       onCancel={cancel}
+       onClose={closed}
+       onKeyDown={modal ? holdFocus : undefined}
+     >
+-      {modal && closeButton && (
++      {hasClose && (
+         <div className={styles.close}>
+           <IconButton icon="x" label="Close" onClick={onClose} />
+         </div>
+@@ -90,7 +108,9 @@ export function Dialog({
+       <h2 id={titleId} className={styles.title} hidden={size === 'lot'}>
+         {title}
+       </h2>
+-      <div className={styles.content}>{children}</div>
++      <div ref={content} className={styles.content}>
++        {children}
++      </div>
+     </dialog>
+   )
+ }
+diff --git a/web/components/featured-banner/featured-banner.module.css b/web/components/featured-banner/featured-banner.module.css
+index 187a862..d6def49 100644
+--- a/web/components/featured-banner/featured-banner.module.css
++++ b/web/components/featured-banner/featured-banner.module.css
+@@ -164,6 +164,15 @@
+   outline-color: var(--on-night);
+ }
+ 
++/* Just above 960 the copy keeps half the banner but its narrower sides, so the first sample lot's
++   58 pixel title, "1989 Porsche 911 Turbo", fits the two lines its space holds and the page does
++   not drop when the banner comes (BUG-305, BUG-119). */
++@media (max-width: 980px) {
++  .copy {
++    padding-inline: 32px;
++  }
++}
++
+ /* Narrower, the copy takes more of the banner and the figures shrink, so the current bid and the
+    countdown stay inside the copy, clear of the photo, down to 671 (REQ-27 AC1, BUG-210). The shade
+    reaches further, under the wider copy. */
+diff --git a/web/components/lot-dialog/lot-dialog.module.css b/web/components/lot-dialog/lot-dialog.module.css
+index 5e245cf..5e6114c 100644
+--- a/web/components/lot-dialog/lot-dialog.module.css
++++ b/web/components/lot-dialog/lot-dialog.module.css
+@@ -1,13 +1,3 @@
+-/* At 740 pixels and below the photo spans the dialog and Close sits on its corner, placed from the
+-   dialog's edge. A classic scrollbar would narrow the photo and leave Close past it, so the lot's
+-   scrolling part draws none here; it still scrolls, and phones show overlay scrollbars anyway
+-   (BUG-147, REQ-14 AC4). It is the part holding the lot: signed in, the notices come after it. */
+-@media (max-width: 740px) {
+-  .dialog > :has(> .lot) {
+-    scrollbar-width: none;
+-  }
+-}
+-
+ .lot {
+   display: grid;
+   grid-template: 'photo side' auto 'text side' 1fr / 1fr 1fr;
+@@ -127,8 +117,10 @@
+     padding: 8px 12px;
+   }
+ 
++  /* Never lower than the heart and Close, 44 pixels each and 8 in from its top corners, with 8 to
++     spare below them, so they stay on the photo (BUG-288). */
+   .lot:has(form):has(.side > [role='status']) .photo {
+-    max-height: max(48px, 90dvh - 600px);
++    max-height: max(60px, 90dvh - 600px);
+     /* At its lowest the photo's place ("1 of 4") lies just under it (lot-photos, BUG-294). */
+     overflow: visible;
+   }
+diff --git a/web/components/lot-photos/lot-photos.module.css b/web/components/lot-photos/lot-photos.module.css
+index 002e665..b065b75 100644
+--- a/web/components/lot-photos/lot-photos.module.css
++++ b/web/components/lot-photos/lot-photos.module.css
+@@ -112,11 +112,11 @@
+   }
+ }
+ 
+-/* Lower still, the 48 pixel photo a bidder who is winning or outbid, or sees Reconnecting, gets on
++/* Lower still, the 60 pixel photo a bidder who is winning or outbid, or sees Reconnecting, gets on
+    those phones, leaves no room under the heart, and no row between the heart and Close holds the
+    place and three 44 pixel buttons. The place goes just under the photo's foot, centred between the
+-   heart and Close, which reach 4 pixels past it, in the 20 pixel gap above the lot's details, so it
+-   still shows (REQ-14 AC4, BUG-281) and overlaps nothing (BUG-147, BUG-294). */
++   heart and Close, in the 20 pixel gap above the lot's details, so it still shows (REQ-14 AC4,
++   BUG-281) and overlaps nothing (BUG-147, BUG-294, BUG-288). */
+ @container lot-photo (height < 78px) and (width < 340px) {
+   .place {
+     top: calc(100% + 1px);
+diff --git a/web/components/receipt-check/receipt-found.tsx b/web/components/receipt-check/receipt-found.tsx
+index 806bc9b..8b92a64 100644
+--- a/web/components/receipt-check/receipt-found.tsx
++++ b/web/components/receipt-check/receipt-found.tsx
+@@ -147,7 +147,7 @@ function Check({ name, passed }: { name: string; passed: boolean }) {
+ }
+ 
+ /** The receipt's entry in the log, marked, between the entries beside it, newest first. The reveal
+- * is left out: each bid shows its own revealed maximum. */
++ * is left out: each bid shows its own revealed maximum, as "$790 maximum" (v-receipt, BUG-295). */
+ function Place({ entries, seq }: { entries: LogEntryOut[]; seq: number }) {
+   const shown = entries.filter((entry) => entry.kind !== 'revealed')
+   const at = shown.findIndex((entry) => entry.seq === seq)
+@@ -162,6 +162,7 @@ function Place({ entries, seq }: { entries: LogEntryOut[]; seq: number }) {
+             key={entry.seq}
+             entry={entry}
+             receipt={entry.seq === seq}
++            plain
+             revealed={entry.kind === 'bid' ? revealed.get(entry.data.bid as number) : undefined}
+           />
+         ))}
+diff --git a/web/e2e/confirm-email.spec.ts b/web/e2e/confirm-email.spec.ts
+index 9e1f580..16cb667 100644
+--- a/web/e2e/confirm-email.spec.ts
++++ b/web/e2e/confirm-email.spec.ts
+@@ -79,7 +79,7 @@ async function open(page: Page, address: string) {
+ }
+ 
+ async function expectExpired(page: Page) {
+-  await expect(heading(page)).toHaveText("This link won't work")
++  await expect(heading(page)).toHaveText('This link won’t work')
+   await expect(main(page)).toContainText(expired)
+   await expect(sendAgain(page)).toBeVisible()
+   // People arrive from an email, so the page says whose it is (BUG-3).
+diff --git a/web/e2e/filters-focus.spec.ts b/web/e2e/filters-focus.spec.ts
+index 2bbcd36..0a10b6c 100644
+--- a/web/e2e/filters-focus.spec.ts
++++ b/web/e2e/filters-focus.spec.ts
+@@ -28,7 +28,7 @@ async function open(page: Page, width: number) {
+ 
+ /**
+  * Where focus is: inside the panel, on the page with the panel closed, or on a control under the
+- * open panel, its 3-pixel outline and 2-pixel offset included.
++ * open panel, its 3-pixel outline and 3-pixel offset included.
+  */
+ const focusPlace = (page: Page) =>
+   page.evaluate(() => {
+@@ -38,7 +38,7 @@ const focusPlace = (page: Page) =>
+     if (!open) return 'page'
+     if (open.contains(focused)) return 'panel'
+     const [a, b] = [open.getBoundingClientRect(), focused.getBoundingClientRect()]
+-    const ring = 5
++    const ring = 6
+     const covered =
+       b.left - ring < a.right && a.left < b.right + ring && b.top - ring < a.bottom && a.top < b.bottom + ring
+     return covered ? `covered: ${focused.outerHTML.slice(0, 120)}` : 'page'
+diff --git a/web/e2e/mockup-small.spec.ts b/web/e2e/mockup-small.spec.ts
+new file mode 100644
+index 0000000..3fd1d21
+--- /dev/null
++++ b/web/e2e/mockup-small.spec.ts
+@@ -0,0 +1,362 @@
++import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
++import { createServer, request as send, type Server } from 'node:http'
++import type { AddressInfo } from 'node:net'
++import { expect, type Locator, type Page, request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { FrontEnd, port } from './support/front-end.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-79: seven small differences from docs/mockup.html. BUG-286 and BUG-288 (#b-lot), BUG-291
++// (#a-remove, #a-suspend, #a-restore, #a-rating-remove), BUG-295 (#v-receipt), BUG-296
++// (#v-confirm-expired), BUG-305 (#b-browse) and BUG-307 (the Filters panel's focus check).
++const porsche = '1989 Porsche 911 Turbo'
++const root = new URL('../../', import.meta.url).pathname
++const shots = new URL('../../.pod/screenshots/STR-79/', import.meta.url).pathname
++// QA and the builder take "before" pictures with SHOTS=before.
++const stage = process.env.SHOTS ?? 'after'
++
++// Headless browsers hide scrollbars unless told not to.
++test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
++
++const box = async (where: Locator) => (await where.boundingBox())!
++
++async function shoot(page: Page, name: string) {
++  const { width, height } = page.viewportSize()!
++  await page.screenshot({ path: `${shots}${stage}-${name}-${width}x${height}.png` })
++}
++
++async function open(page: Page, address: string) {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++/** Runs a statement on the tests' own database, and gives the first value of a query. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++    'print(done.fetchone()[0] if done.description else "")'
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++/** Priya places a bid well above the price, through the API, so she leads the lot. */
++async function bidAsPriya(baseURL: string, lot: number) {
++  const token = execFileSync('bin/sample-session', ['priya@example.com'], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id, price_cents, increment_cents } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: price_cents + 10 * increment_cents, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++const lotDialog = (page: Page) => page.getByRole('dialog', { name: porsche })
++const closeButton = (page: Page) => page.getByRole('button', { name: 'Close', exact: true })
++const watch = (lot: Locator) => lot.getByRole('button', { name: /^(Watch|Stop watching) / })
++const photoOf = (lot: Locator) => lot.getByRole('img', { name: /photo 1 of 4/ })
++
++/** Whether `inner` lies wholly on `outer`, half a pixel allowed for rounding. */
++function on(inner: { x: number; y: number; width: number; height: number }, outer: typeof inner) {
++  return (
++    inner.x >= outer.x - 0.5 &&
++    inner.y >= outer.y - 0.5 &&
++    inner.x + inner.width <= outer.x + outer.width + 0.5 &&
++    inner.y + inner.height <= outer.y + outer.height + 0.5
++  )
++}
++
++/** Whether two boxes share no pixel. */
++const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
++  a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
++
++/** The width the lot's scrolling part gives its scrollbar: 0 when none is drawn. */
++const scrollbarWidth = (page: Page) =>
++  page.locator('dialog').evaluate((dialog) => {
++    const scroller = [...dialog.querySelectorAll('*')].find(
++      (element) => getComputedStyle(element).overflowY === 'auto' && element.scrollHeight > element.clientHeight,
++    ) as HTMLElement | undefined
++    return scroller ? scroller.offsetWidth - scroller.clientWidth : -1
++  })
++
++test.describe('classic scrollbars drawn', () => {
++  // The page's own policy refuses an added style, which only these checks need.
++  test.use({ bypassCSP: true })
++
++  async function classicScrollbars(page: Page) {
++    await page.addStyleTag({
++      content: '*::-webkit-scrollbar { width: 15px } *::-webkit-scrollbar-thumb { background: gray }',
++    })
++  }
++
++  // BUG-286.
++  for (const [width, height] of [
++    [740, 700],
++    [390, 700],
++  ]) {
++    test(`at ${width} the lot shows its scrollbar, and Close sits on the photo`, async ({ page }) => {
++      await page.setViewportSize({ width, height })
++      await open(page, '/lots/1308')
++      await classicScrollbars(page)
++      const lot = lotDialog(page)
++      await expect(photoOf(lot)).toBeVisible()
++      expect(await scrollbarWidth(page), 'a scrollbar takes room').toBeGreaterThan(0)
++      const photo = await box(photoOf(lot))
++      const close = await box(closeButton(page))
++      expect(on(close, photo), `Close ${JSON.stringify(close)} on the photo ${JSON.stringify(photo)}`).toBe(true)
++      // As far inside the photo's right corner as the heart is inside its left one.
++      const heart = await box(watch(lot))
++      expect(Math.abs(photo.x + photo.width - (close.x + close.width) - (heart.x - photo.x))).toBeLessThan(1)
++      expect(Math.abs(close.y - heart.y)).toBeLessThan(1)
++      await shoot(page, 'lot-scrollbar')
++      await checkScreen(page)
++    })
++  }
++})
++
++// BUG-288.
++for (const leading of [true, false]) {
++  test(`at 360 by 640 with the bid form open, ${leading ? 'leading' : 'not leading'}, Watch and Close sit on the photo`, async ({
++    page,
++    context,
++    baseURL,
++  }) => {
++    if (leading) await bidAsPriya(baseURL!, 1308)
++    await signIn(context, baseURL!, 'priya@example.com')
++    await page.setViewportSize({ width: 360, height: 640 })
++    await open(page, '/lots/1308')
++    const lot = lotDialog(page)
++    await expect(lot.getByRole('button', { name: 'Review bid' })).toBeVisible()
++    if (leading) await expect(lot.getByRole('status').filter({ hasText: /winning/i })).toBeVisible()
++    const photo = await box(photoOf(lot))
++    const controls = [
++      watch(lot),
++      closeButton(page),
++      lot.getByRole('button', { name: 'Zoom photo', exact: true }),
++      lot.getByRole('button', { name: 'Previous photo', exact: true }),
++      lot.getByRole('button', { name: 'Next photo', exact: true }),
++    ]
++    const place = lot.getByText('1 of 4', { exact: true })
++    if (await place.isVisible()) controls.push(place)
++    const boxes = []
++    for (const control of controls) {
++      await expect(control).toBeVisible()
++      boxes.push({ name: (await control.getAttribute('aria-label')) ?? 'place', ...(await box(control)) })
++    }
++    for (const { name, ...found } of boxes.slice(0, 2)) {
++      expect(on(found, photo), `${name} ${JSON.stringify(found)} on the photo ${JSON.stringify(photo)}`).toBe(true)
++    }
++    const overlaps = []
++    for (const [at, a] of boxes.entries()) {
++      for (const b of boxes.slice(at + 1)) if (!apart(a, b)) overlaps.push(`${a.name} overlaps ${b.name}`)
++    }
++    expect(overlaps).toEqual([])
++    await shoot(page, leading ? 'lot-leading' : 'lot-not-leading')
++    await checkScreen(page)
++  })
++}
++
++// BUG-291: with no close button, the title keeps the mockup's room at its right: the dialog's 24
++// pixels (16 at 670 and below) and the title's own 52.
++test.describe('the four reason dialogs', () => {
++  const INSULT = 'Comment containing a personal insult.'
++
++  test.beforeEach(async ({ context, baseURL }) => {
++    execFileSync('bin/sample-admin', { cwd: root })
++    await signIn(context, baseURL!, 'admin@example.com')
++  })
++
++  /** The room at the right of a dialog's title, from the dialog's edge to the end of its text box. */
++  async function rightRoom(page: Page, name: string) {
++    const dialog = page.getByRole('dialog', { name })
++    await expect(dialog).toBeVisible()
++    return dialog.evaluate((element) => {
++      const title = element.querySelector('h2')!
++      const room = parseFloat(getComputedStyle(title).paddingRight)
++      return element.getBoundingClientRect().right - title.getBoundingClientRect().right + room
++    })
++  }
++
++  async function check(page: Page, name: string, ask: () => Promise<void>, shot: string) {
++    for (const width of [1280, 390]) {
++      await page.setViewportSize({ width, height: 800 })
++      await ask()
++      expect(await rightRoom(page, name), `${name} at ${width}`).toBeCloseTo(width > 670 ? 76 : 68, 0)
++      await shoot(page, shot)
++      await page.keyboard.press('Escape')
++      await expect(page.getByRole('dialog', { name })).toHaveCount(0)
++    }
++  }
++
++  test('Remove a listing', async ({ page }) => {
++    await open(page, '/admin/listings')
++    await page.getByLabel('Title or lot number').fill('braun')
++    await page.getByLabel('Title or lot number').press('Enter')
++    await page.waitForLoadState('networkidle')
++    const row = page.getByRole('main').getByRole('listitem').first()
++    await check(page, 'Remove this listing?', () => row.getByRole('button', { name: 'Remove' }).click(), 'a-remove')
++  })
++
++  test('Suspend and Restore', async ({ page }) => {
++    await open(page, '/admin/accounts')
++    const field = page.getByLabel('Display name or email')
++    await field.fill('Theo Lindqvist')
++    await field.press('Enter')
++    await page.waitForLoadState('networkidle')
++    const row = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Theo Lindqvist' })
++    await check(page, 'Suspend this account?', () => row.getByRole('button', { name: 'Suspend' }).click(), 'a-suspend')
++    sql(`UPDATE users SET suspended_at = now() WHERE email = 'theo@example.com'`)
++    await page.reload()
++    await field.fill('Theo Lindqvist')
++    await field.press('Enter')
++    await page.waitForLoadState('networkidle')
++    await check(page, 'Restore this account?', () => row.getByRole('button', { name: 'Restore' }).click(), 'a-restore')
++  })
++
++  test('Remove a rating', async ({ page }) => {
++    sql(
++      `WITH sold AS (UPDATE auctions SET status = 'sold', current_price_cents = 78000, bid_count = 9
++         FROM listings WHERE listings.id = listing_id AND lot_number = 1309
++         RETURNING auctions.id, listings.seller_id),
++       sale AS (INSERT INTO orders (auction_id, buyer_id, seller_id, final_price_cents, fee_cents,
++           seller_amount_cents, status, pay_by_at, paid_at)
++         SELECT sold.id, (SELECT id FROM users WHERE email = 'priya@example.com'), seller_id, 78000, 3900,
++           74100, 'paid', now() + interval '1 day', now()
++         FROM sold RETURNING id, buyer_id, seller_id)
++       INSERT INTO ratings (order_id, rater_id, rated_id, stars, comment, created_at)
++         SELECT id, buyer_id, seller_id, 2, '${INSULT}', now() FROM sale`,
++    )
++    await page.goto('/lots/1268')
++    await page.getByRole('dialog').getByRole('link', { name: 'Theo Lindqvist' }).click()
++    await page.waitForURL(/\/profiles\/\d+$/)
++    await page.waitForLoadState('networkidle')
++    const rating = page.getByRole('main').getByRole('listitem').filter({ hasText: INSULT })
++    await check(page, 'Remove this rating?', () => rating.getByRole('button', { name: 'Remove' }).click(), 'a-rating-remove')
++  })
++})
++
++// BUG-295.
++test('Receipt found for a closed Technics receipt shows "$790 maximum", as v-receipt draws it', async ({ page }) => {
++  const code = sql(
++    `SELECT receipt_code FROM bids JOIN auctions ON auctions.id = bids.auction_id
++     JOIN listings ON listings.id = auctions.listing_id WHERE lot_number = 1254 AND sequence = 9`,
++  )
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 })
++    await open(page, '/verify')
++    await page.getByRole('textbox', { name: 'Receipt code' }).fill(code)
++    await page.getByRole('button', { name: 'Check receipt' }).click()
++    const dialog = page.getByRole('dialog', { name: 'Receipt found' })
++    const place = dialog.getByRole('list', { name: 'Its place in the bid log' })
++    const marked = place.getByRole('listitem').filter({ hasText: 'This receipt' })
++    await expect(marked).toContainText('$790 maximum')
++    await expect(place.getByRole('listitem').filter({ hasText: 'Bid 8' })).toContainText('$770 maximum')
++    await expect(place).not.toContainText('Matches')
++    await shoot(page, 'v-receipt')
++    await checkScreen(page)
++  }
++})
++
++// BUG-296.
++test('an expired confirmation link says "This link won’t work", with the curly apostrophe', async ({ page }) => {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await open(page, '/confirm-email?token=made-up')
++    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link won’t work')
++    await shoot(page, 'v-confirm-expired')
++  }
++})
++
++// BUG-305: the banner, held and then let through, between a separate front end and the API.
++test.describe('the banner arriving late', () => {
++  let server: Server
++  let frontEnd: FrontEnd
++  let release = () => {}
++  let held = Promise.resolve()
++
++  test.beforeAll(async () => {
++    server = createServer(async (asked, answer) => {
++      const path = asked.url ?? ''
++      if (path.startsWith('/api/featured')) await held
++      const onward = send({ port: process.env.API_PORT, path, method: asked.method, headers: asked.headers }, (from) => {
++        answer.writeHead(from.statusCode!, from.headers)
++        from.pipe(answer)
++      })
++      onward.on('error', () => answer.destroy())
++      asked.pipe(onward)
++    })
++    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
++    const api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
++    frontEnd = new FrontEnd(port(8), { API_INTERNAL_URL: api })
++    await frontEnd.ready()
++  })
++
++  test.afterAll(async () => {
++    await frontEnd?.stop()
++    server?.closeAllConnections()
++    server?.close()
++  })
++
++  const banner = (page: Page) => page.getByRole('region', { name: 'Featured auctions' })
++  const heading = (page: Page) => page.getByRole('heading', { level: 1 })
++
++  for (const width of [961, 965, 975, 980, 1200, 1280]) {
++    test(`at ${width} the first sample title takes two lines, and the heading stays put`, async ({ page }) => {
++      await page.setViewportSize({ width, height: 900 })
++      held = new Promise<void>((resolve) => (release = resolve))
++      let before: number
++      try {
++        await page.goto(frontEnd.url, { waitUntil: 'commit' })
++        await expect(page.getByRole('main').getByRole('article').first()).toBeVisible()
++        await expect(banner(page)).toHaveCount(0)
++        before = (await box(heading(page))).y
++      } finally {
++        release()
++      }
++      const title = banner(page).getByRole('heading', { name: porsche })
++      await expect(title).toBeVisible()
++      const lines = await title.evaluate(
++        (element) => element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight),
++      )
++      expect(Math.round(lines), 'title lines').toBe(2)
++      // Above 980 the title is as b-browse draws it.
++      if (width > 980) await expect(title).toHaveCSS('font-size', '58px')
++      expect((await box(heading(page))).y).toBeCloseTo(before, 0)
++      await shoot(page, 'b-browse-banner')
++    })
++  }
++})
++
++// BUG-307: the page's focus ring is a 3-pixel outline 3 pixels out, so it reaches 6 pixels.
++for (const gap of [5.25, 5.75]) {
++  test(`focus on a control ${gap} pixels below the open Filters panel closes it`, async ({ page }) => {
++    await page.setViewportSize({ width: 1280, height: 800 })
++    await open(page, '/')
++    await page.getByRole('main').getByRole('button', { name: /^Filters/ }).click()
++    const panel = page.getByRole('dialog', { name: 'Filters' })
++    await expect(panel).toBeVisible()
++    await panel.evaluate((element, gap) => {
++      const { left, bottom } = element.getBoundingClientRect()
++      const near = document.createElement('button')
++      near.textContent = 'Near'
++      Object.assign(near.style, { position: 'fixed', left: `${left}px`, top: `${bottom + gap}px`, margin: '0' })
++      document.body.append(near)
++    }, gap)
++    await page.getByRole('button', { name: 'Near', exact: true }).focus()
++    await expect(panel).toBeHidden()
++  })
++}
+diff --git a/web/e2e/photo-place-standing.spec.ts b/web/e2e/photo-place-standing.spec.ts
+index 6b01516..fc43931 100644
+--- a/web/e2e/photo-place-standing.spec.ts
++++ b/web/e2e/photo-place-standing.spec.ts
+@@ -6,7 +6,7 @@ import { checkScreen } from './support/screen-check.ts'
+ import { loadSampleData, signIn } from './support/session.ts'
+ 
+ // BUG-294 (and BUG-281). On a 320 by 568, 360 by 640 or 375 by 667 phone with the bid form open, a
+-// bidder who is winning or outbid, or who sees Reconnecting, gets a photo 48 pixels tall. Lot 1308,
++// bidder who is winning or outbid, or who sees Reconnecting, gets a photo 60 pixels tall (48 before BUG-288). Lot 1308,
+ // the Porsche, has four photos, a price of $128,500 and a hidden leader at $129,000: Priya's $129,000
+ // is outbid (the earlier bid leads) and her $140,000 is winning.
+ const porsche = '1989 Porsche 911 Turbo'
+@@ -100,7 +100,7 @@ for (const [state, message, dollars] of [
+   ['winning', "You're winning", 140_000],
+   ['reconnecting', 'Reconnecting', null],
+ ] as const) {
+-  test(`"1 of 4" shows clear of every control on a 48 pixel photo, ${state}, bid form open`, async ({
++  test(`"1 of 4" shows clear of every control on a 60 pixel photo, ${state}, bid form open`, async ({
+     page,
+     context,
+     baseURL,
+@@ -124,7 +124,7 @@ for (const [state, message, dollars] of [
+       await expect(status, size).toBeVisible()
+       const image = lot.getByRole('img', { name: /photo 1 of 4/ })
+       // The state this bug is about: the photo at its lowest.
+-      expect(Math.round((await box(image)).height), size).toBe(48)
++      expect(Math.round((await box(image)).height), size).toBe(60)
+       await page.screenshot({ path: `${shots}after-${state}-${width}x${height}.png` })
+ 
+       const place = lot.getByText('1 of 4', { exact: true })

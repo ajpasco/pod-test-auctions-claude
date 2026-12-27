@@ -52,6 +52,13 @@
   padding-top: 8px;
 }
 
+/* With no close button, only the mockup's room at the right of the title: its 52 pixels past the
+   dialog's own inset, as .dlg h3 draws it (BUG-291). */
+.bare .title,
+.bare .above {
+  padding-right: calc(var(--inset) + 52px);
+}
+
 .content {
   min-height: 0;
   padding: var(--inset);
@@ -63,11 +70,13 @@
   padding-top: 8px;
 }
 
-/* Here a lot's photo is at the top, and the button is as far inside its corner as the heart. */
+/* Here a lot's photo is at the top, and the button is as far inside its corner as the heart. It
+   is placed from the scrolling part's inner edge, so a classic scrollbar, which narrows the photo,
+   does not leave it past the photo (BUG-286). */
 @media (max-width: 740px) {
   .lot .close {
     top: calc(var(--inset) + 8px);
-    right: calc(var(--inset) + 8px);
+    right: calc(var(--inset) + 8px + var(--scrollbar, 0px));
   }
 }
 

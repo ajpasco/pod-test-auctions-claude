@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { useLocalTime } from '@/components/admin-log/local-time'
 import { Tag } from '@/components/tag/tag'
 import type { Why } from '@/components/verify-result/faults'
@@ -40,6 +40,11 @@ interface Props {
   mark?: Why
   /** The entry of the receipt being checked, marked as the mockup's "Receipt found" marks it. */
   receipt?: boolean
+  /**
+   * A revealed maximum as "$790 maximum", as "Receipt found" draws it, where its own checks say
+   * whether the seal matches. Otherwise it shows its match against the seal (REQ-10 AC9).
+   */
+  plain?: boolean
 }
 
 const marks: Record<Exclude<Why, 'seal'>, string> = {
@@ -50,12 +55,13 @@ const marks: Record<Exclude<Why, 'seal'>, string> = {
 }
 
 /** One entry: what happened and who, the bid's maximum, its code and its time. */
-export function LogEntry({ entry, revealed, mark, receipt = false }: Props) {
+export function LogEntry({ entry, revealed, mark, receipt = false, plain = false }: Props) {
   const { data, hash } = entry
   const time = number(entry.kind === 'opened' ? data.starts : data.time)
   const marked = mark ? `${styles.entry} ${styles.mark}` : receipt ? `${styles.entry} ${styles.receipt}` : styles.entry
-  const end =
-    revealed && typeof data.seal === 'string' ? <Maximum revealed={revealed} sealed={data.seal} /> : detail(entry)
+  let end: ReactNode = detail(entry)
+  if (revealed && plain) end = `${formatPrice(revealed.maximum)} maximum`
+  else if (revealed && typeof data.seal === 'string') end = <Maximum revealed={revealed} sealed={data.seal} />
   return (
     <li className={marked} data-marked={mark}>
       {receipt && !mark && (
