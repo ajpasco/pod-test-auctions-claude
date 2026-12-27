@@ -632,3 +632,75 @@ def test_a_shallow_checkout_fetches_the_newest_tag(
     assert "cannot reach GitHub" not in done.stderr
     assert NEWEST in done.stdout + done.stderr
     assert "removed path" in done.stderr
+
+
+# STR-59: `./release merge` backs up before every release that changes any file (REQ-32, REQ-16).
+# The comparison `./release` makes, run with the pattern `release.config` sets.
+
+RELEASED = (
+    "web/app/page.tsx",
+    "api/alembic/versions/0001_start.py",
+    "README.md",
+    ".gitignore",
+)
+
+
+def release_pattern() -> str:
+    lines = (ROOT / "release.config").read_text().splitlines()
+    found = [
+        line.partition("=")[2]
+        for line in lines
+        if line.startswith("release.migrations=")
+    ]
+    assert found == ["**/*"]
+    return found[0]
+
+
+def released(scratch: Scratch) -> None:
+    """Commits a file in each kind of place and tags it as the last release."""
+    for name in RELEASED:
+        (scratch.work / name).parent.mkdir(parents=True, exist_ok=True)
+        (scratch.work / name).write_text("released\n")
+    scratch.git("add", "--all")
+    scratch.git("commit", "--quiet", "--message=Released")
+    scratch.git("tag", "release-2027-01-05-1")
+
+
+def finds_a_change(scratch: Scratch) -> bool:
+    pathspec = f":(top,glob){release_pattern()}"
+    done = subprocess.run(
+        ("git", "diff", "--quiet", "release-2027-01-05-1", "main", "--", pathspec),
+        cwd=scratch.work,
+        env=scratch.env,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode in (0, 1), done.stderr
+    return done.returncode == 1
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "web/app/page.tsx",
+        "api/alembic/versions/0002_add.py",
+        "README.md",
+        "release.config",
+        ".gitignore",
+        "web/.env.example",
+    ],
+)
+def test_a_release_that_changes_any_file_takes_a_backup(
+    name: str, scratch: Scratch
+) -> None:
+    released(scratch)
+    (scratch.work / name).parent.mkdir(parents=True, exist_ok=True)
+    (scratch.work / name).write_text("changed\n")
+    scratch.git("add", "--all")
+    scratch.git("commit", "--quiet", "--message=Change one file")
+    assert finds_a_change(scratch)
+
+
+def test_a_release_that_changes_nothing_takes_no_backup(scratch: Scratch) -> None:
+    released(scratch)
+    assert not finds_a_change(scratch)

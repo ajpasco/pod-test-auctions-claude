@@ -31,7 +31,6 @@ Opening, extension and close entries in the lot, which stay in the full log.
 Needs STR-16, STR-28, STR-29 and STR-32.
 The list loads its first page again when the lot's live bid count or status changes.
 
-Open bugs this story settles (both files: "Goes with STR-65"): BUG-144 (low) and BUG-151 (medium), where Review bid falls below a short phone's screen. REQ-24 AC4 puts the bid history before the bid form on phones, and `docs/prd.md:296-300` accepts Review bid below the first phone screen. QA checks both at the sizes in their files. Each gets `Status: fixed` when this story merges, or a note saying what remains.
 It builds after STR-79, which changes `web/components/lot-dialog/**` and `web/components/bid-log/log-entry.tsx` too.
 
-Open bugs this story also settles: BUG-326 (low, a dead `styles.dialog` in `lot-dialog.tsx:36`) and BUG-328 (low, keep "No match" when `LogEntry` is `plain`), both from .pod/reports/STR-79-review-20261227T004117Z.md.
+Not in scope: BUG-144, BUG-151, BUG-326 and BUG-328 stay on the backlog (Opus 5.6 for the founder, msg_608a1b437a98, under the founder's backlog rule of 2026-12-27). Build only what the requirements ask. If the new layout fixes BUG-144 or BUG-151 anyway, QA says so and the bug gets `Status: fixed`.

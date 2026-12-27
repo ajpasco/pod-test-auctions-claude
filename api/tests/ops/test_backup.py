@@ -6,6 +6,7 @@ import stat
 from pathlib import Path
 
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -87,3 +88,38 @@ async def test_backup_names_a_missing_setting(
     done = run("bin/backup", env=env)
     assert done.returncode != 0
     assert "R2_BUCKET" in done.stderr
+
+
+PG_DUMP_FAILS = """#!/usr/bin/env bash
+echo "pg_dump: error: connection to server failed" >&2
+exit 1
+"""
+
+
+@pytest.mark.parametrize("failure", ["storage refuses", "pg_dump fails"])
+async def test_a_backup_not_stored_says_so_with_no_password(
+    failure: str, db: AsyncSession, recorder: Recorder, tmp_path: Path
+) -> None:
+    """STR-59: `./release` stops before merging when `bin/backup` exits with an error."""
+
+    class Refuse(dict[str, tuple[int, str]]):
+        def get(self, key: str, default: object = None) -> tuple[int, str]:
+            return (403, "")
+
+    env = backup_env(recorder, tmp_path)
+    if failure == "storage refuses":
+        recorder.answers = Refuse()
+    else:
+        (tmp_path / "pg_dump").write_text(PG_DUMP_FAILS)
+    done = run("bin/backup", env=env)
+
+    assert done.returncode != 0
+    assert done.stdout == ""
+    assert "The backup failed" in done.stderr
+    password = str(conninfo_to_dict(os.environ["DATABASE_URL"])["password"])
+    for secret in (password, os.environ["R2_SECRET_ACCESS_KEY"]):
+        assert secret not in done.stdout + done.stderr
+    if failure == "pg_dump fails":
+        assert [method for method, _, _ in recorder.requests if method == "PUT"] == []
+    backup = (await db.scalars(select(OpsRun))).one()
+    assert (backup.result, backup.stored_file) == ("failed", None)

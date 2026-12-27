@@ -114,7 +114,7 @@ Stored fingerprints are never rewritten, so a change to the formula only verifie
 
 ## Later deploys
 
-`./release` takes a backup first when a release changes anything under `api/alembic/`. It runs `bin/backup` from the checkout it starts in, while the database still has the deployed release's tables. The new commit's backup can need a column its migrations have not added yet, so start it from the deployed commit, with `APP_HOST` and `API_HOST` set (BUG-267):
+`./release` takes a backup first, and waits until it is stored, before every release that changes any file: `release.config` sets `release.migrations=**/*`. A release that changes no file takes no backup and deploys nothing new. If `bin/backup` exits with an error, `./release` stops before merging. So every release needs, on the computer that runs it, the production `DATABASE_URL`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET`, and the tools [`bin/backup` needs](#back-up). It runs `bin/backup` from the checkout it starts in, while the database still has the deployed release's tables. The new commit's backup can need a column its migrations have not added yet, so start it from the deployed commit, with `APP_HOST` and `API_HOST` set (BUG-267):
 
 ```
 git fetch origin
