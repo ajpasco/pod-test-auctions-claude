@@ -218,11 +218,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
           </li>
         ))}
       </ul>
-      {/* STR-37 publishes the final fingerprint and links to the public copy. */}
-      <p className={styles.fingerprint}>
-        <b>Final fingerprint</b>
-        <span>Not published yet.</span>
-      </p>
+      <FinalFingerprint log={log} />
       <div className={styles.actions}>
         <Button kind="primary" onClick={onLog}>
           View bid log
@@ -230,6 +226,39 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
         <SaveLog auctionId={lot.auction_id} lotNumber={lot.lot_number} checked={log} />
       </div>
     </Dialog>
+  )
+}
+
+/**
+ * The log's final fingerprint beside its public copy, outside the app, which must give the same one
+ * (REQ-10 AC7). Until the copy exists, it says so.
+ */
+function FinalFingerprint({ log }: { log: SavedLog }) {
+  const final = log.entries.at(-1)?.hash
+  if (!log.public_copy_url || !final) {
+    return (
+      <p className={styles.fingerprint}>
+        <b>Final fingerprint</b>
+        <span>Not published yet.</span>
+      </p>
+    )
+  }
+  return (
+    <>
+      <p className={styles.fingerprint}>
+        <b>Final fingerprint</b>
+        <span className={styles.hash}>{final}</span>
+      </p>
+      <p className={styles.same}>
+        The public copy’s final fingerprint must be the same. If it differs, this log was changed
+        after it was published.
+      </p>
+      <p className={styles.compare}>
+        <a className={styles.link} href={log.public_copy_url} target="_blank" rel="noreferrer">
+          Compare with the public copy
+        </a>
+      </p>
+    </>
   )
 }
 

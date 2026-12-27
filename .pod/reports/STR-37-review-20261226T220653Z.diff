@@ -1,0 +1,2203 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.ReU1Hu7ApB/policy/AGENTS.md", Rules for all work)
+
+### c0896ec STR-37 tests: publish each closed auction's log outside the app
+The publishing task's tests run against the GitHub stand-in: one commit per
+auction, a second run or a crash after the commit makes no second commit,
+GitHub down then back, a file with other content left alone with one alert,
+an unsold auction, the file matching Save log and naming nobody, and a
+refused token with one alert and no token in the log or the Sentry event.
+test_closing.py gains the close queueing the task at once, and nothing on a
+rollback. The Playwright spec checks the result page before and after.
+
+Tests: STR-37
+Test-change: STR-32 add STR-37's close-queues-publishing tests to the closing file
+
+Why: STR-37 makes closing.close_due queue the publishing task once the close commits (REQ-10 AC7), and its matrix rows "the close's transaction commits" and "the close rolls back" belong beside the other closing tests. Three tests, a helper and two import lines are added; no existing line is removed or changed, and no check is loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/auctions/test_closing.py b/api/tests/auctions/test_closing.py
+index e620913..7507cea 100644
+--- a/api/tests/auctions/test_closing.py
++++ b/api/tests/auctions/test_closing.py
+@@ -13,9 +13,11 @@ from uuid import uuid4
+ import psycopg
+ import pytest
+ from httpx import AsyncClient
++from procrastinate.testing import InMemoryConnector
+ from sqlalchemy import func, select, update
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
++import app.tasks
+ from app import worker
+ from app.auctions import bidding, closing
+ from app.auctions.clock import in_ms
+@@ -605,3 +607,61 @@ async def test_the_sample_data_has_the_technics_sale_and_the_unsold_lamp(
+     before = await every_row(db)
+     assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
+     assert await every_row(db) == before
++
++
++# The public copy (STR-37)
++
++
++def publishing(queue: InMemoryConnector) -> list[tuple[int, str]]:
++    """Each queued publication's auction and status."""
++    return sorted(
++        (job["args"]["auction_id"], job["status"])
++        for job in queue.jobs.values()
++        if job["task_name"] == "publish_log"
++    )
++
++
++async def test_the_close_queues_its_publishing_at_once(
++    people: People, db: AsyncSession, lot: int, sessions: Sessions
++) -> None:
++    await sale(people, lot)
++    unsold = await add_lot(db, (await people("Theo Lind")).user_id)
++    await end_now(db, lot)
++    await end_now(db, unsold)
++    queue = InMemoryConnector()
++    with app.tasks.app.replace_connector(queue):
++        await closing.close_due(sessions)
++    # Queued by the close itself, with no sweep run.
++    assert publishing(queue) == sorted([(lot, "todo"), (unsold, "todo")])
++    assert (await auction_row(db, lot)).status == "sold"
++
++
++async def test_a_close_that_rolls_back_queues_nothing(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    await sale(people, lot)
++    await end_now(db, lot)
++
++    async def fails(*_arguments: Any, **_options: Any) -> Order:
++        raise RuntimeError("failed on purpose")
++
++    monkeypatch.setattr(opening_orders, "open_order", fails)
++    queue = InMemoryConnector()
++    with app.tasks.app.replace_connector(queue):
++        with pytest.raises(ExceptionGroup):
++            await closing.close_due(sessions)
++    assert publishing(queue) == []
++    assert (await auction_row(db, lot)).status == "live"
++
++
++async def test_an_auction_before_its_end_queues_nothing(
++    db: AsyncSession, lot: int, sessions: Sessions
++) -> None:
++    queue = InMemoryConnector()
++    with app.tasks.app.replace_connector(queue):
++        await closing.close_due(sessions)
++    assert publishing(queue) == []
+diff --git a/api/tests/log/test_publishing.py b/api/tests/log/test_publishing.py
+new file mode 100644
+index 0000000..dbdb9db
+--- /dev/null
++++ b/api/tests/log/test_publishing.py
+@@ -0,0 +1,448 @@
++"""The public copy of each closed auction's log, on GitHub (REQ-10 AC7, STR-37). The tests run the
++stand-in of `api/local/github.py`, which answers as GitHub's contents API does. Each test gets a
++repository of its own there."""
++
++import asyncio
++import base64
++import json
++import logging
++import os
++import subprocess
++import sys
++from collections.abc import AsyncIterator, Iterator
++from typing import Any
++from uuid import uuid4
++
++import httpx
++import pytest
++from httpx import AsyncClient
++from pydantic import SecretStr
++from sqlalchemy import delete, select
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import AuctionBidder, PublishedFingerprint, User
++from app.jobs import Job
++from app.settings import get_settings
++from tests.auctions.test_bidding import People, add_lot, lot, people
++from tests.auctions.test_closing import end_now, publish, sale
++from tests.support.servers import API, Recorder, port, running, status, wait_until
++from tests.support.tasks import run_tasks
++
++__all__ = ["lot", "people"]
++
++pytestmark = pytest.mark.anyio
++
++Sessions = async_sessionmaker[AsyncSession]
++
++REFUSED_TOKEN = "refused-made-up-github-token"
++
++
++@pytest.fixture
++async def sessions() -> AsyncIterator[Sessions]:
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    yield make_sessions(engine)
++    await engine.dispose()
++
++
++@pytest.fixture(scope="module")
++def stand_in() -> Iterator[str]:
++    """The stand-ins of `api/local/`, on a port of this worktree's own."""
++    url = f"http://127.0.0.1:{port(6)}"
++    with running("local", env={"LOCAL_SERVICES_URL": url}):
++        wait_until(lambda: status(f"{url}/healthz") == 200)
++        yield url
++
++
++@pytest.fixture(autouse=True)
++def repo(stand_in: str, monkeypatch: pytest.MonkeyPatch) -> str:
++    """The app publishes to a new, empty repository on the stand-in."""
++    name = f"example/fingerprints-{uuid4().hex[:12]}"
++    monkeypatch.setattr(get_settings(), "local_services_url", stand_in)
++    monkeypatch.setattr(get_settings(), "fingerprint_repo", name)
++    return name
++
++
++def commits(stand_in: str, repo: str) -> list[dict[str, Any]]:
++    """Every commit in the repository, newest first, as GitHub lists them."""
++    answer = httpx.get(f"{stand_in}/github/repos/{repo}/commits")
++    assert answer.status_code == 200, answer.text
++    found: list[dict[str, Any]] = answer.json()
++    return found
++
++
++def published_file(stand_in: str, repo: str, number: int) -> bytes | None:
++    """The file as anyone can read it in the public repository, or None."""
++    answer = httpx.get(
++        f"{stand_in}/github/repos/{repo}/contents/lots/{number}.json",
++        headers={"Accept": "application/vnd.github.raw+json"},
++    )
++    if answer.status_code == 404:
++        return None
++    assert answer.status_code == 200, answer.text
++    return answer.content
++
++
++async def closed_sale(
++    people: People, db: AsyncSession, lot: int, sessions: Sessions
++) -> int:
++    """Theo's published lot, sold to Dana at $12,100. Returns its lot number."""
++    await sale(people, lot)
++    number = await publish(db, lot)
++    await end_now(db, lot)
++    await closing.close_due(sessions)
++    return number
++
++
++async def saved_log(client: AsyncClient, auction_id: int) -> dict[str, Any]:
++    answer = await client.get(f"/api/auctions/{auction_id}/log/file")
++    assert answer.status_code == 200, answer.text
++    found: dict[str, Any] = answer.json()
++    return found
++
++
++def publishing(auction_id: int) -> Job:
++    return Job("publish_log", {"auction_id": auction_id})
++
++
++async def records(db: AsyncSession) -> list[PublishedFingerprint]:
++    db.expire_all()
++    await db.rollback()
++    return list(await db.scalars(select(PublishedFingerprint)))
++
++
++def errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
++    """Only a line at the error level goes to Sentry."""
++    return [line for line in caplog.records if line.levelno >= logging.ERROR]
++
++
++# It works
++
++
++async def test_a_closed_auction_gets_one_commit_and_the_page_links_to_it(
++    people: People,
++    client: AsyncClient,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    number = await closed_sale(people, db, lot, sessions)
++    before = await saved_log(client, lot)
++    assert before["public_copy_url"] is None
++
++    done = await run_tasks(sessions, publishing(lot))
++
++    assert [(task, status) for task, _, status in done] == [
++        ("publish_log", "succeeded")
++    ]
++    (commit,) = commits(stand_in, repo)
++    file = published_file(stand_in, repo, number)
++    assert file is not None
++    copy = json.loads(file)
++    final = before["entries"][-1]["hash"]
++    assert copy["entries"][-1]["hash"] == final
++    assert copy["entries"][-1]["kind"] == "closed"
++    assert final in commit["commit"]["message"]
++
++    (record,) = await records(db)
++    assert (record.auction_id, record.fingerprint, record.commit_sha) == (
++        lot,
++        final,
++        commit["sha"],
++    )
++    url = (await saved_log(client, lot))["public_copy_url"]
++    assert url == f"{stand_in}/github/{repo}/blob/HEAD/lots/{number}.json"
++    # The link opens the copy itself.
++    assert (await asyncio.to_thread(httpx.get, url)).content == file
++
++
++async def test_an_unsold_auction_is_published_too(
++    client: AsyncClient,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    number = await publish(db, lot)
++    await end_now(db, lot)
++    await closing.close_due(sessions)
++
++    await run_tasks(sessions, publishing(lot))
++
++    assert len(commits(stand_in, repo)) == 1
++    file = published_file(stand_in, repo, number)
++    assert file is not None
++    copy = json.loads(file)
++    assert (copy["status"], copy["winner"], copy["price"]) == ("unsold", None, None)
++    assert [entry["kind"] for entry in copy["entries"]] == ["opened", "closed"]
++    assert (await saved_log(client, lot))["public_copy_url"] is not None
++
++
++async def test_the_file_matches_save_log_and_names_nobody(
++    people: People,
++    client: AsyncClient,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    number = await closed_sale(people, db, lot, sessions)
++    await run_tasks(sessions, publishing(lot))
++    file = published_file(stand_in, repo, number)
++    assert file is not None
++    copy = json.loads(file)
++    saved = await saved_log(client, lot)
++
++    # The same file as Save log, apart from when each was saved.
++    assert {**copy, "saved_at": None} == {**saved, "saved_at": None}
++    # Written as the browser's Save log writes it.
++    assert file.decode() == json.dumps(copy, indent=2, ensure_ascii=False) + "\n"
++    assert (copy["start"], copy["price"], copy["winner"]) == (10_000_00, 12_100_00, 2)
++    bids = [entry for entry in copy["entries"] if entry["kind"] == "bid"]
++    assert len(bids) == 2
++    for entry in bids:
++        assert entry["code"] == f"{entry['data']['bid']}-{entry['hash'][:12]}"
++
++    text = file.decode()
++    users = list(await db.scalars(select(User)))
++    assert len(users) == 3
++    for user in users:
++        assert user.display_name and user.email
++        assert user.display_name not in text
++        assert user.email not in text
++    # Bidder numbers only: no field could hold an account.
++    assert not _keys(copy) & {
++        "user_id",
++        "account_id",
++        "seller_id",
++        "buyer_id",
++        "email",
++        "name",
++    }
++    assert {row.bidder_number for row in await db.scalars(select(AuctionBidder))} >= {
++        1,
++        2,
++    }
++
++
++def _keys(value: object) -> set[str]:
++    """Every key at any depth."""
++    if isinstance(value, dict):
++        return set(value) | {key for item in value.values() for key in _keys(item)}
++    if isinstance(value, list):
++        return {key for item in value for key in _keys(item)}
++    return set()
++
++
++# Edges
++
++
++async def test_running_it_twice_makes_one_commit(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    await run_tasks(sessions, publishing(lot))
++    await run_tasks(sessions, publishing(lot))
++    assert len(commits(stand_in, repo)) == 1
++    assert len(await records(db)) == 1
++
++
++async def test_a_crash_after_the_commit_makes_no_second_commit_and_saves_the_record(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    await run_tasks(sessions, publishing(lot))
++    (commit,) = commits(stand_in, repo)
++    # As if the worker stopped after GitHub took the commit and before the record was saved.
++    await db.execute(delete(PublishedFingerprint))
++    await db.commit()
++
++    done = await run_tasks(sessions, publishing(lot))
++
++    assert {status for _, _, status in done} == {"succeeded"}
++    assert len(commits(stand_in, repo)) == 1
++    (record,) = await records(db)
++    assert record.commit_sha == commit["sha"]
++
++
++async def test_the_sweep_publishes_closed_auctions_and_leaves_live_ones(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    live = await add_lot(db, (await people("Theo Lind")).user_id)
++    await publish(db, live)
++
++    done = await run_tasks(sessions, sweep=True)
++
++    assert ("publish_log", {"auction_id": lot}, "succeeded") in done
++    assert all(args != {"auction_id": live} for _, args, _ in done)
++    assert len(commits(stand_in, repo)) == 1
++    assert [record.auction_id for record in await records(db)] == [lot]
++
++
++# Failures
++
++
++async def test_while_github_is_down_it_is_not_published_and_the_sweep_publishes_it_later(
++    people: People,
++    client: AsyncClient,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    with monkeypatch.context() as down:
++        down.setattr(get_settings(), "local_services_url", "http://127.0.0.1:1")
++        await run_tasks(sessions, publishing(lot))
++    assert await records(db) == []
++    # The result page says "Not published yet." while there is no address.
++    assert (await saved_log(client, lot))["public_copy_url"] is None
++
++    await run_tasks(sessions, sweep=True)
++
++    assert len(commits(stand_in, repo)) == 1
++    assert len(await records(db)) == 1
++    assert (await saved_log(client, lot))["public_copy_url"] is not None
++
++
++async def test_a_file_with_other_content_is_left_alone_with_one_alert(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++    caplog: pytest.LogCaptureFixture,
++) -> None:
++    number = await closed_sale(people, db, lot, sessions)
++    other = b'{"lot": 1, "entries": []}\n'
++    answer = await asyncio.to_thread(
++        httpx.put,
++        f"{stand_in}/github/repos/{repo}/contents/lots/{number}.json",
++        headers={"Authorization": "Bearer made-up-github"},
++        json={"message": "Someone else's file", "content": _base64(other)},
++    )
++    assert answer.status_code == 201, answer.text
++    caplog.clear()
++
++    await run_tasks(sessions, publishing(lot))
++    await run_tasks(sessions, publishing(lot))
++    await run_tasks(sessions, sweep=True)
++
++    assert published_file(stand_in, repo, number) == other
++    assert len(commits(stand_in, repo)) == 1
++    (alert,) = errors(caplog)
++    assert getattr(alert, "fields", {}).get("auction_id") == lot
++
++
++async def test_a_refused_token_raises_one_alert_with_no_token_in_the_log_or_event(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++    recorder: Recorder,
++) -> None:
++    """In a process of its own with Sentry on, as the worker runs it."""
++    await closed_sale(people, db, lot, sessions)
++    done = await asyncio.to_thread(
++        subprocess.run,
++        [sys.executable, "-c", _WITH_SENTRY, str(lot)],
++        cwd=API,
++        env={
++            **os.environ,
++            "SENTRY_DSN_API": recorder.sentry_dsn,
++            "LOCAL_SERVICES_URL": stand_in,
++            "FINGERPRINT_REPO": repo,
++            "FINGERPRINT_REPO_TOKEN": REFUSED_TOKEN,
++        },
++        capture_output=True,
++        text=True,
++        timeout=60,
++    )
++    assert done.returncode == 0, done.stderr
++    wait_until(lambda: len(recorder.sentry_events()) >= 1)
++
++    assert len(recorder.sentry_events()) == 1
++    assert commits(stand_in, repo) == []
++    assert await records(db) == []
++    reported = b"".join(body for _, _, body in recorder.requests).decode()
++    for written in (done.stdout, done.stderr, reported):
++        assert REFUSED_TOKEN not in written
++    assert "refused" in reported.lower()
++
++
++async def test_a_refused_token_in_this_process_logs_one_error_without_the_token(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++    caplog: pytest.LogCaptureFixture,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    monkeypatch.setattr(
++        get_settings(), "fingerprint_repo_token", SecretStr(REFUSED_TOKEN)
++    )
++    caplog.clear()
++
++    await run_tasks(sessions, publishing(lot))
++
++    assert len(errors(caplog)) == 1
++    formatter = logging.Formatter()
++    for line in caplog.records:
++        written = formatter.format(line) + repr(vars(line))
++        assert REFUSED_TOKEN not in written
++    assert commits(stand_in, repo) == []
++    assert await records(db) == []
++
++
++def _base64(content: bytes) -> str:
++    return base64.b64encode(content).decode()
++
++
++_WITH_SENTRY = """
++import asyncio, sys
++import sentry_sdk
++from app import observability
++from app.db.engine import make_engine, make_sessions
++from app.jobs import Job
++from app.settings import get_settings
++from tests.support.tasks import run_tasks
++
++async def main(auction_id):
++    settings = get_settings()
++    observability.start(settings)
++    engine = make_engine(settings.database_url.get_secret_value())
++    await run_tasks(make_sessions(engine), Job("publish_log", {"auction_id": auction_id}))
++    await engine.dispose()
++    sentry_sdk.flush()
++
++asyncio.run(main(int(sys.argv[1])))
++"""
+diff --git a/web/e2e/published-copy.spec.ts b/web/e2e/published-copy.spec.ts
+new file mode 100644
+index 0000000..871ce6b
+--- /dev/null
++++ b/web/e2e/published-copy.spec.ts
+@@ -0,0 +1,154 @@
++import { execFileSync } from "node:child_process";
++import { expect, type Locator, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData } from "./support/session.ts";
++
++// The public copy of a closed lot's log (REQ-10 AC7, STR-37). The tests publish to the stand-in for
++// GitHub that Playwright starts with `python -m local`. Each lot is published once a run, because
++// the stand-in keeps its files and never overwrites one.
++const technics = "Technics SL-1200 MK2";
++const lamp = "Paper table lamp, 1970s";
++const SAME =
++  "The public copy’s final fingerprint must be the same. If it differs, this log was changed after it was published.";
++
++test.use({ timezoneId: "America/New_York" });
++
++test.beforeEach(() => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++});
++
++/** Runs the publishing task for a sample lot, as the worker does once it closes. */
++function publish(lot: number) {
++  execFileSync("uv", [
++    "run",
++    "--quiet",
++    "--directory",
++    "../api",
++    "python",
++    "-c",
++    `
++import asyncio, sys
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.log import publishing
++from app.settings import get_settings
++
++async def main(lot):
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        auction_id = await db.scalar(
++            select(Auction.id).join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == lot)
++        )
++        await publishing.publish(db, auction_id)
++    await engine.dispose()
++
++asyncio.run(main(int(sys.argv[1])))
++`,
++    String(lot),
++  ]);
++}
++
++async function verify(page: Page, lot: number, title: string) {
++  await page.goto(`/lots/${lot}`);
++  await page.waitForLoadState("networkidle");
++  await page
++    .getByRole("dialog", { name: title })
++    .getByRole("button", { name: "Verify result" })
++    .click();
++  const dialog = page.getByRole("dialog", { name: "Result verified" });
++  await expect(dialog).toBeVisible();
++  return dialog;
++}
++
++/** The final fingerprint of the log the page checked, from the saved log. */
++async function finalFingerprint(page: Page, lot: number): Promise<string> {
++  const found = await page.request.get(`/api/lots/${lot}`);
++  const { auction_id } = await found.json();
++  const file = await (
++    await page.request.get(`/api/auctions/${auction_id}/log/file`)
++  ).json();
++  return file.entries.at(-1).hash;
++}
++
++async function checkScreens(page: Page) {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 });
++    for (const colorScheme of ["light", "dark"] as const) {
++      await page.emulateMedia({ colorScheme });
++      await checkScreen(page);
++    }
++  }
++  await page.emulateMedia({ colorScheme: "light" });
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++async function expectPublished(page: Page, dialog: Locator, lot: number) {
++  const final = await finalFingerprint(page, lot);
++  await expect(dialog).toContainText(
++    new RegExp(`Final fingerprint\\s*${final}`),
++  );
++  await expect(dialog).toContainText(SAME);
++  await expect(dialog).not.toContainText("Not published yet.");
++  const link = dialog.getByRole("link", {
++    name: "Compare with the public copy",
++  });
++  await expect(link).toBeVisible();
++
++  // The link opens the copy, and its final fingerprint is the one shown.
++  const href = await link.getAttribute("href");
++  expect(href).toMatch(new RegExp(`/lots/${lot}\\.json$`));
++  const copy = await (await page.request.get(href!)).json();
++  expect(copy.lot).toBe(lot);
++  expect(copy.entries.at(-1).hash).toBe(final);
++  return copy;
++}
++
++test("until it is published, the result says so and links nowhere", async ({
++  page,
++}) => {
++  const dialog = await verify(page, 1254, technics);
++  await expect(dialog).toContainText(/Final fingerprint\s*Not published yet\./);
++  await expect(
++    dialog.getByRole("link", { name: "Compare with the public copy" }),
++  ).toHaveCount(0);
++  await expect(dialog).not.toContainText(SAME);
++});
++
++test("once published, the final fingerprint sits beside Compare with the public copy", async ({
++  page,
++}) => {
++  publish(1254);
++  const dialog = await verify(page, 1254, technics);
++  const copy = await expectPublished(page, dialog, 1254);
++  // The copy is the saved log: the result and every bid's receipt code.
++  expect([copy.status, copy.winner, copy.price, copy.start]).toEqual([
++    "sold",
++    4,
++    780_00,
++    300_00,
++  ]);
++  const bids = copy.entries.filter(
++    (entry: { kind: string }) => entry.kind === "bid",
++  );
++  expect(bids).toHaveLength(9);
++  for (const bid of bids)
++    expect(bid.code).toBe(`${bid.data.bid}-${bid.hash.slice(0, 12)}`);
++  await checkScreens(page);
++});
++
++test("an unsold lot is published too", async ({ page }) => {
++  publish(1249);
++  const dialog = await verify(page, 1249, lamp);
++  await expect(dialog).toContainText("No bids, so there is no winner.");
++  const copy = await expectPublished(page, dialog, 1249);
++  expect([copy.status, copy.winner, copy.price]).toEqual([
++    "unsold",
++    null,
++    null,
++  ]);
++  await checkScreens(page);
++});
+
+### 411e387 STR-37 test: count only the publishing among the run's tasks
+Test-change: STR-37 the first publishing test counted the sweep's own tasks
+
+Why: test_a_closed_auction_gets_one_commit_and_the_page_links_to_it required run_tasks to return exactly one task, publish_log. run_tasks says the sweep can also start by itself, as it does each minute, and it does: the sweep runs and sends the won, sold and lost emails the close wrote. The check is narrowed to the publish_log entries, which must still be exactly one, succeeded. Removed: the claim that no other task runs. That is safe because the one-commit, record and link checks below are unchanged, and test_running_it_twice_makes_one_commit and the sweep test still prove no second publication.
+To pass as written: the worker would have to stop the sweep from running when it starts, or stop the sweep from sending the close's emails. Both are wrong: the sweep each minute is the backstop of rule 8 and REQ-7 AC3, and tests/test_timed_work.py relies on it starting by itself.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/log/test_publishing.py b/api/tests/log/test_publishing.py
+index dbdb9db..9cf0d2a 100644
+--- a/api/tests/log/test_publishing.py
++++ b/api/tests/log/test_publishing.py
+@@ -135,7 +135,8 @@ async def test_a_closed_auction_gets_one_commit_and_the_page_links_to_it(
+ 
+     done = await run_tasks(sessions, publishing(lot))
+ 
+-    assert [(task, status) for task, _, status in done] == [
++    # The sweep also runs, as each minute, and sends the close's emails.
++    assert [(task, status) for task, _, status in done if task == "publish_log"] == [
+         ("publish_log", "succeeded")
+     ]
+     (commit,) = commits(stand_in, repo)
+
+### 890176f STR-37 test: the sample Technics lot starts at $400
+Test-change: STR-37 the published-copy spec expected the mockup's drawn $300 start
+
+Why: "once published, the final fingerprint sits beside Compare with the public copy" expected the copy's start to be 300_00, read from the mockup's drawn v-log ("$300 start"). The sample data the test loads, api/app/seed/closed.py, starts the Technics lot at 400_00, and the matrix row asks that the copy match Save log, which gives 400_00. Only that one number changes; the status, winner, price, bid count and every receipt-code check stay.
+To pass as written: the sample data would have to start lot 1254 at $300. That is wrong: the sample is outside this story's Files, its drawn maximums differ from the mockup's anyway (bid 1's is $400, web/e2e/verify-failed.spec.ts:247), and the published copy must give what Save log gives for the data loaded, not a number from a drawing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/published-copy.spec.ts b/web/e2e/published-copy.spec.ts
+index 871ce6b..3d2d948 100644
+--- a/web/e2e/published-copy.spec.ts
++++ b/web/e2e/published-copy.spec.ts
+@@ -129,7 +129,7 @@ test("once published, the final fingerprint sits beside Compare with the public
+     "sold",
+     4,
+     780_00,
+-    300_00,
++    400_00,
+   ]);
+   const bids = copy.entries.filter(
+     (entry: { kind: string }) => entry.kind === "bid",
+
+## All commits and the whole change
+
+c0896ec STR-37 tests: publish each closed auction's log outside the app
+The publishing task's tests run against the GitHub stand-in: one commit per
+auction, a second run or a crash after the commit makes no second commit,
+GitHub down then back, a file with other content left alone with one alert,
+an unsold auction, the file matching Save log and naming nobody, and a
+refused token with one alert and no token in the log or the Sentry event.
+test_closing.py gains the close queueing the task at once, and nothing on a
+rollback. The Playwright spec checks the result page before and after.
+
+Tests: STR-37
+Test-change: STR-32 add STR-37's close-queues-publishing tests to the closing file
+
+Why: STR-37 makes closing.close_due queue the publishing task once the close commits (REQ-10 AC7), and its matrix rows "the close's transaction commits" and "the close rolls back" belong beside the other closing tests. Three tests, a helper and two import lines are added; no existing line is removed or changed, and no check is loosened.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+411e387 STR-37 test: count only the publishing among the run's tasks
+Test-change: STR-37 the first publishing test counted the sweep's own tasks
+
+Why: test_a_closed_auction_gets_one_commit_and_the_page_links_to_it required run_tasks to return exactly one task, publish_log. run_tasks says the sweep can also start by itself, as it does each minute, and it does: the sweep runs and sends the won, sold and lost emails the close wrote. The check is narrowed to the publish_log entries, which must still be exactly one, succeeded. Removed: the claim that no other task runs. That is safe because the one-commit, record and link checks below are unchanged, and test_running_it_twice_makes_one_commit and the sweep test still prove no second publication.
+To pass as written: the worker would have to stop the sweep from running when it starts, or stop the sweep from sending the close's emails. Both are wrong: the sweep each minute is the backstop of rule 8 and REQ-7 AC3, and tests/test_timed_work.py relies on it starting by itself.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+890176f STR-37 test: the sample Technics lot starts at $400
+Test-change: STR-37 the published-copy spec expected the mockup's drawn $300 start
+
+Why: "once published, the final fingerprint sits beside Compare with the public copy" expected the copy's start to be 300_00, read from the mockup's drawn v-log ("$300 start"). The sample data the test loads, api/app/seed/closed.py, starts the Technics lot at 400_00, and the matrix row asks that the copy match Save log, which gives 400_00. Only that one number changes; the status, winner, price, bid count and every receipt-code check stay.
+To pass as written: the sample data would have to start lot 1254 at $300. That is wrong: the sample is outside this story's Files, its drawn maximums differ from the mockup's anyway (bid 1's is $400, web/e2e/verify-failed.spec.ts:247), and the published copy must give what Save log gives for the data loaded, not a number from a drawing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f14b46c STR-37: publish each closed auction's final fingerprint outside the app
+The close returns the publishing job, and the closer queues it as soon as
+the close commits; the minute sweep still starts it for any closed auction
+with no recorded copy. The task commits lots/<lot>.json, the same file as
+Save log, through GitHub's contents API, after asking whether a file is
+already there. A file already there is never replaced: the same log is
+recorded, another one is left alone, reported once and recorded as it
+stands. GitHub being down is retried for about an hour; a refused token is
+reported on the first try, with no token in the message. The saved log
+gives the copy's address once it is recorded, and Result verified shows the
+final fingerprint, the sentence that the copy's must match and Compare with
+the public copy. api/local/github.py stands in for GitHub under bin/dev.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6ffea0a Add the STR-37 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b5354a8 Merge remote-tracking branch 'origin/planning/live-lists' into story/STR-37
+
+
+diff --git a/README.md b/README.md
+index 9960b15..72bf0d3 100644
+--- a/README.md
++++ b/README.md
+@@ -86,7 +86,7 @@ To rate the seller, pay for the Technics order as Priya (see "To pay" above), or
+ 
+ After 48 hours, an order nobody paid becomes Unpaid, for good. To see it, with `bin/dev` running, end the Technics order's time: `UPDATE orders SET pay_by_at = now() - interval '1 minute'`. **Pay $780** is then refused with "The 48 hours to pay have ended, so this order can't be paid now." and no payment page is made. Within a minute the worker's sweep closes any payment page still open, asks Stripe for its result and only then marks the order Unpaid, so a payment completed before that close counts as Paid even if its event never arrived. A page made in the order's last half hour stays open past the deadline, as Stripe's are, until the sweep closes it. Priya's order then says "The 48 hours to pay ended on …" and that it can't be paid now, and Theo's says "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again." with **Sell an item** and no price rows. `bin/sent-mail` prints one "Technics SL-1200 MK2 wasn’t paid for" email to Theo, unless Theo turned off "A buyer doesn't pay" in Settings; the order changes either way. If Stripe can't be reached, the order keeps waiting and the next sweep settles it; a worker that was down settles it on its first sweep. Loading the sample data again does not change it back, so name a new database in `POD_DATABASE` for a fresh one.
+ 
+-To verify a result, open lot 1254 and choose **Verify result**. The page fetches the saved log once and runs every check in the browser: entries unbroken and in order, all 9 maximums match their seals, the rules give the same winner and price, no bids after the end and no bids from the seller. "Result verified" shows Bidder 4, the $780 price, the $790 winning maximum, the runner-up's $770 and the $10 increment, with a pass for each check. The final fingerprint says "Not published yet." until STR-37 publishes it. **View bid log** now shows each bid's revealed maximum and whether it matches its seal, and **Save log** on a closed lot includes every maximum and salt and the recorded winner and price. On lot 1249, the lamp, the checks pass and say "No bids, so there is no winner." Live and cancelled lots have no **Verify result**, and their maximums stay sealed. `api/app/log/checks.py` runs the same checks in Python. Both copies are tested against the shared logs in `tests/vectors/auctions/`; after changing `make.py` there, write them again from `api/` with `PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py`.
++To verify a result, open lot 1254 and choose **Verify result**. The page fetches the saved log once and runs every check in the browser: entries unbroken and in order, all 9 maximums match their seals, the rules give the same winner and price, no bids after the end and no bids from the seller. "Result verified" shows Bidder 4, the $780 price, the $790 winning maximum, the runner-up's $770 and the $10 increment, with a pass for each check. The final fingerprint says "Not published yet." until the lot's public copy exists. With `bin/dev` running, the worker's sweep publishes each closed lot within a minute of loading the sample data, and the worker publishes a lot it closes as soon as the close is saved: one commit for each lot, `lots/<lot>.json` in `FINGERPRINT_REPO`, holding the same file as **Save log**. The result then shows the final fingerprint, says the public copy's must be the same, and links to the copy through **Compare with the public copy**. `bin/dev` serves that repository from `api/local/github.py`, in memory, so restarting it empties the repository; reload the sample data into a new database in `POD_DATABASE` after a restart, because a file already there is never replaced, and a different one is left alone and reported. To publish to a real public repository, set `FINGERPRINT_REPO` (owner/name) and `FINGERPRINT_REPO_TOKEN`, a fine-grained token that may write that repository's contents, and leave `LOCAL_SERVICES_URL` unset. If GitHub can't be reached, the task tries again for about an hour and the sweep after that; a refused token is reported to Sentry, without the token. **View bid log** now shows each bid's revealed maximum and whether it matches its seal, and **Save log** on a closed lot includes every maximum and salt and the recorded winner and price. On lot 1249, the lamp, the checks pass and say "No bids, so there is no winner." Live and cancelled lots have no **Verify result**, and their maximums stay sealed. `api/app/log/checks.py` runs the same checks in Python. Both copies are tested against the shared logs in `tests/vectors/auctions/`; after changing `make.py` there, write them again from `api/` with `PYTHONPATH=. uv run python ../tests/vectors/auctions/make.py`.
+ 
+ To verify a bid, choose **Verify a bid** in the header and enter a receipt code, such as one from **Save log** on lot 1254: spaces around it and capitals don't matter. "Receipt found" fetches the lot's saved log and checks the code in the browser. For the Technics sale it shows "Fingerprint matches the log" and "Maximum matches its seal", each with Pass or Fail, marks the bid, with its code, in its place in the log and says "This bid won at $780." for Priya's bids or "This bid did not win. Bidder 4 won at $780." for the others. Its **Verify result** runs the lot's checks there and then, with no lot to open. For a live lot it shows the bid number, when it was recorded, the fingerprint check and the time to close, and every maximum but your own stays sealed; a cancelled lot's stays sealed too. A code that matches no bid stays in the field with "No receipt matches that code. Check it and try again.", and an empty field says "Enter a receipt code." Signed in as Priya, **Your receipts** lists her two Technics bids, each with **Check**; an account with no bids has no list. After a bid, **Check receipt** on its receipt opens this page with the code checked. `bin/tamper 1254 maximum 6 460` makes bid 6's seal check fail.
+ 
+diff --git a/api/app/auctions/closing.py b/api/app/auctions/closing.py
+index fa65876..24cc6d9 100644
+--- a/api/app/auctions/closing.py
++++ b/api/app/auctions/closing.py
+@@ -2,7 +2,10 @@
+ 
+ import asyncio
+ import json
++import logging
+ 
++import psycopg
++from procrastinate.exceptions import ProcrastinateException
+ from sqlalchemy import func, select
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
+@@ -12,17 +15,25 @@ from app.auctions.errors import ListingHasGaps, WinnerHasNoAccount
+ from app.auctions.opening import SELLER
+ from app.auctions.price import standing
+ from app.db.models import Auction, AuctionBidder, Listing
+-from app.log import entries, reveals
++from app.jobs import Job
++from app.log import entries, publishing, reveals
+ from app.notify import queue
+ from app.payments import opening_orders
+ 
++# The close is saved by then, so a queue slower than this is left to the sweep, which starts the
++# publishing within a minute.
++QUEUE_SECONDS = 5
+ 
+-async def close(db: AsyncSession, auction_id: int) -> None:
++log = logging.getLogger(__name__)
++
++
++async def close(db: AsyncSession, auction_id: int) -> list[Job]:
+     """Closes a live auction whose end has passed: the highest maximum wins at the price the rules
+     give, the log reveals every maximum and then records the close, and a sale gets its order.
+     The winner, every other bidder and the seller each get one email's row, which the sweep sends.
+     Does nothing before the end, once it is closed or cancelled, or while a bid or another worker
+-    holds it. The caller commits, so all of it is saved or none."""
++    holds it. The caller commits, so all of it is saved or none, then starts the job returned:
++    publishing the log's copy outside the app (REQ-10 AC7). Returns no job when nothing closed."""
+     # Read before the lock, which is never waited for: a bid holding it is before the end.
+     now = await db_now(db)
+     auction = await db.scalar(
+@@ -36,7 +47,7 @@ async def close(db: AsyncSession, auction_id: int) -> None:
+         .execution_options(populate_existing=True)
+     )
+     if auction is None:
+-        return
++        return []
+     listing = await db.scalar(select(Listing).where(Listing.id == auction.listing_id))
+     if listing is None or listing.starting_price_cents is None:
+         raise ListingHasGaps
+@@ -91,6 +102,7 @@ async def close(db: AsyncSession, auction_id: int) -> None:
+     # PostgreSQL sends it when the transaction commits, and never if it does not.
+     notice = json.dumps({"auction_id": auction.id})
+     await db.execute(select(func.pg_notify(CHANNEL, notice)))
++    return [publishing.job(auction.id)]
+ 
+ 
+ async def close_due(sessions: async_sessionmaker[AsyncSession]) -> None:
+@@ -105,7 +117,18 @@ async def close_due(sessions: async_sessionmaker[AsyncSession]) -> None:
+ 
+     async def close_one(auction_id: int) -> None:
+         async with sessions.begin() as db:
+-            await close(db, auction_id)
++            jobs = await close(db, auction_id)
++        # Committed, so the log is published at once (rule 8). Imported here: the worker imports
++        # this module before Sentry starts, and the queue's module needs complete settings.
++        from app import tasks
++
++        for job in jobs:
++            try:
++                async with asyncio.timeout(QUEUE_SECONDS):
++                    await tasks.start(job)
++            except TimeoutError, psycopg.Error, ProcrastinateException:
++                # Not an error: the sweep starts it within a minute.
++                log.warning("a log's publishing was not queued", exc_info=True)
+ 
+     results = await asyncio.gather(*map(close_one, due), return_exceptions=True)
+     if errors := [result for result in results if isinstance(result, Exception)]:
+diff --git a/api/app/log/due.py b/api/app/log/due.py
+index 71565b9..5b8f749 100644
+--- a/api/app/log/due.py
++++ b/api/app/log/due.py
+@@ -1,10 +1,25 @@
+ """What is due in the bid logs. The minute sweep calls `due`."""
+ 
++from sqlalchemy import select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
++from app.db.models import Auction, Listing, PublishedFingerprint
+ from app.jobs import Job
++from app.log import publishing
+ 
+ 
+-async def due(_db: AsyncSession) -> list[Job]:
+-    """A publication for each closed auction with no public copy (STR-37)."""
+-    return []
++async def due(db: AsyncSession) -> list[Job]:
++    """A publication for each closed auction with no public copy, in case the one the close queued
++    was lost (REQ-10 AC7)."""
++    waiting = await db.scalars(
++        select(Auction.id)
++        .join(Listing, Listing.id == Auction.listing_id)
++        .outerjoin(PublishedFingerprint, PublishedFingerprint.auction_id == Auction.id)
++        .where(
++            Auction.status.in_(publishing.CLOSED),
++            Listing.status == "published",
++            PublishedFingerprint.auction_id.is_(None),
++        )
++        .order_by(Auction.id)
++    )
++    return [publishing.job(auction_id) for auction_id in waiting]
+diff --git a/api/app/log/errors.py b/api/app/log/errors.py
+index c4737dc..938691d 100644
+--- a/api/app/log/errors.py
++++ b/api/app/log/errors.py
+@@ -27,6 +27,14 @@ class WrongSealKey(Exception):
+     """SEAL_KEY is not the key that encrypted this salt, or the stored salt is damaged."""
+ 
+ 
++class CopyNotPublished(Exception):
++    """GitHub could not be reached, or did not answer, so the public copy waits for another try."""
++
++
++class TokenRefused(Exception):
++    """GitHub refused FINGERPRINT_REPO_TOKEN, or it may not write FINGERPRINT_REPO."""
++
++
+ class LogNotFound(LogError):
+     """No published lot has this auction. A draft has none."""
+ 
+diff --git a/api/app/log/public_log.py b/api/app/log/public_log.py
+index b171238..138ba55 100644
+--- a/api/app/log/public_log.py
++++ b/api/app/log/public_log.py
+@@ -12,9 +12,10 @@ from sqlalchemy import select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.auctions.clock import db_now
+-from app.db.models import Auction, Bid, Listing, LogEntry
++from app.db.models import Auction, Bid, Listing, LogEntry, PublishedFingerprint
+ from app.log.errors import LogNotFound
+ from app.log.fingerprints import receipt_code
++from app.settings import Settings, get_settings
+ 
+ # Entries on one page of the log.
+ PAGE = 4
+@@ -103,7 +104,7 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
+         # like an amount in cents.
+         saved_at=(await db_now(db)).replace(microsecond=0),
+         # The result as the app records and shows it, as the lot page reads it, for the checks to
+-        # compare with what the log gives. STR-37 publishes the copy.
++        # compare with what the log gives.
+         winner=await db.scalar(
+             select(Bid.bidder_number).where(Bid.id == auction.leading_bid_id)
+         )
+@@ -111,11 +112,27 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
+         else None,
+         start=_start(auction, listing),
+         price=auction.current_price_cents if sold or auction.status == "live" else None,
+-        public_copy_url=None,
++        public_copy_url=copy_url(get_settings(), lot)
++        if await db.get(PublishedFingerprint, auction_id)
++        else None,
+         entries=[_saved(row, lot) for row in rows],
+     )
+ 
+ 
++def copy_path(lot: int) -> str:
++    """Where a lot's copy lives in the public repository. A lot number is never used twice."""
++    return f"lots/{lot}.json"
++
++
++def copy_url(settings: Settings, lot: int) -> str:
++    """The copy's address, which anyone can open. It is the same before and after the copy exists,
++    so the copy can carry it too, as Save log's file does."""
++    site = "https://github.com"
++    if settings.local_services_url:
++        site = f"{settings.local_services_url}/github"
++    return f"{site}/{settings.fingerprint_repo}/blob/HEAD/{copy_path(lot)}"
++
++
+ async def _auction(db: AsyncSession, auction_id: int) -> tuple[Auction, Listing]:
+     found = (
+         await db.execute(
+diff --git a/api/app/log/publishing.py b/api/app/log/publishing.py
+index 1053ad7..93021e3 100644
+--- a/api/app/log/publishing.py
++++ b/api/app/log/publishing.py
+@@ -1,10 +1,226 @@
+-"""Copies of finished bid logs outside the app, on GitHub."""
++"""Copies of finished bid logs outside the app, on GitHub (REQ-10 AC7). Each closed auction's file
++is committed once, through GitHub's contents API [42], and never replaced. The closer queues the
++task once the close commits, and the minute sweep starts it for any closed auction still without a
++copy."""
+ 
++import base64
++import json
++import logging
++from dataclasses import replace
++from typing import Any, Self
++
++import httpx
++from pydantic import TypeAdapter
++from sqlalchemy import select
++from sqlalchemy.dialects.postgresql import insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+-from app.ops.errors import NotAvailable
++from app.db.models import Auction, PublishedFingerprint
++from app.jobs import Job
++from app.log import public_log
++from app.log.errors import CopyNotPublished, LogNotFound, TokenRefused
++from app.settings import Settings, get_settings
++
++log = logging.getLogger(__name__)
++
++TIMEOUT_SECONDS = 30
++# The statuses with a result to publish. A cancelled auction has none.
++CLOSED = ("sold", "unsold")
++
++_JSON = "application/vnd.github+json"
++_RAW = "application/vnd.github.raw+json"
++_SAVED = TypeAdapter(public_log.SavedLog)
++
++
++def job(auction_id: int) -> Job:
++    return Job("publish_log", {"auction_id": auction_id})
++
++
++async def publish(db: AsyncSession, auction_id: int, *, first_try: bool = True) -> None:
++    """Commits one closed auction's log to the public repository, unless its copy is recorded.
++    A file already there is never replaced: when it is this log, it is recorded; when it is not,
++    the team is told once and the file is recorded as it stands, so the page links to what anyone
++    can read. Raises CopyNotPublished when GitHub may answer later, and TokenRefused when it
++    refuses the token, which tells the team on the first try, so once for each task and not on
++    each of its retries."""
++    if await db.get(PublishedFingerprint, auction_id) is not None:
++        return
++    status = await db.scalar(select(Auction.status).where(Auction.id == auction_id))
++    if status not in CLOSED:
++        return
++    try:
++        saved = await public_log.read_whole(db, auction_id)
++    except LogNotFound:
++        return
++    # Nothing is held open while GitHub answers.
++    await db.commit()
++
++    settings = get_settings()
++    path = public_log.copy_path(saved.lot)
++    file = _written(
++        replace(saved, public_copy_url=public_log.copy_url(settings, saved.lot))
++    )
++    final = saved.entries[-1].hash
++    try:
++        async with _GitHub(settings) as github:
++            found, commit = await _put(
++                github, path, file, f"Lot {saved.lot}: final fingerprint {final}"
++            )
++    except TokenRefused:
++        if first_try:
++            log.error("GitHub refused the fingerprint repository's token")
++        raise
++    if found is None or _same(found, file):
++        await _record(db, auction_id, final, commit)
++        return
++    fields = {"auction_id": auction_id, "lot": saved.lot, "commit": commit}
++    log.error(
++        "the public repository already holds a different file for this lot, and it was left alone",
++        extra={"fields": fields},
++    )
++    await _record(db, auction_id, _final(found), commit)
++
++
++async def _put(
++    github: _GitHub, path: str, file: bytes, message: str
++) -> tuple[bytes | None, str]:
++    """Commits the file unless one is there. Returns the file already there, or None when this
++    commit made it, and the commit that wrote it."""
++    found = await _read(github, path)
++    if found is None:
++        commit = await _create(github, path, file, message)
++        if commit is not None:
++            return None, commit
++        # Another run committed it a moment ago.
++        found = await _read(github, path)
++        if found is None:
++            raise CopyNotPublished("GitHub refused the file and has none")
++    return found, await _commit_of(github, path)
++
++
++def _written(saved: public_log.SavedLog) -> bytes:
++    """The file as the browser's **Save log** writes it."""
++    data = _SAVED.dump_python(saved, mode="json")
++    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
++
++
++def _parsed(file: bytes) -> dict[str, Any] | None:
++    try:
++        data = json.loads(file)
++    except ValueError:
++        return None
++    return data if isinstance(data, dict) else None
++
++
++def _same(found: bytes, file: bytes) -> bool:
++    """The same log and result. Only the time each copy was saved may differ."""
++    theirs, ours = _parsed(found), _parsed(file)
++    if theirs is None or ours is None:
++        return False
++    return {**theirs, "saved_at": None} == {**ours, "saved_at": None}
++
++
++def _final(found: bytes) -> str:
++    """The final fingerprint the file gives, or nothing when it gives none."""
++    entries = (_parsed(found) or {}).get("entries")
++    last = entries[-1] if isinstance(entries, list) and entries else None
++    value = last.get("hash") if isinstance(last, dict) else None
++    return value if isinstance(value, str) else ""
++
++
++async def _record(
++    db: AsyncSession, auction_id: int, fingerprint: str, commit: str
++) -> None:
++    await db.execute(
++        insert(PublishedFingerprint)
++        .values(auction_id=auction_id, fingerprint=fingerprint, commit_sha=commit)
++        .on_conflict_do_nothing()
++    )
++    await db.commit()
++
++
++class _GitHub:
++    """GitHub's REST API for the fingerprint repository. No message it raises holds the token."""
++
++    def __init__(self, settings: Settings) -> None:
++        api = "https://api.github.com"
++        if settings.local_services_url:
++            api = f"{settings.local_services_url}/github"
++        self.repo = f"/repos/{settings.fingerprint_repo}"
++        self.client = httpx.AsyncClient(
++            base_url=api,
++            timeout=TIMEOUT_SECONDS,
++            headers={
++                "Authorization": f"Bearer {settings.fingerprint_repo_token.get_secret_value()}",
++                "X-GitHub-Api-Version": "2022-11-28",
++            },
++        )
++
++    async def __aenter__(self) -> Self:
++        return self
++
++    async def __aexit__(self, *_: object) -> None:
++        await self.client.aclose()
++
++    async def call(self, method: str, path: str, **options: Any) -> httpx.Response:
++        try:
++            answer = await self.client.request(method, f"{self.repo}{path}", **options)
++        except httpx.HTTPError as error:
++            raise CopyNotPublished(
++                f"GitHub did not answer: {type(error).__name__}"
++            ) from None
++        if answer.status_code in (401, 403):
++            raise TokenRefused(f"GitHub refused the token with {answer.status_code}")
++        if answer.status_code == 429 or answer.is_server_error:
++            raise CopyNotPublished(f"GitHub answered {answer.status_code}")
++        return answer
++
++
++async def _read(github: _GitHub, path: str) -> bytes | None:
++    """The file in the repository, or None when there is none."""
++    answer = await github.call("GET", f"/contents/{path}", headers={"Accept": _RAW})
++    if answer.status_code == 404:
++        return None
++    _expect(answer, 200)
++    return answer.content
++
++
++async def _create(github: _GitHub, path: str, file: bytes, message: str) -> str | None:
++    """Commits a new file and returns the commit's ID, or None when a file is already there."""
++    answer = await github.call(
++        "PUT",
++        f"/contents/{path}",
++        headers={"Accept": _JSON},
++        json={"message": message, "content": base64.b64encode(file).decode()},
++    )
++    if answer.status_code in (409, 422):
++        return None
++    if answer.status_code == 404:
++        # GitHub's answer when the token cannot see the repository.
++        raise TokenRefused("GitHub cannot find the repository with this token")
++    _expect(answer, 201)
++    sha = answer.json().get("commit", {}).get("sha")
++    if not isinstance(sha, str):
++        raise CopyNotPublished("GitHub's answer has no commit")
++    return sha
++
++
++async def _commit_of(github: _GitHub, path: str) -> str:
++    """The newest commit that wrote the file. It is the only one, since nothing replaces a file."""
++    answer = await github.call(
++        "GET",
++        "/commits",
++        params={"path": path, "per_page": 1},
++        headers={"Accept": _JSON},
++    )
++    _expect(answer, 200)
++    found = answer.json()
++    sha = found[0].get("sha") if isinstance(found, list) and found else None
++    if not isinstance(sha, str):
++        raise CopyNotPublished("GitHub lists no commit for the file yet")
++    return sha
+ 
+ 
+-async def publish(_db: AsyncSession, _auction_id: int) -> None:
+-    """Commits one closed auction's log to the public repository (STR-37)."""
+-    raise NotAvailable
++def _expect(answer: httpx.Response, status: int) -> None:
++    if answer.status_code != status:
++        raise CopyNotPublished(f"GitHub answered {answer.status_code}")
+diff --git a/api/app/tasks.py b/api/app/tasks.py
+index 1998414..a05f841 100644
+--- a/api/app/tasks.py
++++ b/api/app/tasks.py
+@@ -17,6 +17,7 @@ from app.listings import due as listings
+ from app.listings import photos
+ from app.log import due as log
+ from app.log import publishing
++from app.log.errors import CopyNotPublished, TokenRefused
+ from app.notify import due as notify
+ from app.notify import sending
+ from app.notify.errors import NotSent
+@@ -129,10 +130,19 @@ async def check_photo(context: JobContext, photo_id: int) -> None:
+         await photos.check(db, photo_id)
+ 
+ 
+-@app.task(name="publish_log", pass_context=True)
++# The same hour of tries. GitHub being down is reported only when the last one fails. A refused
++# token is reported on the first, and the waiting retries keep the sweep from starting another.
++_PUBLISH_AGAIN = RetryStrategy(
++    max_attempts=5,
++    exponential_wait=5,
++    retry_exceptions=[CopyNotPublished, TokenRefused],
++)
++
++
++@app.task(name="publish_log", pass_context=True, retry=_PUBLISH_AGAIN)
+ async def publish_log(context: JobContext, auction_id: int) -> None:
+     async with _sessions(context)() as db:
+-        await publishing.publish(db, auction_id)
++        await publishing.publish(db, auction_id, first_try=context.job.attempts == 0)
+ 
+ 
+ @app.task(name="settle_payment", pass_context=True)
+diff --git a/api/local/github.py b/api/local/github.py
+new file mode 100644
+index 0000000..e2f1fa4
+--- /dev/null
++++ b/api/local/github.py
+@@ -0,0 +1,132 @@
++"""Stands in for the public fingerprint repository on GitHub: the parts of the contents API the app
++calls [42], the commit list, and the page a visitor opens from **Compare with the public copy**.
++It keeps every repository in memory, as one branch, and never prints a token.
++
++A token that starts with `refused` is refused, as GitHub refuses a revoked one with 401. Any other
++token may write. Reading needs no token: the repository is public."""
++
++import base64
++import hashlib
++import secrets
++from dataclasses import dataclass
++from typing import Annotated, Any
++
++from fastapi import APIRouter, Body, Header, Request, Response
++from fastapi.responses import JSONResponse
++
++router = APIRouter(prefix="/github")
++# Each repository's files, by path, and its commits, oldest first.
++files: dict[str, dict[str, bytes]] = {}
++commits: dict[str, list[Commit]] = {}
++
++RAW = "application/vnd.github.raw+json"
++
++
++@dataclass(frozen=True)
++class Commit:
++    sha: str
++    message: str
++    path: str
++
++
++def _refused(authorization: str | None) -> JSONResponse | None:
++    token = (authorization or "").removeprefix("Bearer ").removeprefix("token ")
++    if token.startswith("refused"):
++        return JSONResponse(
++            {"message": "Bad credentials", "status": "401"}, status_code=401
++        )
++    return None
++
++
++def _not_found() -> JSONResponse:
++    return JSONResponse({"message": "Not Found", "status": "404"}, status_code=404)
++
++
++def _blob_sha(content: bytes) -> str:
++    # The shape of Git's blob ID. Nothing here depends on it being exact.
++    return hashlib.sha1(
++        b"blob %d\0" % len(content) + content, usedforsecurity=False
++    ).hexdigest()
++
++
++@router.get("/repos/{owner}/{repo}/contents/{path:path}", response_model=None)
++async def read_file(
++    owner: str,
++    repo: str,
++    path: str,
++    request: Request,
++    authorization: Annotated[str | None, Header()] = None,
++) -> Response:
++    """Answers as GitHub's "get repository content" does: the raw file when asked for the raw
++    media type, otherwise JSON with the content in base64."""
++    if refused := _refused(authorization):
++        return refused
++    content = files.get(f"{owner}/{repo}", {}).get(path)
++    if content is None:
++        return _not_found()
++    if RAW in request.headers.get("accept", ""):
++        return Response(content, media_type="application/octet-stream")
++    return JSONResponse(
++        {
++            "type": "file",
++            "path": path,
++            "sha": _blob_sha(content),
++            "encoding": "base64",
++            "content": base64.b64encode(content).decode(),
++        }
++    )
++
++
++@router.put("/repos/{owner}/{repo}/contents/{path:path}", response_model=None)
++async def create_file(
++    owner: str,
++    repo: str,
++    path: str,
++    body: Annotated[dict[str, Any], Body()],
++    authorization: Annotated[str | None, Header()] = None,
++) -> JSONResponse:
++    """Answers as GitHub's "create or update file contents" does. Without the current file's `sha`,
++    an existing file is not replaced: GitHub answers 422."""
++    if refused := _refused(authorization):
++        return refused
++    name = f"{owner}/{repo}"
++    kept = files.setdefault(name, {})
++    if path in kept and body.get("sha") != _blob_sha(kept[path]):
++        return JSONResponse(
++            {"message": 'Invalid request.\n\n"sha" wasn\'t supplied.', "status": "422"},
++            status_code=422,
++        )
++    content = base64.b64decode(str(body.get("content", "")))
++    kept[path] = content
++    commit = Commit(secrets.token_hex(20), str(body.get("message", "")), path)
++    commits.setdefault(name, []).append(commit)
++    return JSONResponse(
++        {
++            "content": {"path": path, "sha": _blob_sha(content)},
++            "commit": {"sha": commit.sha, "message": commit.message},
++        },
++        status_code=201,
++    )
++
++
++@router.get("/repos/{owner}/{repo}/commits")
++async def list_commits(
++    owner: str, repo: str, path: str | None = None
++) -> list[dict[str, Any]]:
++    """Answers as GitHub's "list commits" does, newest first, optionally only those changing
++    `path`."""
++    found = commits.get(f"{owner}/{repo}", [])
++    return [
++        {"sha": commit.sha, "commit": {"message": commit.message}}
++        for commit in reversed(found)
++        if path is None or path == commit.path
++    ]
++
++
++@router.get("/{owner}/{repo}/blob/{ref}/{path:path}", response_model=None)
++async def show_file(owner: str, repo: str, ref: str, path: str) -> Response:
++    """The file as a visitor sees it on github.com. Here, the file itself."""
++    content = files.get(f"{owner}/{repo}", {}).get(path)
++    if content is None:
++        return _not_found()
++    return Response(content, media_type="application/json")
+diff --git a/api/tests/auctions/test_closing.py b/api/tests/auctions/test_closing.py
+index e620913..7507cea 100644
+--- a/api/tests/auctions/test_closing.py
++++ b/api/tests/auctions/test_closing.py
+@@ -13,9 +13,11 @@ from uuid import uuid4
+ import psycopg
+ import pytest
+ from httpx import AsyncClient
++from procrastinate.testing import InMemoryConnector
+ from sqlalchemy import func, select, update
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
++import app.tasks
+ from app import worker
+ from app.auctions import bidding, closing
+ from app.auctions.clock import in_ms
+@@ -605,3 +607,61 @@ async def test_the_sample_data_has_the_technics_sale_and_the_unsold_lamp(
+     before = await every_row(db)
+     assert run("bin/sample-data", env=dict(os.environ)).returncode == 0
+     assert await every_row(db) == before
++
++
++# The public copy (STR-37)
++
++
++def publishing(queue: InMemoryConnector) -> list[tuple[int, str]]:
++    """Each queued publication's auction and status."""
++    return sorted(
++        (job["args"]["auction_id"], job["status"])
++        for job in queue.jobs.values()
++        if job["task_name"] == "publish_log"
++    )
++
++
++async def test_the_close_queues_its_publishing_at_once(
++    people: People, db: AsyncSession, lot: int, sessions: Sessions
++) -> None:
++    await sale(people, lot)
++    unsold = await add_lot(db, (await people("Theo Lind")).user_id)
++    await end_now(db, lot)
++    await end_now(db, unsold)
++    queue = InMemoryConnector()
++    with app.tasks.app.replace_connector(queue):
++        await closing.close_due(sessions)
++    # Queued by the close itself, with no sweep run.
++    assert publishing(queue) == sorted([(lot, "todo"), (unsold, "todo")])
++    assert (await auction_row(db, lot)).status == "sold"
++
++
++async def test_a_close_that_rolls_back_queues_nothing(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    await sale(people, lot)
++    await end_now(db, lot)
++
++    async def fails(*_arguments: Any, **_options: Any) -> Order:
++        raise RuntimeError("failed on purpose")
++
++    monkeypatch.setattr(opening_orders, "open_order", fails)
++    queue = InMemoryConnector()
++    with app.tasks.app.replace_connector(queue):
++        with pytest.raises(ExceptionGroup):
++            await closing.close_due(sessions)
++    assert publishing(queue) == []
++    assert (await auction_row(db, lot)).status == "live"
++
++
++async def test_an_auction_before_its_end_queues_nothing(
++    db: AsyncSession, lot: int, sessions: Sessions
++) -> None:
++    queue = InMemoryConnector()
++    with app.tasks.app.replace_connector(queue):
++        await closing.close_due(sessions)
++    assert publishing(queue) == []
+diff --git a/api/tests/log/test_publishing.py b/api/tests/log/test_publishing.py
+new file mode 100644
+index 0000000..9cf0d2a
+--- /dev/null
++++ b/api/tests/log/test_publishing.py
+@@ -0,0 +1,449 @@
++"""The public copy of each closed auction's log, on GitHub (REQ-10 AC7, STR-37). The tests run the
++stand-in of `api/local/github.py`, which answers as GitHub's contents API does. Each test gets a
++repository of its own there."""
++
++import asyncio
++import base64
++import json
++import logging
++import os
++import subprocess
++import sys
++from collections.abc import AsyncIterator, Iterator
++from typing import Any
++from uuid import uuid4
++
++import httpx
++import pytest
++from httpx import AsyncClient
++from pydantic import SecretStr
++from sqlalchemy import delete, select
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import AuctionBidder, PublishedFingerprint, User
++from app.jobs import Job
++from app.settings import get_settings
++from tests.auctions.test_bidding import People, add_lot, lot, people
++from tests.auctions.test_closing import end_now, publish, sale
++from tests.support.servers import API, Recorder, port, running, status, wait_until
++from tests.support.tasks import run_tasks
++
++__all__ = ["lot", "people"]
++
++pytestmark = pytest.mark.anyio
++
++Sessions = async_sessionmaker[AsyncSession]
++
++REFUSED_TOKEN = "refused-made-up-github-token"
++
++
++@pytest.fixture
++async def sessions() -> AsyncIterator[Sessions]:
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    yield make_sessions(engine)
++    await engine.dispose()
++
++
++@pytest.fixture(scope="module")
++def stand_in() -> Iterator[str]:
++    """The stand-ins of `api/local/`, on a port of this worktree's own."""
++    url = f"http://127.0.0.1:{port(6)}"
++    with running("local", env={"LOCAL_SERVICES_URL": url}):
++        wait_until(lambda: status(f"{url}/healthz") == 200)
++        yield url
++
++
++@pytest.fixture(autouse=True)
++def repo(stand_in: str, monkeypatch: pytest.MonkeyPatch) -> str:
++    """The app publishes to a new, empty repository on the stand-in."""
++    name = f"example/fingerprints-{uuid4().hex[:12]}"
++    monkeypatch.setattr(get_settings(), "local_services_url", stand_in)
++    monkeypatch.setattr(get_settings(), "fingerprint_repo", name)
++    return name
++
++
++def commits(stand_in: str, repo: str) -> list[dict[str, Any]]:
++    """Every commit in the repository, newest first, as GitHub lists them."""
++    answer = httpx.get(f"{stand_in}/github/repos/{repo}/commits")
++    assert answer.status_code == 200, answer.text
++    found: list[dict[str, Any]] = answer.json()
++    return found
++
++
++def published_file(stand_in: str, repo: str, number: int) -> bytes | None:
++    """The file as anyone can read it in the public repository, or None."""
++    answer = httpx.get(
++        f"{stand_in}/github/repos/{repo}/contents/lots/{number}.json",
++        headers={"Accept": "application/vnd.github.raw+json"},
++    )
++    if answer.status_code == 404:
++        return None
++    assert answer.status_code == 200, answer.text
++    return answer.content
++
++
++async def closed_sale(
++    people: People, db: AsyncSession, lot: int, sessions: Sessions
++) -> int:
++    """Theo's published lot, sold to Dana at $12,100. Returns its lot number."""
++    await sale(people, lot)
++    number = await publish(db, lot)
++    await end_now(db, lot)
++    await closing.close_due(sessions)
++    return number
++
++
++async def saved_log(client: AsyncClient, auction_id: int) -> dict[str, Any]:
++    answer = await client.get(f"/api/auctions/{auction_id}/log/file")
++    assert answer.status_code == 200, answer.text
++    found: dict[str, Any] = answer.json()
++    return found
++
++
++def publishing(auction_id: int) -> Job:
++    return Job("publish_log", {"auction_id": auction_id})
++
++
++async def records(db: AsyncSession) -> list[PublishedFingerprint]:
++    db.expire_all()
++    await db.rollback()
++    return list(await db.scalars(select(PublishedFingerprint)))
++
++
++def errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
++    """Only a line at the error level goes to Sentry."""
++    return [line for line in caplog.records if line.levelno >= logging.ERROR]
++
++
++# It works
++
++
++async def test_a_closed_auction_gets_one_commit_and_the_page_links_to_it(
++    people: People,
++    client: AsyncClient,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    number = await closed_sale(people, db, lot, sessions)
++    before = await saved_log(client, lot)
++    assert before["public_copy_url"] is None
++
++    done = await run_tasks(sessions, publishing(lot))
++
++    # The sweep also runs, as each minute, and sends the close's emails.
++    assert [(task, status) for task, _, status in done if task == "publish_log"] == [
++        ("publish_log", "succeeded")
++    ]
++    (commit,) = commits(stand_in, repo)
++    file = published_file(stand_in, repo, number)
++    assert file is not None
++    copy = json.loads(file)
++    final = before["entries"][-1]["hash"]
++    assert copy["entries"][-1]["hash"] == final
++    assert copy["entries"][-1]["kind"] == "closed"
++    assert final in commit["commit"]["message"]
++
++    (record,) = await records(db)
++    assert (record.auction_id, record.fingerprint, record.commit_sha) == (
++        lot,
++        final,
++        commit["sha"],
++    )
++    url = (await saved_log(client, lot))["public_copy_url"]
++    assert url == f"{stand_in}/github/{repo}/blob/HEAD/lots/{number}.json"
++    # The link opens the copy itself.
++    assert (await asyncio.to_thread(httpx.get, url)).content == file
++
++
++async def test_an_unsold_auction_is_published_too(
++    client: AsyncClient,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    number = await publish(db, lot)
++    await end_now(db, lot)
++    await closing.close_due(sessions)
++
++    await run_tasks(sessions, publishing(lot))
++
++    assert len(commits(stand_in, repo)) == 1
++    file = published_file(stand_in, repo, number)
++    assert file is not None
++    copy = json.loads(file)
++    assert (copy["status"], copy["winner"], copy["price"]) == ("unsold", None, None)
++    assert [entry["kind"] for entry in copy["entries"]] == ["opened", "closed"]
++    assert (await saved_log(client, lot))["public_copy_url"] is not None
++
++
++async def test_the_file_matches_save_log_and_names_nobody(
++    people: People,
++    client: AsyncClient,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    number = await closed_sale(people, db, lot, sessions)
++    await run_tasks(sessions, publishing(lot))
++    file = published_file(stand_in, repo, number)
++    assert file is not None
++    copy = json.loads(file)
++    saved = await saved_log(client, lot)
++
++    # The same file as Save log, apart from when each was saved.
++    assert {**copy, "saved_at": None} == {**saved, "saved_at": None}
++    # Written as the browser's Save log writes it.
++    assert file.decode() == json.dumps(copy, indent=2, ensure_ascii=False) + "\n"
++    assert (copy["start"], copy["price"], copy["winner"]) == (10_000_00, 12_100_00, 2)
++    bids = [entry for entry in copy["entries"] if entry["kind"] == "bid"]
++    assert len(bids) == 2
++    for entry in bids:
++        assert entry["code"] == f"{entry['data']['bid']}-{entry['hash'][:12]}"
++
++    text = file.decode()
++    users = list(await db.scalars(select(User)))
++    assert len(users) == 3
++    for user in users:
++        assert user.display_name and user.email
++        assert user.display_name not in text
++        assert user.email not in text
++    # Bidder numbers only: no field could hold an account.
++    assert not _keys(copy) & {
++        "user_id",
++        "account_id",
++        "seller_id",
++        "buyer_id",
++        "email",
++        "name",
++    }
++    assert {row.bidder_number for row in await db.scalars(select(AuctionBidder))} >= {
++        1,
++        2,
++    }
++
++
++def _keys(value: object) -> set[str]:
++    """Every key at any depth."""
++    if isinstance(value, dict):
++        return set(value) | {key for item in value.values() for key in _keys(item)}
++    if isinstance(value, list):
++        return {key for item in value for key in _keys(item)}
++    return set()
++
++
++# Edges
++
++
++async def test_running_it_twice_makes_one_commit(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    await run_tasks(sessions, publishing(lot))
++    await run_tasks(sessions, publishing(lot))
++    assert len(commits(stand_in, repo)) == 1
++    assert len(await records(db)) == 1
++
++
++async def test_a_crash_after_the_commit_makes_no_second_commit_and_saves_the_record(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    await run_tasks(sessions, publishing(lot))
++    (commit,) = commits(stand_in, repo)
++    # As if the worker stopped after GitHub took the commit and before the record was saved.
++    await db.execute(delete(PublishedFingerprint))
++    await db.commit()
++
++    done = await run_tasks(sessions, publishing(lot))
++
++    assert {status for _, _, status in done} == {"succeeded"}
++    assert len(commits(stand_in, repo)) == 1
++    (record,) = await records(db)
++    assert record.commit_sha == commit["sha"]
++
++
++async def test_the_sweep_publishes_closed_auctions_and_leaves_live_ones(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    live = await add_lot(db, (await people("Theo Lind")).user_id)
++    await publish(db, live)
++
++    done = await run_tasks(sessions, sweep=True)
++
++    assert ("publish_log", {"auction_id": lot}, "succeeded") in done
++    assert all(args != {"auction_id": live} for _, args, _ in done)
++    assert len(commits(stand_in, repo)) == 1
++    assert [record.auction_id for record in await records(db)] == [lot]
++
++
++# Failures
++
++
++async def test_while_github_is_down_it_is_not_published_and_the_sweep_publishes_it_later(
++    people: People,
++    client: AsyncClient,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    with monkeypatch.context() as down:
++        down.setattr(get_settings(), "local_services_url", "http://127.0.0.1:1")
++        await run_tasks(sessions, publishing(lot))
++    assert await records(db) == []
++    # The result page says "Not published yet." while there is no address.
++    assert (await saved_log(client, lot))["public_copy_url"] is None
++
++    await run_tasks(sessions, sweep=True)
++
++    assert len(commits(stand_in, repo)) == 1
++    assert len(await records(db)) == 1
++    assert (await saved_log(client, lot))["public_copy_url"] is not None
++
++
++async def test_a_file_with_other_content_is_left_alone_with_one_alert(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++    caplog: pytest.LogCaptureFixture,
++) -> None:
++    number = await closed_sale(people, db, lot, sessions)
++    other = b'{"lot": 1, "entries": []}\n'
++    answer = await asyncio.to_thread(
++        httpx.put,
++        f"{stand_in}/github/repos/{repo}/contents/lots/{number}.json",
++        headers={"Authorization": "Bearer made-up-github"},
++        json={"message": "Someone else's file", "content": _base64(other)},
++    )
++    assert answer.status_code == 201, answer.text
++    caplog.clear()
++
++    await run_tasks(sessions, publishing(lot))
++    await run_tasks(sessions, publishing(lot))
++    await run_tasks(sessions, sweep=True)
++
++    assert published_file(stand_in, repo, number) == other
++    assert len(commits(stand_in, repo)) == 1
++    (alert,) = errors(caplog)
++    assert getattr(alert, "fields", {}).get("auction_id") == lot
++
++
++async def test_a_refused_token_raises_one_alert_with_no_token_in_the_log_or_event(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++    recorder: Recorder,
++) -> None:
++    """In a process of its own with Sentry on, as the worker runs it."""
++    await closed_sale(people, db, lot, sessions)
++    done = await asyncio.to_thread(
++        subprocess.run,
++        [sys.executable, "-c", _WITH_SENTRY, str(lot)],
++        cwd=API,
++        env={
++            **os.environ,
++            "SENTRY_DSN_API": recorder.sentry_dsn,
++            "LOCAL_SERVICES_URL": stand_in,
++            "FINGERPRINT_REPO": repo,
++            "FINGERPRINT_REPO_TOKEN": REFUSED_TOKEN,
++        },
++        capture_output=True,
++        text=True,
++        timeout=60,
++    )
++    assert done.returncode == 0, done.stderr
++    wait_until(lambda: len(recorder.sentry_events()) >= 1)
++
++    assert len(recorder.sentry_events()) == 1
++    assert commits(stand_in, repo) == []
++    assert await records(db) == []
++    reported = b"".join(body for _, _, body in recorder.requests).decode()
++    for written in (done.stdout, done.stderr, reported):
++        assert REFUSED_TOKEN not in written
++    assert "refused" in reported.lower()
++
++
++async def test_a_refused_token_in_this_process_logs_one_error_without_the_token(
++    people: People,
++    db: AsyncSession,
++    lot: int,
++    sessions: Sessions,
++    stand_in: str,
++    repo: str,
++    caplog: pytest.LogCaptureFixture,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    await closed_sale(people, db, lot, sessions)
++    monkeypatch.setattr(
++        get_settings(), "fingerprint_repo_token", SecretStr(REFUSED_TOKEN)
++    )
++    caplog.clear()
++
++    await run_tasks(sessions, publishing(lot))
++
++    assert len(errors(caplog)) == 1
++    formatter = logging.Formatter()
++    for line in caplog.records:
++        written = formatter.format(line) + repr(vars(line))
++        assert REFUSED_TOKEN not in written
++    assert commits(stand_in, repo) == []
++    assert await records(db) == []
++
++
++def _base64(content: bytes) -> str:
++    return base64.b64encode(content).decode()
++
++
++_WITH_SENTRY = """
++import asyncio, sys
++import sentry_sdk
++from app import observability
++from app.db.engine import make_engine, make_sessions
++from app.jobs import Job
++from app.settings import get_settings
++from tests.support.tasks import run_tasks
++
++async def main(auction_id):
++    settings = get_settings()
++    observability.start(settings)
++    engine = make_engine(settings.database_url.get_secret_value())
++    await run_tasks(make_sessions(engine), Job("publish_log", {"auction_id": auction_id}))
++    await engine.dispose()
++    sentry_sdk.flush()
++
++asyncio.run(main(int(sys.argv[1])))
++"""
+diff --git a/web/components/verify-result/verify-result.module.css b/web/components/verify-result/verify-result.module.css
+index 159e42e..bafaf74 100644
+--- a/web/components/verify-result/verify-result.module.css
++++ b/web/components/verify-result/verify-result.module.css
+@@ -82,6 +82,28 @@
+   color: var(--muted);
+ }
+ 
++/* The fingerprint itself is read and compared character by character, as the mockup draws it. */
++.fingerprint > .hash {
++  color: var(--text);
++  font-family: var(--mono);
++}
++
++.same {
++  margin-top: 4px;
++  color: var(--muted);
++}
++
++.compare {
++  margin-top: 8px;
++}
++
++.link {
++  display: inline-flex;
++  align-items: center;
++  min-height: 44px;
++  text-underline-offset: 3px;
++}
++
+ .actions {
+   display: flex;
+   flex-wrap: wrap;
+diff --git a/web/components/verify-result/verify-result.tsx b/web/components/verify-result/verify-result.tsx
+index ab0df18..35cce1a 100644
+--- a/web/components/verify-result/verify-result.tsx
++++ b/web/components/verify-result/verify-result.tsx
+@@ -218,11 +218,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+           </li>
+         ))}
+       </ul>
+-      {/* STR-37 publishes the final fingerprint and links to the public copy. */}
+-      <p className={styles.fingerprint}>
+-        <b>Final fingerprint</b>
+-        <span>Not published yet.</span>
+-      </p>
++      <FinalFingerprint log={log} />
+       <div className={styles.actions}>
+         <Button kind="primary" onClick={onLog}>
+           View bid log
+@@ -233,6 +229,39 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+   )
+ }
+ 
++/**
++ * The log's final fingerprint beside its public copy, outside the app, which must give the same one
++ * (REQ-10 AC7). Until the copy exists, it says so.
++ */
++function FinalFingerprint({ log }: { log: SavedLog }) {
++  const final = log.entries.at(-1)?.hash
++  if (!log.public_copy_url || !final) {
++    return (
++      <p className={styles.fingerprint}>
++        <b>Final fingerprint</b>
++        <span>Not published yet.</span>
++      </p>
++    )
++  }
++  return (
++    <>
++      <p className={styles.fingerprint}>
++        <b>Final fingerprint</b>
++        <span className={styles.hash}>{final}</span>
++      </p>
++      <p className={styles.same}>
++        The public copy’s final fingerprint must be the same. If it differs, this log was changed
++        after it was published.
++      </p>
++      <p className={styles.compare}>
++        <a className={styles.link} href={log.public_copy_url} target="_blank" rel="noreferrer">
++          Compare with the public copy
++        </a>
++      </p>
++    </>
++  )
++}
++
+ function Pair({ term, children }: { term: string; children: ReactNode }) {
+   return (
+     <div>
+diff --git a/web/e2e/published-copy.spec.ts b/web/e2e/published-copy.spec.ts
+new file mode 100644
+index 0000000..3d2d948
+--- /dev/null
++++ b/web/e2e/published-copy.spec.ts
+@@ -0,0 +1,154 @@
++import { execFileSync } from "node:child_process";
++import { expect, type Locator, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData } from "./support/session.ts";
++
++// The public copy of a closed lot's log (REQ-10 AC7, STR-37). The tests publish to the stand-in for
++// GitHub that Playwright starts with `python -m local`. Each lot is published once a run, because
++// the stand-in keeps its files and never overwrites one.
++const technics = "Technics SL-1200 MK2";
++const lamp = "Paper table lamp, 1970s";
++const SAME =
++  "The public copy’s final fingerprint must be the same. If it differs, this log was changed after it was published.";
++
++test.use({ timezoneId: "America/New_York" });
++
++test.beforeEach(() => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++});
++
++/** Runs the publishing task for a sample lot, as the worker does once it closes. */
++function publish(lot: number) {
++  execFileSync("uv", [
++    "run",
++    "--quiet",
++    "--directory",
++    "../api",
++    "python",
++    "-c",
++    `
++import asyncio, sys
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.log import publishing
++from app.settings import get_settings
++
++async def main(lot):
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        auction_id = await db.scalar(
++            select(Auction.id).join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == lot)
++        )
++        await publishing.publish(db, auction_id)
++    await engine.dispose()
++
++asyncio.run(main(int(sys.argv[1])))
++`,
++    String(lot),
++  ]);
++}
++
++async function verify(page: Page, lot: number, title: string) {
++  await page.goto(`/lots/${lot}`);
++  await page.waitForLoadState("networkidle");
++  await page
++    .getByRole("dialog", { name: title })
++    .getByRole("button", { name: "Verify result" })
++    .click();
++  const dialog = page.getByRole("dialog", { name: "Result verified" });
++  await expect(dialog).toBeVisible();
++  return dialog;
++}
++
++/** The final fingerprint of the log the page checked, from the saved log. */
++async function finalFingerprint(page: Page, lot: number): Promise<string> {
++  const found = await page.request.get(`/api/lots/${lot}`);
++  const { auction_id } = await found.json();
++  const file = await (
++    await page.request.get(`/api/auctions/${auction_id}/log/file`)
++  ).json();
++  return file.entries.at(-1).hash;
++}
++
++async function checkScreens(page: Page) {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 });
++    for (const colorScheme of ["light", "dark"] as const) {
++      await page.emulateMedia({ colorScheme });
++      await checkScreen(page);
++    }
++  }
++  await page.emulateMedia({ colorScheme: "light" });
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++async function expectPublished(page: Page, dialog: Locator, lot: number) {
++  const final = await finalFingerprint(page, lot);
++  await expect(dialog).toContainText(
++    new RegExp(`Final fingerprint\\s*${final}`),
++  );
++  await expect(dialog).toContainText(SAME);
++  await expect(dialog).not.toContainText("Not published yet.");
++  const link = dialog.getByRole("link", {
++    name: "Compare with the public copy",
++  });
++  await expect(link).toBeVisible();
++
++  // The link opens the copy, and its final fingerprint is the one shown.
++  const href = await link.getAttribute("href");
++  expect(href).toMatch(new RegExp(`/lots/${lot}\\.json$`));
++  const copy = await (await page.request.get(href!)).json();
++  expect(copy.lot).toBe(lot);
++  expect(copy.entries.at(-1).hash).toBe(final);
++  return copy;
++}
++
++test("until it is published, the result says so and links nowhere", async ({
++  page,
++}) => {
++  const dialog = await verify(page, 1254, technics);
++  await expect(dialog).toContainText(/Final fingerprint\s*Not published yet\./);
++  await expect(
++    dialog.getByRole("link", { name: "Compare with the public copy" }),
++  ).toHaveCount(0);
++  await expect(dialog).not.toContainText(SAME);
++});
++
++test("once published, the final fingerprint sits beside Compare with the public copy", async ({
++  page,
++}) => {
++  publish(1254);
++  const dialog = await verify(page, 1254, technics);
++  const copy = await expectPublished(page, dialog, 1254);
++  // The copy is the saved log: the result and every bid's receipt code.
++  expect([copy.status, copy.winner, copy.price, copy.start]).toEqual([
++    "sold",
++    4,
++    780_00,
++    400_00,
++  ]);
++  const bids = copy.entries.filter(
++    (entry: { kind: string }) => entry.kind === "bid",
++  );
++  expect(bids).toHaveLength(9);
++  for (const bid of bids)
++    expect(bid.code).toBe(`${bid.data.bid}-${bid.hash.slice(0, 12)}`);
++  await checkScreens(page);
++});
++
++test("an unsold lot is published too", async ({ page }) => {
++  publish(1249);
++  const dialog = await verify(page, 1249, lamp);
++  await expect(dialog).toContainText("No bids, so there is no winner.");
++  const copy = await expectPublished(page, dialog, 1249);
++  expect([copy.status, copy.winner, copy.price]).toEqual([
++    "unsold",
++    null,
++    null,
++  ]);
++  await checkScreens(page);
++});

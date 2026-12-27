@@ -12,9 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.clock import db_now
-from app.db.models import Auction, Bid, Listing, LogEntry
+from app.db.models import Auction, Bid, Listing, LogEntry, PublishedFingerprint
 from app.log.errors import LogNotFound
 from app.log.fingerprints import receipt_code
+from app.settings import Settings, get_settings
 
 # Entries on one page of the log.
 PAGE = 4
@@ -103,7 +104,7 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
         # like an amount in cents.
         saved_at=(await db_now(db)).replace(microsecond=0),
         # The result as the app records and shows it, as the lot page reads it, for the checks to
-        # compare with what the log gives. STR-37 publishes the copy.
+        # compare with what the log gives.
         winner=await db.scalar(
             select(Bid.bidder_number).where(Bid.id == auction.leading_bid_id)
         )
@@ -111,9 +112,25 @@ async def read_whole(db: AsyncSession, auction_id: int) -> SavedLog:
         else None,
         start=_start(auction, listing),
         price=auction.current_price_cents if sold or auction.status == "live" else None,
-        public_copy_url=None,
+        public_copy_url=copy_url(get_settings(), lot)
+        if await db.get(PublishedFingerprint, auction_id)
+        else None,
         entries=[_saved(row, lot) for row in rows],
     )
+
+
+def copy_path(lot: int) -> str:
+    """Where a lot's copy lives in the public repository. A lot number is never used twice."""
+    return f"lots/{lot}.json"
+
+
+def copy_url(settings: Settings, lot: int) -> str:
+    """The copy's address, which anyone can open. It is the same before and after the copy exists,
+    so the copy can carry it too, as Save log's file does."""
+    site = "https://github.com"
+    if settings.local_services_url:
+        site = f"{settings.local_services_url}/github"
+    return f"{site}/{settings.fingerprint_repo}/blob/HEAD/{copy_path(lot)}"
 
 
 async def _auction(db: AsyncSession, auction_id: int) -> tuple[Auction, Listing]:
