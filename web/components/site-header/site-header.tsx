@@ -1,5 +1,6 @@
 import { headers } from 'next/headers'
 import { ButtonLink } from '@/components/button/button'
+import { NoticeBell } from '@/components/notice-bell/notice-bell'
 import { SearchBox } from '@/components/search-box/search-box'
 import { SiteMenu } from '@/components/site-menu/site-menu'
 import { WatchAccount } from '@/components/watch-heart/watch-account'
@@ -45,7 +46,10 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
           </div>
         )}
         {session ? (
-          <SiteMenu items={all} name={session.display_name} csrfToken={session.csrf_token} />
+          <>
+            <NoticeBell csrfToken={session.csrf_token} />
+            <SiteMenu items={all} name={session.display_name} csrfToken={session.csrf_token} />
+          </>
         ) : (
           <ButtonLink href="/sign-in">Sign in</ButtonLink>
         )}

@@ -29,3 +29,5 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
 
 
 KIND = Kind(_write)
+# The bell never lists a link email (REQ-23 AC4).
+NOTICE = None
