@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/button/button'
 import { Message } from '@/components/message/message'
 import { getBidHistory, getLogPage } from '@/lib/api/bid-logs'
 import type { Answer } from '@/lib/api/client'
 import type { BidLogOut, LogEntryOut, LotOut } from '@/lib/api/generated/types.gen'
 import { BidLogDialog } from './bid-log-dialog'
+import { useClearOfClose } from './clear-of-close'
 import styles from './bid-log.module.css'
 import { LogEntry, revealedBids } from './log-entry'
 
@@ -77,6 +78,8 @@ export function BidHistory({ lot }: { lot: Lot }) {
 
   const bids = loaded?.entries.filter((entry) => entry.kind === 'bid') ?? []
   const revealed = revealedBids(loaded?.entries ?? [])
+  const list = useRef<HTMLOListElement>(null)
+  useClearOfClose(list, loaded)
   return (
     <>
     <section className={styles.history} aria-labelledby={heading}>
@@ -86,7 +89,11 @@ export function BidHistory({ lot }: { lot: Lot }) {
         <p className={styles.none}>{status === 'unsold' ? 'No bids.' : 'No bids yet.'}</p>
       )}
       {bids.length > 0 && (
-        <ol className={styles.log} aria-labelledby={heading}>
+        <ol
+          ref={list}
+          className={styles.log}
+          aria-labelledby={heading}
+        >
           {bids.map((entry) => (
             <LogEntry
               key={entry.seq}
