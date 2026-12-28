@@ -568,3 +568,70 @@ test('a live bid that arrives while the lot rests keeps its rows clear of Close 
     expect(after.short, `${name}: narrowed after the bid`).toEqual([])
   }
 })
+
+/**
+ * Scrolls the lot from top to end, and returns the bid log rows that meet Close and the rows that
+ * are not level with it yet end short of the log's right edge.
+ */
+async function sweepLogPastClose(page: Page) {
+  return content(page).evaluate(async (element) => {
+    const dialog = element.closest('dialog')!
+    const close = dialog.querySelector('button[aria-label="Close"]')!
+    const log = dialog.querySelector('ol[aria-label="Bid log"]')!
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const [under, short] = [new Set<string>(), new Set<string>()]
+    for (let top = 0; top <= element.scrollHeight - element.clientHeight + 4; top += 4) {
+      element.scrollTo(0, top)
+      await frame()
+      const button = close.getBoundingClientRect()
+      const edge = log.getBoundingClientRect().right
+      for (const row of log.querySelectorAll('li')) {
+        const box = row.getBoundingClientRect()
+        const level = box.top < button.bottom && box.bottom > button.top
+        const name = `${row.textContent} at ${element.scrollTop}`
+        if (level && box.left < button.right && box.right > button.left) under.add(name)
+        if (!level && Math.abs(box.right - edge) > 0.5) short.add(name)
+      }
+    }
+    return { under: [...under], short: [...short] }
+  })
+}
+
+test("a cancelled or unsold lot's bid log keeps clear of Close too (BUG-365)", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(180_000)
+  // Theo's bicycle, live and then cancelled, so its log ends with the cancellation.
+  await signIn(context, baseURL!, 'theo@example.com')
+  sql(
+    "UPDATE auctions SET status = 'live', starts_at = now() - interval '1 minute', " +
+      "ends_at = now() + interval '5 days' FROM listings WHERE listings.id = listing_id AND lot_number = 1312",
+  )
+  await open(page, '/my-listings')
+  await page.getByRole('main').getByRole('listitem').filter({ hasText: '1982 Masi Gran Criterium' })
+    .getByRole('button', { name: 'Cancel' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Cancel this listing?' })
+  await confirm.getByRole('button', { name: 'Cancel listing' }).click()
+  await expect(confirm).toBeHidden()
+  // A long description below the log lets its rows scroll up to Close.
+  sql(`UPDATE listings SET description = '${'Original paint. '.repeat(200)}' WHERE lot_number IN (1312, 1249)`)
+  for (const [number, entry] of [
+    [1312, 'Cancelled'],
+    [1249, 'Closed'],
+  ] as const) {
+    for (const [width, height] of [
+      [1280, 600],
+      [900, 600],
+      [390, 700],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await open(page, `/lots/${number}`)
+      await expect(dialog(page).getByRole('list', { name: 'Bid log' }).getByRole('listitem').first()).toContainText(entry)
+      const { under, short } = await sweepLogPastClose(page)
+      expect(under, `${number} at ${width} by ${height}: rows under Close`).toEqual([])
+      expect(short, `${number} at ${width} by ${height}: rows narrowed away from Close`).toEqual([])
+    }
+  }
+})
