@@ -1,0 +1,30 @@
+{
+  "close": {
+    "watchers": 1000,
+    "watch_spread_seconds": 20,
+    "drops": 10,
+    "drop_for_seconds": 3,
+    "accounts": 200,
+    "bids_per_second": 50,
+    "seconds": 60,
+    "lead_seconds": 120,
+    "accepted_ms": 500,
+    "update_ms": 1000,
+    "extension_ms": 120000,
+    "close_within_ms": 1000,
+    "unanswered": 0,
+    "too_fast": 0,
+    "verifier_exit": 0
+  },
+  "search": {
+    "listings": 100000,
+    "users": 10,
+    "seconds": 60,
+    "answer_ms": 1000
+  },
+  "pages": {
+    "users": 10,
+    "seconds": 60,
+    "load_ms": 2000
+  }
+}

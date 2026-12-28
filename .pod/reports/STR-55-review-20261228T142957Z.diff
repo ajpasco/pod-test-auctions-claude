@@ -1,0 +1,1598 @@
+54a60a6 Test the load proofs: the close, search at scale and page speed
+The published load proofs of REQ-17 AC7 and AC8 and REQ-16 AC4 and AC5, with their targets in
+proof/load/expected.json: 1,000 watchers and 50 bids a second for the 60 seconds before the end
+(accepted and refused counted apart, every accepted bid in the log once, extensions, the close,
+updates within a second, a dropped watcher reconnecting); 95% of searches across 100,000 listings
+within 1 second; 95% of each main page's loads within 2 seconds. test_measure.py checks the shared
+measures without a setup; test_run.py runs proof/run load on a fresh clone, and misses a target on
+purpose to see exit 1 with the miss in the result file.
+
+Tests: STR-55
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+25e5847 Run the load proofs with k6: the close, search at scale and page speed
+load/ holds the k6 scripts and proof/load/_load.py runs them from the pinned grafana/k6 image on
+the proof setup's network, names the machine, plans the bids, searches and pages, and holds the
+measures. proof/run gains the load suite. The proof setup's load balancer gets room for the
+1,000 live connections (nginx's default is 512), as a host's has.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+18b8c89 Publish the load proof run of 25e5847: pass
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1b4845f Add the STR-55 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index a8d6601..8827d69 100644
+--- a/README.md
++++ b/README.md
+@@ -170,7 +170,7 @@ npm --prefix web run test:e2e
+ 
+ `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
+ 
+-The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments` and `proof/run access` run the auction, payment and access ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
++The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments`, `proof/run access` and `proof/run load` run the auction, payment, access and load ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
+ 
+ After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
+ 
+diff --git a/load/close.js b/load/close.js
+new file mode 100644
+index 0000000..220efb6
+--- /dev/null
++++ b/load/close.js
+@@ -0,0 +1,163 @@
++// Load at the close (REQ-17 AC7): watchers on one auction's live connection, and bids sent at a
++// steady rate in the 60 seconds before its end. proof/load/close.py plans it, runs it with k6 on
++// the proof setup's network, and judges what this logs: one JSON line for each bid's answer and one
++// for each watcher, with every message it got. Times are this machine's clock, in milliseconds,
++// which the containers share with the database.
++import http from "k6/http";
++import ws from "k6/ws";
++import exec from "k6/execution";
++import { sleep } from "k6";
++import { SharedArray } from "k6/data";
++
++const config = JSON.parse(open("/work/config.json"));
++const bids = new SharedArray("bids", () => JSON.parse(open("/work/bids.json")));
++// Each sender has 300 × the gap between bids, 6 seconds at 50 a second, before its next is due.
++const SENDERS = 300;
++
++export const options = {
++  scenarios: {
++    watchers: {
++      executor: "per-vu-iterations",
++      exec: "watch",
++      vus: config.watchers,
++      iterations: 1,
++      maxDuration: "20m",
++    },
++    bids: {
++      executor: "per-vu-iterations",
++      exec: "bid",
++      vus: SENDERS,
++      iterations: Math.ceil(bids.length / SENDERS),
++      maxDuration: "20m",
++    },
++  },
++  summaryTrendStats: ["med", "p(95)", "max"],
++};
++
++function sleepUntil(ms) {
++  const left = ms - Date.now();
++  if (left > 0) sleep(left / 1000);
++}
++
++// A client token as the bid form makes one, unique to this run and bid.
++function token(n) {
++  return `${config.run}-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
++}
++
++// Milliseconds since 1970 for an ISO time, whatever its fraction of a second.
++function msOf(iso) {
++  return Date.parse(String(iso).replace(/(\.\d{3})\d+/, "$1"));
++}
++
++export function bid() {
++  // Each bid number once, taken as the last one's answer frees the sender.
++  const n = exec.scenario.iterationInTest;
++  if (n >= bids.length) return;
++  const planned = bids[n];
++  sleepUntil(config.bids_from_ms + n * config.gap_ms);
++  const sent = Date.now();
++  const answer = http.post(
++    `${config.api}/api/auctions/${config.auction_id}/bids`,
++    JSON.stringify({
++      maximum_cents: planned.maximum_cents,
++      client_token: token(n),
++    }),
++    {
++      headers: { ...planned.headers, "Content-Type": "application/json" },
++      timeout: "30s",
++      tags: { name: "bid" },
++    },
++  );
++  let body = {};
++  try {
++    body = answer.json() || {};
++  } catch {
++    body = {};
++  }
++  console.log(
++    JSON.stringify({
++      kind: "bid",
++      n,
++      sent,
++      answered: Date.now(),
++      ms: answer.timings.duration,
++      status: answer.status,
++      code: body.code ?? null,
++      bid_number: body.bid_number ?? null,
++      bid_count: body.bid_count ?? null,
++      extended: body.extended ?? null,
++    }),
++  );
++}
++
++export function watch() {
++  const w = exec.scenario.iterationInTest;
++  const seen = {
++    kind: "watcher",
++    w,
++    connects: 0,
++    on: null,
++    dropped: false,
++    messages: [],
++    last: null,
++  };
++  // Spread over the time given, as people open the page one by one.
++  sleepUntil(
++    config.watch_from_ms + (w * config.watch_spread_ms) / config.watchers,
++  );
++  const drops = w < config.drops;
++  const dropAt = config.drop_at_ms + w * 500;
++  let ended = false;
++  while (!ended && Date.now() < config.watch_until_ms) {
++    ws.connect(config.ws, { headers: { Origin: config.origin } }, (socket) => {
++      socket.on("open", () => {
++        seen.connects += 1;
++        if (seen.on === null) seen.on = Date.now();
++        socket.send(JSON.stringify({ lots: [config.lot_number] }));
++        if (drops && !seen.dropped) {
++          // The connection drops in the rush, as a phone's might.
++          socket.setTimeout(
++            () => {
++              seen.dropped = true;
++              socket.close();
++            },
++            Math.max(0, dropAt - Date.now()),
++          );
++        }
++        socket.setTimeout(
++          () => socket.close(),
++          Math.max(0, config.watch_until_ms - Date.now()),
++        );
++      });
++      socket.on("message", (data) => {
++        const at = Date.now();
++        let lot;
++        try {
++          lot = JSON.parse(data);
++        } catch {
++          return;
++        }
++        if (lot.lot_number !== config.lot_number) return;
++        const ends = msOf(lot.ends_at);
++        seen.messages.push([
++          at,
++          lot.bid_count,
++          lot.price_cents,
++          ends,
++          lot.status,
++        ]);
++        seen.last = [lot.status, lot.price_cents, lot.bid_count, ends];
++        if (lot.status !== "live" && lot.status !== "scheduled" && !ended) {
++          ended = true;
++          socket.setTimeout(() => socket.close(), 1000);
++        }
++      });
++    });
++    // A dropped page waits, then reconnects and catches up, as the lot page does (REQ-5 AC2).
++    if (!ended)
++      sleep(
++        seen.dropped && seen.connects === 1 ? config.drop_for_ms / 1000 : 1,
++      );
++  }
++  console.log(JSON.stringify(seen));
++}
+diff --git a/load/pages.js b/load/pages.js
+new file mode 100644
+index 0000000..87e0d2e
+--- /dev/null
++++ b/load/pages.js
+@@ -0,0 +1,46 @@
++// Page speed (REQ-16 AC4): users loading the main pages through the load balancer in front of both
++// front ends, each loading the next as soon as the last has come in full, as a browser asks for a
++// page. proof/load/pages.py plans the pages, runs this with k6 on the proof setup's network and
++// judges what it logs: one JSON line for each load.
++import http from "k6/http";
++import exec from "k6/execution";
++import { SharedArray } from "k6/data";
++
++const config = JSON.parse(open("/work/config.json"));
++const pages = new SharedArray("pages", () =>
++  JSON.parse(open("/work/pages.json")),
++);
++
++export const options = {
++  scenarios: {
++    pages: {
++      executor: "constant-vus",
++      vus: config.users,
++      duration: `${config.seconds}s`,
++    },
++  },
++  summaryTrendStats: ["med", "p(95)", "max"],
++};
++
++export default function () {
++  // Each page in turn.
++  const p = exec.scenario.iterationInTest % pages.length;
++  const page = pages[p];
++  const headers = { Host: config.web_host, Accept: "text/html" };
++  if (page.cookie) headers.Cookie = page.cookie;
++  // A redirect, to sign in for one, is not the page.
++  const answer = http.get(`${config.web}${page.path}`, {
++    headers,
++    redirects: 0,
++    timeout: "30s",
++    tags: { name: page.name },
++  });
++  console.log(
++    JSON.stringify({
++      kind: "page",
++      p,
++      status: answer.status,
++      ms: answer.timings.duration,
++    }),
++  );
++}
+diff --git a/load/search.js b/load/search.js
+new file mode 100644
+index 0000000..44fb6e8
+--- /dev/null
++++ b/load/search.js
+@@ -0,0 +1,54 @@
++// Search at scale (REQ-17 AC8): users searching the catalog through the load balancer, each sending
++// the next search as soon as the last is answered. proof/load/search.py seeds the catalog, plans
++// the searches, runs this with k6 on the proof setup's network and judges what it logs: one JSON
++// line for each answer.
++import http from "k6/http";
++import exec from "k6/execution";
++import { SharedArray } from "k6/data";
++
++const config = JSON.parse(open("/work/config.json"));
++const queries = new SharedArray("queries", () =>
++  JSON.parse(open("/work/queries.json")),
++);
++
++export const options = {
++  scenarios: {
++    search: {
++      executor: "constant-vus",
++      vus: config.users,
++      duration: `${config.seconds}s`,
++    },
++  },
++  summaryTrendStats: ["med", "p(95)", "max"],
++};
++
++export default function () {
++  // Each kind of search in turn.
++  const q = exec.scenario.iterationInTest % queries.length;
++  const asked = queries[q];
++  const answer = http.get(`${config.api}${asked.path}`, {
++    headers: { Origin: config.origin },
++    timeout: "30s",
++    tags: { name: "search" },
++  });
++  let total = null;
++  let hasLot = null;
++  try {
++    const found = answer.json();
++    total = found.total;
++    if (asked.lot !== null)
++      hasLot = found.lots.some((lot) => lot.lot_number === asked.lot);
++  } catch {
++    // Judged by its status.
++  }
++  console.log(
++    JSON.stringify({
++      kind: "search",
++      q,
++      status: answer.status,
++      ms: answer.timings.duration,
++      total,
++      has_lot: hasLot,
++    }),
++  );
++}
+diff --git a/proof/README.md b/proof/README.md
+index a9dcba7..a0a2d8e 100644
+--- a/proof/README.md
++++ b/proof/README.md
+@@ -9,9 +9,10 @@ proof/run auctions              # every auction proof
+ proof/run auctions rush seller  # only those named
+ proof/run payments              # the repeated payment event
+ proof/run access                # the cross-account probes and the reset timing probe
++proof/run load                  # the load at the close, search at scale and page speed (k6)
+ ```
+ 
+-It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; the auction run takes about ten, the payment run about six and the access run about twenty.
++It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; the auction run takes about ten, the payment run about six, the access run about twenty and the load run about ten.
+ 
+ ## The setup
+ 
+@@ -65,8 +66,20 @@ REQ-17 AC6, REQ-16 and BUG-76.
+ 
+ `reset_timing` must also pass on the first real host before launch (BUG-76): [access/on-host](access/on-host) runs it there, as the launch checklist in [docs/deploy.md](../docs/deploy.md#launch-checklist) says. It needs only `DATABASE_URL` and the two addresses, never the app's secrets, and its addresses send no mail. Its faults turn the host's database read-only, with the database's own setting, and hold its queue, so it runs only while nobody else uses the host; it puts them back, and its first lines say how to if it stops part way. The worker stops while the database is read-only; the proof setup's is started again afterwards, as a host's must be.
+ 
++## The load proofs
++
++REQ-17 AC7 and AC8, REQ-16 AC4 and AC5. Each Python script plans its load and judges the answers; [k6](https://k6.io) sends it, with the scripts in [load/](../load), from the pinned `grafana/k6` image in a container on the setup's network, through the load balancer as browsers would. Each result names the machine it ran on, the share Docker gives the containers and k6's version. The setup and k6 share that machine.
++
++| Test | What it does | Expected |
++| --- | --- | --- |
++| [close](load/close.py) | 1,000 watchers follow one auction on `/ws`, then 200 accounts, 15 bids each (under 20 a minute), send 50 bids a second for the 60 seconds before its end as it stood when the load started: 3,000 bids, each maximum one increment above the last. Then no more bids, and the watchers stay until the close. Ten watchers drop in the rush and reconnect 3 seconds later | Accepted bids and refusals counted apart, with both answer times; no server errors and none refused for bidding too fast; 95% of accepted bids answered within 500 ms (refusals reported only, D-19 a); the log holds every accepted bid once and the separate verifier passes it; an extension for each accepted bid; the final end 2 minutes after the last accepted bid and the close within 1 second of it; every update at every watcher that stayed within 1 second; and every watcher, the dropped ones too, ending with the sold price, bid count and end |
++| [search](load/search.py) | Seeds the 100,000 listings of `python -m app.seed --load-test`, then 10 users search for 60 seconds: words, lot numbers, and words with a category, a price range, a sort, another view or page 2 | Every search answered with 200, each word finds lots and each lot number its lot, and 95% within 1 second |
++| [pages](load/pages.py) | With those listings, 10 users load 13 main pages for 60 seconds: browse, a search, a category, closed lots, a lot with bids, a profile, verify and sign in, and signed in, my bids, watchlist, my listings, settings and sell | Every page answered with 200, without a redirect, and 95% of each page's loads within 2 seconds, timed until its HTML has come in full |
++
++The targets are in [load/expected.json](load/expected.json). [load/test_measure.py](load/test_measure.py) checks the measures without a setup, in a second; [load/test_run.py](load/test_run.py) runs `proof/run load` on a fresh clone, and sets a search target no search can meet to see the run exit 1 with the miss in the result file. A page's time is the server's answer in full, not a browser's drawing of it.
++
+ ## Results
+ 
+ Each run writes `results/<suite>/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
+ 
+-The other REQ-17 tests (load, search, backup restore, rollback and the security scans) are not here yet.
++The other REQ-17 tests (backup restore, rollback and the security scans) are not here yet.
+diff --git a/proof/load/_load.py b/proof/load/_load.py
+new file mode 100644
+index 0000000..e44c054
+--- /dev/null
++++ b/proof/load/_load.py
+@@ -0,0 +1,334 @@
++"""What the load proofs share: k6 in a container on the proof setup's network, the machine it all
++runs on, the plans the k6 scripts in load/ follow, and the measures their answers are held to."""
++
++import bisect
++import json
++import math
++import os
++import platform
++import secrets
++import subprocess
++import sys
++import tempfile
++from dataclasses import dataclass
++from pathlib import Path
++from typing import TYPE_CHECKING, Any
++from urllib.parse import urlencode
++
++from sqlalchemy import text
++
++# The API's own modules, when this runs from anywhere but api/ (as pytest does).
++sys.path.append(str(Path(__file__).parents[2] / "api"))
++
++from app.auctions.increments import increment
++from app.seed import load_test
++
++if TYPE_CHECKING:
++    from stage import Proof, Stack
++
++ROOT = Path(__file__).parents[2]
++# Pinned, so a published result names the k6 that made it.
++K6_IMAGE = "grafana/k6:1.4.2"
++# The setup as k6 reaches it from inside the Compose network: through the load balancer, as the
++# browsers do, with the Origin of the app's own pages.
++INSIDE = {
++    "api": "http://balancer:8001",
++    "ws": "ws://balancer:8001/ws",
++    "web": "http://balancer:8000",
++    "web_host": os.environ.get("APP_HOST", ""),
++    "origin": f"http://{os.environ.get('APP_HOST', '')}",
++}
++
++
++def expected(name: str) -> dict[str, Any]:
++    """The proof's targets, from proof/load/expected.json."""
++    found: dict[str, Any] = json.loads(
++        (Path(__file__).parent / "expected.json").read_text("utf-8")
++    )[name]
++    return found
++
++
++# The machine
++
++
++def _out(*command: str) -> str:
++    try:
++        done = subprocess.run(
++            command, capture_output=True, text=True, check=False, timeout=120
++        )
++    except OSError, subprocess.TimeoutExpired:
++        return ""
++    return done.stdout.strip()
++
++
++def machine() -> str:
++    """The computer the setup and k6 run on, and the share Docker gives the containers."""
++    if platform.system() == "Darwin":
++        cpu = _out("sysctl", "-n", "machdep.cpu.brand_string")
++        memory = int(_out("sysctl", "-n", "hw.memsize") or 0)
++        system = f"macOS {platform.mac_ver()[0]}"
++    else:
++        info = Path("/proc/cpuinfo")
++        names = [
++            line.split(":", 1)[1].strip()
++            for line in (info.read_text().splitlines() if info.exists() else [])
++            if line.startswith("model name")
++        ]
++        cpu = names[0] if names else platform.processor()
++        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
++        system = f"{platform.system()} {platform.release()}"
++    docker = _out(
++        "docker",
++        "info",
++        "--format",
++        "{{.NCPU}}|{{.MemTotal}}|{{.ServerVersion}}|{{.OperatingSystem}}",
++    ).split("|")
++    k6_version = _out("docker", "run", "--rm", K6_IMAGE, "version") or "unknown"
++    lines = [
++        (
++            f"Machine: {cpu or 'unknown processor'}, {os.cpu_count()} CPUs,"
++            f" {memory / 2**30:.0f} GB memory, {system} ({platform.machine()})."
++        ),
++    ]
++    if len(docker) == 4:
++        lines.append(
++            f"Docker {docker[2]} on {docker[3]}: {docker[0]} CPUs and"
++            f" {int(docker[1]) / 2**30:.1f} GB memory for every container."
++        )
++    lines.append(
++        f"k6: {k6_version}, from {K6_IMAGE}, in a container on the setup's network. The setup"
++        " and k6 share this one machine."
++    )
++    return "\n".join(lines)
++
++
++# k6
++
++
++@dataclass
++class K6Run:
++    exit_code: int
++    # k6's own summary.
++    output: str
++    # What the script logged, one JSON object a line.
++    lines: list[dict[str, Any]]
++
++
++def k6(script: str, config: dict[str, Any], minutes: int) -> K6Run:
++    """Runs load/<script> with k6 on the proof setup's network. Each list in `config` goes to its
++    own file, which the script shares between its users; the rest is /work/config.json."""
++    with tempfile.TemporaryDirectory() as folder:
++        work = Path(folder)
++        small = {k: v for k, v in config.items() if not isinstance(v, list)}
++        small["run"] = secrets.token_hex(4)
++        (work / "config.json").write_text(json.dumps(small), "utf-8")
++        for key, value in config.items():
++            if isinstance(value, list):
++                (work / f"{key}.json").write_text(json.dumps(value), "utf-8")
++        command = [
++            "docker",
++            "run",
++            "--rm",
++            "--network",
++            f"{os.environ['PROOF_PROJECT']}_default",
++            "--ulimit",
++            "nofile=65536:65536",
++            "--volume",
++            f"{ROOT / 'load'}:/load:ro",
++            "--volume",
++            f"{work}:/work",
++            K6_IMAGE,
++            "run",
++            "--no-color",
++            "--quiet",
++            "--log-format",
++            "raw",
++            "--log-output",
++            "file=/work/lines.jsonl",
++            f"/load/{script}",
++        ]
++        try:
++            done = subprocess.run(
++                command,
++                capture_output=True,
++                text=True,
++                check=False,
++                timeout=minutes * 60,
++            )
++            exit_code, output = done.returncode, (done.stdout + done.stderr)
++        except subprocess.TimeoutExpired as stopped:
++            exit_code, output = -1, f"k6 was stopped after {minutes} minutes. {stopped}"
++        found = work / "lines.jsonl"
++        lines = []
++        for line in found.read_text("utf-8").splitlines() if found.exists() else []:
++            try:
++                lines.append(json.loads(line))
++            except ValueError:
++                output += f"\n{line}"
++    return K6Run(exit_code, _summary(output), lines)
++
++
++def _summary(output: str) -> str:
++    """The end of k6's summary, without blank lines."""
++    return "\n".join(
++        [line.rstrip() for line in output.splitlines() if line.strip()][-60:]
++    )
++
++
++# Plans
++
++
++def rising_maximums(count: int, first_cents: int) -> list[int]:
++    """Maximums that each top the one before by its increment, so that in order each is the
++    lowest bid allowed next, and a bid overtaken in flight is refused."""
++    maximums = [first_cents]
++    while len(maximums) < count:
++        maximums.append(maximums[-1] + increment(maximums[-1]))
++    return maximums
++
++
++def search_queries() -> list[dict[str, Any]]:
++    """Searches of the seeded catalog: words, lot numbers, and words with filters. `finds` is
++    `some` for a search that must find lots, `lot` for a lot number that must find its lot, and
++    `any` for one that may find none."""
++
++    def query(finds: str, lot: int | None = None, **asked: object) -> dict[str, Any]:
++        return {"path": "/api/lots?" + urlencode(asked), "finds": finds, "lot": lot}
++
++    words = (
++        "camera",
++        "watch",
++        "chair",
++        "lamp",
++        "bicycle",
++        "piano",
++        "guitar",
++        "typewriter",
++        "painting",
++        "leica",
++        "omega",
++        "teak",
++        "walnut",
++        "serviced",
++        "bracelet",
++        "restored",
++        "leica camera",
++        "dive watch",
++        "steel bicycle",
++        "brass desk lamp",
++        "Portland",
++        "Chicago",
++        "Santa Fe",
++        "Music",
++        "Cameras",
++    )
++    found = [query("some", search=word) for word in words]
++    # Live ones: a tenth of the seeded lots is scheduled and a tenth closed.
++    for n in (2, 12_347, 50_005, 99_998):
++        number = load_test.FIRST_NUMBER + n
++        found.append(query("lot", number, search=str(number)))
++    found += [
++        query("some", search="camera", category="Cameras"),
++        query(
++            "some",
++            search="watch",
++            lowest_price_cents=10_000,
++            highest_price_cents=500_000,
++        ),
++        query("some", search="lamp", sort="most_bids"),
++        query("some", search="guitar", sort="newest"),
++        query("some", search="bicycle", sort="highest_price"),
++        query("some", search="chair", sort="lowest_price"),
++        query("some", search="camera", page=2),
++        query("some", search="camera", show="closed"),
++        query("some", search="watch", show="scheduled"),
++        query("any", search="piano", show="ending_soon"),
++        query("some", category="Music"),
++        query("some", sort="newest"),
++        query("any", search="zeppelin"),
++    ]
++    return found
++
++
++def main_pages(lot: int, seller: int, cookie: str) -> list[dict[str, Any]]:
++    """The main pages: a visitor's, and a signed-in bidder's with their cookie."""
++    visitor = (
++        ("Browse", "/"),
++        ("Search", "/?q=camera"),
++        ("Category", "/?category=Watches&sort=most_bids"),
++        ("Closed lots", "/?show=closed"),
++        ("A lot with bids", f"/lots/{lot}"),
++        ("A seller's profile", f"/profiles/{seller}"),
++        ("Verify", "/verify"),
++        ("Sign in", "/sign-in"),
++    )
++    signed_in = (
++        ("My bids", "/my-bids"),
++        ("Watchlist", "/watchlist"),
++        ("My listings", "/my-listings"),
++        ("Settings", "/settings"),
++        ("Sell", "/sell"),
++    )
++    return [{"name": name, "path": path, "cookie": None} for name, path in visitor] + [
++        {"name": name, "path": path, "cookie": cookie} for name, path in signed_in
++    ]
++
++
++async def seed_listings(stack: Stack) -> int:
++    """The 100,000 listings of `python -m app.seed --load-test`, added once. The listings now."""
++    async with stack.sessions() as db:
++        await load_test.load(db)
++        return int(await db.scalar(text("SELECT count(*) FROM listings")) or 0)
++
++
++# Measures
++
++
++def percentile(values: list[float], share: float) -> float | None:
++    """The nearest-rank percentile: the smallest value at least `share` of them are within."""
++    if not values:
++        return None
++    ordered = sorted(values)
++    return ordered[max(0, math.ceil(share * len(ordered)) - 1)]
++
++
++def stats(values: list[float], unit: str = "answers") -> str:
++    if not values:
++        return "none"
++    return (
++        f"{len(values)} {unit}, median {percentile(values, 0.5):.0f} ms,"
++        f" 95% within {percentile(values, 0.95):.0f} ms, slowest {max(values):.0f} ms"
++    )
++
++
++def within(proof: Proof, what: str, values: list[float], target_ms: int) -> bool:
++    """Checks that 95% of `values` are within the target. A miss names the times."""
++    p95 = percentile(values, 0.95)
++    line = stats(values)
++    met = p95 is not None and p95 <= target_ms
++    if met:
++        proof.note(f"{what}: {line}.")
++    return proof.check(
++        f"95% of {what} within {target_ms} ms",
++        "met",
++        "met" if met else f"missed: {line}",
++    )
++
++
++def update_delays(
++    bids: list[tuple[int, int]], messages: list[tuple[int, int]], since: int
++) -> list[float]:
++    """For each accepted bid at or after `since`, given as (time, bid count after it), how long
++    until a message holding it, a count at least as high, reached the watcher. Endless if none
++    did. Messages are (time received, bid count), in the order they came."""
++    times = [t for t, _ in messages]
++    highest: list[int] = []
++    for _, count in messages:
++        highest.append(max(count, highest[-1]) if highest else count)
++    delays: list[float] = []
++    for at, count in bids:
++        if at < since:
++            continue
++        found = bisect.bisect_left(highest, count)
++        delays.append(times[found] - at if found < len(times) else math.inf)
++    return delays
+diff --git a/proof/load/close.py b/proof/load/close.py
+new file mode 100644
+index 0000000..aeb64ac
+--- /dev/null
++++ b/proof/load/close.py
+@@ -0,0 +1,247 @@
++"""Load at the close (REQ-17 AC7, REQ-16 AC4 and AC5, REQ-4 AC1 and AC4, REQ-5 AC1 to AC3).
++
++k6 (load/close.js) holds 1,000 watchers on one auction's live connection, through the load
++balancer, then sends 50 bids a second for the 60 seconds before the auction's end time as it stands
++when the load starts: 3,000 bids, from 200 accounts, 15 each, under the limit of 20 a minute. Each
++accepted bid extends the end as REQ-4 says. After the 60 seconds no more bids go, and the auction
++closes 2 minutes after the last accepted one (D-19 a). Ten watchers drop in the rush and reconnect.
++
++Expected: no accepted bid lost (each is in the log once, and the log verifies), every update at
++every watcher that stayed within 1 second, 95% of accepted bids answered within 500 ms, refusals
++counted apart with their times reported but not held to the target, the end moved by each accepted
++bid, the close 2 minutes after the last accepted one, and every watcher, the dropped ones too,
++ending with the final price.
++"""
++
++from collections import Counter
++from datetime import timedelta
++from typing import Any
++
++from _load import (
++    INSIDE,
++    expected,
++    k6,
++    machine,
++    rising_maximums,
++    stats,
++    update_delays,
++    within,
++)
++from stage import Proof, Stack, in_ms, proof
++
++
++async def close(proof: Proof, stack: Stack) -> None:
++    want = expected("close")
++    proof.note(machine())
++    count = want["bids_per_second"] * want["seconds"]
++    window_ms = want["seconds"] * 1000
++    seller = await stack.account("Load Seller")
++    bidders = [
++        await stack.account(f"Load Bidder {n}") for n in range(1, want["accounts"] + 1)
++    ]
++    lot = await stack.lot(
++        seller, "Load proof lot", ends_in=timedelta(seconds=want["lead_seconds"])
++    )
++    end_ms = in_ms(lot.ends_at)
++    start_ms = end_ms - window_ms
++    proof.note(
++        f"Lot {lot.number} ends at {lot.ends_at.isoformat()} by the database clock, so the"
++        f" bids go in the {want['seconds']} seconds before it."
++    )
++
++    # Bid n comes from account n mod 200, so each sends one every 4 seconds. Each maximum is one
++    # increment above the one before, so a bid that overtakes another in flight is refused.
++    maximums = rising_maximums(count, 100_00)
++    plan = [
++        {"headers": bidders[n % len(bidders)].headers, "maximum_cents": maximums[n]}
++        for n in range(count)
++    ]
++    sends = Counter(n % len(bidders) for n in range(count))
++    proof.check(
++        "no account is planned more than 20 bids in the 60 seconds",
++        True,
++        max(sends.values()) <= 20,
++    )
++    spread_ms = want["watch_spread_seconds"] * 1000
++    run = k6(
++        "close.js",
++        {
++            **INSIDE,
++            "auction_id": lot.auction_id,
++            "lot_number": lot.number,
++            "watchers": want["watchers"],
++            # Every watcher is on before the first bid, with 5 seconds to spare.
++            "watch_from_ms": start_ms - spread_ms - 5000,
++            "watch_spread_ms": spread_ms,
++            # Long enough for the last extension and the close, with a minute to spare.
++            "watch_until_ms": end_ms + want["extension_ms"] + 60_000,
++            "drops": want["drops"],
++            "drop_at_ms": start_ms + window_ms // 3,
++            "drop_for_ms": want["drop_for_seconds"] * 1000,
++            "bids_from_ms": start_ms,
++            "gap_ms": 1000 / want["bids_per_second"],
++            "bids": plan,
++        },
++        minutes=15,
++    )
++    proof.note("k6 says:\n" + run.output)
++    proof.check("k6's exit code", 0, run.exit_code)
++
++    answers = sorted(
++        (line for line in run.lines if line["kind"] == "bid"), key=lambda a: a["n"]
++    )
++    watchers = [line for line in run.lines if line["kind"] == "watcher"]
++    proof.check("bids sent", count, len(answers))
++    if answers:
++        first = min(a["sent"] for a in answers)
++        last = max(a["sent"] for a in answers)
++        proof.note(
++            f"The first bid was sent {first - start_ms} ms after the load's start and the last"
++            f" {end_ms - last} ms before the end as it stood then."
++        )
++        proof.check(
++            "every bid was sent in the 60 seconds before the end as it stood when the load started",
++            True,
++            start_ms <= first and last < end_ms,
++        )
++
++    # Accepted bids and refusals, counted apart (D-19 a).
++    accepted = [a for a in answers if a["status"] == 201]
++    refused = [a for a in answers if 400 <= a["status"] < 500]
++    unanswered = len(answers) - len(accepted) - len(refused)
++    proof.note(f"Accepted: {len(accepted)}. Refused: {len(refused)}.")
++    reasons = Counter(str(a["code"]) for a in refused)
++    proof.note(f"Refusals by code: {dict(sorted(reasons.items()))}.")
++    proof.check("bids with no answer or a server error", want["unanswered"], unanswered)
++    proof.check(
++        "refusals for bidding too fast", want["too_fast"], reasons.get("too_fast", 0)
++    )
++    proof.check("at least one bid was accepted", True, bool(accepted))
++    within(
++        proof,
++        "accepted bids answered",
++        [a["ms"] for a in accepted],
++        want["accepted_ms"],
++    )
++    proof.note(
++        "Refusal answer times, reported only: " + stats([a["ms"] for a in refused])
++    )
++    proof.check(
++        "every accepted bid's receipt says it moved the end",
++        True,
++        all(a["extended"] for a in accepted),
++    )
++
++    status = await stack.wait_closed(
++        lot.auction_id, timedelta(milliseconds=want["extension_ms"] + 120_000)
++    )
++    proof.check("the auction's status after the close", "sold", status)
++
++    # No accepted bid lost: the log holds each once, and nothing else.
++    entries = await stack.entries(lot.auction_id)
++    logged = [e.data["bid"] for e in entries if e.kind == "bid"]
++    receipts = sorted(a["bid_number"] for a in accepted)
++    proof.check(
++        "bids in the log more than once",
++        [],
++        sorted(b for b, n in Counter(logged).items() if n > 1),
++    )
++    proof.check(
++        "the log's bids are exactly the accepted ones", receipts, sorted(logged)
++    )
++    exit_code, output = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note("The separate verifier says:\n" + output)
++    proof.check("the separate verifier's exit code", want["verifier_exit"], exit_code)
++
++    # The end moves with each accepted bid, and the close comes 2 minutes after the last one.
++    bids = sorted((e for e in entries if e.kind == "bid"), key=lambda e: e.sequence)
++    (opened,) = [e for e in entries if e.kind == "opened"]
++    end = opened.data["ends"]
++    wanted = []
++    for entry in bids:
++        if entry.data["time"] + want["extension_ms"] > end:
++            end = entry.data["time"] + want["extension_ms"]
++            wanted.append({"bid": entry.data["bid"], "ends": end})
++    proof.check(
++        "the extensions in the log",
++        wanted,
++        [e.data for e in entries if e.kind == "extended"],
++    )
++    row = await stack.row(lot.auction_id)
++    if bids:
++        proof.check(
++            "the final end is 2 minutes after the last accepted bid",
++            bids[-1].data["time"] + want["extension_ms"],
++            in_ms(row["ends_at"]),
++        )
++    closes = [e for e in entries if e.kind == "closed"]
++    proof.check("closed entries in the log", 1, len(closes))
++    if closes:
++        late = closes[0].data["time"] - in_ms(row["ends_at"])
++        proof.note(f"Closed {late} ms after the final end.")
++        proof.check(
++            f"the close came within {want['close_within_ms']} ms after the final end",
++            True,
++            0 <= late <= want["close_within_ms"],
++        )
++
++    # The watchers: every one on, each update within a second, and each ending with the result.
++    proof.check("watchers that reported", want["watchers"], len(watchers))
++    proof.check(
++        "watchers that never connected",
++        [],
++        [w["w"] for w in watchers if w["connects"] < 1],
++    )
++    proof.check(
++        "watchers on before the first bid",
++        len(watchers),
++        sum(1 for w in watchers if w["on"] is not None and w["on"] < start_ms),
++    )
++    stayed = [w for w in watchers if not w["dropped"]]
++    dropped = [w for w in watchers if w["dropped"]]
++    proof.check(
++        "watchers that stayed but lost their connection",
++        [],
++        [w["w"] for w in stayed if w["connects"] != 1],
++    )
++    counts = {a["bid_number"]: a["bid_count"] for a in accepted}
++    when = [
++        (e.data["time"], counts[e.data["bid"]]) for e in bids if e.data["bid"] in counts
++    ]
++    delays: list[float] = []
++    for w in stayed:
++        delays += update_delays(when, [(m[0], m[1]) for m in w["messages"]], w["on"])
++    proof.note("Update delays at the watchers that stayed: " + stats(delays))
++    proof.check(
++        f"updates that took longer than {want['update_ms']} ms to reach a watcher that stayed",
++        0,
++        sum(1 for d in delays if d > want["update_ms"]),
++    )
++
++    final: list[Any] = [
++        "sold",
++        row["current_price_cents"],
++        row["bid_count"],
++        in_ms(row["ends_at"]),
++    ]
++    proof.note(f"The result: {final}.")
++    proof.check(
++        "watchers that stayed and did not end with the result",
++        [],
++        [w["w"] for w in stayed if w["last"] != final],
++    )
++    proof.check("watchers dropped in the rush", want["drops"], len(dropped))
++    proof.check(
++        "dropped watchers that did not reconnect",
++        [],
++        [w["w"] for w in dropped if w["connects"] < 2],
++    )
++    proof.check(
++        "dropped watchers that did not end with the result",
++        [],
++        [w["w"] for w in dropped if w["last"] != final],
++    )
++
++
++if __name__ == "__main__":
++    proof("close", close)
+diff --git a/proof/load/expected.json b/proof/load/expected.json
+new file mode 100644
+index 0000000..db8b1a3
+--- /dev/null
++++ b/proof/load/expected.json
+@@ -0,0 +1,30 @@
++{
++  "close": {
++    "watchers": 1000,
++    "watch_spread_seconds": 20,
++    "drops": 10,
++    "drop_for_seconds": 3,
++    "accounts": 200,
++    "bids_per_second": 50,
++    "seconds": 60,
++    "lead_seconds": 120,
++    "accepted_ms": 500,
++    "update_ms": 1000,
++    "extension_ms": 120000,
++    "close_within_ms": 1000,
++    "unanswered": 0,
++    "too_fast": 0,
++    "verifier_exit": 0
++  },
++  "search": {
++    "listings": 100000,
++    "users": 10,
++    "seconds": 60,
++    "answer_ms": 1000
++  },
++  "pages": {
++    "users": 10,
++    "seconds": 60,
++    "load_ms": 2000
++  }
++}
+diff --git a/proof/load/pages.py b/proof/load/pages.py
+new file mode 100644
+index 0000000..abd1483
+--- /dev/null
++++ b/proof/load/pages.py
+@@ -0,0 +1,67 @@
++"""Page speed (REQ-16 AC4, REQ-17).
++
++With the 100,000 listings of the search proof in the catalog, k6 (load/pages.js) has 10 users load
++the main pages through the load balancer in front of both front ends for 60 seconds, each loading
++the next page as soon as the last has come in full: browse, a search, a category, the closed view,
++a lot with bids, a seller's profile, the verify page and sign in for a visitor, and a bidder's bids,
++watchlist, listings, settings and the sell form, signed in.
++
++Expected: every page answered with 200, and 95% of the loads of each page within 2 seconds.
++"""
++
++from datetime import timedelta
++
++from _load import INSIDE, expected, k6, machine, main_pages, seed_listings, within
++from stage import Proof, Stack, proof
++
++
++async def pages(proof: Proof, stack: Stack) -> None:
++    want = expected("pages")
++    proof.note(machine())
++    listings = await seed_listings(stack)
++    proof.note(f"The catalog holds {listings:,} listings.")
++
++    # A live lot with bids, from a seller with a profile, and a bidder who has bid and watches.
++    seller = await stack.account("Pages Seller")
++    bidder = await stack.account("Pages Bidder")
++    rival = await stack.account("Pages Rival")
++    lot = await stack.lot(seller, "Pages proof lot", ends_in=timedelta(days=1))
++    for who, maximum in ((bidder, 150_00), (rival, 200_00), (bidder, 300_00)):
++        answer = await stack.bid(who, lot.auction_id, maximum)
++        proof.check(
++            f"{who.name}'s bid of {maximum} cents on the lot",
++            201,
++            None if answer is None else answer.status_code,
++        )
++    answer = await stack.http.put(
++        f"{stack.api}/api/auctions/{lot.auction_id}/watch", headers=bidder.headers
++    )
++    proof.check("the bidder watches the lot", True, answer.status_code < 300)
++
++    chosen = main_pages(lot.number, seller.user_id, bidder.headers["Cookie"])
++    run = k6(
++        "pages.js",
++        {**INSIDE, "pages": chosen, "users": want["users"], "seconds": want["seconds"]},
++        minutes=10,
++    )
++    proof.note("k6 says:\n" + run.output)
++    proof.check("k6's exit code", 0, run.exit_code)
++    loads = [line for line in run.lines if line["kind"] == "page"]
++    proof.note(f"Pages loaded: {len(loads)}.")
++    proof.check("every page was loaded", len(chosen), len({p["p"] for p in loads}))
++    proof.check(
++        "pages not answered with 200",
++        [],
++        sorted({chosen[p["p"]]["name"] for p in loads if p["status"] != 200}),
++    )
++    for n, page in enumerate(chosen):
++        within(
++            proof,
++            f"loads of {page['name']} ({page['path']})",
++            [p["ms"] for p in loads if p["p"] == n],
++            want["load_ms"],
++        )
++
++
++if __name__ == "__main__":
++    proof("pages", pages)
+diff --git a/proof/load/search.py b/proof/load/search.py
+new file mode 100644
+index 0000000..4ada1b6
+--- /dev/null
++++ b/proof/load/search.py
+@@ -0,0 +1,81 @@
++"""Search at scale (REQ-17 AC8, REQ-16 AC4, REQ-6 AC1 to AC4).
++
++Seeds 100,000 listings, as `python -m app.seed --load-test` does, then k6 (load/search.js) has 10
++users search the catalog through the load balancer for 60 seconds, each sending the next search as
++soon as the last is answered. The searches are words from the titles, descriptions, categories and
++places, lot numbers, and words with a category, a price range, another sort, another view or a later
++page.
++
++Expected: every search answered with 200, each word finds lots, each lot number its own lot, and
++95% of searches answered within 1 second.
++"""
++
++from _load import INSIDE, expected, k6, machine, search_queries, seed_listings, within
++from stage import Proof, Stack, proof
++
++
++async def search(proof: Proof, stack: Stack) -> None:
++    want = expected("search")
++    proof.note(machine())
++    listings = await seed_listings(stack)
++    proof.note(f"The catalog holds {listings:,} listings.")
++    proof.check(
++        f"the catalog holds at least {want['listings']:,} listings",
++        True,
++        listings >= want["listings"],
++    )
++
++    queries = search_queries()
++    run = k6(
++        "search.js",
++        {
++            **INSIDE,
++            "queries": queries,
++            "users": want["users"],
++            "seconds": want["seconds"],
++        },
++        minutes=10,
++    )
++    proof.note("k6 says:\n" + run.output)
++    proof.check("k6's exit code", 0, run.exit_code)
++    answers = [line for line in run.lines if line["kind"] == "search"]
++    proof.note(f"Searches answered: {len(answers)}.")
++    proof.check(
++        "every kind of search was sent", len(queries), len({a["q"] for a in answers})
++    )
++    proof.check(
++        "searches not answered with 200",
++        [],
++        sorted({queries[a["q"]]["path"] for a in answers if a["status"] != 200}),
++    )
++    proof.check(
++        "searches that should find lots and found none",
++        [],
++        sorted(
++            {
++                queries[a["q"]]["path"]
++                for a in answers
++                if queries[a["q"]]["finds"] == "some"
++                and a["status"] == 200
++                and not a["total"]
++            }
++        ),
++    )
++    proof.check(
++        "lot number searches that did not find their lot",
++        [],
++        sorted(
++            {
++                queries[a["q"]]["path"]
++                for a in answers
++                if queries[a["q"]]["finds"] == "lot"
++                and a["status"] == 200
++                and not a["has_lot"]
++            }
++        ),
++    )
++    within(proof, "searches", [a["ms"] for a in answers], want["answer_ms"])
++
++
++if __name__ == "__main__":
++    proof("search", search)
+diff --git a/proof/load/test_measure.py b/proof/load/test_measure.py
+new file mode 100644
+index 0000000..a21e3a6
+--- /dev/null
++++ b/proof/load/test_measure.py
+@@ -0,0 +1,117 @@
++"""The measures the load proofs share (STR-55), with no setup running. It takes a second:
++
++uv run --directory api pytest ../proof/load/test_measure.py
++"""
++
++import itertools
++import sys
++from pathlib import Path
++
++import pytest
++
++sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parents[1] / "support")]
++
++from _load import (
++    main_pages,
++    percentile,
++    rising_maximums,
++    search_queries,
++    stats,
++    update_delays,
++    within,
++)
++from stage import Proof
++
++from app.auctions.increments import increment
++
++
++def test_the_95th_percentile_is_the_nearest_rank() -> None:
++    assert percentile(list(range(1, 101)), 0.95) == 95
++    assert percentile([3.0, 1.0, 2.0], 0.95) == 3.0
++    assert percentile([7.0], 0.95) == 7.0
++    assert percentile([], 0.95) is None
++
++
++def test_stats_name_the_count_and_the_times() -> None:
++    assert stats([]) == "none"
++    line = stats([float(n) for n in range(1, 101)])
++    assert "100 answers" in line
++    assert "median 50 ms" in line
++    assert "95% within 95 ms" in line
++    assert "slowest 100 ms" in line
++
++
++def test_a_met_target_passes(capsys: pytest.CaptureFixture[str]) -> None:
++    proof = Proof("search")
++    assert within(proof, "searches", [100.0] * 95 + [5000.0] * 5, 1000)
++    assert (proof.passed, proof.failed) == (1, 0)
++    assert "Pass: 95% of searches within 1000 ms" in capsys.readouterr().out
++
++
++def test_a_missed_target_fails_and_names_the_miss(
++    capsys: pytest.CaptureFixture[str],
++) -> None:
++    proof = Proof("search")
++    assert not within(proof, "searches", [100.0] * 94 + [1500.0] * 6, 1000)
++    assert (proof.passed, proof.failed) == (0, 1)
++    out = capsys.readouterr().out
++    assert "Fail: 95% of searches within 1000 ms" in out
++    assert "1500 ms" in out
++
++
++def test_no_times_is_a_miss() -> None:
++    proof = Proof("pages")
++    assert not within(proof, "loads", [], 2000)
++    assert proof.failed == 1
++
++
++def test_an_update_is_timed_from_its_bid_to_the_first_message_that_holds_it() -> None:
++    bids = [(1_000, 1), (1_100, 2), (1_200, 3)]
++    # The message at 1,500 holds both the second and the third bid.
++    messages = [(900, 0), (1_250, 1), (1_500, 3)]
++    assert update_delays(bids, messages, since=950) == [250, 400, 300]
++
++
++def test_an_update_that_never_came_counts_as_endless() -> None:
++    assert update_delays([(1_000, 1), (2_000, 2)], [(1_100, 1)], since=0) == [
++        100,
++        float("inf"),
++    ]
++
++
++def test_bids_before_a_watcher_joined_are_not_its_updates() -> None:
++    assert update_delays(
++        [(1_000, 1), (2_000, 2)], [(1_900, 1), (2_100, 2)], since=1_500
++    ) == [100]
++
++
++def test_the_planned_maximums_each_top_the_last_by_an_increment() -> None:
++    maximums = rising_maximums(3_000, 100_00)
++    assert len(maximums) == 3_000
++    assert maximums[0] == 100_00
++    for before, after in itertools.pairwise(maximums):
++        assert after >= before + increment(before)
++    # The highest maximum the app takes (REQ-3 AC9).
++    assert maximums[-1] <= 1_000_000_00
++
++
++def test_the_searches_cover_words_lot_numbers_and_filters() -> None:
++    queries = search_queries()
++    paths = [q["path"] for q in queries]
++    assert len(paths) == len(set(paths))
++    assert all(p.startswith("/api/lots?") for p in paths)
++    assert any("search=camera" in p for p in paths)
++    assert any(
++        q["finds"] == "lot" and f"search={q['lot']}" in q["path"] for q in queries
++    )
++    for part in ("category=", "lowest_price_cents=", "sort=", "show=closed", "page=2"):
++        assert any(part in p for p in paths), part
++
++
++def test_the_main_pages_are_browse_a_lot_and_the_signed_in_ones() -> None:
++    pages = main_pages(1_234, 56, "lotline_session=abc")
++    paths = {p["path"]: p for p in pages}
++    for path in ("/", "/lots/1234", "/profiles/56", "/my-bids", "/watchlist", "/sell"):
++        assert path in paths, path
++    assert paths["/"]["cookie"] is None
++    assert paths["/my-bids"]["cookie"] == "lotline_session=abc"
+diff --git a/proof/load/test_run.py b/proof/load/test_run.py
+new file mode 100644
+index 0000000..2e51f9c
+--- /dev/null
++++ b/proof/load/test_run.py
+@@ -0,0 +1,91 @@
++"""`proof/run load` on a fresh clone (STR-55): one command, a result file naming the machine, and
++exit 0 when every target is met; and a target missed on purpose makes the run exit 1, with the miss
++named in the result file.
++
++Each starts the whole Docker Compose setup and the close alone takes over five minutes, so this
++takes many minutes. It runs before launch, not on every pull request:
++
++    uv run --directory api pytest ../proof/load/test_run.py
++"""
++
++import json
++import re
++import subprocess
++from collections.abc import Iterator
++from pathlib import Path
++
++import pytest
++
++ROOT = Path(__file__).parents[2]
++NAMES = ("close", "pages", "search")
++HOUR = 3600
++
++
++def commit() -> str:
++    return subprocess.run(
++        ["git", "rev-parse", "HEAD"],
++        cwd=ROOT,
++        capture_output=True,
++        text=True,
++        check=True,
++    ).stdout.strip()
++
++
++@pytest.fixture(scope="module")
++def clone(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
++    """A fresh clone of the commit under test, with nothing but what git holds."""
++    target = tmp_path_factory.mktemp("fresh") / "lotline"
++    subprocess.run(["git", "clone", "--quiet", str(ROOT), str(target)], check=True)
++    subprocess.run(["git", "checkout", "--quiet", commit()], cwd=target, check=True)
++    yield target
++
++
++def run(clone: Path, *names: str) -> tuple[subprocess.CompletedProcess[str], str]:
++    """Runs `proof/run load [names]` and returns its result file's text."""
++    done = subprocess.run(
++        [str(clone / "proof" / "run"), "load", *names],
++        cwd=clone,
++        capture_output=True,
++        check=False,
++        text=True,
++        timeout=HOUR,
++    )
++    lines = done.stdout.strip().splitlines()
++    assert lines, done.stderr[-4000:]
++    found = re.fullmatch(r"Result: (proof/results/load/\S+\.md)", lines[-1])
++    assert found, done.stdout[-4000:] + done.stderr[-4000:]
++    return done, (clone / found[1]).read_text("utf-8")
++
++
++def test_every_load_proof_meets_its_targets_on_a_fresh_clone(clone: Path) -> None:
++    done, result = run(clone)
++    assert done.returncode == 0, result[-8000:]
++    assert f"commit: {commit()}\n" in result
++    assert "result: pass\n" in result
++    for name in NAMES:
++        assert f"## {name}: Pass\n" in result
++        # The machine it ran on, and k6's own version, in each test's output.
++        section = result.split(f"## {name}: Pass\n", 1)[1]
++        assert re.search(r"Machine: .+CPU", section)
++        assert "k6 v" in section
++    assert "Accepted: " in result
++    assert "Refusal answer times, reported only: " in result
++    assert not re.search(r"^Fail", result, re.MULTILINE)
++
++
++def test_a_missed_target_exits_1_with_the_miss_in_the_result_file(clone: Path) -> None:
++    path = clone / "proof" / "load" / "expected.json"
++    expected = json.loads(path.read_text("utf-8"))
++    # A target no search can meet.
++    expected["search"]["answer_ms"] = 1
++    path.write_text(json.dumps(expected, indent=2), "utf-8")
++    try:
++        done, result = run(clone, "search")
++    finally:
++        subprocess.run(["git", "checkout", "--", str(path)], cwd=clone, check=True)
++    assert done.returncode == 1
++    assert "result: fail (1 of 1 failed)\n" in result
++    assert "## search: Fail\n" in result
++    assert re.search(
++        r"^Fail: 95% of searches within 1 ms: .+95% within \d+ ms", result, re.MULTILINE
++    )
+diff --git a/proof/results/load/20261228T141428Z-25e5847.md b/proof/results/load/20261228T141428Z-25e5847.md
+new file mode 100644
+index 0000000..457e343
+--- /dev/null
++++ b/proof/results/load/20261228T141428Z-25e5847.md
+@@ -0,0 +1,181 @@
++# Load proof tests
++
++date: 2026-12-28T14:14:28Z
++finished: 2026-12-28T14:20:58Z
++commit: 25e5847a85f203864f126832491e407cb8ea59e6
++result: pass
++command: proof/run load
++
++## close: Pass
++
++```text
++      Machine: Apple M5 Max, 18 CPUs, 128 GB memory, macOS 27.2 (arm64).
++      Docker 29.10.1 on Docker Desktop: 18 CPUs and 15.6 GB memory for every container.
++      k6: k6 v1.4.2+dirty (commit/5b725e8a6a-dirty, go1.25.3, linux/arm64), from grafana/k6:1.4.2, in a container on the setup's network. The setup and k6 share this one machine.
++      Lot 2001 ends at 2026-12-28T14:16:48.718000+00:00 by the database clock, so the bids go in the 60 seconds before it.
++Pass: no account is planned more than 20 bids in the 60 seconds
++      k6 says:
++        █ TOTAL RESULTS
++          HTTP
++          http_req_duration..............: med=9.81ms   p(95)=18.82ms max=79.34ms
++            { expected_response:true }...: med=9.81ms   p(95)=18.8ms  max=79.34ms
++          http_req_failed................: 0.06%  2 out of 3000
++          http_reqs......................: 3000   12.428607/s
++          EXECUTION
++          iteration_duration.............: med=6s       p(95)=4m1s    max=4m1s
++          iterations.....................: 4000   16.571477/s
++          vus............................: 1000   min=1000      max=1300
++          vus_max........................: 1300   min=1300      max=1300
++          NETWORK
++          data_received..................: 34 MB  139 kB/s
++          data_sent......................: 1.5 MB 6.4 kB/s
++          WEBSOCKET
++          ws_connecting..................: med=985.02µs p(95)=1.4ms   max=22.58ms
++          ws_msgs_received...............: 276870 1147.03618/s
++          ws_msgs_sent...................: 1010   4.184298/s
++          ws_session_duration............: med=3m16s    p(95)=3m25s   max=3m26s
++          ws_sessions....................: 1010   4.184298/s
++Pass: k6's exit code
++Pass: bids sent
++      The first bid was sent 1 ms after the load's start and the last 20 ms before the end as it stood then.
++Pass: every bid was sent in the 60 seconds before the end as it stood when the load started
++      Accepted: 2998. Refused: 2.
++      Refusals by code: {'maximum_out_of_range': 2}.
++Pass: bids with no answer or a server error
++Pass: refusals for bidding too fast
++Pass: at least one bid was accepted
++      accepted bids answered: 2998 answers, median 10 ms, 95% within 19 ms, slowest 79 ms.
++Pass: 95% of accepted bids answered within 500 ms
++      Refusal answer times, reported only: 2 answers, median 48 ms, 95% within 57 ms, slowest 57 ms
++Pass: every accepted bid's receipt says it moved the end
++Pass: the auction's status after the close
++Pass: bids in the log more than once
++Pass: the log's bids are exactly the accepted ones
++      The separate verifier says:
++      Lot 2001 · Load proof lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2998 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 200
++      Final price: $904,500
++      Winning maximum: $904,500
++      Runner-up’s maximum: $904,000
++      Increment: $500
++      Final fingerprint: b70475356959202ce144e8199df70b8db5426591772397c8161b3ea2722603dd
++Pass: the separate verifier's exit code
++Pass: the extensions in the log
++Pass: the final end is 2 minutes after the last accepted bid
++Pass: closed entries in the log
++      Closed 135 ms after the final end.
++Pass: the close came within 1000 ms after the final end
++Pass: watchers that reported
++Pass: watchers that never connected
++Pass: watchers on before the first bid
++Pass: watchers that stayed but lost their connection
++      Update delays at the watchers that stayed: 2968020 answers, median 121 ms, 95% within 215 ms, slowest 244 ms
++Pass: updates that took longer than 1000 ms to reach a watcher that stayed
++      The result: ['sold', 90450000, 2998, 1798467528702].
++Pass: watchers that stayed and did not end with the result
++Pass: watchers dropped in the rush
++Pass: dropped watchers that did not reconnect
++Pass: dropped watchers that did not end with the result
++close: 26 passed, 0 failed.
++```
++
++## pages: Pass
++
++```text
++      Machine: Apple M5 Max, 18 CPUs, 128 GB memory, macOS 27.2 (arm64).
++      Docker 29.10.1 on Docker Desktop: 18 CPUs and 15.6 GB memory for every container.
++      k6: k6 v1.4.2+dirty (commit/5b725e8a6a-dirty, go1.25.3, linux/arm64), from grafana/k6:1.4.2, in a container on the setup's network. The setup and k6 share this one machine.
++      The catalog holds 100,001 listings.
++Pass: Pages Bidder's bid of 15000 cents on the lot
++Pass: Pages Rival's bid of 20000 cents on the lot
++Pass: Pages Bidder's bid of 30000 cents on the lot
++Pass: the bidder watches the lot
++      k6 says:
++        █ TOTAL RESULTS
++          HTTP
++          http_req_duration..............: med=34.34ms p(95)=65.83ms max=275.63ms
++            { expected_response:true }...: med=34.34ms p(95)=65.83ms max=275.63ms
++          http_req_failed................: 0.00%  0 out of 16044
++          http_reqs......................: 16044  266.973738/s
++          EXECUTION
++          iteration_duration.............: med=34.49ms p(95)=66ms    max=275.84ms
++          iterations.....................: 16044  266.973738/s
++          vus............................: 10     min=10         max=10
++          vus_max........................: 10     min=10         max=10
++          NETWORK
++          data_received..................: 707 MB 12 MB/s
++          data_sent......................: 2.0 MB 34 kB/s
++Pass: k6's exit code
++      Pages loaded: 16044.
++Pass: every page was loaded
++Pass: pages not answered with 200
++      loads of Browse (/): 1235 answers, median 51 ms, 95% within 76 ms, slowest 232 ms.
++Pass: 95% of loads of Browse (/) within 2000 ms
++      loads of Search (/?q=camera): 1235 answers, median 34 ms, 95% within 50 ms, slowest 218 ms.
++Pass: 95% of loads of Search (/?q=camera) within 2000 ms
++      loads of Category (/?category=Watches&sort=most_bids): 1234 answers, median 46 ms, 95% within 67 ms, slowest 215 ms.
++Pass: 95% of loads of Category (/?category=Watches&sort=most_bids) within 2000 ms
++      loads of Closed lots (/?show=closed): 1234 answers, median 35 ms, 95% within 54 ms, slowest 193 ms.
++Pass: 95% of loads of Closed lots (/?show=closed) within 2000 ms
++      loads of A lot with bids (/lots/2002): 1234 answers, median 59 ms, 95% within 91 ms, slowest 220 ms.
++Pass: 95% of loads of A lot with bids (/lots/2002) within 2000 ms
++      loads of A seller's profile (/profiles/203): 1234 answers, median 31 ms, 95% within 56 ms, slowest 211 ms.
++Pass: 95% of loads of A seller's profile (/profiles/203) within 2000 ms
++      loads of Verify (/verify): 1234 answers, median 39 ms, 95% within 62 ms, slowest 276 ms.
++Pass: 95% of loads of Verify (/verify) within 2000 ms
++      loads of Sign in (/sign-in): 1234 answers, median 14 ms, 95% within 26 ms, slowest 170 ms.
++Pass: 95% of loads of Sign in (/sign-in) within 2000 ms
++      loads of My bids (/my-bids): 1234 answers, median 30 ms, 95% within 51 ms, slowest 255 ms.
++Pass: 95% of loads of My bids (/my-bids) within 2000 ms
++      loads of Watchlist (/watchlist): 1234 answers, median 24 ms, 95% within 46 ms, slowest 255 ms.
++Pass: 95% of loads of Watchlist (/watchlist) within 2000 ms
++      loads of My listings (/my-listings): 1234 answers, median 33 ms, 95% within 51 ms, slowest 197 ms.
++Pass: 95% of loads of My listings (/my-listings) within 2000 ms
++      loads of Settings (/settings): 1234 answers, median 24 ms, 95% within 43 ms, slowest 202 ms.
++Pass: 95% of loads of Settings (/settings) within 2000 ms
++      loads of Sell (/sell): 1234 answers, median 34 ms, 95% within 56 ms, slowest 221 ms.
++Pass: 95% of loads of Sell (/sell) within 2000 ms
++pages: 20 passed, 0 failed.
++```
++
++## search: Pass
++
++```text
++      Machine: Apple M5 Max, 18 CPUs, 128 GB memory, macOS 27.2 (arm64).
++      Docker 29.10.1 on Docker Desktop: 18 CPUs and 15.6 GB memory for every container.
++      k6: k6 v1.4.2+dirty (commit/5b725e8a6a-dirty, go1.25.3, linux/arm64), from grafana/k6:1.4.2, in a container on the setup's network. The setup and k6 share this one machine.
++      The catalog holds 100,003 listings.
++Pass: the catalog holds at least 100,000 listings
++      k6 says:
++        █ TOTAL RESULTS
++          HTTP
++          http_req_duration..............: med=16.49ms p(95)=25.79ms max=92.88ms
++            { expected_response:true }...: med=16.49ms p(95)=25.79ms max=92.88ms
++          http_req_failed................: 0.00%  0 out of 35888
++          http_reqs......................: 35888  597.901194/s
++          EXECUTION
++          iteration_duration.............: med=16.69ms p(95)=25.99ms max=93.06ms
++          iterations.....................: 35888  597.901194/s
++          vus............................: 10     min=10         max=10
++          vus_max........................: 10     min=10         max=10
++          NETWORK
++          data_received..................: 396 MB 6.6 MB/s
++          data_sent......................: 4.6 MB 77 kB/s
++Pass: k6's exit code
++      Searches answered: 35888.
++Pass: every kind of search was sent
++Pass: searches not answered with 200
++Pass: searches that should find lots and found none
++Pass: lot number searches that did not find their lot
++      searches: 35888 answers, median 16 ms, 95% within 26 ms, slowest 93 ms.
++Pass: 95% of searches within 1000 ms
++search: 7 passed, 0 failed.
++```
+diff --git a/proof/run b/proof/run
+index f6cf59a..96c8b83 100755
+--- a/proof/run
++++ b/proof/run
+@@ -5,18 +5,20 @@
+ #   proof/run auctions rush seller only those named
+ #   proof/run payments             the repeated payment event proofs
+ #   proof/run access               the cross-account probes and the reset timing probe
++#   proof/run load                 the load at the close, search at scale and page speed (k6)
+ # A suite's proofs are its proof/<suite>/*.py, apart from helpers (_*.py) and their tests (test_*.py).
+ # It builds and starts a fresh setup, and removes it at the end. Exits 0 when every test passes and
+ # 1 when any fails. The result file's path prints last.
+ set -euo pipefail
+ cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+ 
+-usage() { printf "usage: proof/run auctions|payments|access [test ...]\n" >&2; exit 2; }
++usage() { printf "usage: proof/run auctions|payments|access|load [test ...]\n" >&2; exit 2; }
+ suite=${1:-}
+ case $suite in
+     auctions) title="Auction proof tests" ;;
+     payments) title="Payment proof tests" ;;
+     access) title="Access proof tests" ;;
++    load) title="Load proof tests" ;;
+     *) usage ;;
+ esac
+ shift
+diff --git a/proof/support/nginx.conf b/proof/support/nginx.conf
+index 9b26d01..abf1359 100644
+--- a/proof/support/nginx.conf
++++ b/proof/support/nginx.conf
+@@ -1,6 +1,10 @@
+ # The load balancer in front of both copies of each app, as a host's would be. It looks the copies
+ # up again every few seconds, so a copy that restarts with a new address is found.
+-events {}
++# Room for the load proof's 1,000 live connections and their bids, each held twice (from the
++# client and to a copy), as a host's load balancer has. The default is 512.
++events {
++    worker_connections 8192;
++}
+ 
+ http {
+     resolver 127.0.0.11 valid=2s ipv6=off;
