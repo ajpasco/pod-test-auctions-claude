@@ -8,7 +8,9 @@ import { type RefObject, useLayoutEffect } from 'react'
  * around the rows changes size, and after every change to what the rows are drawn from (`rows`
  * and `shown`), not only to their count: a live bid puts a new row at the top and moves the others
  * down without changing any size. The attribute is set in the scroll event itself, and after a
- * change to the rows before the browser paints, so it applies in the same frame.
+ * change to the rows before the browser paints, so it applies in the same frame. Only the part
+ * of a row its scrolling content shows counts: in a small dialog the content starts below Close,
+ * so a row half hidden under the title stays full width.
  */
 export function useClearOfClose(
   list: RefObject<HTMLOListElement | null>,
@@ -20,14 +22,20 @@ export function useClearOfClose(
     const dialog = element?.closest('dialog')
     const close = dialog?.querySelector(':scope > * > button[aria-label="Close"]')
     if (!element || !dialog || !close) return
+    let content: Element = element
+    while (content !== dialog && !/auto|scroll/.test(getComputedStyle(content).overflowY)) {
+      content = content.parentElement ?? dialog
+    }
     const measure = () => {
       const button = close.getBoundingClientRect()
+      const shown = content.getBoundingClientRect()
       // Close's focus ring reaches 6 pixels past the button.
       const gap = Math.max(0, element.getBoundingClientRect().right - button.left + 6)
       element.style.setProperty('--close-gap', `${gap}px`)
       const level = [...element.children].map((row) => {
         const box = row.getBoundingClientRect()
-        return box.top < button.bottom && box.bottom > button.top
+        const [top, bottom] = [Math.max(box.top, shown.top), Math.min(box.bottom, shown.bottom)]
+        return top < button.bottom && bottom > button.top
       })
       level.forEach((under, index) => element.children[index].toggleAttribute('data-under-close', under))
     }
