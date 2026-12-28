@@ -637,3 +637,72 @@ test("a cancelled or unsold lot's bid log keeps clear of Close too (BUG-365)", a
     }
   }
 })
+
+/**
+ * Scrolls the open Bid log dialog a few pixels at a time from top to end, and returns the entries
+ * whose shown part meets its Close, the entries whose shown part is not level with Close yet end
+ * short of the log's right edge, and how far the dialog could scroll. Only the part of an entry
+ * the content shows counts, so one half hidden under the title is judged by what is left of it.
+ */
+async function sweepBidLogDialog(page: Page) {
+  return page
+    .getByRole('dialog', { name: 'Bid log' })
+    .locator(':scope > div')
+    .last()
+    .evaluate(async (element) => {
+      const close = element.closest('dialog')!.querySelector(':scope > * > button[aria-label="Close"]')!
+      const log = element.querySelector('ol[aria-label="Bid log"]')!
+      const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      const [under, short] = [new Set<string>(), new Set<string>()]
+      const range = element.scrollHeight - element.clientHeight
+      for (let top = 0; top <= range + 4; top += 4) {
+        element.scrollTo(0, top)
+        await frame()
+        const button = close.getBoundingClientRect()
+        const shown = element.getBoundingClientRect()
+        const edge = log.getBoundingClientRect().right
+        for (const row of log.querySelectorAll(':scope > li')) {
+          const box = row.getBoundingClientRect()
+          const [rowTop, rowBottom] = [Math.max(box.top, shown.top), Math.min(box.bottom, shown.bottom)]
+          if (rowTop >= rowBottom) continue
+          const level = rowTop < button.bottom && rowBottom > button.top
+          const name = `${row.textContent} at ${element.scrollTop}`
+          if (level && box.left < button.right && box.right > button.left) under.add(name)
+          if (!level && Math.abs(box.right - edge) > 0.5) short.add(name)
+        }
+      }
+      return { under: [...under], short: [...short], range }
+    })
+}
+
+test("the Bid log dialog's entries stay full width as they scroll under its title (BUG-365)", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  await signIn(context, baseURL!, 'priya@example.com')
+  const log = page.getByRole('dialog', { name: 'Bid log' })
+  for (const [width, height] of [
+    [1280, 600],
+    [390, 700],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await open(page, '/lots/1308')
+    const history = dialog(page).first().getByRole('region', { name: 'Bid history' })
+    await expect(history.getByRole('listitem')).toHaveCount(4)
+    await history.getByRole('button', { name: 'View bid log' }).click()
+    const entries = log.getByRole('list', { name: 'Bid log' }).getByRole('listitem')
+    await expect(entries.first()).toContainText('Bid 47')
+    const earlier = log.getByRole('button', { name: 'Show earlier bids' })
+    while (await earlier.isVisible()) {
+      const before = await entries.count()
+      await earlier.click()
+      await expect(entries).not.toHaveCount(before)
+    }
+    const { under, short, range } = await sweepBidLogDialog(page)
+    expect(range, `${width} by ${height}: the log scrolls`).toBeGreaterThan(100)
+    expect(under, `${width} by ${height}: entries under Close`).toEqual([])
+    expect(short, `${width} by ${height}: entries narrowed away from Close`).toEqual([])
+  }
+})
