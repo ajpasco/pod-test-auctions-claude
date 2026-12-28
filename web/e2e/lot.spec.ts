@@ -483,3 +483,88 @@ test('at every width, rows level with Close keep clear of it and the rest stay f
     expect(short, `${width} by ${height}: rows narrowed away from Close`).toEqual([])
   }
 })
+
+/** A bid on `lot` through the API, as `email`'s own browser would send it. */
+async function bidAs(baseURL: string, email: string, lot: number, dollars: number) {
+  const { randomUUID } = await import('node:crypto')
+  const { request } = await import('@playwright/test')
+  const token = execFileSync('bin/sample-session', [email], {
+    cwd: new URL('../../', import.meta.url).pathname,
+    encoding: 'utf8',
+  }).trim()
+  const api = await request.newContext({
+    baseURL,
+    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
+  })
+  const { csrf_token } = await (await api.get('/api/session')).json()
+  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
+  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
+    headers: { 'X-CSRF-Token': csrf_token },
+    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
+  })
+  expect(answer.status(), await answer.text()).toBe(201)
+  await api.dispose()
+}
+
+/**
+ * Where the lot rests now, after two frames: the history rows that meet Close, and the rows that
+ * are not level with it yet end short of the history's right edge.
+ */
+async function restingPastClose(page: Page) {
+  return content(page).evaluate(async (element) => {
+    const dialog = element.closest('dialog')!
+    const close = dialog.querySelector('button[aria-label="Close"]')!
+    const history = dialog.querySelector('section[aria-labelledby] ol')!.closest('section')!
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const button = close.getBoundingClientRect()
+    const edge = history.getBoundingClientRect().right
+    const [under, short] = [[] as string[], [] as string[]]
+    for (const row of history.querySelectorAll('li')) {
+      const box = row.getBoundingClientRect()
+      const level = box.top < button.bottom && box.bottom > button.top
+      if (level && box.left < button.right && box.right > button.left) under.push(row.textContent!)
+      if (!level && Math.abs(box.right - edge) > 0.5) short.push(row.textContent!)
+    }
+    return { under, short }
+  })
+}
+
+test('a live bid that arrives while the lot rests keeps its rows clear of Close (BUG-365)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signIn(context, baseURL!, 'priya@example.com')
+  const lot = dialog(page).first()
+  const rows = lot.getByRole('region', { name: 'Bid history' }).getByRole('listitem')
+  const positions = {
+    // BUG-365's end position: the newest two rows are level with Close.
+    '1280 by 600, scrolled to the end': async () => {
+      await page.setViewportSize({ width: 1280, height: 600 })
+      await content(page).evaluate((element) => element.scrollTo(0, element.scrollHeight))
+    },
+    // The first row level with Close, with the heading in view above it.
+    '390 by 700, first row at Close': async () => {
+      await page.setViewportSize({ width: 390, height: 700 })
+      const top = (await rows.first().boundingBox())!.y - (await lot.getByRole('button', { name: 'Close' }).boundingBox())!.y
+      await content(page).evaluate((element, by) => element.scrollBy(0, by), top)
+    },
+  }
+  for (const [name, rest] of Object.entries(positions)) {
+    truncate('users, rate_limits CASCADE')
+    loadSampleData()
+    await signIn(context, baseURL!, 'priya@example.com')
+    await open(page, '/lots/1308')
+    await expect(rows.first(), name).toContainText('Bid 47')
+    await rest()
+    const before = await restingPastClose(page)
+    expect(before.under, `${name}: under Close before the bid`).toEqual([])
+    expect(before.short, `${name}: narrowed before the bid`).toEqual([])
+
+    await bidAs(baseURL!, 'theo@example.com', 1308, 140_000)
+    await expect(rows.first(), name).toContainText('Bid 48')
+    const after = await restingPastClose(page)
+    expect(after.under, `${name}: under Close after the bid`).toEqual([])
+    expect(after.short, `${name}: narrowed after the bid`).toEqual([])
+  }
+})
