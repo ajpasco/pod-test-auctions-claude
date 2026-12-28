@@ -1,0 +1,1816 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.57tR07EonT/policy/AGENTS.md", Rules for all work)
+
+### 661806b Test the bid history in the lot
+The four newest bids in the lot's right column, Show earlier bids and View bid log, a new bid at
+the top within a second, the revealed maximums at the close, the empty and unsold wording, the
+order at every width, the dialog's height, the leading and outbid states and the cancelled log.
+The API's `only=bids` lists bids alone, and on a live lot carries no maximum or salt.
+
+Why: adds four tests for `only=bids`, their two helpers and their two imports at the end of the
+STR-28 log test file; no line of it is removed or changed.
+
+Tests: STR-65
+Test-change: STR-28 add the only=bids tests of the lot's bid history
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/log/test_public_log.py b/api/tests/log/test_public_log.py
+index cd97a1b..8ffadd8 100644
+--- a/api/tests/log/test_public_log.py
++++ b/api/tests/log/test_public_log.py
+@@ -338,3 +338,132 @@ async def test_a_scheduled_lot_has_an_empty_log(
+     assert page["entries"] == []
+     assert page["earlier_than"] is None
+     assert saved["entries"] == []
++
++
++# The lot's bid history (STR-65, REQ-24): the log with `only=bids`. Its imports are here, so the
++# lines above stay as STR-28 wrote them.
++
++from app.auctions import closing
++from app.auctions.clock import db_now
++
++
++async def read_bids(
++    client: AsyncClient, auction_id: int, before: int | None = None
++) -> dict[str, Any]:
++    query = "?only=bids" if before is None else f"?only=bids&before={before}"
++    response = await client.get(f"/api/auctions/{auction_id}/log{query}")
++    assert response.status_code == 200, response.text
++    page: dict[str, Any] = response.json()
++    return page
++
++
++async def close_now(db: AsyncSession, auction_id: int) -> None:
++    """Moves the end into the past and closes the auction, as the worker does."""
++    auction = await db.get(Auction, auction_id)
++    assert auction
++    auction.ends_at = await db_now(db) - timedelta(seconds=1)
++    await db.commit()
++    await closing.close(db, auction_id)
++    await db.commit()
++
++
++async def test_only_bids_gives_the_four_newest_bids_then_the_other_two(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await bid(db, auction.id, bidders, 4)
++    # An extension between the bids is in the log, but not in the history.
++    await db.scalar(select(Auction).where(Auction.id == auction.id).with_for_update())
++    await entries.add(db, auction.id, "extended", {"bid": 4, "ends": 0})
++    await db.commit()
++    for place in (4, 5):
++        await bidding.place(
++            db, auction.id, bidders[place % 4].id, (place + 1) * 100_00, uuid4()
++        )
++        await db.commit()
++
++    first = await read_bids(client, auction.id)
++
++    assert [entry["kind"] for entry in first["entries"]] == ["bid"] * 4
++    assert [entry["data"]["bid"] for entry in first["entries"]] == [6, 5, 4, 3]
++    # The opened entry is 1 and the extension 6, after bid 4.
++    assert [entry["seq"] for entry in first["entries"]] == [8, 7, 5, 4]
++    assert first["bid_count"] == 6
++    assert first["earlier_than"] == 4
++    rest = await read_bids(client, auction.id, first["earlier_than"])
++    assert [entry["kind"] for entry in rest["entries"]] == ["bid"] * 2
++    assert [entry["seq"] for entry in rest["entries"]] == [3, 2]
++    # The opened entry is not a bid, so nothing comes after these two.
++    assert rest["earlier_than"] is None
++
++
++async def test_only_bids_on_a_live_lot_holds_no_maximum_or_salt(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await bid(db, auction.id, bidders, 6)
++
++    response = await client.get(f"/api/auctions/{auction.id}/log?only=bids")
++
++    assert response.status_code == 200, response.text
++    page = response.json()
++    assert page["status"] == "live"
++    for entry in page["entries"]:
++        assert set(entry) == ENTRY_FIELDS
++        assert set(entry["data"]) == BID_FIELDS
++    assert {"maximum", "maximum_cents", "salt"}.isdisjoint(keys(page))
++    for place in range(1, 7):
++        assert str(place * 100_00) not in response.text
++
++
++async def test_only_bids_on_a_sold_lot_brings_the_reveal_with_the_first_page(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await bid(db, auction.id, bidders, 6)
++    await close_now(db, auction.id)
++
++    first = await read_bids(client, auction.id)
++
++    assert first["status"] == "sold"
++    # The reveal gives the maximums the history shows. The closed entry is left out.
++    assert [entry["kind"] for entry in first["entries"]] == ["revealed"] + ["bid"] * 4
++    revealed = first["entries"][0]["data"]["bids"]
++    assert [(each["bid"], each["maximum"]) for each in revealed] == [
++        (number, number * 100_00) for number in range(1, 7)
++    ]
++    assert [entry["data"]["bid"] for entry in first["entries"][1:]] == [6, 5, 4, 3]
++    rest = await read_bids(client, auction.id, first["earlier_than"])
++    assert [entry["data"]["bid"] for entry in rest["entries"]] == [2, 1]
++    assert rest["earlier_than"] is None
++
++
++async def test_only_bids_on_an_unsold_or_scheduled_lot_is_empty(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    unsold = await add_lot(db, seller)
++    await close_now(db, unsold.id)
++    scheduled_listing = Listing(
++        seller_id=seller.id,
++        title="Rolleiflex 2.8F",
++        description="Planar lens, clean shutter.",
++        category="Cameras",
++        location="Minneapolis, MN",
++        starting_price_cents=90_00,
++        length_days=3,
++        starts_at=await db_now(db) + timedelta(days=1),
++    )
++    db.add(scheduled_listing)
++    await db.flush()
++    await drafts.publish(db, scheduled_listing, {"ready"}, LOT + 1)
++    await db.commit()
++    scheduled = await db.scalar(
++        select(Auction.id).where(Auction.listing_id == scheduled_listing.id)
++    )
++    assert scheduled
++
++    for auction_id, status in ((unsold.id, "unsold"), (scheduled, "scheduled")):
++        page = await read_bids(client, auction_id)
++        assert page["status"] == status
++        assert page["entries"] == []
++        assert page["earlier_than"] is None
+diff --git a/web/e2e/bid-history.spec.ts b/web/e2e/bid-history.spec.ts
+new file mode 100644
+index 0000000..f1ed58f
+--- /dev/null
++++ b/web/e2e/bid-history.spec.ts
+@@ -0,0 +1,409 @@
++import { execFileSync } from 'node:child_process'
++import { type Browser, expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// The bid history in the lot (STR-65, REQ-24). Lot 1308 has 47 bids, its leader Theo is Bidder 1,
++// and its price is $128,500. Lot 1254 sold to Priya, Bidder 4, whose $790 maximum is bid 9. Lot
++// 1249 closed unsold, and 1312 is scheduled.
++
++const lotDialog = (page: Page) => page.getByRole('dialog').first()
++const logDialog = (page: Page) => page.getByRole('dialog', { name: 'Bid log' })
++const history = (page: Page) => lotDialog(page).getByRole('region', { name: 'Bid history' })
++const rows = (page: Page) => history(page).getByRole('listitem')
++const form = (page: Page) => lotDialog(page).getByRole('textbox', { name: /maximum/ })
++const code = /^\d+-[0-9a-f]{12}$/
++const time = /^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M E[SD]T$/
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python with the app's code on the tests' own database. */
++function python(code: string) {
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
++}
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  python(
++    'import os, psycopg, sys\n' +
++      `psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(${JSON.stringify(statement)})`,
++  )
++}
++
++/** Runs `body` with `db`, a session whose work is committed at the end, and `lot(number)`. */
++function withDb(body: string) {
++  python(`
++import asyncio
++from uuid import uuid4
++from sqlalchemy import select
++from app.auctions import bidding, opening
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++
++    async def lot(number):
++        async with sessions() as db:
++            return await db.scalar(
++                select(Auction.id).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == number)
++            )
++
++    async def user(email):
++        async with sessions() as db:
++            return await db.scalar(select(User.id).where(User.email == email))
++
++${body.replace(/^/gm, '    ')}
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Opens the scheduled lot 1312 now, so it is live with no bids. */
++function openWithNoBids() {
++  sql(
++    'UPDATE auctions SET starts_at = now() - interval $$1 minute$$, ends_at = now() + interval $$5 days$$ ' +
++      'WHERE listing_id = (SELECT id FROM listings WHERE lot_number = 1312)',
++  )
++  withDb(`
++async with sessions.begin() as db:
++    await opening.open(db, await lot(1312))
++`)
++}
++
++/** Opens lot 1312 and places `count` bids on it, $100 apart from $1,000, by Priya and Maximiliana. */
++function openWithBids(count: number) {
++  openWithNoBids()
++  withDb(`
++auction = await lot(1312)
++people = [await user("priya@example.com"), await user("maximiliana.f@example.com")]
++for place in range(${count}):
++    async with sessions.begin() as db:
++        await bidding.place(db, auction, people[place % 2], 1000_00 + place * 100_00, uuid4())
++`)
++}
++
++/** Theo raises his maximum on lot 1308 to $140,000, from a browser of his own. */
++function theoBids() {
++  withDb(`
++async with sessions.begin() as db:
++    await bidding.place(db, await lot(1308), await user("theo@example.com"), 140_000_00, uuid4())
++`)
++}
++
++/** Moves lot 1308's end to a few seconds from now. */
++function endSoon(seconds: number) {
++  sql(
++    `UPDATE auctions SET ends_at = now() + interval '${seconds} seconds'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1308`,
++  )
++}
++
++/** What the worker's loop does each quarter second, until lot 1308 has closed. */
++function closeWhenDue() {
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await closing.close_due(sessions)
++        async with sessions() as db:
++            status = await db.scalar(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == 1308)
++            )
++        if status != "live":
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** What an admin's removal does to a lot (STR-48), as bid-log.spec.ts does it. */
++function cancel(lot: number) {
++  withDb(`
++from app.auctions.clock import db_now, in_ms
++from app.log import entries
++async with sessions.begin() as db:
++    auction = await db.scalar(select(Auction).where(Auction.id == await lot(${lot})).with_for_update())
++    auction.status = "cancelled"
++    await entries.add(db, auction.id, "cancelled", {
++        "time": in_ms(await db_now(db)), "reason": "The maker could not be confirmed.",
++    })
++`)
++}
++
++async function open(page: Page, address: string) {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++async function pageFor(browser: Browser, baseURL: string, email: string) {
++  const context = await browser.newContext({ baseURL, timezoneId: 'America/New_York' })
++  await signIn(context, baseURL, email)
++  return context.newPage()
++}
++
++/** Priya bids `maximum` on lot 1308 in `page`, and closes the receipt. */
++async function bid(page: Page, maximum: string) {
++  await page.getByRole('textbox', { name: /maximum/ }).fill(maximum)
++  await page.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('dialog', { name: 'Review bid' }).getByRole('button', { name: 'Confirm bid' }).click()
++  await expect(page.getByRole('dialog', { name: 'Bid accepted' })).toBeVisible()
++}
++
++/** Each row's bid number, newest first. */
++async function numbers(page: Page) {
++  const texts = await rows(page).allTextContents()
++  return texts.map((text) => Number(/Bid (\d+)/.exec(text)?.[1]))
++}
++
++/** True when `first` comes before `second` in the page's markup. */
++async function inOrder(first: Locator, second: Locator) {
++  const other = await second.elementHandle()
++  return first.evaluate(
++    (element, after) => Boolean(element.compareDocumentPosition(after!) & Node.DOCUMENT_POSITION_FOLLOWING),
++    other,
++  )
++}
++
++const top = async (part: Locator) => (await part.boundingBox())!.y
++
++/** Screens are checked at each width, in light and dark. */
++async function checkScreens(page: Page) {
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    for (const width of [1280, 768, 390]) {
++      await page.setViewportSize({ width, height: 800 })
++      await checkScreen(page)
++    }
++  }
++  await page.emulateMedia({ colorScheme: 'light' })
++  await page.setViewportSize({ width: 1280, height: 800 })
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('a live lot shows its four newest bids, newest first, each sealed with its code and time', async ({
++  page,
++}) => {
++  await open(page, '/lots/1308')
++  await expect(history(page).getByRole('heading', { name: 'Bid history' })).toBeVisible()
++  await expect(rows(page)).toHaveCount(4)
++  expect(await numbers(page)).toEqual([47, 46, 45, 44])
++  for (const [index, row] of (await rows(page).all()).entries()) {
++    await expect(row).toContainText(`Bid ${47 - index}`)
++    await expect(row).toContainText(/Bidder \d+/)
++    await expect(row).toContainText('Sealed')
++    await expect(row.getByText(code)).toHaveText(new RegExp(`^${47 - index}-`))
++    await expect(row.locator('time')).toHaveText(time)
++  }
++  await checkScreens(page)
++})
++
++test('show earlier bids brings the other two, and then the button goes', async ({ page }) => {
++  openWithBids(6)
++  await open(page, '/lots/1312')
++  expect(await numbers(page)).toEqual([6, 5, 4, 3])
++  const earlier = history(page).getByRole('button', { name: 'Show earlier bids' })
++  await earlier.click()
++  await expect(rows(page)).toHaveCount(6)
++  expect(await numbers(page)).toEqual([6, 5, 4, 3, 2, 1])
++  await expect(earlier).toHaveCount(0)
++  await expect(history(page)).not.toContainText('Opened')
++
++  // A long history loads four at a time.
++  await open(page, '/lots/1308')
++  await history(page).getByRole('button', { name: 'Show earlier bids' }).click()
++  await expect(rows(page)).toHaveCount(8)
++  expect(await numbers(page)).toEqual([47, 46, 45, 44, 43, 42, 41, 40])
++})
++
++test('view bid log opens the full log, where save log is', async ({ page }) => {
++  await open(page, '/lots/1308')
++  await history(page).getByRole('button', { name: 'View bid log' }).click()
++  await expect(logDialog(page)).toBeVisible()
++  await expect(logDialog(page)).toContainText('Lot 1308 · Live · newest first')
++  await expect(logDialog(page).getByRole('button', { name: 'Save log' })).toBeVisible()
++  await page.keyboard.press('Escape')
++  await expect(logDialog(page)).toHaveCount(0)
++  await expect(history(page)).toBeVisible()
++})
++
++test('another bid shows at the top within a second', async ({ page, browser, baseURL }) => {
++  await open(page, '/lots/1308')
++  await expect(rows(page).first()).toContainText('Bid 47')
++  const priya = await pageFor(browser, baseURL!, 'priya@example.com')
++  await open(priya, '/lots/1308')
++  await bid(priya, '$131,000')
++  await expect(rows(page).first()).toContainText('Bid 48', { timeout: 1000 })
++  await expect(rows(page)).toHaveCount(4)
++  await expect(rows(page).nth(1)).toContainText('Bid 47')
++  await priya.context().close()
++})
++
++test('a lot with an extension lists only its bids', async ({ page, browser, baseURL }) => {
++  // Under two minutes left, so Priya's bid moves the end and the log records it.
++  endSoon(90)
++  const priya = await pageFor(browser, baseURL!, 'priya@example.com')
++  await open(priya, '/lots/1308')
++  await bid(priya, '$131,000')
++  await priya.context().close()
++  await open(page, '/lots/1308')
++  expect(await numbers(page)).toEqual([48, 47, 46, 45])
++  await expect(history(page)).not.toContainText('Extended')
++})
++
++test('at the close the list shows each revealed maximum', async ({ page }) => {
++  endSoon(4)
++  await open(page, '/lots/1308')
++  await expect(rows(page).first()).toContainText('Sealed')
++  closeWhenDue()
++  await expect(lotDialog(page)).toContainText('Sold', { timeout: 10_000 })
++  await expect(history(page).getByText('Sealed')).toHaveCount(0)
++  for (const row of await rows(page).all()) await expect(row).toContainText(/\$[\d,]+ maximum/)
++  // Theo's $129,000 is the leader's maximum, bid 47's.
++  await expect(rows(page).first()).toContainText('$129,000 maximum')
++})
++
++test('a sold lot, as its winner sees it, shows the revealed maximums', async ({ context, page, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1254')
++  await expect(lotDialog(page)).toContainText('You won')
++  expect(await numbers(page)).toEqual([9, 8, 7, 6])
++  await expect(rows(page).first()).toContainText('Bidder 4')
++  await expect(rows(page).first()).toContainText('$790 maximum')
++  await expect(rows(page).nth(1)).toContainText('$770 maximum')
++  await expect(history(page).getByRole('button', { name: 'Show earlier bids' })).toBeVisible()
++  await checkScreens(page)
++})
++
++test('a scheduled or live lot with no bids says "No bids yet."', async ({ page }) => {
++  sql("UPDATE auctions SET starts_at = '2099-12-21T00:05Z', ends_at = '2099-12-24T00:05Z' WHERE status = 'scheduled'")
++  await open(page, '/lots/1312')
++  await expect(history(page)).toContainText('No bids yet.')
++  await expect(rows(page)).toHaveCount(0)
++  await checkScreens(page)
++  openWithNoBids()
++  await open(page, '/lots/1312')
++  await expect(lotDialog(page)).toContainText('Live')
++  await expect(history(page)).toContainText('No bids yet.')
++  await expect(rows(page)).toHaveCount(0)
++  await expect(history(page).getByRole('button', { name: 'Show earlier bids' })).toHaveCount(0)
++})
++
++test('an unsold lot says "No bids."', async ({ page }) => {
++  await open(page, '/lots/1249')
++  await expect(lotDialog(page)).toContainText('Unsold')
++  await expect(history(page)).toContainText('No bids.')
++  await expect(history(page)).not.toContainText('No bids yet.')
++  await expect(rows(page)).toHaveCount(0)
++})
++
++test("the history's API answer on a live lot has no maximum or salt", async ({ page, request }) => {
++  await open(page, '/lots/1308')
++  const lot = await (await request.get('/api/lots/1308')).json()
++  const response = await request.get(`/api/auctions/${lot.auction_id}/log?only=bids`)
++  expect(response.status()).toBe(200)
++  const text = await response.text()
++  expect(text).not.toMatch(/maximum|salt/i)
++  const answer = JSON.parse(text)
++  expect(answer.entries.map((entry: { kind: string }) => entry.kind)).toEqual(['bid', 'bid', 'bid', 'bid'])
++})
++
++test('the history sits after the countdown and before the increment and the form, at every width', async ({
++  context,
++  page,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await open(page, '/lots/1308')
++    const lot = lotDialog(page)
++    const countdown = lot.getByText('Ends in')
++    const increment = lot.getByText('Bids rise by $500.')
++    expect(await inOrder(countdown, history(page)), `${width}`).toBe(true)
++    expect(await inOrder(history(page), increment), `${width}`).toBe(true)
++    expect(await inOrder(increment, form(page)), `${width}`).toBe(true)
++    // Drawn in the same order, the photo and the description outside it.
++    expect(await top(countdown)).toBeLessThan(await top(history(page)))
++    expect(await top(history(page))).toBeLessThan(await top(increment))
++    expect(await top(increment)).toBeLessThan(await top(form(page)))
++  }
++  const description = lotDialog(page).getByText('G50 five-speed')
++  expect(await top(lotDialog(page).getByRole('img').first())).toBeLessThan(await top(history(page)))
++  expect(await top(form(page))).toBeLessThan(await top(description))
++})
++
++test('with a long history on a short window the dialog stays within 90% and scrolls inside', async ({
++  page,
++}) => {
++  for (const [width, height] of [
++    [1280, 600],
++    [390, 640],
++  ]) {
++    await page.setViewportSize({ width, height })
++    await open(page, '/lots/1308')
++    await history(page).getByRole('button', { name: 'Show earlier bids' }).click()
++    await expect(rows(page)).toHaveCount(8)
++    const box = (await lotDialog(page).boundingBox())!
++    expect(box.height, `${width}`).toBeLessThanOrEqual(height * 0.9 + 1)
++    const content = lotDialog(page).locator(':scope > div').last()
++    const { inside, shown } = await content.evaluate((element) => ({
++      inside: element.scrollHeight,
++      shown: element.clientHeight,
++    }))
++    expect(inside, `${width}`).toBeGreaterThan(shown)
++    await rows(page).last().scrollIntoViewIfNeeded()
++    await expect(rows(page).last()).toBeInViewport()
++    await expect(lotDialog(page).getByRole('button', { name: 'Close' })).toBeInViewport()
++  }
++})
++
++test('the history stays after bidding, as the leader and then outbid', async ({ context, page, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1308')
++  await bid(page, '$131,000')
++  await page.getByRole('dialog', { name: 'Bid accepted' }).getByRole('button', { name: 'View lot' }).click()
++  await expect(lotDialog(page)).toContainText("You're winning")
++  await expect(rows(page).first()).toContainText('Bid 48')
++  await expect(rows(page)).toHaveCount(4)
++  await checkScreens(page)
++
++  theoBids()
++  await expect(lotDialog(page)).toContainText("You've been outbid")
++  await expect(rows(page).first()).toContainText('Bid 49', { timeout: 1000 })
++  await expect(rows(page)).toHaveCount(4)
++  await page.reload()
++  await expect(lotDialog(page)).toContainText("You've been outbid")
++  expect(await numbers(page)).toEqual([49, 48, 47, 46])
++  await checkScreens(page)
++})
++
++test('a cancelled lot keeps its log in place of the history', async ({ page }) => {
++  cancel(1268)
++  await open(page, '/lots/1268')
++  await expect(history(page)).toHaveCount(0)
++  const log = lotDialog(page).getByRole('list', { name: 'Bid log' })
++  await expect(log.getByRole('listitem').first()).toContainText('Cancelled')
++  await expect(log.getByRole('listitem').nth(1)).toContainText('Bid 19')
++  await expect(lotDialog(page)).toContainText('Showing the last 2 of 21 entries.')
++})
+
+### 209e220 Wait for the history after the reload in the outbid test
+Why: after `page.reload()` the test read the rows at once, before the history's first page had
+loaded, so it failed about one run in three with an empty list. This adds one line that waits for
+the four rows; no line is removed or changed and every check stays as it was.
+
+Test-change: STR-65 wait for the history to load after the reload
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/web/e2e/bid-history.spec.ts b/web/e2e/bid-history.spec.ts
+index f1ed58f..c563c7e 100644
+--- a/web/e2e/bid-history.spec.ts
++++ b/web/e2e/bid-history.spec.ts
+@@ -394,6 +394,7 @@ test('the history stays after bidding, as the leader and then outbid', async ({
+   await expect(rows(page)).toHaveCount(4)
+   await page.reload()
+   await expect(lotDialog(page)).toContainText("You've been outbid")
++  await expect(rows(page)).toHaveCount(4)
+   expect(await numbers(page)).toEqual([49, 48, 47, 46])
+   await checkScreens(page)
+ })
+
+### 113244b Let Review bid be reached by scrolling inside the lot on a phone
+Why: both 390 by 700 tests ("the Review bid button is in view on a 390 by 700 phone" and "Review bid
+stays in view ... when outbid and when winning") required Review bid fully in view before any
+scrolling. REQ-24 AC1 puts the history "after the countdown and before the increment and bid form",
+AC4 says "The order is the same at every width. On a phone the history sits inside the stacked
+bidding details, before the bid form", and the mockup's #b-lot has Bid history, Show earlier bids
+and View bid log ahead of Review bid. Four history rows push the button below a 700 px fold. Only
+the "in view before any scrolling" check goes: in its place each lot now checks that the history
+comes before Review bid, scrolls to it, and finds it fully in view with the page itself unscrolled,
+so it is reached by scrolling inside the dialog. Both lots, both standings and the in-view ratio stay.
+To pass as written: drop the history on phones, or move it after the form below 700 px, or show
+fewer than four rows there. Each breaks REQ-24 AC1, AC4 or AC7 and the STR-65 test "the history sits
+after the countdown and before the increment and the form, at every width".
+
+Test-change: STR-25 Review bid is reached by scrolling, because REQ-24 puts the history first
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/bid.spec.ts b/web/e2e/bid.spec.ts
+index 159ce6c..f55b3f0 100644
+--- a/web/e2e/bid.spec.ts
++++ b/web/e2e/bid.spec.ts
+@@ -364,7 +364,7 @@ test('the Review bid button is in view on a 390 by 700 phone', async ({ page, co
+   // The second has the longest title of the sample lots.
+   for (const number of [1308, 1301]) {
+     await open(page, `/lots/${number}`)
+-    await expect(reviewButton(page), String(number)).toBeInViewport({ ratio: 1 })
++    await expectReachable(page, String(number))
+   }
+ })
+ 
+@@ -395,10 +395,20 @@ test('Review bid stays in view on a 390 by 700 phone when outbid and when winnin
+     await placeBid(page, amount)
+     await open(page, '/lots/1308')
+     await expect(lotDialog(page), standing).toContainText(standing)
+-    await expect(reviewButton(page), standing).toBeInViewport({ ratio: 1 })
++    await expectReachable(page, standing)
+   }
+ })
+ 
++/** The bid history comes before the form (REQ-24), and Review bid is reached by scrolling inside the dialog. */
++async function expectReachable(page: Page, what: string) {
++  const history = page.getByRole('dialog').first().getByRole('region', { name: 'Bid history' })
++  await expect(history.getByRole('listitem').first(), what).toBeVisible()
++  expect((await history.boundingBox())!.y, what).toBeLessThan((await reviewButton(page).boundingBox())!.y)
++  await reviewButton(page).scrollIntoViewIfNeeded()
++  await expect(reviewButton(page), what).toBeInViewport({ ratio: 1 })
++  expect(await page.evaluate(() => scrollY), what).toBe(0)
++}
++
+ type Locator = ReturnType<Page['locator']>
+ 
+ /** Fails unless the first box ends where the second begins, or above it. */
+
+### 1ca64a5 Let Sign in and Send again be reached by scrolling inside the lot on a phone
+Why: "on a phone the photo comes first, then the bidding, then the description" required Sign in
+(signed out) and Send again (unconfirmed) fully in view at 390 by 700 before any scrolling (BUG-1).
+REQ-24 AC1 puts the history "after the countdown and before the increment and bid form", AC4 says
+"The order is the same at every width. On a phone the history sits inside the stacked bidding
+details, before the bid form", and the mockup's #b-lot has the history ahead of the form. Four rows
+push the button below the fold. Only the "in view before any scrolling" check goes: in its place the
+history must come before the button, which is scrolled to and must then be fully in view with the
+page unscrolled, so the scroll is inside the dialog. The dialog's content is scrolled back to the
+top before the close button's place is measured, so that check reads the same unscrolled layout as
+before. Both lots, both standings, the photo, bidding and description order and the close button's
+8 px place all stay.
+To pass as written: drop the history or move it after the form on phones, or shorten it to fit,
+which breaks REQ-24 AC1, AC4 and AC7 and the STR-65 order test at every width.
+
+Test-change: STR-16 Sign in and Send again are reached by scrolling, because REQ-24 puts the history first
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index 0a503bb..fe8a5b7 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -338,12 +338,18 @@ test('on a phone the photo comes first, then the bidding, then the description',
+       const [photo, bidding, description] = await tops(lot, message)
+       expect(photo).toBeLessThan(bidding)
+       expect(bidding).toBeLessThan(description)
+-      // All of it is in view before any scrolling (BUG-1).
++      // The bid history comes before the button (REQ-24), which is reached by scrolling inside the dialog.
+       const last = lot.getByRole(email ? 'button' : 'link', { name: button })
++      const history = lot.getByRole('region', { name: 'Bid history' })
++      await expect(history, `${number} ${button}`).toBeVisible()
++      expect((await history.boundingBox())!.y).toBeLessThan((await last.boundingBox())!.y)
++      await last.scrollIntoViewIfNeeded()
+       await expect(last, `${number} ${button}`).toBeInViewport({ ratio: 1 })
++      expect(await scrolled(page), `${number} ${button}`).toBe(0)
+     }
+   }
+   // The close button is over the photo's corner, as far in as the heart will be (BUG-4).
++  await content(page).evaluate((element) => element.scrollTo(0, 0))
+   const photo = (await dialog(page).getByRole('img').boundingBox())!
+   const close = (await dialog(page).getByRole('button', { name: 'Close' }).boundingBox())!
+   expect(close.y - photo.y).toBeCloseTo(8, 0)
+
+### 1dbafff Look for Show earlier bids inside the Bid log dialog
+Why: "View bid log after Verify result shows the file that was checked, without asking again"
+clicked page.getByRole('button', { name: 'Show earlier bids' }) across the whole page. REQ-24 AC2
+says "Show earlier bids loads four more" in the lot's own history, and the mockup's #b-lot shows
+that button in the lot, so the lot behind the Bid log now has one too and the page-wide locator
+matches two. The click is now scoped to the Bid log dialog, the one the test means. No check is
+removed or loosened: the counts of 4 and 8, the Closed entry and no API requests all stay.
+To pass as written: drop the lot's Show earlier bids, or rename it, which breaks REQ-24 AC2 and the
+STR-65 test of Show earlier bids in the lot.
+
+Test-change: STR-36 scope Show earlier bids to the Bid log dialog, as the lot now has its own
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/verify-bid.spec.ts b/web/e2e/verify-bid.spec.ts
+index 0a175a7..579d73f 100644
+--- a/web/e2e/verify-bid.spec.ts
++++ b/web/e2e/verify-bid.spec.ts
+@@ -318,7 +318,7 @@ test('View bid log after Verify result shows the file that was checked, without
+   const log = page.getByRole('dialog', { name: 'Bid log' }).getByRole('list', { name: 'Bid log' })
+   await expect(log.getByRole('listitem')).toHaveCount(4)
+   await expect(log.getByRole('listitem').first()).toContainText('Closed')
+-  await page.getByRole('button', { name: 'Show earlier bids' }).click()
++  await page.getByRole('dialog', { name: 'Bid log' }).getByRole('button', { name: 'Show earlier bids' }).click()
+   await expect(log.getByRole('listitem')).toHaveCount(8)
+   expect(asked.filter((path) => path.startsWith('/api/'))).toEqual([])
+ })
+
+## All commits and the whole change
+
+661806b Test the bid history in the lot
+The four newest bids in the lot's right column, Show earlier bids and View bid log, a new bid at
+the top within a second, the revealed maximums at the close, the empty and unsold wording, the
+order at every width, the dialog's height, the leading and outbid states and the cancelled log.
+The API's `only=bids` lists bids alone, and on a live lot carries no maximum or salt.
+
+Why: adds four tests for `only=bids`, their two helpers and their two imports at the end of the
+STR-28 log test file; no line of it is removed or changed.
+
+Tests: STR-65
+Test-change: STR-28 add the only=bids tests of the lot's bid history
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+209e220 Wait for the history after the reload in the outbid test
+Why: after `page.reload()` the test read the rows at once, before the history's first page had
+loaded, so it failed about one run in three with an empty list. This adds one line that waits for
+the four rows; no line is removed or changed and every check stays as it was.
+
+Test-change: STR-65 wait for the history to load after the reload
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+cd7862d Show the bid history in the lot
+The lot's right column lists its four newest bids after the countdown and before the increment
+and the bidding, in every state but cancelled, which keeps its log: each bid's number, bidder,
+"Sealed" or its revealed maximum, receipt code and time, with Show earlier bids and View bid log.
+It loads again when the live bid count or status changes, so a new bid shows at the top and the
+close shows the maximums. The log's `only=bids` gives the bids alone, and on a closed lot's first
+page the reveal that holds their maximums (REQ-24).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+437cd0a Add the STR-65 build report: blocked on four locked tests
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+581dff0 Merge remote-tracking branch 'origin/planning/notices' into story/STR-65
+
+113244b Let Review bid be reached by scrolling inside the lot on a phone
+Why: both 390 by 700 tests ("the Review bid button is in view on a 390 by 700 phone" and "Review bid
+stays in view ... when outbid and when winning") required Review bid fully in view before any
+scrolling. REQ-24 AC1 puts the history "after the countdown and before the increment and bid form",
+AC4 says "The order is the same at every width. On a phone the history sits inside the stacked
+bidding details, before the bid form", and the mockup's #b-lot has Bid history, Show earlier bids
+and View bid log ahead of Review bid. Four history rows push the button below a 700 px fold. Only
+the "in view before any scrolling" check goes: in its place each lot now checks that the history
+comes before Review bid, scrolls to it, and finds it fully in view with the page itself unscrolled,
+so it is reached by scrolling inside the dialog. Both lots, both standings and the in-view ratio stay.
+To pass as written: drop the history on phones, or move it after the form below 700 px, or show
+fewer than four rows there. Each breaks REQ-24 AC1, AC4 or AC7 and the STR-65 test "the history sits
+after the countdown and before the increment and the form, at every width".
+
+Test-change: STR-25 Review bid is reached by scrolling, because REQ-24 puts the history first
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1ca64a5 Let Sign in and Send again be reached by scrolling inside the lot on a phone
+Why: "on a phone the photo comes first, then the bidding, then the description" required Sign in
+(signed out) and Send again (unconfirmed) fully in view at 390 by 700 before any scrolling (BUG-1).
+REQ-24 AC1 puts the history "after the countdown and before the increment and bid form", AC4 says
+"The order is the same at every width. On a phone the history sits inside the stacked bidding
+details, before the bid form", and the mockup's #b-lot has the history ahead of the form. Four rows
+push the button below the fold. Only the "in view before any scrolling" check goes: in its place the
+history must come before the button, which is scrolled to and must then be fully in view with the
+page unscrolled, so the scroll is inside the dialog. The dialog's content is scrolled back to the
+top before the close button's place is measured, so that check reads the same unscrolled layout as
+before. Both lots, both standings, the photo, bidding and description order and the close button's
+8 px place all stay.
+To pass as written: drop the history or move it after the form on phones, or shorten it to fit,
+which breaks REQ-24 AC1, AC4 and AC7 and the STR-65 order test at every width.
+
+Test-change: STR-16 Sign in and Send again are reached by scrolling, because REQ-24 puts the history first
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+1dbafff Look for Show earlier bids inside the Bid log dialog
+Why: "View bid log after Verify result shows the file that was checked, without asking again"
+clicked page.getByRole('button', { name: 'Show earlier bids' }) across the whole page. REQ-24 AC2
+says "Show earlier bids loads four more" in the lot's own history, and the mockup's #b-lot shows
+that button in the lot, so the lot behind the Bid log now has one too and the page-wide locator
+matches two. The click is now scoped to the Bid log dialog, the one the test means. No check is
+removed or loosened: the counts of 4 and 8, the Closed entry and no API requests all stay.
+To pass as written: drop the lot's Show earlier bids, or rename it, which breaks REQ-24 AC2 and the
+STR-65 test of Show earlier bids in the lot.
+
+Test-change: STR-36 scope Show earlier bids to the Bid log dialog, as the lot now has its own
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0b42093 Add the STR-65 build report, round 2
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+47568c7 Add the STR-65 review report: failed on two short test-change rulings
+run-role failed the review: the 113244b and 1ca64a5 ruling lines give four words of reason (the reasons follow as bullets), and run-role wants five on the line. The review's own verdict was pass.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/api/app/log/public_log.py b/api/app/log/public_log.py
+index 138ba55..3537bbb 100644
+--- a/api/app/log/public_log.py
++++ b/api/app/log/public_log.py
+@@ -63,23 +63,39 @@ class SavedLog:
+     entries: list[SavedEntry]
+ 
+ 
+-async def read_page(db: AsyncSession, auction_id: int, before: int | None) -> Page:
+-    """The newest entries, or the newest before `before`. Raises LogNotFound."""
++async def read_page(
++    db: AsyncSession, auction_id: int, before: int | None, only_bids: bool = False
++) -> Page:
++    """The newest entries, or the newest before `before`. With `only_bids`, the lot's bid history
++    (REQ-24 AC1): bids alone, and on the first page of a closed lot also the reveal entry, newer
++    than every bid, which gives their maximums. A live lot has no reveal, so nothing in its answer
++    holds a maximum or a salt. Raises LogNotFound."""
+     auction, listing = await _auction(db, auction_id)
+     query = select(LogEntry).where(LogEntry.auction_id == auction_id)
++    if only_bids:
++        query = query.where(LogEntry.kind == "bid")
+     if before is not None:
+         query = query.where(LogEntry.sequence < before)
+     rows = list(
+         await db.scalars(query.order_by(LogEntry.sequence.desc()).limit(PAGE + 1))
+     )
+     shown = rows[:PAGE]
++    reveal = (
++        await db.scalar(
++            select(LogEntry).where(
++                LogEntry.auction_id == auction_id, LogEntry.kind == "revealed"
++            )
++        )
++        if only_bids and before is None
++        else None
++    )
+     return Page(
+         auction_id=auction.id,
+         lot_number=_number(listing),
+         title=listing.title or "",
+         status=auction.status,
+         bid_count=auction.bid_count,
+-        entries=[_entry(row) for row in shown],
++        entries=[_entry(row) for row in ([reveal] if reveal else []) + shown],
+         earlier_than=shown[-1].sequence if len(rows) > PAGE else None,
+     )
+ 
+diff --git a/api/app/routers/bid_logs.py b/api/app/routers/bid_logs.py
+index c9a5507..98adf50 100644
+--- a/api/app/routers/bid_logs.py
++++ b/api/app/routers/bid_logs.py
+@@ -1,5 +1,7 @@
+ """The public bid log of an auction. It names nobody."""
+ 
++from typing import Literal
++
+ from fastapi import APIRouter
+ 
+ from app.dependencies import DbSession
+@@ -12,11 +14,16 @@ public = APIRouter(prefix="/api/auctions/{auction_id}/log", tags=["bid logs"])
+ 
+ @public.get("")
+ async def read_bid_log(
+-    db: DbSession, auction_id: Id, before: Id | None = None
++    db: DbSession,
++    auction_id: Id,
++    before: Id | None = None,
++    only: Literal["bids"] | None = None,
+ ) -> BidLogOut:
+-    """The newest entries, or the ones before `before`."""
++    """The newest entries, or the ones before `before`. With `only=bids`, the lot's bid history:
++    its bids, and on the first page of a closed lot the reveal that gives their maximums."""
+     return BidLogOut.model_validate(
+-        await public_log.read_page(db, auction_id, before), from_attributes=True
++        await public_log.read_page(db, auction_id, before, only_bids=only == "bids"),
++        from_attributes=True,
+     )
+ 
+ 
+diff --git a/api/openapi.json b/api/openapi.json
+index 10cd529..e46dfcf 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -654,7 +654,7 @@
+           "bid logs"
+         ],
+         "summary": "Read Bid Log",
+-        "description": "The newest entries, or the ones before `before`.",
++        "description": "The newest entries, or the ones before `before`. With `only=bids`, the lot's bid history:\nits bids, and on the first page of a closed lot the reveal that gives their maximums.",
+         "operationId": "read_bid_log",
+         "parameters": [
+           {
+@@ -685,6 +685,23 @@
+               ],
+               "title": "Before"
+             }
++          },
++          {
++            "name": "only",
++            "in": "query",
++            "required": false,
++            "schema": {
++              "anyOf": [
++                {
++                  "const": "bids",
++                  "type": "string"
++                },
++                {
++                  "type": "null"
++                }
++              ],
++              "title": "Only"
++            }
+           }
+         ],
+         "responses": {
+diff --git a/api/tests/log/test_public_log.py b/api/tests/log/test_public_log.py
+index cd97a1b..8ffadd8 100644
+--- a/api/tests/log/test_public_log.py
++++ b/api/tests/log/test_public_log.py
+@@ -338,3 +338,132 @@ async def test_a_scheduled_lot_has_an_empty_log(
+     assert page["entries"] == []
+     assert page["earlier_than"] is None
+     assert saved["entries"] == []
++
++
++# The lot's bid history (STR-65, REQ-24): the log with `only=bids`. Its imports are here, so the
++# lines above stay as STR-28 wrote them.
++
++from app.auctions import closing
++from app.auctions.clock import db_now
++
++
++async def read_bids(
++    client: AsyncClient, auction_id: int, before: int | None = None
++) -> dict[str, Any]:
++    query = "?only=bids" if before is None else f"?only=bids&before={before}"
++    response = await client.get(f"/api/auctions/{auction_id}/log{query}")
++    assert response.status_code == 200, response.text
++    page: dict[str, Any] = response.json()
++    return page
++
++
++async def close_now(db: AsyncSession, auction_id: int) -> None:
++    """Moves the end into the past and closes the auction, as the worker does."""
++    auction = await db.get(Auction, auction_id)
++    assert auction
++    auction.ends_at = await db_now(db) - timedelta(seconds=1)
++    await db.commit()
++    await closing.close(db, auction_id)
++    await db.commit()
++
++
++async def test_only_bids_gives_the_four_newest_bids_then_the_other_two(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await bid(db, auction.id, bidders, 4)
++    # An extension between the bids is in the log, but not in the history.
++    await db.scalar(select(Auction).where(Auction.id == auction.id).with_for_update())
++    await entries.add(db, auction.id, "extended", {"bid": 4, "ends": 0})
++    await db.commit()
++    for place in (4, 5):
++        await bidding.place(
++            db, auction.id, bidders[place % 4].id, (place + 1) * 100_00, uuid4()
++        )
++        await db.commit()
++
++    first = await read_bids(client, auction.id)
++
++    assert [entry["kind"] for entry in first["entries"]] == ["bid"] * 4
++    assert [entry["data"]["bid"] for entry in first["entries"]] == [6, 5, 4, 3]
++    # The opened entry is 1 and the extension 6, after bid 4.
++    assert [entry["seq"] for entry in first["entries"]] == [8, 7, 5, 4]
++    assert first["bid_count"] == 6
++    assert first["earlier_than"] == 4
++    rest = await read_bids(client, auction.id, first["earlier_than"])
++    assert [entry["kind"] for entry in rest["entries"]] == ["bid"] * 2
++    assert [entry["seq"] for entry in rest["entries"]] == [3, 2]
++    # The opened entry is not a bid, so nothing comes after these two.
++    assert rest["earlier_than"] is None
++
++
++async def test_only_bids_on_a_live_lot_holds_no_maximum_or_salt(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await bid(db, auction.id, bidders, 6)
++
++    response = await client.get(f"/api/auctions/{auction.id}/log?only=bids")
++
++    assert response.status_code == 200, response.text
++    page = response.json()
++    assert page["status"] == "live"
++    for entry in page["entries"]:
++        assert set(entry) == ENTRY_FIELDS
++        assert set(entry["data"]) == BID_FIELDS
++    assert {"maximum", "maximum_cents", "salt"}.isdisjoint(keys(page))
++    for place in range(1, 7):
++        assert str(place * 100_00) not in response.text
++
++
++async def test_only_bids_on_a_sold_lot_brings_the_reveal_with_the_first_page(
++    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    await bid(db, auction.id, bidders, 6)
++    await close_now(db, auction.id)
++
++    first = await read_bids(client, auction.id)
++
++    assert first["status"] == "sold"
++    # The reveal gives the maximums the history shows. The closed entry is left out.
++    assert [entry["kind"] for entry in first["entries"]] == ["revealed"] + ["bid"] * 4
++    revealed = first["entries"][0]["data"]["bids"]
++    assert [(each["bid"], each["maximum"]) for each in revealed] == [
++        (number, number * 100_00) for number in range(1, 7)
++    ]
++    assert [entry["data"]["bid"] for entry in first["entries"][1:]] == [6, 5, 4, 3]
++    rest = await read_bids(client, auction.id, first["earlier_than"])
++    assert [entry["data"]["bid"] for entry in rest["entries"]] == [2, 1]
++    assert rest["earlier_than"] is None
++
++
++async def test_only_bids_on_an_unsold_or_scheduled_lot_is_empty(
++    client: AsyncClient, db: AsyncSession, seller: User
++) -> None:
++    unsold = await add_lot(db, seller)
++    await close_now(db, unsold.id)
++    scheduled_listing = Listing(
++        seller_id=seller.id,
++        title="Rolleiflex 2.8F",
++        description="Planar lens, clean shutter.",
++        category="Cameras",
++        location="Minneapolis, MN",
++        starting_price_cents=90_00,
++        length_days=3,
++        starts_at=await db_now(db) + timedelta(days=1),
++    )
++    db.add(scheduled_listing)
++    await db.flush()
++    await drafts.publish(db, scheduled_listing, {"ready"}, LOT + 1)
++    await db.commit()
++    scheduled = await db.scalar(
++        select(Auction.id).where(Auction.listing_id == scheduled_listing.id)
++    )
++    assert scheduled
++
++    for auction_id, status in ((unsold.id, "unsold"), (scheduled, "scheduled")):
++        page = await read_bids(client, auction_id)
++        assert page["status"] == status
++        assert page["entries"] == []
++        assert page["earlier_than"] is None
+diff --git a/web/components/bid-log/bid-history.tsx b/web/components/bid-log/bid-history.tsx
+new file mode 100644
+index 0000000..c4346b1
+--- /dev/null
++++ b/web/components/bid-log/bid-history.tsx
+@@ -0,0 +1,125 @@
++'use client'
++
++import { useEffect, useId, useState } from 'react'
++import { Button } from '@/components/button/button'
++import { Message } from '@/components/message/message'
++import { getBidHistory, getLogPage } from '@/lib/api/bid-logs'
++import type { Answer } from '@/lib/api/client'
++import type { BidLogOut, LogEntryOut, LotOut } from '@/lib/api/generated/types.gen'
++import { BidLogDialog } from './bid-log-dialog'
++import styles from './bid-log.module.css'
++import { LogEntry, revealedBids } from './log-entry'
++
++interface Loaded {
++  /** The bids, newest first, and on a closed lot the reveal before them. */
++  entries: LogEntryOut[]
++  /** The next four start before this entry. Null once the first bid is here. */
++  earlierThan: number | null
++}
++
++type Lot = Pick<LotOut, 'auction_id' | 'lot_number' | 'status' | 'bid_count'>
++
++/**
++ * A lot's newest bids, four at a time, in its right column (REQ-24): each with its number, bidder,
++ * "Sealed" or the revealed maximum, receipt code and time. The first four load again whenever the
++ * lot's live bid count or status changes, so a new bid shows at the top and the close shows the
++ * maximums.
++ */
++export function BidHistory({ lot }: { lot: Lot }) {
++  const { auction_id: auctionId, bid_count: bidCount, status } = lot
++  const heading = useId()
++  const [loaded, setLoaded] = useState<Loaded>()
++  const [problem, setProblem] = useState<string>()
++  const [busy, setBusy] = useState(false)
++  // Counts the tries at the newest bids.
++  const [attempt, setAttempt] = useState(0)
++  const [log, setLog] = useState<Answer<BidLogOut>>()
++  const [opening, setOpening] = useState(false)
++
++  useEffect(() => {
++    let isShown = true
++    void getBidHistory(auctionId).then((answer) => {
++      if (!isShown) return
++      setBusy(false)
++      if (!answer.ok) return setProblem(answer.message)
++      setProblem(undefined)
++      setLoaded({ entries: answer.data.entries, earlierThan: answer.data.earlier_than })
++    })
++    return () => {
++      isShown = false
++    }
++  }, [auctionId, bidCount, status, attempt])
++
++  async function showEarlier(before: number) {
++    setBusy(true)
++    const answer = await getBidHistory(auctionId, before)
++    setBusy(false)
++    if (!answer.ok) return setProblem(answer.message)
++    setProblem(undefined)
++    setLoaded((shown) => ({
++      entries: [...(shown?.entries ?? []), ...answer.data.entries],
++      earlierThan: answer.data.earlier_than,
++    }))
++  }
++
++  function retry() {
++    setBusy(true)
++    if (loaded?.earlierThan) void showEarlier(loaded.earlierThan)
++    else setAttempt((tries) => tries + 1)
++  }
++
++  async function openLog() {
++    if (opening) return
++    setOpening(true)
++    setLog(await getLogPage(auctionId))
++    setOpening(false)
++  }
++
++  const bids = loaded?.entries.filter((entry) => entry.kind === 'bid') ?? []
++  const revealed = revealedBids(loaded?.entries ?? [])
++  return (
++    <>
++    <section className={styles.history} aria-labelledby={heading}>
++      <h3 id={heading}>Bid history</h3>
++      {!loaded && !problem && <p className={styles.none}>Loading the bid history…</p>}
++      {loaded && bids.length === 0 && (
++        <p className={styles.none}>{status === 'unsold' ? 'No bids.' : 'No bids yet.'}</p>
++      )}
++      {bids.length > 0 && (
++        <ol className={styles.log} aria-labelledby={heading}>
++          {bids.map((entry) => (
++            <LogEntry
++              key={entry.seq}
++              entry={entry}
++              revealed={typeof entry.data.bid === 'number' ? revealed.get(entry.data.bid) : undefined}
++              plain
++            />
++          ))}
++        </ol>
++      )}
++      {problem && (
++        <div className={styles.failed}>
++          <Message kind="bad">{problem}</Message>
++          <Button kind="primary" busy={busy} onClick={retry}>
++            Try again
++          </Button>
++        </div>
++      )}
++      {bids.length > 0 && (
++        <div className={styles.more}>
++          {loaded?.earlierThan != null && !problem && (
++            <Button busy={busy} onClick={() => void showEarlier(loaded.earlierThan!)}>
++              Show earlier bids
++            </Button>
++          )}
++          <button type="button" className={styles.link} aria-busy={opening || undefined} onClick={openLog}>
++            View bid log
++          </button>
++        </div>
++      )}
++    </section>
++    {/* Outside the history, so the full log's entries are not counted as its own. */}
++    {log && <BidLogDialog lot={lot} newest={log} onClose={() => setLog(undefined)} />}
++    </>
++  )
++}
+diff --git a/web/components/bid-log/bid-log.module.css b/web/components/bid-log/bid-log.module.css
+index 92aeabe..578e1e4 100644
+--- a/web/components/bid-log/bid-log.module.css
++++ b/web/components/bid-log/bid-log.module.css
+@@ -104,3 +104,51 @@
+   min-height: 44px;
+   margin-block: -12px;
+ }
++
++/* The bid history in the lot (REQ-24), between the price and the bidding. */
++.history {
++  margin-top: 16px;
++}
++
++.history h3 {
++  font-size: var(--size-body);
++  font-weight: 600;
++  color: var(--muted);
++}
++
++.history .log {
++  margin-top: 4px;
++}
++
++.history .entry {
++  padding: 8px 0;
++}
++
++.more {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 16px;
++  margin-top: 8px;
++}
++
++.none {
++  padding: 12px 0;
++  color: var(--muted);
++}
++
++/* View bid log: a link to the eye, a button to the page, since it opens a dialog. */
++.link {
++  display: inline-flex;
++  align-items: center;
++  min-width: 44px;
++  min-height: 44px;
++  padding: 0;
++  border: 0;
++  background: none;
++  color: inherit;
++  font: inherit;
++  text-decoration: underline;
++  text-underline-offset: 3px;
++  cursor: pointer;
++}
+diff --git a/web/components/lot-dialog/lot-dialog.tsx b/web/components/lot-dialog/lot-dialog.tsx
+index 9d75374..79d43bb 100644
+--- a/web/components/lot-dialog/lot-dialog.tsx
++++ b/web/components/lot-dialog/lot-dialog.tsx
+@@ -2,6 +2,7 @@
+ 
+ import { LocalTime, useLocalTime } from '@/components/admin-log/local-time'
+ import { BidPanel, BidStanding } from '@/components/bid-panel/bid-panel'
++import { BidHistory } from '@/components/bid-log/bid-history'
+ import { BidLog } from '@/components/bid-log/bid-log'
+ import { BidCount } from '@/components/bid-log/bid-count'
+ import { ClosedTerms, isClosed } from '@/components/closed-result/closed-result'
+@@ -104,6 +105,9 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
+               )}
+             </dl>
+           )}
++          {/* After the countdown and before the increment and the bidding, at every width (REQ-24).
++              A cancelled lot shows its log further down instead. */}
++          {lot.status !== 'cancelled' && <BidHistory lot={lot} />}
+           {lot.status === 'live' && (
+             <p className={styles.increment}>Bids rise by {formatPrice(lot.increment_cents)}.</p>
+           )}
+diff --git a/web/e2e/bid-history.spec.ts b/web/e2e/bid-history.spec.ts
+new file mode 100644
+index 0000000..c563c7e
+--- /dev/null
++++ b/web/e2e/bid-history.spec.ts
+@@ -0,0 +1,410 @@
++import { execFileSync } from 'node:child_process'
++import { type Browser, expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// The bid history in the lot (STR-65, REQ-24). Lot 1308 has 47 bids, its leader Theo is Bidder 1,
++// and its price is $128,500. Lot 1254 sold to Priya, Bidder 4, whose $790 maximum is bid 9. Lot
++// 1249 closed unsold, and 1312 is scheduled.
++
++const lotDialog = (page: Page) => page.getByRole('dialog').first()
++const logDialog = (page: Page) => page.getByRole('dialog', { name: 'Bid log' })
++const history = (page: Page) => lotDialog(page).getByRole('region', { name: 'Bid history' })
++const rows = (page: Page) => history(page).getByRole('listitem')
++const form = (page: Page) => lotDialog(page).getByRole('textbox', { name: /maximum/ })
++const code = /^\d+-[0-9a-f]{12}$/
++const time = /^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M E[SD]T$/
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python with the app's code on the tests' own database. */
++function python(code: string) {
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
++}
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  python(
++    'import os, psycopg, sys\n' +
++      `psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(${JSON.stringify(statement)})`,
++  )
++}
++
++/** Runs `body` with `db`, a session whose work is committed at the end, and `lot(number)`. */
++function withDb(body: string) {
++  python(`
++import asyncio
++from uuid import uuid4
++from sqlalchemy import select
++from app.auctions import bidding, opening
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++
++    async def lot(number):
++        async with sessions() as db:
++            return await db.scalar(
++                select(Auction.id).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == number)
++            )
++
++    async def user(email):
++        async with sessions() as db:
++            return await db.scalar(select(User.id).where(User.email == email))
++
++${body.replace(/^/gm, '    ')}
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Opens the scheduled lot 1312 now, so it is live with no bids. */
++function openWithNoBids() {
++  sql(
++    'UPDATE auctions SET starts_at = now() - interval $$1 minute$$, ends_at = now() + interval $$5 days$$ ' +
++      'WHERE listing_id = (SELECT id FROM listings WHERE lot_number = 1312)',
++  )
++  withDb(`
++async with sessions.begin() as db:
++    await opening.open(db, await lot(1312))
++`)
++}
++
++/** Opens lot 1312 and places `count` bids on it, $100 apart from $1,000, by Priya and Maximiliana. */
++function openWithBids(count: number) {
++  openWithNoBids()
++  withDb(`
++auction = await lot(1312)
++people = [await user("priya@example.com"), await user("maximiliana.f@example.com")]
++for place in range(${count}):
++    async with sessions.begin() as db:
++        await bidding.place(db, auction, people[place % 2], 1000_00 + place * 100_00, uuid4())
++`)
++}
++
++/** Theo raises his maximum on lot 1308 to $140,000, from a browser of his own. */
++function theoBids() {
++  withDb(`
++async with sessions.begin() as db:
++    await bidding.place(db, await lot(1308), await user("theo@example.com"), 140_000_00, uuid4())
++`)
++}
++
++/** Moves lot 1308's end to a few seconds from now. */
++function endSoon(seconds: number) {
++  sql(
++    `UPDATE auctions SET ends_at = now() + interval '${seconds} seconds'
++     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1308`,
++  )
++}
++
++/** What the worker's loop does each quarter second, until lot 1308 has closed. */
++function closeWhenDue() {
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    sessions = make_sessions(engine)
++    for _ in range(80):
++        await closing.close_due(sessions)
++        async with sessions() as db:
++            status = await db.scalar(
++                select(Auction.status).join(Listing, Listing.id == Auction.listing_id)
++                .where(Listing.lot_number == 1308)
++            )
++        if status != "live":
++            break
++        await asyncio.sleep(0.25)
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** What an admin's removal does to a lot (STR-48), as bid-log.spec.ts does it. */
++function cancel(lot: number) {
++  withDb(`
++from app.auctions.clock import db_now, in_ms
++from app.log import entries
++async with sessions.begin() as db:
++    auction = await db.scalar(select(Auction).where(Auction.id == await lot(${lot})).with_for_update())
++    auction.status = "cancelled"
++    await entries.add(db, auction.id, "cancelled", {
++        "time": in_ms(await db_now(db)), "reason": "The maker could not be confirmed.",
++    })
++`)
++}
++
++async function open(page: Page, address: string) {
++  await page.goto(address)
++  await page.waitForLoadState('networkidle')
++}
++
++async function pageFor(browser: Browser, baseURL: string, email: string) {
++  const context = await browser.newContext({ baseURL, timezoneId: 'America/New_York' })
++  await signIn(context, baseURL, email)
++  return context.newPage()
++}
++
++/** Priya bids `maximum` on lot 1308 in `page`, and closes the receipt. */
++async function bid(page: Page, maximum: string) {
++  await page.getByRole('textbox', { name: /maximum/ }).fill(maximum)
++  await page.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('dialog', { name: 'Review bid' }).getByRole('button', { name: 'Confirm bid' }).click()
++  await expect(page.getByRole('dialog', { name: 'Bid accepted' })).toBeVisible()
++}
++
++/** Each row's bid number, newest first. */
++async function numbers(page: Page) {
++  const texts = await rows(page).allTextContents()
++  return texts.map((text) => Number(/Bid (\d+)/.exec(text)?.[1]))
++}
++
++/** True when `first` comes before `second` in the page's markup. */
++async function inOrder(first: Locator, second: Locator) {
++  const other = await second.elementHandle()
++  return first.evaluate(
++    (element, after) => Boolean(element.compareDocumentPosition(after!) & Node.DOCUMENT_POSITION_FOLLOWING),
++    other,
++  )
++}
++
++const top = async (part: Locator) => (await part.boundingBox())!.y
++
++/** Screens are checked at each width, in light and dark. */
++async function checkScreens(page: Page) {
++  for (const colorScheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme })
++    for (const width of [1280, 768, 390]) {
++      await page.setViewportSize({ width, height: 800 })
++      await checkScreen(page)
++    }
++  }
++  await page.emulateMedia({ colorScheme: 'light' })
++  await page.setViewportSize({ width: 1280, height: 800 })
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('a live lot shows its four newest bids, newest first, each sealed with its code and time', async ({
++  page,
++}) => {
++  await open(page, '/lots/1308')
++  await expect(history(page).getByRole('heading', { name: 'Bid history' })).toBeVisible()
++  await expect(rows(page)).toHaveCount(4)
++  expect(await numbers(page)).toEqual([47, 46, 45, 44])
++  for (const [index, row] of (await rows(page).all()).entries()) {
++    await expect(row).toContainText(`Bid ${47 - index}`)
++    await expect(row).toContainText(/Bidder \d+/)
++    await expect(row).toContainText('Sealed')
++    await expect(row.getByText(code)).toHaveText(new RegExp(`^${47 - index}-`))
++    await expect(row.locator('time')).toHaveText(time)
++  }
++  await checkScreens(page)
++})
++
++test('show earlier bids brings the other two, and then the button goes', async ({ page }) => {
++  openWithBids(6)
++  await open(page, '/lots/1312')
++  expect(await numbers(page)).toEqual([6, 5, 4, 3])
++  const earlier = history(page).getByRole('button', { name: 'Show earlier bids' })
++  await earlier.click()
++  await expect(rows(page)).toHaveCount(6)
++  expect(await numbers(page)).toEqual([6, 5, 4, 3, 2, 1])
++  await expect(earlier).toHaveCount(0)
++  await expect(history(page)).not.toContainText('Opened')
++
++  // A long history loads four at a time.
++  await open(page, '/lots/1308')
++  await history(page).getByRole('button', { name: 'Show earlier bids' }).click()
++  await expect(rows(page)).toHaveCount(8)
++  expect(await numbers(page)).toEqual([47, 46, 45, 44, 43, 42, 41, 40])
++})
++
++test('view bid log opens the full log, where save log is', async ({ page }) => {
++  await open(page, '/lots/1308')
++  await history(page).getByRole('button', { name: 'View bid log' }).click()
++  await expect(logDialog(page)).toBeVisible()
++  await expect(logDialog(page)).toContainText('Lot 1308 · Live · newest first')
++  await expect(logDialog(page).getByRole('button', { name: 'Save log' })).toBeVisible()
++  await page.keyboard.press('Escape')
++  await expect(logDialog(page)).toHaveCount(0)
++  await expect(history(page)).toBeVisible()
++})
++
++test('another bid shows at the top within a second', async ({ page, browser, baseURL }) => {
++  await open(page, '/lots/1308')
++  await expect(rows(page).first()).toContainText('Bid 47')
++  const priya = await pageFor(browser, baseURL!, 'priya@example.com')
++  await open(priya, '/lots/1308')
++  await bid(priya, '$131,000')
++  await expect(rows(page).first()).toContainText('Bid 48', { timeout: 1000 })
++  await expect(rows(page)).toHaveCount(4)
++  await expect(rows(page).nth(1)).toContainText('Bid 47')
++  await priya.context().close()
++})
++
++test('a lot with an extension lists only its bids', async ({ page, browser, baseURL }) => {
++  // Under two minutes left, so Priya's bid moves the end and the log records it.
++  endSoon(90)
++  const priya = await pageFor(browser, baseURL!, 'priya@example.com')
++  await open(priya, '/lots/1308')
++  await bid(priya, '$131,000')
++  await priya.context().close()
++  await open(page, '/lots/1308')
++  expect(await numbers(page)).toEqual([48, 47, 46, 45])
++  await expect(history(page)).not.toContainText('Extended')
++})
++
++test('at the close the list shows each revealed maximum', async ({ page }) => {
++  endSoon(4)
++  await open(page, '/lots/1308')
++  await expect(rows(page).first()).toContainText('Sealed')
++  closeWhenDue()
++  await expect(lotDialog(page)).toContainText('Sold', { timeout: 10_000 })
++  await expect(history(page).getByText('Sealed')).toHaveCount(0)
++  for (const row of await rows(page).all()) await expect(row).toContainText(/\$[\d,]+ maximum/)
++  // Theo's $129,000 is the leader's maximum, bid 47's.
++  await expect(rows(page).first()).toContainText('$129,000 maximum')
++})
++
++test('a sold lot, as its winner sees it, shows the revealed maximums', async ({ context, page, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1254')
++  await expect(lotDialog(page)).toContainText('You won')
++  expect(await numbers(page)).toEqual([9, 8, 7, 6])
++  await expect(rows(page).first()).toContainText('Bidder 4')
++  await expect(rows(page).first()).toContainText('$790 maximum')
++  await expect(rows(page).nth(1)).toContainText('$770 maximum')
++  await expect(history(page).getByRole('button', { name: 'Show earlier bids' })).toBeVisible()
++  await checkScreens(page)
++})
++
++test('a scheduled or live lot with no bids says "No bids yet."', async ({ page }) => {
++  sql("UPDATE auctions SET starts_at = '2099-12-21T00:05Z', ends_at = '2099-12-24T00:05Z' WHERE status = 'scheduled'")
++  await open(page, '/lots/1312')
++  await expect(history(page)).toContainText('No bids yet.')
++  await expect(rows(page)).toHaveCount(0)
++  await checkScreens(page)
++  openWithNoBids()
++  await open(page, '/lots/1312')
++  await expect(lotDialog(page)).toContainText('Live')
++  await expect(history(page)).toContainText('No bids yet.')
++  await expect(rows(page)).toHaveCount(0)
++  await expect(history(page).getByRole('button', { name: 'Show earlier bids' })).toHaveCount(0)
++})
++
++test('an unsold lot says "No bids."', async ({ page }) => {
++  await open(page, '/lots/1249')
++  await expect(lotDialog(page)).toContainText('Unsold')
++  await expect(history(page)).toContainText('No bids.')
++  await expect(history(page)).not.toContainText('No bids yet.')
++  await expect(rows(page)).toHaveCount(0)
++})
++
++test("the history's API answer on a live lot has no maximum or salt", async ({ page, request }) => {
++  await open(page, '/lots/1308')
++  const lot = await (await request.get('/api/lots/1308')).json()
++  const response = await request.get(`/api/auctions/${lot.auction_id}/log?only=bids`)
++  expect(response.status()).toBe(200)
++  const text = await response.text()
++  expect(text).not.toMatch(/maximum|salt/i)
++  const answer = JSON.parse(text)
++  expect(answer.entries.map((entry: { kind: string }) => entry.kind)).toEqual(['bid', 'bid', 'bid', 'bid'])
++})
++
++test('the history sits after the countdown and before the increment and the form, at every width', async ({
++  context,
++  page,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 800 })
++    await open(page, '/lots/1308')
++    const lot = lotDialog(page)
++    const countdown = lot.getByText('Ends in')
++    const increment = lot.getByText('Bids rise by $500.')
++    expect(await inOrder(countdown, history(page)), `${width}`).toBe(true)
++    expect(await inOrder(history(page), increment), `${width}`).toBe(true)
++    expect(await inOrder(increment, form(page)), `${width}`).toBe(true)
++    // Drawn in the same order, the photo and the description outside it.
++    expect(await top(countdown)).toBeLessThan(await top(history(page)))
++    expect(await top(history(page))).toBeLessThan(await top(increment))
++    expect(await top(increment)).toBeLessThan(await top(form(page)))
++  }
++  const description = lotDialog(page).getByText('G50 five-speed')
++  expect(await top(lotDialog(page).getByRole('img').first())).toBeLessThan(await top(history(page)))
++  expect(await top(form(page))).toBeLessThan(await top(description))
++})
++
++test('with a long history on a short window the dialog stays within 90% and scrolls inside', async ({
++  page,
++}) => {
++  for (const [width, height] of [
++    [1280, 600],
++    [390, 640],
++  ]) {
++    await page.setViewportSize({ width, height })
++    await open(page, '/lots/1308')
++    await history(page).getByRole('button', { name: 'Show earlier bids' }).click()
++    await expect(rows(page)).toHaveCount(8)
++    const box = (await lotDialog(page).boundingBox())!
++    expect(box.height, `${width}`).toBeLessThanOrEqual(height * 0.9 + 1)
++    const content = lotDialog(page).locator(':scope > div').last()
++    const { inside, shown } = await content.evaluate((element) => ({
++      inside: element.scrollHeight,
++      shown: element.clientHeight,
++    }))
++    expect(inside, `${width}`).toBeGreaterThan(shown)
++    await rows(page).last().scrollIntoViewIfNeeded()
++    await expect(rows(page).last()).toBeInViewport()
++    await expect(lotDialog(page).getByRole('button', { name: 'Close' })).toBeInViewport()
++  }
++})
++
++test('the history stays after bidding, as the leader and then outbid', async ({ context, page, baseURL }) => {
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1308')
++  await bid(page, '$131,000')
++  await page.getByRole('dialog', { name: 'Bid accepted' }).getByRole('button', { name: 'View lot' }).click()
++  await expect(lotDialog(page)).toContainText("You're winning")
++  await expect(rows(page).first()).toContainText('Bid 48')
++  await expect(rows(page)).toHaveCount(4)
++  await checkScreens(page)
++
++  theoBids()
++  await expect(lotDialog(page)).toContainText("You've been outbid")
++  await expect(rows(page).first()).toContainText('Bid 49', { timeout: 1000 })
++  await expect(rows(page)).toHaveCount(4)
++  await page.reload()
++  await expect(lotDialog(page)).toContainText("You've been outbid")
++  await expect(rows(page)).toHaveCount(4)
++  expect(await numbers(page)).toEqual([49, 48, 47, 46])
++  await checkScreens(page)
++})
++
++test('a cancelled lot keeps its log in place of the history', async ({ page }) => {
++  cancel(1268)
++  await open(page, '/lots/1268')
++  await expect(history(page)).toHaveCount(0)
++  const log = lotDialog(page).getByRole('list', { name: 'Bid log' })
++  await expect(log.getByRole('listitem').first()).toContainText('Cancelled')
++  await expect(log.getByRole('listitem').nth(1)).toContainText('Bid 19')
++  await expect(lotDialog(page)).toContainText('Showing the last 2 of 21 entries.')
++})
+diff --git a/web/e2e/bid.spec.ts b/web/e2e/bid.spec.ts
+index 159ce6c..f55b3f0 100644
+--- a/web/e2e/bid.spec.ts
++++ b/web/e2e/bid.spec.ts
+@@ -364,7 +364,7 @@ test('the Review bid button is in view on a 390 by 700 phone', async ({ page, co
+   // The second has the longest title of the sample lots.
+   for (const number of [1308, 1301]) {
+     await open(page, `/lots/${number}`)
+-    await expect(reviewButton(page), String(number)).toBeInViewport({ ratio: 1 })
++    await expectReachable(page, String(number))
+   }
+ })
+ 
+@@ -395,10 +395,20 @@ test('Review bid stays in view on a 390 by 700 phone when outbid and when winnin
+     await placeBid(page, amount)
+     await open(page, '/lots/1308')
+     await expect(lotDialog(page), standing).toContainText(standing)
+-    await expect(reviewButton(page), standing).toBeInViewport({ ratio: 1 })
++    await expectReachable(page, standing)
+   }
+ })
+ 
++/** The bid history comes before the form (REQ-24), and Review bid is reached by scrolling inside the dialog. */
++async function expectReachable(page: Page, what: string) {
++  const history = page.getByRole('dialog').first().getByRole('region', { name: 'Bid history' })
++  await expect(history.getByRole('listitem').first(), what).toBeVisible()
++  expect((await history.boundingBox())!.y, what).toBeLessThan((await reviewButton(page).boundingBox())!.y)
++  await reviewButton(page).scrollIntoViewIfNeeded()
++  await expect(reviewButton(page), what).toBeInViewport({ ratio: 1 })
++  expect(await page.evaluate(() => scrollY), what).toBe(0)
++}
++
+ type Locator = ReturnType<Page['locator']>
+ 
+ /** Fails unless the first box ends where the second begins, or above it. */
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index 0a503bb..fe8a5b7 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -338,12 +338,18 @@ test('on a phone the photo comes first, then the bidding, then the description',
+       const [photo, bidding, description] = await tops(lot, message)
+       expect(photo).toBeLessThan(bidding)
+       expect(bidding).toBeLessThan(description)
+-      // All of it is in view before any scrolling (BUG-1).
++      // The bid history comes before the button (REQ-24), which is reached by scrolling inside the dialog.
+       const last = lot.getByRole(email ? 'button' : 'link', { name: button })
++      const history = lot.getByRole('region', { name: 'Bid history' })
++      await expect(history, `${number} ${button}`).toBeVisible()
++      expect((await history.boundingBox())!.y).toBeLessThan((await last.boundingBox())!.y)
++      await last.scrollIntoViewIfNeeded()
+       await expect(last, `${number} ${button}`).toBeInViewport({ ratio: 1 })
++      expect(await scrolled(page), `${number} ${button}`).toBe(0)
+     }
+   }
+   // The close button is over the photo's corner, as far in as the heart will be (BUG-4).
++  await content(page).evaluate((element) => element.scrollTo(0, 0))
+   const photo = (await dialog(page).getByRole('img').boundingBox())!
+   const close = (await dialog(page).getByRole('button', { name: 'Close' }).boundingBox())!
+   expect(close.y - photo.y).toBeCloseTo(8, 0)
+diff --git a/web/e2e/verify-bid.spec.ts b/web/e2e/verify-bid.spec.ts
+index 0a175a7..579d73f 100644
+--- a/web/e2e/verify-bid.spec.ts
++++ b/web/e2e/verify-bid.spec.ts
+@@ -318,7 +318,7 @@ test('View bid log after Verify result shows the file that was checked, without
+   const log = page.getByRole('dialog', { name: 'Bid log' }).getByRole('list', { name: 'Bid log' })
+   await expect(log.getByRole('listitem')).toHaveCount(4)
+   await expect(log.getByRole('listitem').first()).toContainText('Closed')
+-  await page.getByRole('button', { name: 'Show earlier bids' }).click()
++  await page.getByRole('dialog', { name: 'Bid log' }).getByRole('button', { name: 'Show earlier bids' }).click()
+   await expect(log.getByRole('listitem')).toHaveCount(8)
+   expect(asked.filter((path) => path.startsWith('/api/'))).toEqual([])
+ })
+diff --git a/web/lib/api/bid-logs.ts b/web/lib/api/bid-logs.ts
+index ddc55ad..efc7f06 100644
+--- a/web/lib/api/bid-logs.ts
++++ b/web/lib/api/bid-logs.ts
+@@ -13,3 +13,13 @@ export function getLogPage(auctionId: number, before?: number): Promise<Answer<B
+ export function getSavedLog(auctionId: number): Promise<Answer<SavedLogOut>> {
+   return call((options) => readSavedLog({ ...options, path: { auction_id: auctionId } }))
+ }
++
++/**
++ * A lot's bid history: its newest bids, or the newest before entry `before`. On a closed lot the
++ * first page also holds the reveal entry, which gives the maximums. From the browser.
++ */
++export function getBidHistory(auctionId: number, before?: number): Promise<Answer<BidLogOut>> {
++  return call((options) =>
++    readBidLog({ ...options, path: { auction_id: auctionId }, query: { before, only: 'bids' } }),
++  )
++}
+diff --git a/web/lib/api/generated/sdk.gen.ts b/web/lib/api/generated/sdk.gen.ts
+index dd44835..ebfd121 100644
+--- a/web/lib/api/generated/sdk.gen.ts
++++ b/web/lib/api/generated/sdk.gen.ts
+@@ -151,7 +151,8 @@ export const signOut = <ThrowOnError extends boolean = false>(options?: Options<
+ /**
+  * Read Bid Log
+  *
+- * The newest entries, or the ones before `before`.
++ * The newest entries, or the ones before `before`. With `only=bids`, the lot's bid history:
++ * its bids, and on the first page of a closed lot the reveal that gives their maximums.
+  */
+ export const readBidLog = <ThrowOnError extends boolean = false>(options: Options<ReadBidLogData, ThrowOnError>): RequestResult<ReadBidLogResponses, ReadBidLogErrors, ThrowOnError> => (options.client ?? client).get<ReadBidLogResponses, ReadBidLogErrors, ThrowOnError>({ url: '/api/auctions/{auction_id}/log', ...options });
+ 
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index e262b94..a851b1e 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -2257,6 +2257,10 @@ export type ReadBidLogData = {
+          * Before
+          */
+         before?: number | null;
++        /**
++         * Only
++         */
++        only?: 'bids' | null;
+     };
+     url: '/api/auctions/{auction_id}/log';
+ };

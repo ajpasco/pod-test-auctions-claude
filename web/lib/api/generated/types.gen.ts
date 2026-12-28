@@ -1242,6 +1242,56 @@ export type NewPasswordWithTokenIn = {
 };
 
 /**
+ * NoticeOut
+ */
+export type NoticeOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Lot Number
+     */
+    lot_number: number;
+    /**
+     * Text
+     */
+    text: string;
+    /**
+     * At
+     */
+    at: string;
+};
+
+/**
+ * NoticesOut
+ */
+export type NoticesOut = {
+    /**
+     * Notices
+     */
+    notices: Array<NoticeOut>;
+    /**
+     * Has New
+     */
+    has_new: boolean;
+};
+
+/**
+ * NoticesSeenIn
+ */
+export type NoticesSeenIn = {
+    /**
+     * Id
+     */
+    id: number;
+};
+
+/**
  * PasswordResetIn
  */
 export type PasswordResetIn = {
@@ -2207,6 +2257,10 @@ export type ReadBidLogData = {
          * Before
          */
         before?: number | null;
+        /**
+         * Only
+         */
+        only?: 'bids' | null;
     };
     url: '/api/auctions/{auction_id}/log';
 };
@@ -3177,6 +3231,60 @@ export type ReadMyListingsResponses = {
 };
 
 export type ReadMyListingsResponse = ReadMyListingsResponses[keyof ReadMyListingsResponses];
+
+export type ReadNoticesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/notices';
+};
+
+export type ReadNoticesErrors = {
+    /**
+     * Response 4Xx Read Notices
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type ReadNoticesError = ReadNoticesErrors[keyof ReadNoticesErrors];
+
+export type ReadNoticesResponses = {
+    /**
+     * Successful Response
+     */
+    200: NoticesOut;
+};
+
+export type ReadNoticesResponse = ReadNoticesResponses[keyof ReadNoticesResponses];
+
+export type MarkNoticesSeenData = {
+    body: NoticesSeenIn;
+    path?: never;
+    query?: never;
+    url: '/api/notices/seen';
+};
+
+export type MarkNoticesSeenErrors = {
+    /**
+     * Response 4Xx Mark Notices Seen
+     *
+     * Refused
+     */
+    '4XX': ErrorOut | FieldErrorsOut;
+};
+
+export type MarkNoticesSeenError = MarkNoticesSeenErrors[keyof MarkNoticesSeenErrors];
+
+export type MarkNoticesSeenResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type MarkNoticesSeenResponse = MarkNoticesSeenResponses[keyof MarkNoticesSeenResponses];
 
 export type ReadOrderData = {
     body?: never;

@@ -63,23 +63,39 @@ class SavedLog:
     entries: list[SavedEntry]
 
 
-async def read_page(db: AsyncSession, auction_id: int, before: int | None) -> Page:
-    """The newest entries, or the newest before `before`. Raises LogNotFound."""
+async def read_page(
+    db: AsyncSession, auction_id: int, before: int | None, only_bids: bool = False
+) -> Page:
+    """The newest entries, or the newest before `before`. With `only_bids`, the lot's bid history
+    (REQ-24 AC1): bids alone, and on the first page of a closed lot also the reveal entry, newer
+    than every bid, which gives their maximums. A live lot has no reveal, so nothing in its answer
+    holds a maximum or a salt. Raises LogNotFound."""
     auction, listing = await _auction(db, auction_id)
     query = select(LogEntry).where(LogEntry.auction_id == auction_id)
+    if only_bids:
+        query = query.where(LogEntry.kind == "bid")
     if before is not None:
         query = query.where(LogEntry.sequence < before)
     rows = list(
         await db.scalars(query.order_by(LogEntry.sequence.desc()).limit(PAGE + 1))
     )
     shown = rows[:PAGE]
+    reveal = (
+        await db.scalar(
+            select(LogEntry).where(
+                LogEntry.auction_id == auction_id, LogEntry.kind == "revealed"
+            )
+        )
+        if only_bids and before is None
+        else None
+    )
     return Page(
         auction_id=auction.id,
         lot_number=_number(listing),
         title=listing.title or "",
         status=auction.status,
         bid_count=auction.bid_count,
-        entries=[_entry(row) for row in shown],
+        entries=[_entry(row) for row in ([reveal] if reveal else []) + shown],
         earlier_than=shown[-1].sequence if len(rows) > PAGE else None,
     )
 

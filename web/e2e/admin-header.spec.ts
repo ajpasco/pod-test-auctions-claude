@@ -41,9 +41,11 @@ test('the admin Menu and account buttons sit at the right edge at 960, 740 and 3
     const person = await box(account(page))
     expect(person.x + person.width, `at ${width}`).toBeCloseTo(await contentEnd(page), 0)
     if (width <= 960) {
-      // Menu comes right before the account button, 8 pixels apart, both on the logo's line.
+      // Menu, the bell (REQ-23 AC1) and the account button come in a row, 8 pixels apart, on the logo's line.
       const [menu, logo] = [await box(menuButton(page)), await box(header(page).getByRole('link', { name: 'Lotline admin' }))]
-      expect(person.x - (menu.x + menu.width), `at ${width}`).toBeCloseTo(8, 0)
+      const ring = await box(header(page).getByRole('button', { name: /^Notifications/ }))
+      expect(ring.x - (menu.x + menu.width), `at ${width}`).toBeCloseTo(8, 0)
+      expect(person.x - (ring.x + ring.width), `at ${width}`).toBeCloseTo(8, 0)
       expect(menu.x, `at ${width}`).toBeGreaterThan(logo.x + logo.width)
       expect(Math.abs(menu.y + menu.height / 2 - (logo.y + logo.height / 2)), `at ${width}`).toBeLessThanOrEqual(1)
       await page.screenshot({ path: `${shots}after-admin-${width}.png` })

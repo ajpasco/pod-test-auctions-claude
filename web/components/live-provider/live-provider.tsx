@@ -32,6 +32,8 @@ class LiveLots {
   private live: Live | null = null
   private asking = false
   private down = false
+  // Told when the page should load the bell's list again (REQ-23 AC9).
+  private noticeListeners = new Set<() => void>()
   readonly csrfToken: string | null
 
   /** `csrfToken` is the session's, or null for a visitor. */
@@ -91,6 +93,14 @@ class LiveLots {
     return this.outbid
   }
 
+  /** Calls `listener` each time the notices should be loaded again, until the returned function. */
+  listenNotices(listener: () => void) {
+    this.noticeListeners.add(listener)
+    return () => {
+      this.noticeListeners.delete(listener)
+    }
+  }
+
   /** Whether the person stands anywhere, which an outbid notice needs first. */
   bidding() {
     return this.standings.size > 0
@@ -120,7 +130,7 @@ class LiveLots {
         (state) => this.receive(state),
         undefined,
         csrfToken ? () => liveTicket(csrfToken) : undefined,
-        { onDown: (down) => this.setDown(down) },
+        { onDown: (down) => this.setDown(down), onNotices: () => this.heard() },
       )
       this.live.follow(this.shown.keys())
     })
@@ -148,6 +158,10 @@ class LiveLots {
       this.outbid = [...this.outbid, { lotNumber, title }]
     }
     return true
+  }
+
+  private heard() {
+    for (const listener of this.noticeListeners) listener()
   }
 
   private setDown(down: boolean) {
@@ -206,6 +220,15 @@ export function useOutbidNotices() {
   const notices = useSyncExternalStore(subscribe, () => lots?.notices() ?? noNotices, () => noNotices)
   const bidding = useSyncExternalStore(subscribe, () => lots?.bidding() ?? false, () => false)
   return { notices, bidding, dismiss: (lotNumber: number) => lots?.dismiss(lotNumber) }
+}
+
+/**
+ * Calls `load` each time the signed-in person's notices should be loaded again: a notice of theirs
+ * was written, or the connection is back after a drop (REQ-23 AC9).
+ */
+export function useNoticesHeard(load: () => void) {
+  const lots = useContext(LiveContext)
+  useEffect(() => lots?.listenNotices(load), [lots, load])
 }
 
 /**

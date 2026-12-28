@@ -1,0 +1,183 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.M0D2OXA4w8/policy/AGENTS.md", Rules for all work)
+
+### 179cea6 Add the BUG-360 test: Close stays clear of the bid history on a phone
+At 390 by 700, signed in as Priya on lot 1308, no history row may meet the
+pinned Close button when the dialog is scrolled to Review bid, when each row
+is scrolled up to the button, and on arrival from the receipt's View lot.
+
+Tests: BUG-360
+Test-change: STR-16 adds one BUG-360 test to the lot's spec
+Why: Only adds a helper and one test at the end of web/e2e/lot.spec.ts; no line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index fe8a5b7..e5022f0 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -355,3 +355,56 @@ test('on a phone the photo comes first, then the bidding, then the description',
+   expect(close.y - photo.y).toBeCloseTo(8, 0)
+   expect(photo.x + photo.width - close.x - close.width).toBeCloseTo(8, 0)
+ })
++
++/** The history rows that `close` covers: their boxes, as drawn, where they meet the button. */
++async function rowsUnder(page: Page) {
++  const close = (await dialog(page).first().getByRole('button', { name: 'Close' }).boundingBox())!
++  const rows = dialog(page).first().getByRole('region', { name: 'Bid history' }).getByRole('listitem')
++  const under: string[] = []
++  for (const row of await rows.all()) {
++    const box = (await row.boundingBox())!
++    const meets =
++      box.x < close.x + close.width &&
++      close.x < box.x + box.width &&
++      box.y < close.y + close.height &&
++      close.y < box.y + box.height
++    if (meets) under.push((await row.textContent()) ?? '')
++  }
++  return under
++}
++
++test('on a phone, Close stays clear of the bid history once the lot scrolls (BUG-360)', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await page.setViewportSize({ width: 390, height: 700 })
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1308')
++  const lot = dialog(page).first()
++  const close = lot.getByRole('button', { name: 'Close' })
++  const rows = lot.getByRole('region', { name: 'Bid history' }).getByRole('listitem')
++  await expect(rows).toHaveCount(4)
++
++  // Scrolled to Review bid, then a row at a time past the button.
++  await lot.getByRole('button', { name: 'Review bid' }).scrollIntoViewIfNeeded()
++  await expect(close).toBeInViewport()
++  expect(await rowsUnder(page), 'scrolled to Review bid').toEqual([])
++  for (const row of await rows.all()) {
++    const top = (await row.boundingBox())!.y - (await close.boundingBox())!.y
++    await content(page).evaluate((element, by) => element.scrollBy(0, by), top)
++    expect(await rowsUnder(page), `${await row.textContent()} at the top`).toEqual([])
++  }
++
++  // On arrival from the receipt's View lot, which opens the lot already scrolled.
++  await content(page).evaluate((element) => element.scrollTo(0, 0))
++  await page.getByRole('textbox', { name: /maximum/ }).fill('$131,000')
++  await page.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('dialog', { name: 'Review bid' }).getByRole('button', { name: 'Confirm bid' }).click()
++  await page.getByRole('dialog', { name: 'Bid accepted' }).getByRole('button', { name: 'View lot' }).click()
++  await expect(lot).toContainText("You're winning")
++  await expect(rows.first()).toContainText('Bid 48')
++  await expect(close).toBeInViewport()
++  expect(await content(page).evaluate((element) => element.scrollTop), 'opened scrolled').toBeGreaterThan(0)
++  expect(await rowsUnder(page), 'after View lot').toEqual([])
++})
+
+## All commits and the whole change
+
+179cea6 Add the BUG-360 test: Close stays clear of the bid history on a phone
+At 390 by 700, signed in as Priya on lot 1308, no history row may meet the
+pinned Close button when the dialog is scrolled to Review bid, when each row
+is scrolled up to the button, and on arrival from the receipt's View lot.
+
+Tests: BUG-360
+Test-change: STR-16 adds one BUG-360 test to the lot's spec
+Why: Only adds a helper and one test at the end of web/e2e/lot.spec.ts; no line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+66748fd Keep the bid history clear of the lot's pinned Close on a phone (BUG-360)
+On a phone the lot dialog's Close stays pinned 8 pixels inside the content's
+right edge while the content scrolls, and the history rows ran the full width
+under it. Below 741 pixels the history list now keeps out of that 52 pixel
+column, so no row passes under Close, scrolled to Review bid or opened from
+the receipt's View lot.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+87dcb7b Add the BUG-360 fix report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/web/components/bid-log/bid-log.module.css b/web/components/bid-log/bid-log.module.css
+index 578e1e4..1b89e1f 100644
+--- a/web/components/bid-log/bid-log.module.css
++++ b/web/components/bid-log/bid-log.module.css
+@@ -124,6 +124,15 @@
+   padding: 8px 0;
+ }
+ 
++/* On a phone the lot's Close stays pinned 8 pixels inside the content's right edge while the
++   content scrolls, 44 pixels wide. The rows keep out of that column, so none passes under it
++   (BUG-360). */
++@media (max-width: 740px) {
++  .history .log {
++    padding-right: 52px;
++  }
++}
++
+ .more {
+   display: flex;
+   flex-wrap: wrap;
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index fe8a5b7..e5022f0 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -355,3 +355,56 @@ test('on a phone the photo comes first, then the bidding, then the description',
+   expect(close.y - photo.y).toBeCloseTo(8, 0)
+   expect(photo.x + photo.width - close.x - close.width).toBeCloseTo(8, 0)
+ })
++
++/** The history rows that `close` covers: their boxes, as drawn, where they meet the button. */
++async function rowsUnder(page: Page) {
++  const close = (await dialog(page).first().getByRole('button', { name: 'Close' }).boundingBox())!
++  const rows = dialog(page).first().getByRole('region', { name: 'Bid history' }).getByRole('listitem')
++  const under: string[] = []
++  for (const row of await rows.all()) {
++    const box = (await row.boundingBox())!
++    const meets =
++      box.x < close.x + close.width &&
++      close.x < box.x + box.width &&
++      box.y < close.y + close.height &&
++      close.y < box.y + box.height
++    if (meets) under.push((await row.textContent()) ?? '')
++  }
++  return under
++}
++
++test('on a phone, Close stays clear of the bid history once the lot scrolls (BUG-360)', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await page.setViewportSize({ width: 390, height: 700 })
++  await signIn(context, baseURL!, 'priya@example.com')
++  await open(page, '/lots/1308')
++  const lot = dialog(page).first()
++  const close = lot.getByRole('button', { name: 'Close' })
++  const rows = lot.getByRole('region', { name: 'Bid history' }).getByRole('listitem')
++  await expect(rows).toHaveCount(4)
++
++  // Scrolled to Review bid, then a row at a time past the button.
++  await lot.getByRole('button', { name: 'Review bid' }).scrollIntoViewIfNeeded()
++  await expect(close).toBeInViewport()
++  expect(await rowsUnder(page), 'scrolled to Review bid').toEqual([])
++  for (const row of await rows.all()) {
++    const top = (await row.boundingBox())!.y - (await close.boundingBox())!.y
++    await content(page).evaluate((element, by) => element.scrollBy(0, by), top)
++    expect(await rowsUnder(page), `${await row.textContent()} at the top`).toEqual([])
++  }
++
++  // On arrival from the receipt's View lot, which opens the lot already scrolled.
++  await content(page).evaluate((element) => element.scrollTo(0, 0))
++  await page.getByRole('textbox', { name: /maximum/ }).fill('$131,000')
++  await page.getByRole('button', { name: 'Review bid' }).click()
++  await page.getByRole('dialog', { name: 'Review bid' }).getByRole('button', { name: 'Confirm bid' }).click()
++  await page.getByRole('dialog', { name: 'Bid accepted' }).getByRole('button', { name: 'View lot' }).click()
++  await expect(lot).toContainText("You're winning")
++  await expect(rows.first()).toContainText('Bid 48')
++  await expect(close).toBeInViewport()
++  expect(await content(page).evaluate((element) => element.scrollTop), 'opened scrolled').toBeGreaterThan(0)
++  expect(await rowsUnder(page), 'after View lot').toEqual([])
++})

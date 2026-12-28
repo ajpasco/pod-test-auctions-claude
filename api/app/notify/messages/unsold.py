@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Auction, Listing, Notification
 from app.notify.email import Email, Kind
+from app.notify.messages._notice import Notice
 
 
 async def _write(db: AsyncSession, notification: Notification) -> Email:
@@ -24,3 +25,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
 
 
 KIND = Kind(_write, turn_off="Turn off unsold emails")
+NOTICE = Notice("auction", lambda title, _seller: f"{title} didn’t sell.")

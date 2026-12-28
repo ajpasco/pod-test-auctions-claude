@@ -338,3 +338,132 @@ async def test_a_scheduled_lot_has_an_empty_log(
     assert page["entries"] == []
     assert page["earlier_than"] is None
     assert saved["entries"] == []
+
+
+# The lot's bid history (STR-65, REQ-24): the log with `only=bids`. Its imports are here, so the
+# lines above stay as STR-28 wrote them.
+
+from app.auctions import closing
+from app.auctions.clock import db_now
+
+
+async def read_bids(
+    client: AsyncClient, auction_id: int, before: int | None = None
+) -> dict[str, Any]:
+    query = "?only=bids" if before is None else f"?only=bids&before={before}"
+    response = await client.get(f"/api/auctions/{auction_id}/log{query}")
+    assert response.status_code == 200, response.text
+    page: dict[str, Any] = response.json()
+    return page
+
+
+async def close_now(db: AsyncSession, auction_id: int) -> None:
+    """Moves the end into the past and closes the auction, as the worker does."""
+    auction = await db.get(Auction, auction_id)
+    assert auction
+    auction.ends_at = await db_now(db) - timedelta(seconds=1)
+    await db.commit()
+    await closing.close(db, auction_id)
+    await db.commit()
+
+
+async def test_only_bids_gives_the_four_newest_bids_then_the_other_two(
+    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
+) -> None:
+    auction = await add_lot(db, seller)
+    await bid(db, auction.id, bidders, 4)
+    # An extension between the bids is in the log, but not in the history.
+    await db.scalar(select(Auction).where(Auction.id == auction.id).with_for_update())
+    await entries.add(db, auction.id, "extended", {"bid": 4, "ends": 0})
+    await db.commit()
+    for place in (4, 5):
+        await bidding.place(
+            db, auction.id, bidders[place % 4].id, (place + 1) * 100_00, uuid4()
+        )
+        await db.commit()
+
+    first = await read_bids(client, auction.id)
+
+    assert [entry["kind"] for entry in first["entries"]] == ["bid"] * 4
+    assert [entry["data"]["bid"] for entry in first["entries"]] == [6, 5, 4, 3]
+    # The opened entry is 1 and the extension 6, after bid 4.
+    assert [entry["seq"] for entry in first["entries"]] == [8, 7, 5, 4]
+    assert first["bid_count"] == 6
+    assert first["earlier_than"] == 4
+    rest = await read_bids(client, auction.id, first["earlier_than"])
+    assert [entry["kind"] for entry in rest["entries"]] == ["bid"] * 2
+    assert [entry["seq"] for entry in rest["entries"]] == [3, 2]
+    # The opened entry is not a bid, so nothing comes after these two.
+    assert rest["earlier_than"] is None
+
+
+async def test_only_bids_on_a_live_lot_holds_no_maximum_or_salt(
+    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
+) -> None:
+    auction = await add_lot(db, seller)
+    await bid(db, auction.id, bidders, 6)
+
+    response = await client.get(f"/api/auctions/{auction.id}/log?only=bids")
+
+    assert response.status_code == 200, response.text
+    page = response.json()
+    assert page["status"] == "live"
+    for entry in page["entries"]:
+        assert set(entry) == ENTRY_FIELDS
+        assert set(entry["data"]) == BID_FIELDS
+    assert {"maximum", "maximum_cents", "salt"}.isdisjoint(keys(page))
+    for place in range(1, 7):
+        assert str(place * 100_00) not in response.text
+
+
+async def test_only_bids_on_a_sold_lot_brings_the_reveal_with_the_first_page(
+    client: AsyncClient, db: AsyncSession, seller: User, bidders: list[User]
+) -> None:
+    auction = await add_lot(db, seller)
+    await bid(db, auction.id, bidders, 6)
+    await close_now(db, auction.id)
+
+    first = await read_bids(client, auction.id)
+
+    assert first["status"] == "sold"
+    # The reveal gives the maximums the history shows. The closed entry is left out.
+    assert [entry["kind"] for entry in first["entries"]] == ["revealed"] + ["bid"] * 4
+    revealed = first["entries"][0]["data"]["bids"]
+    assert [(each["bid"], each["maximum"]) for each in revealed] == [
+        (number, number * 100_00) for number in range(1, 7)
+    ]
+    assert [entry["data"]["bid"] for entry in first["entries"][1:]] == [6, 5, 4, 3]
+    rest = await read_bids(client, auction.id, first["earlier_than"])
+    assert [entry["data"]["bid"] for entry in rest["entries"]] == [2, 1]
+    assert rest["earlier_than"] is None
+
+
+async def test_only_bids_on_an_unsold_or_scheduled_lot_is_empty(
+    client: AsyncClient, db: AsyncSession, seller: User
+) -> None:
+    unsold = await add_lot(db, seller)
+    await close_now(db, unsold.id)
+    scheduled_listing = Listing(
+        seller_id=seller.id,
+        title="Rolleiflex 2.8F",
+        description="Planar lens, clean shutter.",
+        category="Cameras",
+        location="Minneapolis, MN",
+        starting_price_cents=90_00,
+        length_days=3,
+        starts_at=await db_now(db) + timedelta(days=1),
+    )
+    db.add(scheduled_listing)
+    await db.flush()
+    await drafts.publish(db, scheduled_listing, {"ready"}, LOT + 1)
+    await db.commit()
+    scheduled = await db.scalar(
+        select(Auction.id).where(Auction.listing_id == scheduled_listing.id)
+    )
+    assert scheduled
+
+    for auction_id, status in ((unsold.id, "unsold"), (scheduled, "scheduled")):
+        page = await read_bids(client, auction_id)
+        assert page["status"] == status
+        assert page["entries"] == []
+        assert page["earlier_than"] is None

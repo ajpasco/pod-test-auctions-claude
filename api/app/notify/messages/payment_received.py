@@ -8,6 +8,7 @@ from sqlalchemy.orm import aliased
 from app.auctions.bidding import dollars
 from app.db.models import Auction, Listing, Notification, Order, User
 from app.notify.email import Email, Kind
+from app.notify.messages._notice import Notice
 
 
 async def _write(db: AsyncSession, notification: Notification) -> Email:
@@ -47,3 +48,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
 
 
 KIND = Kind(_write, turn_off="Turn off payment emails")
+NOTICE = Notice("order", lambda title, _seller: f"Payment received for {title}.")

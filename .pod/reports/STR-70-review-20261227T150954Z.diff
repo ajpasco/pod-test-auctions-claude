@@ -1,0 +1,2876 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.PcrbQm7rAz/policy/AGENTS.md", Rules for all work)
+
+### 244feff Add the tests for the bell's notices
+The API's list, red dot and seen mark, the bell revision's downgrade, and
+the bell and its panel in the browser, one test for each matrix row.
+
+Tests: STR-70
+Test-change: STR-68 add the bell revision's downgrade test
+Why: Only adds a test to api/tests/test_migrations.py, for the new
+revision's downgrade (STR-70's matrix). No line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/notify/test_notices.py b/api/tests/notify/test_notices.py
+new file mode 100644
+index 0000000..8c413b9
+--- /dev/null
++++ b/api/tests/notify/test_notices.py
+@@ -0,0 +1,280 @@
++"""The bell's notices: the list, the red dot and the seen mark (REQ-23, REQ-7; STR-70;
++docs/mockup.html#b-notices, #b-notices-empty)."""
++
++from datetime import datetime, timedelta
++from typing import Any
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import func, select
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.auctions import closing
++from app.db.models import Auction, Listing, Notification, Order, User
++from app.notify import queue
++from tests.accounts.test_deletion import delete, device, person
++from tests.auctions.test_bidding import Bidder, People, add_lot, look_again
++from tests.auctions.test_closing import end_now
++from tests.notify.test_bidding_emails import LOT, TITLE, bid, lot, people, turn_off
++from tests.support.tasks import run_tasks
++
++__all__ = ["lot", "people"]
++
++pytestmark = pytest.mark.anyio
++
++Sessions = async_sessionmaker[AsyncSession]
++
++# Every auction event the app emails about (REQ-23 AC4), and what each notice's subject is.
++BID_KINDS = ("outbid",)
++AUCTION_KINDS = ("ending_soon", "won", "lost", "sold", "unsold", "listing_removed")
++ORDER_KINDS = ("order_unpaid", "payment_received")
++LISTED = (*BID_KINDS, *AUCTION_KINDS, *ORDER_KINDS)
++NEVER_LISTED = ("invite", "confirm_email", "password_reset")
++
++
++async def read(client: AsyncClient, headers: dict[str, str]) -> dict[str, Any]:
++    client.cookies.clear()
++    response = await client.get("/api/notices", headers=headers)
++    assert response.status_code == 200, response.text
++    answer: dict[str, Any] = response.json()
++    return answer
++
++
++async def mark_seen(client: AsyncClient, headers: dict[str, str], notice: int) -> None:
++    client.cookies.clear()
++    response = await client.post(
++        "/api/notices/seen", json={"id": notice}, headers=headers
++    )
++    assert response.status_code == 204, response.text
++
++
++async def seen_id(db: AsyncSession, user_id: int) -> int | None:
++    await look_again(db)
++    return await db.scalar(select(User.notices_seen_id).where(User.id == user_id))
++
++
++async def add(db: AsyncSession, kind: str, subject_id: int, user_id: int) -> int:
++    """A notification row, as the feature that sends its email writes it."""
++    job = await queue.add(db, kind, subject_id, user_id=user_id)
++    await db.commit()
++    return int(job.args["notification_id"])
++
++
++async def an_order(db: AsyncSession, auction_id: int, buyer: int, seller: int) -> int:
++    order = Order(
++        auction_id=auction_id,
++        buyer_id=buyer,
++        seller_id=seller,
++        final_price_cents=4_825_00,
++        fee_cents=241_25,
++        seller_amount_cents=4_583_75,
++        pay_by_at=func.now() + timedelta(hours=48),
++    )
++    db.add(order)
++    await db.commit()
++    return order.id
++
++
++async def outbid(sessions: Sessions, people: People, lot: int) -> Bidder:
++    """Ana bids $4,500, then Priya $4,800, which passes Ana's maximum. Gives Ana."""
++    ana, priya = await people("Ana Weiss"), await people("Priya Raman")
++    await bid(sessions, ana, lot, 4_500_00)
++    await bid(sessions, priya, lot, 4_800_00)
++    return ana
++
++
++async def test_an_outbid_notice_lights_the_dot_and_names_the_lot_and_its_time(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, people: People, lot: int
++) -> None:
++    ana = await outbid(sessions, people, lot)
++    answer = await read(client, ana.headers)
++    assert answer["has_new"] is True
++    [notice] = answer["notices"]
++    assert notice["kind"] == "outbid"
++    assert notice["lot_number"] == LOT
++    assert notice["text"] == f"You’ve been outbid on {TITLE}."
++    written = await db.scalar(select(Notification.created_at))
++    assert written
++    assert datetime.fromisoformat(notice["at"]) == written
++
++    await mark_seen(client, ana.headers, notice["id"])
++    answer = await read(client, ana.headers)
++    assert answer["has_new"] is False
++    assert [n["id"] for n in answer["notices"]] == [notice["id"]]
++
++
++async def test_a_notice_written_after_the_list_was_read_stays_new(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana = await people("Ana Weiss")
++    shown = await add(db, "ending_soon", lot, ana.user_id)
++    listed = await read(client, ana.headers)
++    later = await add(db, "lost", lot, ana.user_id)
++    await mark_seen(client, ana.headers, listed["notices"][0]["id"])
++    answer = await read(client, ana.headers)
++    assert answer["has_new"] is True
++    assert [n["id"] for n in answer["notices"]] == [later, shown]
++    assert await seen_id(db, ana.user_id) == shown
++
++
++async def test_25_unseen_show_the_20_newest_and_opening_marks_all_25(
++    client: AsyncClient, db: AsyncSession, people: People
++) -> None:
++    ana, theo = await people("Ana Weiss"), await people("Theo Lind")
++    added = []
++    for _ in range(5):
++        auction = await add_lot(db, theo.user_id)
++        for kind in AUCTION_KINDS[:5]:
++            added.append(await add(db, kind, auction, ana.user_id))
++    assert len(added) == 25
++    answer = await read(client, ana.headers)
++    shown = [n["id"] for n in answer["notices"]]
++    assert shown == sorted(added, reverse=True)[:20]
++    assert answer["has_new"] is True
++
++    await mark_seen(client, ana.headers, shown[0])
++    assert (await read(client, ana.headers))["has_new"] is False
++    assert await seen_id(db, ana.user_id) == max(added)
++
++
++async def test_the_notice_shows_with_its_email_turned_off(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, people: People, lot: int
++) -> None:
++    ana = await people("Ana Weiss")
++    await turn_off(db, ana, "outbid")
++    await outbid(sessions, people, lot)
++    skipped = await db.scalar(select(Notification.skipped_at))
++    assert skipped is not None
++    answer = await read(client, ana.headers)
++    assert [n["kind"] for n in answer["notices"]] == ["outbid"]
++    assert answer["has_new"] is True
++
++
++async def test_link_emails_are_never_listed_and_never_light_the_dot(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana = await people("Ana Weiss")
++    assert (await read(client, ana.headers)) == {"notices": [], "has_new": False}
++    listed = await add(db, "won", lot, ana.user_id)
++    await mark_seen(client, ana.headers, listed)
++    links = [await add(db, kind, 1, ana.user_id) for kind in NEVER_LISTED]
++    answer = await read(client, ana.headers)
++    assert [n["id"] for n in answer["notices"]] == [listed]
++    assert answer["has_new"] is False
++    # Marking a link email's row as seen cannot move the mark past the newest listed notice.
++    await mark_seen(client, ana.headers, max(links))
++    assert await seen_id(db, ana.user_id) == listed
++
++
++async def test_each_auction_kind_is_listed_naming_its_lot(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, people: People, lot: int
++) -> None:
++    ana = await outbid(sessions, people, lot)
++    theo = await people("Theo Lind")
++    order = await an_order(db, lot, ana.user_id, theo.user_id)
++    for kind in AUCTION_KINDS:
++        await add(db, kind, lot, ana.user_id)
++    for kind in ORDER_KINDS:
++        await add(db, kind, order, ana.user_id)
++    notices = (await read(client, ana.headers))["notices"]
++    assert sorted(n["kind"] for n in notices) == sorted(LISTED)
++    assert {n["lot_number"] for n in notices} == {LOT}
++    for notice in notices:
++        assert TITLE in notice["text"], notice
++
++
++async def test_the_close_lists_won_lost_and_sold(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, people: People, lot: int
++) -> None:
++    ana = await outbid(sessions, people, lot)
++    priya, theo = await people("Priya Raman"), await people("Theo Lind")
++    await end_now(db, lot)
++    await closing.close_due(sessions)
++    await run_tasks(sessions, sweep=True)
++    assert [n["kind"] for n in (await read(client, ana.headers))["notices"]] == [
++        "lost",
++        "outbid",
++    ]
++    assert [n["kind"] for n in (await read(client, priya.headers))["notices"]] == [
++        "won"
++    ]
++    assert [n["kind"] for n in (await read(client, theo.headers))["notices"]] == [
++        "sold"
++    ]
++
++
++async def test_with_no_notices_the_list_is_empty(
++    client: AsyncClient, people: People
++) -> None:
++    ana = await people("Ana Weiss")
++    assert await read(client, ana.headers) == {"notices": [], "has_new": False}
++
++
++async def test_the_seen_mark_never_moves_back_or_past_the_newest(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana = await people("Ana Weiss")
++    first = await add(db, "ending_soon", lot, ana.user_id)
++    second = await add(db, "lost", lot, ana.user_id)
++    await mark_seen(client, ana.headers, second)
++    await mark_seen(client, ana.headers, first)
++    assert await seen_id(db, ana.user_id) == second
++    await mark_seen(client, ana.headers, second + 1000)
++    assert await seen_id(db, ana.user_id) == second
++    third = await add(db, "won", lot, ana.user_id)
++    assert (await read(client, ana.headers))["has_new"] is True
++    assert third > second
++
++
++async def test_another_account_reads_and_marks_only_its_own(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana, sam = await people("Ana Weiss"), await people("Sam Okafor")
++    anas = await add(db, "lost", lot, ana.user_id)
++    sams = await add(db, "ending_soon", lot, sam.user_id)
++    assert [n["id"] for n in (await read(client, sam.headers))["notices"]] == [sams]
++    await mark_seen(client, sam.headers, anas)
++    assert await seen_id(db, ana.user_id) is None
++    assert await seen_id(db, sam.user_id) == sams
++    assert (await read(client, ana.headers))["has_new"] is True
++
++
++async def test_a_visitor_has_no_notices(client: AsyncClient) -> None:
++    assert (await client.get("/api/notices")).status_code == 401
++    refused = await client.post("/api/notices/seen", json={"id": 1})
++    assert refused.status_code in (401, 403)
++
++
++async def test_a_deleted_account_loses_its_notices_and_seen_mark(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    ana = await person(db, "Ana Weiss")
++    theo = await person(db, "Theo Lind")
++    auction = await add_lot(db, theo.id)
++    headers = await device(db, ana)
++    notice = await add(db, "ending_soon", auction, ana.id)
++    await mark_seen(client, headers, notice)
++    assert await seen_id(db, ana.id) == notice
++    response = await delete(client, headers)
++    assert response.status_code == 204, response.text
++    await look_again(db)
++    assert await db.scalar(select(func.count()).select_from(Notification)) == 0
++    assert await seen_id(db, ana.id) is None
++
++
++async def test_the_listing_removed_notice_tells_seller_and_bidder_apart(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana, theo = await people("Ana Weiss"), await people("Theo Lind")
++    await add(db, "listing_removed", lot, ana.user_id)
++    await add(db, "listing_removed", lot, theo.user_id)
++    [bidders] = (await read(client, ana.headers))["notices"]
++    [sellers] = (await read(client, theo.headers))["notices"]
++    assert bidders["text"] == f"{TITLE} was cancelled."
++    assert sellers["text"] == f"Your listing {TITLE} was removed."
++    lot_number = await db.scalar(
++        select(Listing.lot_number)
++        .join(Auction, Auction.listing_id == Listing.id)
++        .where(Auction.id == lot)
++    )
++    assert bidders["lot_number"] == sellers["lot_number"] == lot_number
+diff --git a/api/tests/test_migrations.py b/api/tests/test_migrations.py
+index 2fc3d92..27a06ed 100644
+--- a/api/tests/test_migrations.py
++++ b/api/tests/test_migrations.py
+@@ -142,3 +142,27 @@ def test_a_later_choice_is_mapped_back_by_the_reverse_table(
+         "New music": "Audio",
+         "New other": "Other",
+     }
++
++
++# The bell's revision (REQ-23 AC6, STR-70): the seen mark and the index of each user's notices.
++BEFORE_NOTICES = "0007"
++
++
++def test_the_bell_revision_downgrade_drops_its_column_and_index() -> None:
++    def present() -> tuple[object, object]:
++        [(column,)] = sql(
++            "SELECT count(*) FROM information_schema.columns"
++            " WHERE table_name = 'users' AND column_name = 'notices_seen_id'"
++        )
++        [(index,)] = sql(
++            "SELECT count(*) FROM pg_indexes WHERE indexname = 'notifications_user_notices_idx'"
++        )
++        return column, index
++
++    assert present() == (1, 1)
++    alembic("downgrade", BEFORE_NOTICES)
++    try:
++        assert present() == (0, 0)
++    finally:
++        alembic("upgrade", "heads")
++    assert present() == (1, 1)
+diff --git a/web/e2e/notices.spec.ts b/web/e2e/notices.spec.ts
+new file mode 100644
+index 0000000..acfa4b3
+--- /dev/null
++++ b/web/e2e/notices.spec.ts
+@@ -0,0 +1,334 @@
++import { execFileSync } from 'node:child_process'
++import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-70: the bell lists your notices (REQ-23, docs/mockup.html #b-notices and #b-notices-empty).
++const shots = new URL('../../.pod/screenshots/STR-70/', import.meta.url).pathname
++const api = new URL('../../api/', import.meta.url).pathname
++
++const PRIYA = 'priya@example.com'
++const THEO = 'theo@example.com'
++const EAMES = 1291
++const eames = 'Eames lounge chair and ottoman'
++
++test.use({ timezoneId: 'America/New_York' })
++
++const code = `
++import json, os, sys, psycopg
++with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
++    cursor = db.execute(sys.argv[1])
++    print(json.dumps(cursor.fetchall() if cursor.description else [], default=str))
++`
++
++/** Runs one statement in the tests' database and gives its rows. */
++function sql(statement: string): unknown[][] {
++  return JSON.parse(execFileSync('uv', ['run', '--quiet', 'python', '-c', code, statement], { cwd: api, encoding: 'utf8' }))
++}
++
++const user = (email: string) => `(SELECT id FROM users WHERE email = '${email}')`
++const auctionOf = (lot: number) =>
++  `(SELECT a.id FROM auctions a JOIN listings l ON l.id = a.listing_id WHERE l.lot_number = ${lot})`
++
++/** What each kind's row is about: a bid, the auction or its order. */
++function subjectOf(kind: string, lot: number) {
++  if (kind === 'outbid') return `(SELECT min(b.id) FROM bids b WHERE b.auction_id = ${auctionOf(lot)})`
++  if (kind === 'order_unpaid' || kind === 'payment_received')
++    return `(SELECT o.id FROM orders o WHERE o.auction_id = ${auctionOf(lot)})`
++  return auctionOf(lot)
++}
++
++/** A notice for `email`, its email already sent, as the feature that sends it writes the row. */
++function addNotice(email: string, kind: string, lot: number) {
++  sql(
++    `INSERT INTO notifications (user_id, kind, subject_id, sent_at)
++     VALUES (${user(email)}, '${kind}', ${subjectOf(kind, lot)}, now()) ON CONFLICT DO NOTHING`,
++  )
++}
++
++function forget(email: string) {
++  sql(`DELETE FROM notifications WHERE user_id = ${user(email)}`)
++  sql(`UPDATE users SET notices_seen_id = NULL, emails_off = '{}' WHERE email = '${email}'`)
++}
++
++/** Lots with bids, and lots with orders, from the sample data. */
++const lotsWithBids = () =>
++  sql(
++    `SELECT l.lot_number FROM listings l JOIN auctions a ON a.listing_id = l.id
++     WHERE a.bid_count > 0 ORDER BY l.lot_number`,
++  ).map(([lot]) => Number(lot))
++const lotWithOrder = () =>
++  Number(
++    sql(
++      `SELECT l.lot_number FROM listings l JOIN auctions a ON a.listing_id = l.id
++       JOIN orders o ON o.auction_id = a.id ORDER BY l.lot_number LIMIT 1`,
++    )[0][0],
++  )
++
++const header = (page: Page) => page.getByRole('banner')
++const bell = (page: Page) => header(page).getByRole('button', { name: /^Notifications/ })
++const panel = (page: Page) => page.getByRole('dialog', { name: 'Notifications' })
++const account = (page: Page) => header(page).getByRole('button', { name: /^Profile menu/ })
++const box = async (where: Locator) => (await where.boundingBox())!
++
++async function open(page: Page, width: number, path = '/') {
++  await page.setViewportSize({ width, height: 800 })
++  await page.goto(path)
++  await page.waitForLoadState('networkidle')
++}
++
++async function as(context: BrowserContext, baseURL: string, email: string) {
++  await signIn(context, baseURL, email)
++}
++
++/** The tab is hidden, then shown and focused again. */
++async function refocus(page: Page) {
++  await page.evaluate(() => {
++    const set = (state: string) => Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
++    set('hidden')
++    document.dispatchEvent(new Event('visibilitychange'))
++    set('visible')
++    document.dispatchEvent(new Event('visibilitychange'))
++    window.dispatchEvent(new Event('focus'))
++  })
++}
++
++test.beforeAll(() => {
++  loadSampleData()
++  execFileSync('../bin/sample-admin')
++})
++
++test.beforeEach(() => {
++  for (const email of [PRIYA, THEO, 'admin@example.com']) forget(email)
++})
++
++test('the bell sits between search and the account button, and before it where there is no search', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await as(context, baseURL!, PRIYA)
++  for (const width of [1280, 390]) {
++    await open(page, width)
++    const [ring, person] = [await box(bell(page)), await box(account(page))]
++    const search =
++      width > 740
++        ? await box(header(page).getByRole('searchbox'))
++        : await box(header(page).getByRole('button', { name: 'Search', exact: true }))
++    expect(ring.x, `at ${width}`).toBeGreaterThanOrEqual(search.x + search.width)
++    expect(ring.x + ring.width, `at ${width}`).toBeLessThanOrEqual(person.x)
++    await expect(bell(page)).toHaveAccessibleName('Notifications')
++    await page.screenshot({ path: `${shots}after-header-${width}.png` })
++  }
++
++  await context.clearCookies()
++  await as(context, baseURL!, 'admin@example.com')
++  for (const width of [1280, 390]) {
++    await open(page, width, '/admin/invites')
++    const [ring, person] = [await box(bell(page)), await box(account(page))]
++    expect(person.x - (ring.x + ring.width), `at ${width}`).toBeCloseTo(8, 0)
++    await checkScreen(page)
++  }
++})
++
++test('a visitor sees no bell', async ({ page }) => {
++  await open(page, 1280)
++  await expect(header(page).getByRole('link', { name: 'Sign in' })).toBeVisible()
++  await expect(bell(page)).toHaveCount(0)
++})
++
++test('an unseen outbid notice shows a red dot, and opening the panel lists it and takes the dot away', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await as(context, baseURL!, PRIYA)
++  addNotice(PRIYA, 'outbid', EAMES)
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++  const dot = bell(page).locator('[data-dot]')
++  await expect(dot).toBeVisible()
++  expect(await dot.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
++
++  await bell(page).click()
++  const notice = panel(page).getByRole('link')
++  await expect(notice).toHaveCount(1)
++  await expect(notice).toContainText(eames)
++  await expect(notice).toContainText(/outbid/i)
++  await expect(notice.locator('time')).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M E[SD]T$/)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await expect(dot).toHaveCount(0)
++  await checkScreen(page)
++  await page.screenshot({ path: `${shots}after-desktop.png` })
++
++  await page.reload()
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++})
++
++test('selecting a notice opens its lot', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  addNotice(PRIYA, 'ending_soon', EAMES)
++  await open(page, 1280)
++  await bell(page).click()
++  await panel(page).getByRole('link', { name: new RegExp(eames) }).click()
++  await expect(page).toHaveURL(new RegExp(`/lots/${EAMES}$`))
++  await expect(page.getByRole('heading', { name: eames })).toBeVisible()
++  await expect(panel(page)).toHaveCount(0)
++})
++
++test('a notice that arrives after the panel opened stays new', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  addNotice(PRIYA, 'ending_soon', EAMES)
++  await open(page, 1280)
++  await bell(page).click()
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await page.keyboard.press('Escape')
++  addNotice(PRIYA, 'lost', EAMES)
++  await refocus(page)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++})
++
++test('25 unseen notices: the 20 newest show, and opening marks all 25 as seen', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await as(context, baseURL!, PRIYA)
++  const lots = lotsWithBids().slice(0, 5)
++  expect(lots).toHaveLength(5)
++  for (const lot of lots) for (const kind of ['ending_soon', 'won', 'lost', 'sold', 'unsold']) addNotice(PRIYA, kind, lot)
++  const newest = sql(`SELECT id FROM notifications WHERE user_id = ${user(PRIYA)} ORDER BY id DESC LIMIT 20`)
++  expect(newest).toHaveLength(20)
++
++  await open(page, 1280)
++  await bell(page).click()
++  await expect(panel(page).getByRole('link')).toHaveCount(20)
++  // Newest first: the last row written, the fifth lot's unsold notice, comes first.
++  await expect(panel(page).getByRole('link').first()).toContainText(/didn’t sell/)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await page.reload()
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  const [[seen]] = sql(`SELECT notices_seen_id FROM users WHERE email = '${PRIYA}'`)
++  expect(Number(seen)).toBe(Number(newest[0][0]))
++})
++
++test('the notice shows with its email turned off', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  sql(`UPDATE users SET emails_off = '{outbid}' WHERE email = '${PRIYA}'`)
++  addNotice(PRIYA, 'outbid', EAMES)
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++  await bell(page).click()
++  await expect(panel(page).getByRole('link')).toContainText(/outbid/i)
++})
++
++test('confirmation and reset emails are never listed and leave the dot off', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  for (const kind of ['confirm_email', 'password_reset']) {
++    sql(`INSERT INTO notifications (user_id, kind, subject_id, sent_at) VALUES (${user(PRIYA)}, '${kind}', 1, now())`)
++  }
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await bell(page).click()
++  await expect(panel(page)).toContainText('No notices yet.')
++  await expect(panel(page).getByRole('link')).toHaveCount(0)
++})
++
++test('each kind of auction event is listed', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  const kinds = ['outbid', 'ending_soon', 'won', 'lost', 'sold', 'unsold', 'listing_removed']
++  for (const kind of kinds) addNotice(PRIYA, kind, EAMES)
++  const ordered = lotWithOrder()
++  for (const kind of ['order_unpaid', 'payment_received']) addNotice(PRIYA, kind, ordered)
++  await open(page, 1280)
++  await bell(page).click()
++  const links = panel(page).getByRole('link')
++  await expect(links).toHaveCount(9)
++  for (const words of [/outbid/i, /ends within the hour/, /You won/, /didn’t win/, /sold\./, /didn’t sell/, /cancelled/, /wasn’t paid for/, /Payment received/]) {
++    await expect(links.filter({ hasText: words })).toHaveCount(1)
++  }
++})
++
++test('with no notices the panel reads "No notices yet."', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  for (const scheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme: scheme })
++    await open(page, 1280)
++    await bell(page).click()
++    await expect(panel(page)).toContainText('No notices yet.')
++    await checkScreen(page)
++    if (scheme === 'light') await page.screenshot({ path: `${shots}after-empty-desktop.png` })
++  }
++})
++
++test('from 741 pixels the panel hangs from the bell and scrolls; at 740 and below it is full width', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await as(context, baseURL!, PRIYA)
++  for (const lot of lotsWithBids().slice(0, 4)) for (const kind of ['ending_soon', 'won', 'lost', 'sold', 'unsold']) addNotice(PRIYA, kind, lot)
++
++  for (const width of [1200, 741]) {
++    await open(page, width)
++    await bell(page).click()
++    const [ring, shown] = [await box(bell(page)), await box(panel(page))]
++    expect(shown.y, `at ${width}`).toBeGreaterThanOrEqual(ring.y + ring.height)
++    expect(shown.y - (ring.y + ring.height), `at ${width}`).toBeLessThanOrEqual(16)
++    expect(shown.x, `at ${width}`).toBeLessThan(ring.x + ring.width)
++    expect(shown.x + shown.width, `at ${width}`).toBeGreaterThan(ring.x)
++    expect(shown.width, `at ${width}`).toBeLessThan(width)
++    expect(shown.height, `at ${width}`).toBeLessThanOrEqual(480)
++    const scrolls = await panel(page).evaluate(
++      (element) => element.scrollHeight > element.clientHeight && getComputedStyle(element).overflowY === 'auto',
++    )
++    expect(scrolls, `at ${width}`).toBe(true)
++    await checkScreen(page)
++  }
++
++  for (const width of [740, 390]) {
++    for (const scheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme: scheme })
++      await open(page, width)
++      await bell(page).click()
++      const [top, shown] = [await box(header(page)), await box(panel(page))]
++      expect(shown.x, `at ${width}`).toBe(0)
++      expect(shown.width, `at ${width}`).toBe(width)
++      expect(Math.abs(shown.y - (top.y + top.height)), `at ${width}`).toBeLessThanOrEqual(1)
++      await checkScreen(page)
++      if (width === 390 && scheme === 'light') await page.screenshot({ path: `${shots}after-phone.png` })
++    }
++  }
++})
++
++test('Escape closes the panel and puts focus back on the bell', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  addNotice(PRIYA, 'won', EAMES)
++  await open(page, 1280)
++  await bell(page).click()
++  await expect(panel(page)).toBeVisible()
++  await panel(page).getByRole('link').focus()
++  await page.keyboard.press('Escape')
++  await expect(panel(page)).toHaveCount(0)
++  await expect(bell(page)).toBeFocused()
++  await expect(bell(page)).toHaveAttribute('aria-expanded', 'false')
++})
++
++test("a seller's sold notice shows when the tab regains focus", async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, THEO)
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  addNotice(THEO, 'sold', EAMES)
++  await refocus(page)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++})
++
++test("a seller's sold notice shows within a minute with the tab left alone", async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, THEO)
++  await page.clock.install()
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  addNotice(THEO, 'sold', EAMES)
++  await page.clock.runFor(61_000)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++})
+
+### 450c326 Put the bell between Menu and the account button in the admin header test
+Test-change: BUG-311 the bell now sits between Menu and the account button
+Why: The check that Menu ends 8 pixels before the account button is
+replaced: Menu now ends 8 pixels before the bell, and the bell 8 pixels
+before the account button. The account button's place at the right edge,
+Menu's place on the logo's line and after the logo are kept, so Menu and
+the account button still sit at the right edge as a-menu draws them.
+To pass as written: the admin header would keep Menu right before the
+account button and put the bell elsewhere, or leave it out. REQ-23 AC1
+puts the bell, on every page and for admins too, just before the account
+button where the header has no search, so either breaks it (finding 1 of
+.pod/reports/BUG-311-review-20261227T002537Z.md).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/admin-header.spec.ts b/web/e2e/admin-header.spec.ts
+index 7f36c06..6e903d3 100644
+--- a/web/e2e/admin-header.spec.ts
++++ b/web/e2e/admin-header.spec.ts
+@@ -41,9 +41,11 @@ test('the admin Menu and account buttons sit at the right edge at 960, 740 and 3
+     const person = await box(account(page))
+     expect(person.x + person.width, `at ${width}`).toBeCloseTo(await contentEnd(page), 0)
+     if (width <= 960) {
+-      // Menu comes right before the account button, 8 pixels apart, both on the logo's line.
++      // Menu, the bell (REQ-23 AC1) and the account button come in a row, 8 pixels apart, on the logo's line.
+       const [menu, logo] = [await box(menuButton(page)), await box(header(page).getByRole('link', { name: 'Lotline admin' }))]
+-      expect(person.x - (menu.x + menu.width), `at ${width}`).toBeCloseTo(8, 0)
++      const ring = await box(header(page).getByRole('button', { name: /^Notifications/ }))
++      expect(ring.x - (menu.x + menu.width), `at ${width}`).toBeCloseTo(8, 0)
++      expect(person.x - (ring.x + ring.width), `at ${width}`).toBeCloseTo(8, 0)
+       expect(menu.x, `at ${width}`).toBeGreaterThan(logo.x + logo.width)
+       expect(Math.abs(menu.y + menu.height / 2 - (logo.y + logo.height / 2)), `at ${width}`).toBeLessThanOrEqual(1)
+       await page.screenshot({ path: `${shots}after-admin-${width}.png` })
+
+### fdaca52 Fix three mistakes in the bell's API tests
+Test-change: STR-70 the helpers and one check were wrong
+Why: `add` read `job.args`, which `Job` has never had; it reads `job.ids`,
+the same notification ID. The 25-notice test made lots with no lot number
+or title, which no published listing can have (listings_published_check),
+so they now get both as publishing gives them; every check on the 20
+shown and the 25 marked is kept. The cross-account test checked that Sam's
+mark equals his own newest notice after he posted Ana's older ID; it now
+checks that Sam's own notice stays new, and still checks Ana's mark is
+untouched and that Sam reads only his own.
+To pass as written: `Job` would need an `args` field copying `ids`, a
+special case for the test outside the story's files; a notice would have
+to be listed for a lot with no number, which the panel cannot open
+(REQ-23 AC3); and posting an ID would have to set the mark to the user's
+own newest notice whatever ID was given, so a notice arriving after the
+panel read its list would be marked seen unshown, breaking REQ-23 AC6.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/notify/test_notices.py b/api/tests/notify/test_notices.py
+index 8c413b9..9bf10df 100644
+--- a/api/tests/notify/test_notices.py
++++ b/api/tests/notify/test_notices.py
+@@ -6,7 +6,7 @@ from typing import Any
+ 
+ import pytest
+ from httpx import AsyncClient
+-from sqlalchemy import func, select
++from sqlalchemy import func, select, update
+ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
+ from app.auctions import closing
+@@ -57,7 +57,7 @@ async def add(db: AsyncSession, kind: str, subject_id: int, user_id: int) -> int
+     """A notification row, as the feature that sends its email writes it."""
+     job = await queue.add(db, kind, subject_id, user_id=user_id)
+     await db.commit()
+-    return int(job.args["notification_id"])
++    return job.ids["notification_id"]
+ 
+ 
+ async def an_order(db: AsyncSession, auction_id: int, buyer: int, seller: int) -> int:
+@@ -75,6 +75,17 @@ async def an_order(db: AsyncSession, auction_id: int, buyer: int, seller: int) -
+     return order.id
+ 
+ 
++async def published(db: AsyncSession, auction_id: int, number: int) -> None:
++    """Gives the lot a number and a title, as publishing does."""
++    listing = select(Auction.listing_id).where(Auction.id == auction_id)
++    await db.execute(
++        update(Listing)
++        .where(Listing.id == listing.scalar_subquery())
++        .values(lot_number=number, title=f"Lot {number}")
++    )
++    await db.commit()
++
++
+ async def outbid(sessions: Sessions, people: People, lot: int) -> Bidder:
+     """Ana bids $4,500, then Priya $4,800, which passes Ana's maximum. Gives Ana."""
+     ana, priya = await people("Ana Weiss"), await people("Priya Raman")
+@@ -122,8 +133,9 @@ async def test_25_unseen_show_the_20_newest_and_opening_marks_all_25(
+ ) -> None:
+     ana, theo = await people("Ana Weiss"), await people("Theo Lind")
+     added = []
+-    for _ in range(5):
++    for number in range(1300, 1305):
+         auction = await add_lot(db, theo.user_id)
++        await published(db, auction, number)
+         for kind in AUCTION_KINDS[:5]:
+             added.append(await add(db, kind, auction, ana.user_id))
+     assert len(added) == 25
+@@ -235,7 +247,8 @@ async def test_another_account_reads_and_marks_only_its_own(
+     assert [n["id"] for n in (await read(client, sam.headers))["notices"]] == [sams]
+     await mark_seen(client, sam.headers, anas)
+     assert await seen_id(db, ana.user_id) is None
+-    assert await seen_id(db, sam.user_id) == sams
++    # Sam's own notice is newer than the ID he gave, so it stays new.
++    assert (await read(client, sam.headers))["has_new"] is True
+     assert (await read(client, ana.headers))["has_new"] is True
+ 
+ 
+
+### 41d8b19 Look for the opened lot's title inside its dialog
+Test-change: STR-70 the title shows twice once the lot opens
+Why: The check that the lot's heading shows now looks inside the lot's
+dialog. Behind the dialog the browse page's featured banner can show the
+same lot's title, so the page-wide heading matched two elements and
+failed strictly. The URL check and the panel's closing are kept, and the
+heading must still be the lot's own, so nothing is loosened.
+To pass as written: selecting the notice would have to open the lot as a
+full page with no browse page behind it, or the banner would have to drop
+the lot. The lot opens as the dialog over the page it was chosen from
+(REQ-14 AC4, rules/nextjs.md rule 2), and the banner shows the three live
+lots with the most bids, so both would break a requirement.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/notices.spec.ts b/web/e2e/notices.spec.ts
+index acfa4b3..9025b5a 100644
+--- a/web/e2e/notices.spec.ts
++++ b/web/e2e/notices.spec.ts
+@@ -172,7 +172,7 @@ test('selecting a notice opens its lot', async ({ page, context, baseURL }) => {
+   await bell(page).click()
+   await panel(page).getByRole('link', { name: new RegExp(eames) }).click()
+   await expect(page).toHaveURL(new RegExp(`/lots/${EAMES}$`))
+-  await expect(page.getByRole('heading', { name: eames })).toBeVisible()
++  await expect(page.getByRole('dialog', { name: eames }).getByRole('heading', { name: eames })).toBeVisible()
+   await expect(panel(page)).toHaveCount(0)
+ })
+ 
+
+### ff5a9cc Measure the header's search against the bell, its first icon
+Test-change: STR-69 the bell now comes between search and the account button
+Why: The check that the search field ends within 9 pixels of the account
+button now measures to the bell, which REQ-23 AC1 puts between search and
+the account button, and adds that the bell ends before the account
+button. The test's own comment says the field sits "against the icons";
+the bell is now the first of them. The width limit, the field after the
+navigation and the screen check are kept.
+To pass as written: the bell would have to sit somewhere other than
+between search and the account button, or not show, for a signed-in
+user on the browse page. Both break REQ-23 AC1.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/header.spec.ts b/web/e2e/header.spec.ts
+index 803d57c..2a22138 100644
+--- a/web/e2e/header.spec.ts
++++ b/web/e2e/header.spec.ts
+@@ -90,8 +90,11 @@ test('from 961 pixels search fills the space between the navigation and the icon
+     const [field, links, person] = [await box(searchForm(page)), await box(nav(page)), await box(account(page))]
+     expect(field.width, `at ${width}`).toBeLessThanOrEqual(360.5)
+     expect(field.x, `at ${width}`).toBeGreaterThanOrEqual(links.x + links.width)
+-    // Against the icons; where it is narrower than 360 it takes all the room the navigation leaves.
+-    expect(person.x - (field.x + field.width), `at ${width}`).toBeLessThanOrEqual(9)
++    // Against the icons, of which the bell comes first (REQ-23 AC1); where it is narrower than 360 it takes
++    // all the room the navigation leaves.
++    const ring = await box(header(page).getByRole('button', { name: /^Notifications/ }))
++    expect(ring.x - (field.x + field.width), `at ${width}`).toBeLessThanOrEqual(9)
++    expect(ring.x + ring.width, `at ${width}`).toBeLessThanOrEqual(person.x)
+     if (field.width < 359.5) expect(field.x - (links.x + links.width), `at ${width}`).toBeLessThanOrEqual(9)
+     await checkScreen(page)
+   }
+
+## All commits and the whole change
+
+244feff Add the tests for the bell's notices
+The API's list, red dot and seen mark, the bell revision's downgrade, and
+the bell and its panel in the browser, one test for each matrix row.
+
+Tests: STR-70
+Test-change: STR-68 add the bell revision's downgrade test
+Why: Only adds a test to api/tests/test_migrations.py, for the new
+revision's downgrade (STR-70's matrix). No line is removed or changed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+450c326 Put the bell between Menu and the account button in the admin header test
+Test-change: BUG-311 the bell now sits between Menu and the account button
+Why: The check that Menu ends 8 pixels before the account button is
+replaced: Menu now ends 8 pixels before the bell, and the bell 8 pixels
+before the account button. The account button's place at the right edge,
+Menu's place on the logo's line and after the logo are kept, so Menu and
+the account button still sit at the right edge as a-menu draws them.
+To pass as written: the admin header would keep Menu right before the
+account button and put the bell elsewhere, or leave it out. REQ-23 AC1
+puts the bell, on every page and for admins too, just before the account
+button where the header has no search, so either breaks it (finding 1 of
+.pod/reports/BUG-311-review-20261227T002537Z.md).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+fdaca52 Fix three mistakes in the bell's API tests
+Test-change: STR-70 the helpers and one check were wrong
+Why: `add` read `job.args`, which `Job` has never had; it reads `job.ids`,
+the same notification ID. The 25-notice test made lots with no lot number
+or title, which no published listing can have (listings_published_check),
+so they now get both as publishing gives them; every check on the 20
+shown and the 25 marked is kept. The cross-account test checked that Sam's
+mark equals his own newest notice after he posted Ana's older ID; it now
+checks that Sam's own notice stays new, and still checks Ana's mark is
+untouched and that Sam reads only his own.
+To pass as written: `Job` would need an `args` field copying `ids`, a
+special case for the test outside the story's files; a notice would have
+to be listed for a lot with no number, which the panel cannot open
+(REQ-23 AC3); and posting an ID would have to set the mark to the user's
+own newest notice whatever ID was given, so a notice arriving after the
+panel read its list would be marked seen unshown, breaking REQ-23 AC6.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+41d8b19 Look for the opened lot's title inside its dialog
+Test-change: STR-70 the title shows twice once the lot opens
+Why: The check that the lot's heading shows now looks inside the lot's
+dialog. Behind the dialog the browse page's featured banner can show the
+same lot's title, so the page-wide heading matched two elements and
+failed strictly. The URL check and the panel's closing are kept, and the
+heading must still be the lot's own, so nothing is loosened.
+To pass as written: selecting the notice would have to open the lot as a
+full page with no browse page behind it, or the banner would have to drop
+the lot. The lot opens as the dialog over the page it was chosen from
+(REQ-14 AC4, rules/nextjs.md rule 2), and the banner shows the three live
+lots with the most bids, so both would break a requirement.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ff5a9cc Measure the header's search against the bell, its first icon
+Test-change: STR-69 the bell now comes between search and the account button
+Why: The check that the search field ends within 9 pixels of the account
+button now measures to the bell, which REQ-23 AC1 puts between search and
+the account button, and adds that the bell ends before the account
+button. The test's own comment says the field sits "against the icons";
+the bell is now the first of them. The width limit, the field after the
+navigation and the screen check are kept.
+To pass as written: the bell would have to sit somewhere other than
+between search and the account button, or not show, for a signed-in
+user on the browse page. Both break REQ-23 AC1.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f9145c3 The bell lists your notices
+GET /api/notices gives the 20 newest notices of the kinds the bell lists,
+each with its lot, words and time, and whether one is new. POST
+/api/notices/seen moves the seen mark forward, never past the user's own
+newest listed notice. Each kind in app/notify/messages/ says in its
+NOTICE whether and how the bell lists it. The bell sits in the site and
+admin headers with its red dot and panel, and reads the list again when
+the tab regains focus and once a minute. Deleting an account clears the
+seen mark.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+253f331 Add the STR-70 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+218b520 Merge remote-tracking branch 'origin/planning/notices' into story/STR-70
+
+a29bf81 Add the STR-70 review report: failed on a short test-change ruling
+run-role failed the review: its fdaca52 ruling gives four words of reason, and run-role wants five. The review's own verdict was pass.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/api/alembic/versions/0008_notices_seen.py b/api/alembic/versions/0008_notices_seen.py
+new file mode 100644
+index 0000000..0b31f81
+--- /dev/null
++++ b/api/alembic/versions/0008_notices_seen.py
+@@ -0,0 +1,24 @@
++"""The bell: the newest notice each user's panel has shown, and the index of a user's notices,
++newest first (REQ-23 AC5, AC6)."""
++
++import sqlalchemy as sa
++from alembic import op
++
++revision = "0008"
++down_revision = "0007"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.add_column("users", sa.Column("notices_seen_id", sa.BigInteger()))
++    op.create_index(
++        "notifications_user_notices_idx",
++        "notifications",
++        ["user_id", sa.text("id DESC")],
++    )
++
++
++def downgrade() -> None:
++    op.drop_index("notifications_user_notices_idx", table_name="notifications")
++    op.drop_column("users", "notices_seen_id")
+diff --git a/api/app/accounts/deletion.py b/api/app/accounts/deletion.py
+index 00cbead..7e59ad5 100644
+--- a/api/app/accounts/deletion.py
++++ b/api/app/accounts/deletion.py
+@@ -93,6 +93,7 @@ async def delete_account(db: AsyncSession, user: User, password: str) -> None:
+     locked.email_confirmed_at = None
+     locked.is_admin = False
+     locked.emails_off = []
++    locked.notices_seen_id = None
+     locked.deleted_at = func.clock_timestamp()
+     await db.commit()
+ 
+diff --git a/api/app/db/models.py b/api/app/db/models.py
+index b6b825c..70cea47 100644
+--- a/api/app/db/models.py
++++ b/api/app/db/models.py
+@@ -54,6 +54,9 @@ class User(Base):
+     deleted_at: Mapped[datetime | None]
+     # The one row that every deleted account's orders point to, so none leads back to its account.
+     stands_for_deleted: Mapped[bool] = mapped_column(server_default=false())
++    # The newest notice the bell's panel has shown, empty until the first (REQ-23 AC6). No key:
++    # the rows it names may go.
++    notices_seen_id: Mapped[int | None]
+ 
+ 
+ Index("users_email_key", func.lower(User.email), unique=True)
+@@ -463,6 +466,8 @@ class Notification(Base):
+             "id",
+             postgresql_where=text("sent_at IS NULL AND skipped_at IS NULL"),
+         ),
++        # The bell's list: a user's rows, newest first (REQ-23 AC5).
++        Index("notifications_user_notices_idx", "user_id", text("id DESC")),
+     )
+ 
+     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+diff --git a/api/app/main.py b/api/app/main.py
+index 9b0e6ea..20e4f56 100644
+--- a/api/app/main.py
++++ b/api/app/main.py
+@@ -44,6 +44,7 @@ from app.routers import (
+     me,
+     my_bids,
+     my_listings,
++    notices,
+     orders,
+     password_resets,
+     payments,
+@@ -119,6 +120,7 @@ for router in (
+     me.router,
+     my_bids.router,
+     my_listings.router,
++    notices.router,
+     orders.router,
+     password_resets.public,
+     payments.router,
+diff --git a/api/app/notify/messages/__init__.py b/api/app/notify/messages/__init__.py
+index 413b5fe..ad71572 100644
+--- a/api/app/notify/messages/__init__.py
++++ b/api/app/notify/messages/__init__.py
+@@ -1,11 +1,21 @@
+-"""The kinds of email. Each module here is one kind, named as the module is, and has a `KIND`."""
++"""The kinds of email. Each module here is one kind, named as the module is, and has a `KIND` and
++a `NOTICE`, which is how the bell lists it, or None when it never does (REQ-23 AC4). A module
++whose name starts with `_` is shared by them and is no kind."""
+ 
+ import importlib
+ import pkgutil
++from types import ModuleType
+ 
+ from app.notify.email import Kind
++from app.notify.messages._notice import Notice
+ 
+-KINDS: dict[str, Kind] = {
+-    module.name: importlib.import_module(f"{__name__}.{module.name}").KIND
++_MODULES: dict[str, ModuleType] = {
++    module.name: importlib.import_module(f"{__name__}.{module.name}")
+     for module in pkgutil.iter_modules(__path__)
++    if not module.name.startswith("_")
++}
++
++KINDS: dict[str, Kind] = {name: module.KIND for name, module in _MODULES.items()}
++NOTICES: dict[str, Notice | None] = {
++    name: module.NOTICE for name, module in _MODULES.items()
+ }
+diff --git a/api/app/notify/messages/_notice.py b/api/app/notify/messages/_notice.py
+new file mode 100644
+index 0000000..8a6eeed
+--- /dev/null
++++ b/api/app/notify/messages/_notice.py
+@@ -0,0 +1,14 @@
++"""How the bell lists a kind of email (REQ-23 AC4). Every kind's module says, in its `NOTICE`."""
++
++from collections.abc import Callable
++from dataclasses import dataclass
++from typing import Literal
++
++
++@dataclass(frozen=True)
++class Notice:
++    """`subject` names the table the kind's subject is a row of, which leads to its lot. `says`
++    gives the notice's words from the lot's title, and whether the reader is its seller."""
++
++    subject: Literal["bid", "auction", "order"]
++    says: Callable[[str, bool], str]
+diff --git a/api/app/notify/messages/confirm_email.py b/api/app/notify/messages/confirm_email.py
+index ad51195..129ba51 100644
+--- a/api/app/notify/messages/confirm_email.py
++++ b/api/app/notify/messages/confirm_email.py
+@@ -20,3 +20,5 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write)
++# The bell never lists a link email (REQ-23 AC4).
++NOTICE = None
+diff --git a/api/app/notify/messages/ending_soon.py b/api/app/notify/messages/ending_soon.py
+index 6a00708..5507525 100644
+--- a/api/app/notify/messages/ending_soon.py
++++ b/api/app/notify/messages/ending_soon.py
+@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from app.auctions.bidding import dollars
+ from app.db.models import Auction, Listing, Notification
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ from app.notify.messages.outbid import when
+ 
+ 
+@@ -33,3 +34,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write, turn_off="Turn off ending-soon emails")
++NOTICE = Notice("auction", lambda title, _seller: f"{title} ends within the hour.")
+diff --git a/api/app/notify/messages/invite.py b/api/app/notify/messages/invite.py
+index eb2db05..7875677 100644
+--- a/api/app/notify/messages/invite.py
++++ b/api/app/notify/messages/invite.py
+@@ -29,3 +29,5 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write)
++# The bell never lists a link email (REQ-23 AC4).
++NOTICE = None
+diff --git a/api/app/notify/messages/listing_removed.py b/api/app/notify/messages/listing_removed.py
+index 4eb10f3..28deafb 100644
+--- a/api/app/notify/messages/listing_removed.py
++++ b/api/app/notify/messages/listing_removed.py
+@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.db.models import Auction, Listing, Notification
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ 
+ 
+ async def _write(db: AsyncSession, notification: Notification) -> Email:
+@@ -43,3 +44,10 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ # Every bidder and the seller must hear of it, so it cannot be turned off.
+ KIND = Kind(_write)
++
++
++def _removed(title: str, seller: bool) -> str:
++    return f"Your listing {title} was removed." if seller else f"{title} was cancelled."
++
++
++NOTICE = Notice("auction", _removed)
+diff --git a/api/app/notify/messages/lost.py b/api/app/notify/messages/lost.py
+index 2e8bf8a..fdf07ff 100644
+--- a/api/app/notify/messages/lost.py
++++ b/api/app/notify/messages/lost.py
+@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from app.auctions.bidding import dollars
+ from app.db.models import Auction, Listing, Notification
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ 
+ 
+ async def _write(db: AsyncSession, notification: Notification) -> Email:
+@@ -33,3 +34,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write, turn_off="Turn off these emails")
++NOTICE = Notice("auction", lambda title, _seller: f"You didn’t win {title}.")
+diff --git a/api/app/notify/messages/order_unpaid.py b/api/app/notify/messages/order_unpaid.py
+index 635a78f..e65571a 100644
+--- a/api/app/notify/messages/order_unpaid.py
++++ b/api/app/notify/messages/order_unpaid.py
+@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.db.models import Auction, Listing, Notification, Order, User
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ 
+ 
+ async def _write(db: AsyncSession, notification: Notification) -> Email:
+@@ -33,3 +34,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write, turn_off="Turn off unpaid-order emails")
++NOTICE = Notice("order", lambda title, _seller: f"{title} wasn’t paid for.")
+diff --git a/api/app/notify/messages/outbid.py b/api/app/notify/messages/outbid.py
+index 097f88c..5ad9f5f 100644
+--- a/api/app/notify/messages/outbid.py
++++ b/api/app/notify/messages/outbid.py
+@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from app.auctions.bidding import dollars
+ from app.db.models import Auction, Bid, Listing, Notification
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ 
+ # An account has no time zone, so the time names its own, as the invite's does.
+ _ZONE = ZoneInfo("America/New_York")
+@@ -43,3 +44,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write, turn_off="Turn off outbid emails")
++NOTICE = Notice("bid", lambda title, _seller: f"You’ve been outbid on {title}.")
+diff --git a/api/app/notify/messages/password_reset.py b/api/app/notify/messages/password_reset.py
+index 34a2dee..ebbc6e8 100644
+--- a/api/app/notify/messages/password_reset.py
++++ b/api/app/notify/messages/password_reset.py
+@@ -20,3 +20,5 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write)
++# The bell never lists a link email (REQ-23 AC4).
++NOTICE = None
+diff --git a/api/app/notify/messages/payment_received.py b/api/app/notify/messages/payment_received.py
+index f0fbfd1..dd4c550 100644
+--- a/api/app/notify/messages/payment_received.py
++++ b/api/app/notify/messages/payment_received.py
+@@ -8,6 +8,7 @@ from sqlalchemy.orm import aliased
+ from app.auctions.bidding import dollars
+ from app.db.models import Auction, Listing, Notification, Order, User
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ 
+ 
+ async def _write(db: AsyncSession, notification: Notification) -> Email:
+@@ -47,3 +48,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write, turn_off="Turn off payment emails")
++NOTICE = Notice("order", lambda title, _seller: f"Payment received for {title}.")
+diff --git a/api/app/notify/messages/sold.py b/api/app/notify/messages/sold.py
+index 8962c83..0cbfc72 100644
+--- a/api/app/notify/messages/sold.py
++++ b/api/app/notify/messages/sold.py
+@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from app.auctions.bidding import dollars
+ from app.db.models import Auction, Listing, Notification, Order
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ from app.notify.messages.outbid import when
+ 
+ 
+@@ -36,3 +37,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ # Always sent (REQ-7 AC4).
+ KIND = Kind(_write)
++NOTICE = Notice("auction", lambda title, _seller: f"{title} sold.")
+diff --git a/api/app/notify/messages/unsold.py b/api/app/notify/messages/unsold.py
+index e83f6ff..0b9e4be 100644
+--- a/api/app/notify/messages/unsold.py
++++ b/api/app/notify/messages/unsold.py
+@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.db.models import Auction, Listing, Notification
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ 
+ 
+ async def _write(db: AsyncSession, notification: Notification) -> Email:
+@@ -24,3 +25,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ 
+ KIND = Kind(_write, turn_off="Turn off unsold emails")
++NOTICE = Notice("auction", lambda title, _seller: f"{title} didn’t sell.")
+diff --git a/api/app/notify/messages/won.py b/api/app/notify/messages/won.py
+index 27f67c6..6eccfc6 100644
+--- a/api/app/notify/messages/won.py
++++ b/api/app/notify/messages/won.py
+@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from app.auctions.bidding import dollars
+ from app.db.models import Auction, Listing, Notification, Order
+ from app.notify.email import Email, Kind
++from app.notify.messages._notice import Notice
+ from app.notify.messages.outbid import when
+ 
+ 
+@@ -35,3 +36,4 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+ 
+ # Always sent (REQ-7 AC4).
+ KIND = Kind(_write)
++NOTICE = Notice("auction", lambda title, _seller: f"You won {title}.")
+diff --git a/api/app/notify/notices.py b/api/app/notify/notices.py
+new file mode 100644
+index 0000000..9abfde8
+--- /dev/null
++++ b/api/app/notify/notices.py
+@@ -0,0 +1,115 @@
++"""The bell's notices: a user's own notification rows of the kinds the bell lists (REQ-23).
++
++The list, the red dot and the seen mark all use `_listed`, so a row the bell never shows, such as
++a confirmation or reset email's, can neither light the dot nor keep it lit (REQ-23 AC6).
++"""
++
++from dataclasses import dataclass
++from datetime import datetime
++
++from sqlalchemy import ColumnElement, and_, case, exists, func, select, update
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, Bid, Listing, Notification, Order, User
++from app.notify.messages import NOTICES
++
++# The panel keeps the 20 newest (REQ-23 AC5).
++NEWEST = 20
++
++
++@dataclass(frozen=True)
++class Notice:
++    id: int
++    kind: str
++    lot_number: int
++    text: str
++    at: datetime
++
++
++def _kinds(subject: str) -> list[str]:
++    return [
++        kind for kind, notice in NOTICES.items() if notice and notice.subject == subject
++    ]
++
++
++def _listed(user_id: int) -> ColumnElement[bool]:
++    shown = [kind for kind, notice in NOTICES.items() if notice]
++    return and_(Notification.user_id == user_id, Notification.kind.in_(shown))
++
++
++async def newest(db: AsyncSession, user_id: int) -> list[Notice]:
++    """The 20 newest, newest first, each resolved to its lot through the subject its email reads."""
++    by_bid, by_order = _kinds("bid"), _kinds("order")
++    auction_id = case(
++        (Notification.kind.in_(by_bid), Bid.auction_id),
++        (Notification.kind.in_(by_order), Order.auction_id),
++        else_=Notification.subject_id,
++    )
++    rows = await db.execute(
++        select(
++            Notification.id,
++            Notification.kind,
++            Notification.created_at,
++            Listing.lot_number,
++            Listing.title,
++            Listing.seller_id,
++        )
++        .outerjoin(
++            Bid,
++            and_(Notification.kind.in_(by_bid), Bid.id == Notification.subject_id),
++        )
++        .outerjoin(
++            Order,
++            and_(Notification.kind.in_(by_order), Order.id == Notification.subject_id),
++        )
++        .join(Auction, Auction.id == auction_id)
++        .join(Listing, Listing.id == Auction.listing_id)
++        .where(_listed(user_id))
++        .order_by(Notification.id.desc())
++        .limit(NEWEST)
++    )
++    found = []
++    for row in rows:
++        notice = NOTICES[row.kind]
++        # A published listing always has its lot number and title.
++        if notice is None or row.lot_number is None or row.title is None:
++            continue
++        found.append(
++            Notice(
++                id=row.id,
++                kind=row.kind,
++                lot_number=row.lot_number,
++                text=notice.says(row.title, row.seller_id == user_id),
++                at=row.created_at,
++            )
++        )
++    return found
++
++
++async def has_new(db: AsyncSession, user_id: int) -> bool:
++    """Whether a listed notice is newer than the newest one the panel has shown."""
++    seen = select(User.notices_seen_id).where(User.id == user_id).scalar_subquery()
++    return bool(
++        await db.scalar(
++            select(
++                exists().where(
++                    _listed(user_id), Notification.id > func.coalesce(seen, 0)
++                )
++            )
++        )
++    )
++
++
++async def mark_seen(db: AsyncSession, user_id: int, notice_id: int) -> None:
++    """Marks as seen every notice up to `notice_id`, and commits. The mark only moves forward, and
++    never past the user's own newest listed notice, whatever ID is given."""
++    own_newest = select(func.max(Notification.id)).where(_listed(user_id))
++    upto = func.least(notice_id, func.coalesce(own_newest.scalar_subquery(), 0))
++    await db.execute(
++        update(User)
++        .where(User.id == user_id)
++        .values(
++            notices_seen_id=func.nullif(func.greatest(User.notices_seen_id, upto), 0)
++        )
++    )
++    await db.commit()
+diff --git a/api/app/routers/notices.py b/api/app/routers/notices.py
+new file mode 100644
+index 0000000..9b30f38
+--- /dev/null
++++ b/api/app/routers/notices.py
+@@ -0,0 +1,29 @@
++"""The signed-in person's notices, for the bell (REQ-23)."""
++
++from fastapi import APIRouter, Depends
++
++from app.dependencies import CurrentUser, DbSession, csrf_check, current_user
++from app.notify import notices
++from app.schemas.notices import NoticeOut, NoticesOut, NoticesSeenIn
++
++router = APIRouter(
++    prefix="/api", tags=["notices"], dependencies=[Depends(current_user)]
++)
++
++
++@router.get("/notices")
++async def read_notices(db: DbSession, user: CurrentUser) -> NoticesOut:
++    """The 20 newest notices, newest first, and whether one is new to the panel."""
++    found = await notices.newest(db, user.id)
++    return NoticesOut(
++        notices=[NoticeOut.model_validate(n, from_attributes=True) for n in found],
++        has_new=await notices.has_new(db, user.id),
++    )
++
++
++@router.post("/notices/seen", status_code=204, dependencies=[Depends(csrf_check)])
++async def mark_notices_seen(
++    seen: NoticesSeenIn, db: DbSession, user: CurrentUser
++) -> None:
++    """Marks every notice up to `id` as seen. The mark never moves back, nor past the newest."""
++    await notices.mark_seen(db, user.id, seen.id)
+diff --git a/api/app/schemas/notices.py b/api/app/schemas/notices.py
+new file mode 100644
+index 0000000..2f0e491
+--- /dev/null
++++ b/api/app/schemas/notices.py
+@@ -0,0 +1,25 @@
++from pydantic import AwareDatetime, BaseModel
++
++from app.schemas.fields import Id
++
++
++class NoticeOut(BaseModel):
++    id: int
++    # The email kind it was written for, such as "outbid" (REQ-23 AC4).
++    kind: str
++    lot_number: int
++    # The notice's words, naming the lot and the event.
++    text: str
++    at: AwareDatetime
++
++
++class NoticesOut(BaseModel):
++    # The 20 newest, newest first (REQ-23 AC5).
++    notices: list[NoticeOut]
++    # A listed notice is newer than the newest the panel has shown (REQ-23 AC2).
++    has_new: bool
++
++
++class NoticesSeenIn(BaseModel):
++    # The newest notice the panel showed.
++    id: Id
+diff --git a/api/openapi.json b/api/openapi.json
+index 9be649a..10cd529 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -2357,6 +2357,89 @@
+         }
+       }
+     },
++    "/api/notices": {
++      "get": {
++        "tags": [
++          "notices"
++        ],
++        "summary": "Read Notices",
++        "description": "The 20 newest notices, newest first, and whether one is new to the panel.",
++        "operationId": "read_notices",
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/NoticesOut"
++                }
++              }
++            }
++          },
++          "4XX": {
++            "description": "Refused",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "anyOf": [
++                    {
++                      "$ref": "#/components/schemas/ErrorOut"
++                    },
++                    {
++                      "$ref": "#/components/schemas/FieldErrorsOut"
++                    }
++                  ],
++                  "title": "Response 4Xx Read Notices"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/api/notices/seen": {
++      "post": {
++        "tags": [
++          "notices"
++        ],
++        "summary": "Mark Notices Seen",
++        "description": "Marks every notice up to `id` as seen. The mark never moves back, nor past the newest.",
++        "operationId": "mark_notices_seen",
++        "requestBody": {
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/NoticesSeenIn"
++              }
++            }
++          },
++          "required": true
++        },
++        "responses": {
++          "204": {
++            "description": "Successful Response"
++          },
++          "4XX": {
++            "description": "Refused",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "anyOf": [
++                    {
++                      "$ref": "#/components/schemas/ErrorOut"
++                    },
++                    {
++                      "$ref": "#/components/schemas/FieldErrorsOut"
++                    }
++                  ],
++                  "title": "Response 4Xx Mark Notices Seen"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
+     "/api/orders/{order_id}": {
+       "get": {
+         "tags": [
+@@ -5287,6 +5370,76 @@
+         "title": "NewPasswordWithTokenIn",
+         "description": "A new password, and the link that allows it."
+       },
++      "NoticeOut": {
++        "properties": {
++          "id": {
++            "type": "integer",
++            "title": "Id"
++          },
++          "kind": {
++            "type": "string",
++            "title": "Kind"
++          },
++          "lot_number": {
++            "type": "integer",
++            "title": "Lot Number"
++          },
++          "text": {
++            "type": "string",
++            "title": "Text"
++          },
++          "at": {
++            "type": "string",
++            "format": "date-time",
++            "title": "At"
++          }
++        },
++        "type": "object",
++        "required": [
++          "id",
++          "kind",
++          "lot_number",
++          "text",
++          "at"
++        ],
++        "title": "NoticeOut"
++      },
++      "NoticesOut": {
++        "properties": {
++          "notices": {
++            "items": {
++              "$ref": "#/components/schemas/NoticeOut"
++            },
++            "type": "array",
++            "title": "Notices"
++          },
++          "has_new": {
++            "type": "boolean",
++            "title": "Has New"
++          }
++        },
++        "type": "object",
++        "required": [
++          "notices",
++          "has_new"
++        ],
++        "title": "NoticesOut"
++      },
++      "NoticesSeenIn": {
++        "properties": {
++          "id": {
++            "type": "integer",
++            "maximum": 9.223372036854776e+18,
++            "minimum": 1.0,
++            "title": "Id"
++          }
++        },
++        "type": "object",
++        "required": [
++          "id"
++        ],
++        "title": "NoticesSeenIn"
++      },
+       "PasswordResetIn": {
+         "properties": {
+           "email": {
+diff --git a/api/tests/notify/test_notices.py b/api/tests/notify/test_notices.py
+new file mode 100644
+index 0000000..9bf10df
+--- /dev/null
++++ b/api/tests/notify/test_notices.py
+@@ -0,0 +1,293 @@
++"""The bell's notices: the list, the red dot and the seen mark (REQ-23, REQ-7; STR-70;
++docs/mockup.html#b-notices, #b-notices-empty)."""
++
++from datetime import datetime, timedelta
++from typing import Any
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import func, select, update
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.auctions import closing
++from app.db.models import Auction, Listing, Notification, Order, User
++from app.notify import queue
++from tests.accounts.test_deletion import delete, device, person
++from tests.auctions.test_bidding import Bidder, People, add_lot, look_again
++from tests.auctions.test_closing import end_now
++from tests.notify.test_bidding_emails import LOT, TITLE, bid, lot, people, turn_off
++from tests.support.tasks import run_tasks
++
++__all__ = ["lot", "people"]
++
++pytestmark = pytest.mark.anyio
++
++Sessions = async_sessionmaker[AsyncSession]
++
++# Every auction event the app emails about (REQ-23 AC4), and what each notice's subject is.
++BID_KINDS = ("outbid",)
++AUCTION_KINDS = ("ending_soon", "won", "lost", "sold", "unsold", "listing_removed")
++ORDER_KINDS = ("order_unpaid", "payment_received")
++LISTED = (*BID_KINDS, *AUCTION_KINDS, *ORDER_KINDS)
++NEVER_LISTED = ("invite", "confirm_email", "password_reset")
++
++
++async def read(client: AsyncClient, headers: dict[str, str]) -> dict[str, Any]:
++    client.cookies.clear()
++    response = await client.get("/api/notices", headers=headers)
++    assert response.status_code == 200, response.text
++    answer: dict[str, Any] = response.json()
++    return answer
++
++
++async def mark_seen(client: AsyncClient, headers: dict[str, str], notice: int) -> None:
++    client.cookies.clear()
++    response = await client.post(
++        "/api/notices/seen", json={"id": notice}, headers=headers
++    )
++    assert response.status_code == 204, response.text
++
++
++async def seen_id(db: AsyncSession, user_id: int) -> int | None:
++    await look_again(db)
++    return await db.scalar(select(User.notices_seen_id).where(User.id == user_id))
++
++
++async def add(db: AsyncSession, kind: str, subject_id: int, user_id: int) -> int:
++    """A notification row, as the feature that sends its email writes it."""
++    job = await queue.add(db, kind, subject_id, user_id=user_id)
++    await db.commit()
++    return job.ids["notification_id"]
++
++
++async def an_order(db: AsyncSession, auction_id: int, buyer: int, seller: int) -> int:
++    order = Order(
++        auction_id=auction_id,
++        buyer_id=buyer,
++        seller_id=seller,
++        final_price_cents=4_825_00,
++        fee_cents=241_25,
++        seller_amount_cents=4_583_75,
++        pay_by_at=func.now() + timedelta(hours=48),
++    )
++    db.add(order)
++    await db.commit()
++    return order.id
++
++
++async def published(db: AsyncSession, auction_id: int, number: int) -> None:
++    """Gives the lot a number and a title, as publishing does."""
++    listing = select(Auction.listing_id).where(Auction.id == auction_id)
++    await db.execute(
++        update(Listing)
++        .where(Listing.id == listing.scalar_subquery())
++        .values(lot_number=number, title=f"Lot {number}")
++    )
++    await db.commit()
++
++
++async def outbid(sessions: Sessions, people: People, lot: int) -> Bidder:
++    """Ana bids $4,500, then Priya $4,800, which passes Ana's maximum. Gives Ana."""
++    ana, priya = await people("Ana Weiss"), await people("Priya Raman")
++    await bid(sessions, ana, lot, 4_500_00)
++    await bid(sessions, priya, lot, 4_800_00)
++    return ana
++
++
++async def test_an_outbid_notice_lights_the_dot_and_names_the_lot_and_its_time(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, people: People, lot: int
++) -> None:
++    ana = await outbid(sessions, people, lot)
++    answer = await read(client, ana.headers)
++    assert answer["has_new"] is True
++    [notice] = answer["notices"]
++    assert notice["kind"] == "outbid"
++    assert notice["lot_number"] == LOT
++    assert notice["text"] == f"You’ve been outbid on {TITLE}."
++    written = await db.scalar(select(Notification.created_at))
++    assert written
++    assert datetime.fromisoformat(notice["at"]) == written
++
++    await mark_seen(client, ana.headers, notice["id"])
++    answer = await read(client, ana.headers)
++    assert answer["has_new"] is False
++    assert [n["id"] for n in answer["notices"]] == [notice["id"]]
++
++
++async def test_a_notice_written_after_the_list_was_read_stays_new(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana = await people("Ana Weiss")
++    shown = await add(db, "ending_soon", lot, ana.user_id)
++    listed = await read(client, ana.headers)
++    later = await add(db, "lost", lot, ana.user_id)
++    await mark_seen(client, ana.headers, listed["notices"][0]["id"])
++    answer = await read(client, ana.headers)
++    assert answer["has_new"] is True
++    assert [n["id"] for n in answer["notices"]] == [later, shown]
++    assert await seen_id(db, ana.user_id) == shown
++
++
++async def test_25_unseen_show_the_20_newest_and_opening_marks_all_25(
++    client: AsyncClient, db: AsyncSession, people: People
++) -> None:
++    ana, theo = await people("Ana Weiss"), await people("Theo Lind")
++    added = []
++    for number in range(1300, 1305):
++        auction = await add_lot(db, theo.user_id)
++        await published(db, auction, number)
++        for kind in AUCTION_KINDS[:5]:
++            added.append(await add(db, kind, auction, ana.user_id))
++    assert len(added) == 25
++    answer = await read(client, ana.headers)
++    shown = [n["id"] for n in answer["notices"]]
++    assert shown == sorted(added, reverse=True)[:20]
++    assert answer["has_new"] is True
++
++    await mark_seen(client, ana.headers, shown[0])
++    assert (await read(client, ana.headers))["has_new"] is False
++    assert await seen_id(db, ana.user_id) == max(added)
++
++
++async def test_the_notice_shows_with_its_email_turned_off(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, people: People, lot: int
++) -> None:
++    ana = await people("Ana Weiss")
++    await turn_off(db, ana, "outbid")
++    await outbid(sessions, people, lot)
++    skipped = await db.scalar(select(Notification.skipped_at))
++    assert skipped is not None
++    answer = await read(client, ana.headers)
++    assert [n["kind"] for n in answer["notices"]] == ["outbid"]
++    assert answer["has_new"] is True
++
++
++async def test_link_emails_are_never_listed_and_never_light_the_dot(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana = await people("Ana Weiss")
++    assert (await read(client, ana.headers)) == {"notices": [], "has_new": False}
++    listed = await add(db, "won", lot, ana.user_id)
++    await mark_seen(client, ana.headers, listed)
++    links = [await add(db, kind, 1, ana.user_id) for kind in NEVER_LISTED]
++    answer = await read(client, ana.headers)
++    assert [n["id"] for n in answer["notices"]] == [listed]
++    assert answer["has_new"] is False
++    # Marking a link email's row as seen cannot move the mark past the newest listed notice.
++    await mark_seen(client, ana.headers, max(links))
++    assert await seen_id(db, ana.user_id) == listed
++
++
++async def test_each_auction_kind_is_listed_naming_its_lot(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, people: People, lot: int
++) -> None:
++    ana = await outbid(sessions, people, lot)
++    theo = await people("Theo Lind")
++    order = await an_order(db, lot, ana.user_id, theo.user_id)
++    for kind in AUCTION_KINDS:
++        await add(db, kind, lot, ana.user_id)
++    for kind in ORDER_KINDS:
++        await add(db, kind, order, ana.user_id)
++    notices = (await read(client, ana.headers))["notices"]
++    assert sorted(n["kind"] for n in notices) == sorted(LISTED)
++    assert {n["lot_number"] for n in notices} == {LOT}
++    for notice in notices:
++        assert TITLE in notice["text"], notice
++
++
++async def test_the_close_lists_won_lost_and_sold(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions, people: People, lot: int
++) -> None:
++    ana = await outbid(sessions, people, lot)
++    priya, theo = await people("Priya Raman"), await people("Theo Lind")
++    await end_now(db, lot)
++    await closing.close_due(sessions)
++    await run_tasks(sessions, sweep=True)
++    assert [n["kind"] for n in (await read(client, ana.headers))["notices"]] == [
++        "lost",
++        "outbid",
++    ]
++    assert [n["kind"] for n in (await read(client, priya.headers))["notices"]] == [
++        "won"
++    ]
++    assert [n["kind"] for n in (await read(client, theo.headers))["notices"]] == [
++        "sold"
++    ]
++
++
++async def test_with_no_notices_the_list_is_empty(
++    client: AsyncClient, people: People
++) -> None:
++    ana = await people("Ana Weiss")
++    assert await read(client, ana.headers) == {"notices": [], "has_new": False}
++
++
++async def test_the_seen_mark_never_moves_back_or_past_the_newest(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana = await people("Ana Weiss")
++    first = await add(db, "ending_soon", lot, ana.user_id)
++    second = await add(db, "lost", lot, ana.user_id)
++    await mark_seen(client, ana.headers, second)
++    await mark_seen(client, ana.headers, first)
++    assert await seen_id(db, ana.user_id) == second
++    await mark_seen(client, ana.headers, second + 1000)
++    assert await seen_id(db, ana.user_id) == second
++    third = await add(db, "won", lot, ana.user_id)
++    assert (await read(client, ana.headers))["has_new"] is True
++    assert third > second
++
++
++async def test_another_account_reads_and_marks_only_its_own(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana, sam = await people("Ana Weiss"), await people("Sam Okafor")
++    anas = await add(db, "lost", lot, ana.user_id)
++    sams = await add(db, "ending_soon", lot, sam.user_id)
++    assert [n["id"] for n in (await read(client, sam.headers))["notices"]] == [sams]
++    await mark_seen(client, sam.headers, anas)
++    assert await seen_id(db, ana.user_id) is None
++    # Sam's own notice is newer than the ID he gave, so it stays new.
++    assert (await read(client, sam.headers))["has_new"] is True
++    assert (await read(client, ana.headers))["has_new"] is True
++
++
++async def test_a_visitor_has_no_notices(client: AsyncClient) -> None:
++    assert (await client.get("/api/notices")).status_code == 401
++    refused = await client.post("/api/notices/seen", json={"id": 1})
++    assert refused.status_code in (401, 403)
++
++
++async def test_a_deleted_account_loses_its_notices_and_seen_mark(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    ana = await person(db, "Ana Weiss")
++    theo = await person(db, "Theo Lind")
++    auction = await add_lot(db, theo.id)
++    headers = await device(db, ana)
++    notice = await add(db, "ending_soon", auction, ana.id)
++    await mark_seen(client, headers, notice)
++    assert await seen_id(db, ana.id) == notice
++    response = await delete(client, headers)
++    assert response.status_code == 204, response.text
++    await look_again(db)
++    assert await db.scalar(select(func.count()).select_from(Notification)) == 0
++    assert await seen_id(db, ana.id) is None
++
++
++async def test_the_listing_removed_notice_tells_seller_and_bidder_apart(
++    client: AsyncClient, db: AsyncSession, people: People, lot: int
++) -> None:
++    ana, theo = await people("Ana Weiss"), await people("Theo Lind")
++    await add(db, "listing_removed", lot, ana.user_id)
++    await add(db, "listing_removed", lot, theo.user_id)
++    [bidders] = (await read(client, ana.headers))["notices"]
++    [sellers] = (await read(client, theo.headers))["notices"]
++    assert bidders["text"] == f"{TITLE} was cancelled."
++    assert sellers["text"] == f"Your listing {TITLE} was removed."
++    lot_number = await db.scalar(
++        select(Listing.lot_number)
++        .join(Auction, Auction.listing_id == Listing.id)
++        .where(Auction.id == lot)
++    )
++    assert bidders["lot_number"] == sellers["lot_number"] == lot_number
+diff --git a/api/tests/test_migrations.py b/api/tests/test_migrations.py
+index 2fc3d92..27a06ed 100644
+--- a/api/tests/test_migrations.py
++++ b/api/tests/test_migrations.py
+@@ -142,3 +142,27 @@ def test_a_later_choice_is_mapped_back_by_the_reverse_table(
+         "New music": "Audio",
+         "New other": "Other",
+     }
++
++
++# The bell's revision (REQ-23 AC6, STR-70): the seen mark and the index of each user's notices.
++BEFORE_NOTICES = "0007"
++
++
++def test_the_bell_revision_downgrade_drops_its_column_and_index() -> None:
++    def present() -> tuple[object, object]:
++        [(column,)] = sql(
++            "SELECT count(*) FROM information_schema.columns"
++            " WHERE table_name = 'users' AND column_name = 'notices_seen_id'"
++        )
++        [(index,)] = sql(
++            "SELECT count(*) FROM pg_indexes WHERE indexname = 'notifications_user_notices_idx'"
++        )
++        return column, index
++
++    assert present() == (1, 1)
++    alembic("downgrade", BEFORE_NOTICES)
++    try:
++        assert present() == (0, 0)
++    finally:
++        alembic("upgrade", "heads")
++    assert present() == (1, 1)
+diff --git a/web/components/admin-header/admin-header.module.css b/web/components/admin-header/admin-header.module.css
+index d3f17e9..a17b4e2 100644
+--- a/web/components/admin-header/admin-header.module.css
++++ b/web/components/admin-header/admin-header.module.css
+@@ -4,3 +4,11 @@
+ .end {
+   margin-left: auto;
+ }
++
++/* On a phone the longer name, Menu, the bell and the account button share one line, as #a-menu
++   draws them, so the name keeps no space of its own beyond the header's gap (REQ-23 AC1). */
++@media (max-width: 670px) {
++  a.logo {
++    margin-right: 0;
++  }
++}
+diff --git a/web/components/admin-header/admin-header.tsx b/web/components/admin-header/admin-header.tsx
+index c194785..9866519 100644
+--- a/web/components/admin-header/admin-header.tsx
++++ b/web/components/admin-header/admin-header.tsx
+@@ -1,3 +1,4 @@
++import { NoticeBell } from '@/components/notice-bell/notice-bell'
+ import { Logo } from '@/components/site-header/logo'
+ import { NavLinks } from '@/components/site-header/nav-links'
+ import styles from '@/components/site-header/site-header.module.css'
+@@ -14,7 +15,7 @@ export function AdminHeader({ session }: { session: SessionOut }) {
+   const all = [...links, { label: 'Back to auctions', href: '/' }]
+   return (
+     <header className={styles.header}>
+-      <Logo>Lotline admin</Logo>
++      <Logo className={own.logo}>Lotline admin</Logo>
+       <nav className={styles.nav} aria-label="Admin">
+         <NavLinks items={links} />
+       </nav>
+@@ -22,6 +23,8 @@ export function AdminHeader({ session }: { session: SessionOut }) {
+         <div className={styles.menu}>
+           <SiteMenu items={all} csrfToken={session.csrf_token} />
+         </div>
++        {/* Just before the account button, as the admin header has no search (REQ-23 AC1). */}
++        <NoticeBell csrfToken={session.csrf_token} />
+         <SiteMenu items={all} name={session.display_name} csrfToken={session.csrf_token} />
+       </div>
+     </header>
+diff --git a/web/components/icon/icon.tsx b/web/components/icon/icon.tsx
+index 0322e8b..1e03cc5 100644
+--- a/web/components/icon/icon.tsx
++++ b/web/components/icon/icon.tsx
+@@ -36,6 +36,8 @@ const shapes = {
+   note: <><path d="M9.5 17.5v-12l9-2v12" /><circle cx="7" cy="17.5" r="2.5" /><circle cx="16" cy="15.5" r="2.5" /></>,
+   // Verify a bid, in the header and the menu (REQ-29 AC4).
+   shield: <><path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z" /><path d="m9 12 2.2 2.2L15.5 10" /></>,
++  // The header's bell (REQ-23).
++  bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />,
+   more: <><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></>,
+ } satisfies Record<string, ReactNode>
+ 
+diff --git a/web/components/notice-bell/notice-bell.module.css b/web/components/notice-bell/notice-bell.module.css
+new file mode 100644
+index 0000000..89e0644
+--- /dev/null
++++ b/web/components/notice-bell/notice-bell.module.css
+@@ -0,0 +1,105 @@
++/* From 741 pixels the panel hangs from the bell. At 740 and below it hangs from the header, the
++   nearest positioned element then, full width (REQ-23 AC10, docs/mockup.html #b-notices). */
++.frame {
++  position: relative;
++}
++
++.bell {
++  position: relative;
++  display: grid;
++  place-items: center;
++  flex: none;
++  width: 44px;
++  height: 44px;
++  padding: 0;
++  border: 0;
++  border-radius: var(--radius-pill);
++  background: none;
++  color: var(--text);
++  cursor: pointer;
++}
++
++.bell:hover {
++  background: var(--soft);
++}
++
++/* A notice not yet seen. The button's name says so too (REQ-23 AC2). */
++.dot {
++  position: absolute;
++  top: 10px;
++  right: 11px;
++  width: 10px;
++  height: 10px;
++  border: 2px solid var(--bg);
++  border-radius: var(--radius-round);
++  background: var(--brand);
++}
++
++.panel {
++  position: absolute;
++  top: calc(100% + 8px);
++  right: 0;
++  z-index: 2;
++  width: 380px;
++  max-height: 480px;
++  padding: 8px;
++  overflow-y: auto;
++  border: 1px solid var(--line);
++  border-radius: var(--radius-medium);
++  background: var(--bg);
++  box-shadow: var(--lift);
++}
++
++.heading {
++  margin: 0;
++  padding: 10px 12px 6px;
++  font-size: var(--size-lead);
++}
++
++.notice {
++  display: grid;
++  grid-template-columns: auto minmax(0, 1fr);
++  gap: 2px 12px;
++  padding: 12px;
++  border-radius: var(--radius-small);
++  text-decoration: none;
++  overflow-wrap: anywhere;
++}
++
++.notice:hover {
++  background: var(--soft);
++}
++
++.notice time {
++  grid-column: 2;
++  color: var(--muted);
++}
++
++.out {
++  color: var(--orange);
++}
++
++.ok {
++  color: var(--green);
++}
++
++.none {
++  margin: 0;
++  padding: 24px 12px 28px;
++  color: var(--muted);
++  text-align: center;
++}
++
++@media (max-width: 740px) {
++  .frame {
++    position: static;
++  }
++
++  .panel {
++    top: 100%;
++    left: 0;
++    width: auto;
++    border-top-left-radius: 0;
++    border-top-right-radius: 0;
++  }
++}
+diff --git a/web/components/notice-bell/notice-bell.tsx b/web/components/notice-bell/notice-bell.tsx
+new file mode 100644
+index 0000000..e6b5ad9
+--- /dev/null
++++ b/web/components/notice-bell/notice-bell.tsx
+@@ -0,0 +1,130 @@
++'use client'
++
++import Link from 'next/link'
++import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
++import { holdFocus } from '@/components/dialog/hold-focus'
++import { Icon, type IconName } from '@/components/icon/icon'
++import type { NoticeOut } from '@/lib/api/generated/types.gen'
++import { markSeen, readNoticesNow } from '@/lib/api/notices'
++import { formatTime } from '@/lib/format'
++import styles from './notice-bell.module.css'
++
++// The list is read again this often, and when the tab regains focus (REQ-23 AC9).
++const EVERY = 60_000
++
++/** Each kind's icon, as docs/mockup.html #b-notices draws them. The words say what happened. */
++const looks: Record<string, { icon: IconName; tone?: string }> = {
++  outbid: { icon: 'warn', tone: styles.out },
++  ending_soon: { icon: 'clock' },
++  won: { icon: 'check', tone: styles.ok },
++  lost: { icon: 'x' },
++  sold: { icon: 'check', tone: styles.ok },
++  unsold: { icon: 'x' },
++  order_unpaid: { icon: 'warn', tone: styles.out },
++  payment_received: { icon: 'check', tone: styles.ok },
++  listing_removed: { icon: 'lock' },
++}
++
++/** The bell in the header, its red dot and the panel of the person's notices (REQ-23). */
++export function NoticeBell({ csrfToken }: { csrfToken: string }) {
++  const [open, setOpen] = useState(false)
++  const [notices, setNotices] = useState<NoticeOut[]>([])
++  const [hasNew, setHasNew] = useState(false)
++  const frame = useRef<HTMLDivElement>(null)
++  const button = useRef<HTMLButtonElement>(null)
++  const panelId = useId()
++
++  const load = useCallback(async () => {
++    const answer = await readNoticesNow()
++    if (!answer.ok) return null
++    setNotices(answer.data.notices)
++    setHasNew(answer.data.has_new)
++    return answer.data
++  }, [])
++
++  useEffect(() => {
++    // The first read waits a turn, so the page's own work comes first.
++    const first = setTimeout(load, 0)
++    const again = setInterval(load, EVERY)
++    const shown = () => {
++      if (document.visibilityState === 'visible') load()
++    }
++    document.addEventListener('visibilitychange', shown)
++    window.addEventListener('focus', load)
++    return () => {
++      clearTimeout(first)
++      clearInterval(again)
++      document.removeEventListener('visibilitychange', shown)
++      window.removeEventListener('focus', load)
++    }
++  }, [load])
++
++  useEffect(() => {
++    if (!open) return
++    const closeOutside = ({ target }: PointerEvent) => {
++      if (!frame.current?.contains(target as Node)) setOpen(false)
++    }
++    document.addEventListener('pointerdown', closeOutside)
++    return () => document.removeEventListener('pointerdown', closeOutside)
++  }, [open])
++
++  async function show() {
++    setOpen(true)
++    const read = await load()
++    const newest = read?.notices[0]
++    // Only what the panel shows is marked. A notice written since has a higher ID and stays new.
++    if (newest && (await markSeen(newest.id, csrfToken)).ok) setHasNew(false)
++  }
++
++  function press(event: KeyboardEvent<HTMLDivElement>) {
++    if (!open) return
++    holdFocus(event)
++    if (event.key === 'Escape') {
++      setOpen(false)
++      button.current?.focus()
++    }
++  }
++
++  return (
++    <div ref={frame} className={styles.frame} onKeyDown={press}>
++      <button
++        ref={button}
++        type="button"
++        className={styles.bell}
++        aria-label={hasNew ? 'Notifications, new' : 'Notifications'}
++        aria-expanded={open}
++        aria-controls={open ? panelId : undefined}
++        onClick={() => (open ? setOpen(false) : show())}
++      >
++        <Icon name="bell" />
++        {hasNew && <span className={styles.dot} data-dot="" />}
++      </button>
++      {open && (
++        <div id={panelId} className={styles.panel} role="dialog" aria-label="Notifications">
++          <h2 className={styles.heading}>Notifications</h2>
++          {notices.length === 0 ? (
++            <p className={styles.none}>No notices yet.</p>
++          ) : (
++            notices.map((notice) => {
++              const look = looks[notice.kind] ?? { icon: 'warn' }
++              return (
++                <Link
++                  key={notice.id}
++                  href={`/lots/${notice.lot_number}`}
++                  className={styles.notice}
++                  onClick={() => setOpen(false)}
++                >
++                  <span className={look.tone}>
++                    <Icon name={look.icon} />
++                  </span>
++                  <span>{notice.text}</span>
++                  <time dateTime={notice.at}>{formatTime(notice.at)}</time>
++                </Link>
++              )
++            })
++          )}
++        </div>
++      )}
++    </div>
++  )
++}
+diff --git a/web/components/site-header/logo.tsx b/web/components/site-header/logo.tsx
+index 81dcac2..593a263 100644
+--- a/web/components/site-header/logo.tsx
++++ b/web/components/site-header/logo.tsx
+@@ -4,9 +4,9 @@ import { LogoMark } from '@/components/icon/logo-mark'
+ import styles from './site-header.module.css'
+ 
+ /** The mark and the name, linking home. The mark is a decoration, so the link's name is the words. */
+-export function Logo({ children = 'Lotline' }: { children?: ReactNode }) {
++export function Logo({ children = 'Lotline', className }: { children?: ReactNode; className?: string }) {
+   return (
+-    <Link href="/" className={styles.logo}>
++    <Link href="/" className={className ? `${styles.logo} ${className}` : styles.logo}>
+       <LogoMark />
+       {children}
+     </Link>
+diff --git a/web/components/site-header/site-header.tsx b/web/components/site-header/site-header.tsx
+index 3bc4fb4..6a805f1 100644
+--- a/web/components/site-header/site-header.tsx
++++ b/web/components/site-header/site-header.tsx
+@@ -1,5 +1,6 @@
+ import { headers } from 'next/headers'
+ import { ButtonLink } from '@/components/button/button'
++import { NoticeBell } from '@/components/notice-bell/notice-bell'
+ import { SearchBox } from '@/components/search-box/search-box'
+ import { SiteMenu } from '@/components/site-menu/site-menu'
+ import { WatchAccount } from '@/components/watch-heart/watch-account'
+@@ -45,7 +46,10 @@ export async function SiteHeader({ features = allFeatures }: { features?: readon
+           </div>
+         )}
+         {session ? (
+-          <SiteMenu items={all} name={session.display_name} csrfToken={session.csrf_token} />
++          <>
++            <NoticeBell csrfToken={session.csrf_token} />
++            <SiteMenu items={all} name={session.display_name} csrfToken={session.csrf_token} />
++          </>
+         ) : (
+           <ButtonLink href="/sign-in">Sign in</ButtonLink>
+         )}
+diff --git a/web/e2e/admin-header.spec.ts b/web/e2e/admin-header.spec.ts
+index 7f36c06..6e903d3 100644
+--- a/web/e2e/admin-header.spec.ts
++++ b/web/e2e/admin-header.spec.ts
+@@ -41,9 +41,11 @@ test('the admin Menu and account buttons sit at the right edge at 960, 740 and 3
+     const person = await box(account(page))
+     expect(person.x + person.width, `at ${width}`).toBeCloseTo(await contentEnd(page), 0)
+     if (width <= 960) {
+-      // Menu comes right before the account button, 8 pixels apart, both on the logo's line.
++      // Menu, the bell (REQ-23 AC1) and the account button come in a row, 8 pixels apart, on the logo's line.
+       const [menu, logo] = [await box(menuButton(page)), await box(header(page).getByRole('link', { name: 'Lotline admin' }))]
+-      expect(person.x - (menu.x + menu.width), `at ${width}`).toBeCloseTo(8, 0)
++      const ring = await box(header(page).getByRole('button', { name: /^Notifications/ }))
++      expect(ring.x - (menu.x + menu.width), `at ${width}`).toBeCloseTo(8, 0)
++      expect(person.x - (ring.x + ring.width), `at ${width}`).toBeCloseTo(8, 0)
+       expect(menu.x, `at ${width}`).toBeGreaterThan(logo.x + logo.width)
+       expect(Math.abs(menu.y + menu.height / 2 - (logo.y + logo.height / 2)), `at ${width}`).toBeLessThanOrEqual(1)
+       await page.screenshot({ path: `${shots}after-admin-${width}.png` })
+diff --git a/web/e2e/header.spec.ts b/web/e2e/header.spec.ts
+index 803d57c..2a22138 100644
+--- a/web/e2e/header.spec.ts
++++ b/web/e2e/header.spec.ts
+@@ -90,8 +90,11 @@ test('from 961 pixels search fills the space between the navigation and the icon
+     const [field, links, person] = [await box(searchForm(page)), await box(nav(page)), await box(account(page))]
+     expect(field.width, `at ${width}`).toBeLessThanOrEqual(360.5)
+     expect(field.x, `at ${width}`).toBeGreaterThanOrEqual(links.x + links.width)
+-    // Against the icons; where it is narrower than 360 it takes all the room the navigation leaves.
+-    expect(person.x - (field.x + field.width), `at ${width}`).toBeLessThanOrEqual(9)
++    // Against the icons, of which the bell comes first (REQ-23 AC1); where it is narrower than 360 it takes
++    // all the room the navigation leaves.
++    const ring = await box(header(page).getByRole('button', { name: /^Notifications/ }))
++    expect(ring.x - (field.x + field.width), `at ${width}`).toBeLessThanOrEqual(9)
++    expect(ring.x + ring.width, `at ${width}`).toBeLessThanOrEqual(person.x)
+     if (field.width < 359.5) expect(field.x - (links.x + links.width), `at ${width}`).toBeLessThanOrEqual(9)
+     await checkScreen(page)
+   }
+diff --git a/web/e2e/notices.spec.ts b/web/e2e/notices.spec.ts
+new file mode 100644
+index 0000000..9025b5a
+--- /dev/null
++++ b/web/e2e/notices.spec.ts
+@@ -0,0 +1,334 @@
++import { execFileSync } from 'node:child_process'
++import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-70: the bell lists your notices (REQ-23, docs/mockup.html #b-notices and #b-notices-empty).
++const shots = new URL('../../.pod/screenshots/STR-70/', import.meta.url).pathname
++const api = new URL('../../api/', import.meta.url).pathname
++
++const PRIYA = 'priya@example.com'
++const THEO = 'theo@example.com'
++const EAMES = 1291
++const eames = 'Eames lounge chair and ottoman'
++
++test.use({ timezoneId: 'America/New_York' })
++
++const code = `
++import json, os, sys, psycopg
++with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
++    cursor = db.execute(sys.argv[1])
++    print(json.dumps(cursor.fetchall() if cursor.description else [], default=str))
++`
++
++/** Runs one statement in the tests' database and gives its rows. */
++function sql(statement: string): unknown[][] {
++  return JSON.parse(execFileSync('uv', ['run', '--quiet', 'python', '-c', code, statement], { cwd: api, encoding: 'utf8' }))
++}
++
++const user = (email: string) => `(SELECT id FROM users WHERE email = '${email}')`
++const auctionOf = (lot: number) =>
++  `(SELECT a.id FROM auctions a JOIN listings l ON l.id = a.listing_id WHERE l.lot_number = ${lot})`
++
++/** What each kind's row is about: a bid, the auction or its order. */
++function subjectOf(kind: string, lot: number) {
++  if (kind === 'outbid') return `(SELECT min(b.id) FROM bids b WHERE b.auction_id = ${auctionOf(lot)})`
++  if (kind === 'order_unpaid' || kind === 'payment_received')
++    return `(SELECT o.id FROM orders o WHERE o.auction_id = ${auctionOf(lot)})`
++  return auctionOf(lot)
++}
++
++/** A notice for `email`, its email already sent, as the feature that sends it writes the row. */
++function addNotice(email: string, kind: string, lot: number) {
++  sql(
++    `INSERT INTO notifications (user_id, kind, subject_id, sent_at)
++     VALUES (${user(email)}, '${kind}', ${subjectOf(kind, lot)}, now()) ON CONFLICT DO NOTHING`,
++  )
++}
++
++function forget(email: string) {
++  sql(`DELETE FROM notifications WHERE user_id = ${user(email)}`)
++  sql(`UPDATE users SET notices_seen_id = NULL, emails_off = '{}' WHERE email = '${email}'`)
++}
++
++/** Lots with bids, and lots with orders, from the sample data. */
++const lotsWithBids = () =>
++  sql(
++    `SELECT l.lot_number FROM listings l JOIN auctions a ON a.listing_id = l.id
++     WHERE a.bid_count > 0 ORDER BY l.lot_number`,
++  ).map(([lot]) => Number(lot))
++const lotWithOrder = () =>
++  Number(
++    sql(
++      `SELECT l.lot_number FROM listings l JOIN auctions a ON a.listing_id = l.id
++       JOIN orders o ON o.auction_id = a.id ORDER BY l.lot_number LIMIT 1`,
++    )[0][0],
++  )
++
++const header = (page: Page) => page.getByRole('banner')
++const bell = (page: Page) => header(page).getByRole('button', { name: /^Notifications/ })
++const panel = (page: Page) => page.getByRole('dialog', { name: 'Notifications' })
++const account = (page: Page) => header(page).getByRole('button', { name: /^Profile menu/ })
++const box = async (where: Locator) => (await where.boundingBox())!
++
++async function open(page: Page, width: number, path = '/') {
++  await page.setViewportSize({ width, height: 800 })
++  await page.goto(path)
++  await page.waitForLoadState('networkidle')
++}
++
++async function as(context: BrowserContext, baseURL: string, email: string) {
++  await signIn(context, baseURL, email)
++}
++
++/** The tab is hidden, then shown and focused again. */
++async function refocus(page: Page) {
++  await page.evaluate(() => {
++    const set = (state: string) => Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
++    set('hidden')
++    document.dispatchEvent(new Event('visibilitychange'))
++    set('visible')
++    document.dispatchEvent(new Event('visibilitychange'))
++    window.dispatchEvent(new Event('focus'))
++  })
++}
++
++test.beforeAll(() => {
++  loadSampleData()
++  execFileSync('../bin/sample-admin')
++})
++
++test.beforeEach(() => {
++  for (const email of [PRIYA, THEO, 'admin@example.com']) forget(email)
++})
++
++test('the bell sits between search and the account button, and before it where there is no search', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await as(context, baseURL!, PRIYA)
++  for (const width of [1280, 390]) {
++    await open(page, width)
++    const [ring, person] = [await box(bell(page)), await box(account(page))]
++    const search =
++      width > 740
++        ? await box(header(page).getByRole('searchbox'))
++        : await box(header(page).getByRole('button', { name: 'Search', exact: true }))
++    expect(ring.x, `at ${width}`).toBeGreaterThanOrEqual(search.x + search.width)
++    expect(ring.x + ring.width, `at ${width}`).toBeLessThanOrEqual(person.x)
++    await expect(bell(page)).toHaveAccessibleName('Notifications')
++    await page.screenshot({ path: `${shots}after-header-${width}.png` })
++  }
++
++  await context.clearCookies()
++  await as(context, baseURL!, 'admin@example.com')
++  for (const width of [1280, 390]) {
++    await open(page, width, '/admin/invites')
++    const [ring, person] = [await box(bell(page)), await box(account(page))]
++    expect(person.x - (ring.x + ring.width), `at ${width}`).toBeCloseTo(8, 0)
++    await checkScreen(page)
++  }
++})
++
++test('a visitor sees no bell', async ({ page }) => {
++  await open(page, 1280)
++  await expect(header(page).getByRole('link', { name: 'Sign in' })).toBeVisible()
++  await expect(bell(page)).toHaveCount(0)
++})
++
++test('an unseen outbid notice shows a red dot, and opening the panel lists it and takes the dot away', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await as(context, baseURL!, PRIYA)
++  addNotice(PRIYA, 'outbid', EAMES)
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++  const dot = bell(page).locator('[data-dot]')
++  await expect(dot).toBeVisible()
++  expect(await dot.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
++
++  await bell(page).click()
++  const notice = panel(page).getByRole('link')
++  await expect(notice).toHaveCount(1)
++  await expect(notice).toContainText(eames)
++  await expect(notice).toContainText(/outbid/i)
++  await expect(notice.locator('time')).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M E[SD]T$/)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await expect(dot).toHaveCount(0)
++  await checkScreen(page)
++  await page.screenshot({ path: `${shots}after-desktop.png` })
++
++  await page.reload()
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++})
++
++test('selecting a notice opens its lot', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  addNotice(PRIYA, 'ending_soon', EAMES)
++  await open(page, 1280)
++  await bell(page).click()
++  await panel(page).getByRole('link', { name: new RegExp(eames) }).click()
++  await expect(page).toHaveURL(new RegExp(`/lots/${EAMES}$`))
++  await expect(page.getByRole('dialog', { name: eames }).getByRole('heading', { name: eames })).toBeVisible()
++  await expect(panel(page)).toHaveCount(0)
++})
++
++test('a notice that arrives after the panel opened stays new', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  addNotice(PRIYA, 'ending_soon', EAMES)
++  await open(page, 1280)
++  await bell(page).click()
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await page.keyboard.press('Escape')
++  addNotice(PRIYA, 'lost', EAMES)
++  await refocus(page)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++})
++
++test('25 unseen notices: the 20 newest show, and opening marks all 25 as seen', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await as(context, baseURL!, PRIYA)
++  const lots = lotsWithBids().slice(0, 5)
++  expect(lots).toHaveLength(5)
++  for (const lot of lots) for (const kind of ['ending_soon', 'won', 'lost', 'sold', 'unsold']) addNotice(PRIYA, kind, lot)
++  const newest = sql(`SELECT id FROM notifications WHERE user_id = ${user(PRIYA)} ORDER BY id DESC LIMIT 20`)
++  expect(newest).toHaveLength(20)
++
++  await open(page, 1280)
++  await bell(page).click()
++  await expect(panel(page).getByRole('link')).toHaveCount(20)
++  // Newest first: the last row written, the fifth lot's unsold notice, comes first.
++  await expect(panel(page).getByRole('link').first()).toContainText(/didn’t sell/)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await page.reload()
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  const [[seen]] = sql(`SELECT notices_seen_id FROM users WHERE email = '${PRIYA}'`)
++  expect(Number(seen)).toBe(Number(newest[0][0]))
++})
++
++test('the notice shows with its email turned off', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  sql(`UPDATE users SET emails_off = '{outbid}' WHERE email = '${PRIYA}'`)
++  addNotice(PRIYA, 'outbid', EAMES)
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++  await bell(page).click()
++  await expect(panel(page).getByRole('link')).toContainText(/outbid/i)
++})
++
++test('confirmation and reset emails are never listed and leave the dot off', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  for (const kind of ['confirm_email', 'password_reset']) {
++    sql(`INSERT INTO notifications (user_id, kind, subject_id, sent_at) VALUES (${user(PRIYA)}, '${kind}', 1, now())`)
++  }
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  await bell(page).click()
++  await expect(panel(page)).toContainText('No notices yet.')
++  await expect(panel(page).getByRole('link')).toHaveCount(0)
++})
++
++test('each kind of auction event is listed', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  const kinds = ['outbid', 'ending_soon', 'won', 'lost', 'sold', 'unsold', 'listing_removed']
++  for (const kind of kinds) addNotice(PRIYA, kind, EAMES)
++  const ordered = lotWithOrder()
++  for (const kind of ['order_unpaid', 'payment_received']) addNotice(PRIYA, kind, ordered)
++  await open(page, 1280)
++  await bell(page).click()
++  const links = panel(page).getByRole('link')
++  await expect(links).toHaveCount(9)
++  for (const words of [/outbid/i, /ends within the hour/, /You won/, /didn’t win/, /sold\./, /didn’t sell/, /cancelled/, /wasn’t paid for/, /Payment received/]) {
++    await expect(links.filter({ hasText: words })).toHaveCount(1)
++  }
++})
++
++test('with no notices the panel reads "No notices yet."', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  for (const scheme of ['light', 'dark'] as const) {
++    await page.emulateMedia({ colorScheme: scheme })
++    await open(page, 1280)
++    await bell(page).click()
++    await expect(panel(page)).toContainText('No notices yet.')
++    await checkScreen(page)
++    if (scheme === 'light') await page.screenshot({ path: `${shots}after-empty-desktop.png` })
++  }
++})
++
++test('from 741 pixels the panel hangs from the bell and scrolls; at 740 and below it is full width', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await as(context, baseURL!, PRIYA)
++  for (const lot of lotsWithBids().slice(0, 4)) for (const kind of ['ending_soon', 'won', 'lost', 'sold', 'unsold']) addNotice(PRIYA, kind, lot)
++
++  for (const width of [1200, 741]) {
++    await open(page, width)
++    await bell(page).click()
++    const [ring, shown] = [await box(bell(page)), await box(panel(page))]
++    expect(shown.y, `at ${width}`).toBeGreaterThanOrEqual(ring.y + ring.height)
++    expect(shown.y - (ring.y + ring.height), `at ${width}`).toBeLessThanOrEqual(16)
++    expect(shown.x, `at ${width}`).toBeLessThan(ring.x + ring.width)
++    expect(shown.x + shown.width, `at ${width}`).toBeGreaterThan(ring.x)
++    expect(shown.width, `at ${width}`).toBeLessThan(width)
++    expect(shown.height, `at ${width}`).toBeLessThanOrEqual(480)
++    const scrolls = await panel(page).evaluate(
++      (element) => element.scrollHeight > element.clientHeight && getComputedStyle(element).overflowY === 'auto',
++    )
++    expect(scrolls, `at ${width}`).toBe(true)
++    await checkScreen(page)
++  }
++
++  for (const width of [740, 390]) {
++    for (const scheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme: scheme })
++      await open(page, width)
++      await bell(page).click()
++      const [top, shown] = [await box(header(page)), await box(panel(page))]
++      expect(shown.x, `at ${width}`).toBe(0)
++      expect(shown.width, `at ${width}`).toBe(width)
++      expect(Math.abs(shown.y - (top.y + top.height)), `at ${width}`).toBeLessThanOrEqual(1)
++      await checkScreen(page)
++      if (width === 390 && scheme === 'light') await page.screenshot({ path: `${shots}after-phone.png` })
++    }
++  }
++})
++
++test('Escape closes the panel and puts focus back on the bell', async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, PRIYA)
++  addNotice(PRIYA, 'won', EAMES)
++  await open(page, 1280)
++  await bell(page).click()
++  await expect(panel(page)).toBeVisible()
++  await panel(page).getByRole('link').focus()
++  await page.keyboard.press('Escape')
++  await expect(panel(page)).toHaveCount(0)
++  await expect(bell(page)).toBeFocused()
++  await expect(bell(page)).toHaveAttribute('aria-expanded', 'false')
++})
++
++test("a seller's sold notice shows when the tab regains focus", async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, THEO)
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  addNotice(THEO, 'sold', EAMES)
++  await refocus(page)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++})
++
++test("a seller's sold notice shows within a minute with the tab left alone", async ({ page, context, baseURL }) => {
++  await as(context, baseURL!, THEO)
++  await page.clock.install()
++  await open(page, 1280)
++  await expect(bell(page)).toHaveAccessibleName('Notifications')
++  addNotice(THEO, 'sold', EAMES)
++  await page.clock.runFor(61_000)
++  await expect(bell(page)).toHaveAccessibleName('Notifications, new')
++})
+diff --git a/web/lib/api/generated/index.ts b/web/lib/api/generated/index.ts
+index 0dcf426..daabb5c 100644
+--- a/web/lib/api/generated/index.ts
++++ b/web/lib/api/generated/index.ts
+@@ -1,4 +1,4 @@
+ // This file is auto-generated by @hey-api/openapi-ts
+ 
+-export { addPhoto, askForPasswordReset, cancelListing, checkInvite, checkPasswordReset, checkPayment, completePasswordReset, confirmEmail, deleteAccount, findAccounts, findListings, finishPhoto, invite, makeLiveTicket, type Options, placeBid, previewDraft, publishDraft, rate, readAdminLog, readBidLog, readDraft, readEmailConfirmation, readEmailSettings, readFeatured, readHealth, readListing, readLot, readLots, readMe, readMyBids, readMyListings, readOrder, readPhotos, readProfile, readRatingsOfAccount, readReceipt, readSavedLog, readSavedReceipts, readSession, readVersion, readWatches, readWorkerHealth, receiveStripeEvent, removeListing, removePhoto, removeRating, resendEmailConfirmation, restoreAccount, saveDraft, saveEmailSettings, saveListing, sendEmailConfirmation, signIn, signOut, signUp, startDraft, startPayment, stopWatching, suspendAccount, watch } from './sdk.gen.ts';
+-export type { AccountSearchIn, AddPhotoData, AddPhotoError, AddPhotoErrors, AddPhotoResponse, AddPhotoResponses, AdminAccountOut, AdminAccountsOut, AdminListingOut, AdminListingsOut, AdminLogEntryOut, AdminLogOut, AdminRatingOut, AdminRatingsOut, AskForPasswordResetData, AskForPasswordResetError, AskForPasswordResetErrors, AskForPasswordResetResponse, AskForPasswordResetResponses, BidFieldsRefusedOut, BidIn, BidLogOut, BidOut, BidRefusedOut, BuyerOrderOut, CancelListingData, CancelListingError, CancelListingErrors, CancelListingResponse, CancelListingResponses, CheckInviteData, CheckInviteError, CheckInviteErrors, CheckInviteResponse, CheckInviteResponses, CheckoutOut, CheckPasswordResetData, CheckPasswordResetError, CheckPasswordResetErrors, CheckPasswordResetResponse, CheckPasswordResetResponses, CheckPaymentData, CheckPaymentError, CheckPaymentErrors, CheckPaymentResponse, CheckPaymentResponses, ClientOptions, CommentOut, CompletePasswordResetData, CompletePasswordResetError, CompletePasswordResetErrors, CompletePasswordResetResponse, CompletePasswordResetResponses, ConfirmationTokenIn, ConfirmEmailData, ConfirmEmailError, ConfirmEmailErrors, ConfirmEmailResponse, ConfirmEmailResponses, DeleteAccountData, DeleteAccountError, DeleteAccountErrors, DeleteAccountIn, DeleteAccountResponse, DeleteAccountResponses, DraftIn, DraftOut, EmailConfirmationOut, EmailSettingsIn, EmailSettingsOut, ErrorOut, FeaturedOut, FieldErrorsOut, FindAccountsData, FindAccountsError, FindAccountsErrors, FindAccountsResponse, FindAccountsResponses, FindListingsData, FindListingsError, FindListingsErrors, FindListingsResponse, FindListingsResponses, FinishPhotoData, FinishPhotoError, FinishPhotoErrors, FinishPhotoResponse, FinishPhotoResponses, HealthOut, InviteData, InviteError, InviteErrors, InviteIn, InviteOut, InviteResponse, InviteResponses, InviteTokenIn, JsonValue, ListingIn, ListingOut, LiveTicketOut, LogEntryOut, LotCardOut, LotOut, LotsOut, LotViewerOut, MakeLiveTicketData, MakeLiveTicketError, MakeLiveTicketErrors, MakeLiveTicketResponse, MakeLiveTicketResponses, MeOut, MyBidOut, MyBidsOut, MyListingOut, MyListingsOut, NewPasswordWithTokenIn, PasswordResetIn, PasswordResetOut, PaymentOut, PhotoCopiesOut, PhotoIn, PhotoOut, PhotosOut, PhotoUploadOut, PlaceBidData, PlaceBidError, PlaceBidErrors, PlaceBidResponse, PlaceBidResponses, PreviewDraftData, PreviewDraftError, PreviewDraftErrors, PreviewDraftResponse, PreviewDraftResponses, ProfileListingOut, ProfileOut, PublishDraftData, PublishDraftError, PublishDraftErrors, PublishDraftResponse, PublishDraftResponses, PublishedOut, RateData, RateError, RateErrors, RateResponse, RateResponses, RatingIn, RatingOut, ReadAdminLogData, ReadAdminLogError, ReadAdminLogErrors, ReadAdminLogResponse, ReadAdminLogResponses, ReadBidLogData, ReadBidLogError, ReadBidLogErrors, ReadBidLogResponse, ReadBidLogResponses, ReadDraftData, ReadDraftError, ReadDraftErrors, ReadDraftResponse, ReadDraftResponses, ReadEmailConfirmationData, ReadEmailConfirmationError, ReadEmailConfirmationErrors, ReadEmailConfirmationResponse, ReadEmailConfirmationResponses, ReadEmailSettingsData, ReadEmailSettingsError, ReadEmailSettingsErrors, ReadEmailSettingsResponse, ReadEmailSettingsResponses, ReadFeaturedData, ReadFeaturedError, ReadFeaturedErrors, ReadFeaturedResponse, ReadFeaturedResponses, ReadHealthData, ReadHealthError, ReadHealthErrors, ReadHealthResponse, ReadHealthResponses, ReadListingData, ReadListingError, ReadListingErrors, ReadListingResponse, ReadListingResponses, ReadLotData, ReadLotError, ReadLotErrors, ReadLotResponse, ReadLotResponses, ReadLotsData, ReadLotsError, ReadLotsErrors, ReadLotsResponse, ReadLotsResponses, ReadMeData, ReadMeError, ReadMeErrors, ReadMeResponse, ReadMeResponses, ReadMyBidsData, ReadMyBidsError, ReadMyBidsErrors, ReadMyBidsResponse, ReadMyBidsResponses, ReadMyListingsData, ReadMyListingsError, ReadMyListingsErrors, ReadMyListingsResponse, ReadMyListingsResponses, ReadOrderData, ReadOrderError, ReadOrderErrors, ReadOrderResponse, ReadOrderResponses, ReadPhotosData, ReadPhotosError, ReadPhotosErrors, ReadPhotosResponse, ReadPhotosResponses, ReadProfileData, ReadProfileError, ReadProfileErrors, ReadProfileResponse, ReadProfileResponses, ReadRatingsOfAccountData, ReadRatingsOfAccountError, ReadRatingsOfAccountErrors, ReadRatingsOfAccountResponse, ReadRatingsOfAccountResponses, ReadReceiptData, ReadReceiptError, ReadReceiptErrors, ReadReceiptResponse, ReadReceiptResponses, ReadSavedLogData, ReadSavedLogError, ReadSavedLogErrors, ReadSavedLogResponse, ReadSavedLogResponses, ReadSavedReceiptsData, ReadSavedReceiptsError, ReadSavedReceiptsErrors, ReadSavedReceiptsResponse, ReadSavedReceiptsResponses, ReadSessionData, ReadSessionError, ReadSessionErrors, ReadSessionResponse, ReadSessionResponses, ReadVersionData, ReadVersionError, ReadVersionErrors, ReadVersionResponse, ReadVersionResponses, ReadWatchesData, ReadWatchesError, ReadWatchesErrors, ReadWatchesResponse, ReadWatchesResponses, ReadWorkerHealthData, ReadWorkerHealthError, ReadWorkerHealthErrors, ReadWorkerHealthResponse, ReadWorkerHealthResponses, ReasonIn, ReceiptOut, ReceiveStripeEventData, ReceiveStripeEventError, ReceiveStripeEventErrors, ReceiveStripeEventResponse, ReceiveStripeEventResponses, RemoveListingData, RemoveListingError, RemoveListingErrors, RemoveListingResponse, RemoveListingResponses, RemovePhotoData, RemovePhotoError, RemovePhotoErrors, RemovePhotoResponse, RemovePhotoResponses, RemoveRatingData, RemoveRatingError, RemoveRatingErrors, RemoveRatingResponse, RemoveRatingResponses, ResendEmailConfirmationData, ResendEmailConfirmationError, ResendEmailConfirmationErrors, ResendEmailConfirmationResponse, ResendEmailConfirmationResponses, ResetTokenIn, RestoreAccountData, RestoreAccountError, RestoreAccountErrors, RestoreAccountResponse, RestoreAccountResponses, SavedLogEntryOut, SavedLogOut, SaveDraftData, SaveDraftError, SaveDraftErrors, SaveDraftResponse, SaveDraftResponses, SavedReceiptOut, SavedReceiptsOut, SaveEmailSettingsData, SaveEmailSettingsError, SaveEmailSettingsErrors, SaveEmailSettingsResponse, SaveEmailSettingsResponses, SaveListingData, SaveListingError, SaveListingErrors, SaveListingResponse, SaveListingResponses, SellerOrderOut, SendEmailConfirmationData, SendEmailConfirmationError, SendEmailConfirmationErrors, SendEmailConfirmationResponse, SendEmailConfirmationResponses, SessionOut, SignInData, SignInError, SignInErrors, SignInIn, SignInResponse, SignInResponses, SignOutData, SignOutError, SignOutErrors, SignOutResponse, SignOutResponses, SignUpData, SignUpError, SignUpErrors, SignUpIn, SignUpResponse, SignUpResponses, StartDraftData, StartDraftError, StartDraftErrors, StartDraftResponse, StartDraftResponses, StartPaymentData, StartPaymentError, StartPaymentErrors, StartPaymentResponse, StartPaymentResponses, StopWatchingData, StopWatchingError, StopWatchingErrors, StopWatchingResponse, StopWatchingResponses, SuspendAccountData, SuspendAccountError, SuspendAccountErrors, SuspendAccountResponse, SuspendAccountResponses, VersionOut, WatchData, WatchError, WatchErrors, WatchesOut, WatchResponse, WatchResponses } from './types.gen.ts';
++export { addPhoto, askForPasswordReset, cancelListing, checkInvite, checkPasswordReset, checkPayment, completePasswordReset, confirmEmail, deleteAccount, findAccounts, findListings, finishPhoto, invite, makeLiveTicket, markNoticesSeen, type Options, placeBid, previewDraft, publishDraft, rate, readAdminLog, readBidLog, readDraft, readEmailConfirmation, readEmailSettings, readFeatured, readHealth, readListing, readLot, readLots, readMe, readMyBids, readMyListings, readNotices, readOrder, readPhotos, readProfile, readRatingsOfAccount, readReceipt, readSavedLog, readSavedReceipts, readSession, readVersion, readWatches, readWorkerHealth, receiveStripeEvent, removeListing, removePhoto, removeRating, resendEmailConfirmation, restoreAccount, saveDraft, saveEmailSettings, saveListing, sendEmailConfirmation, signIn, signOut, signUp, startDraft, startPayment, stopWatching, suspendAccount, watch } from './sdk.gen.ts';
++export type { AccountSearchIn, AddPhotoData, AddPhotoError, AddPhotoErrors, AddPhotoResponse, AddPhotoResponses, AdminAccountOut, AdminAccountsOut, AdminListingOut, AdminListingsOut, AdminLogEntryOut, AdminLogOut, AdminRatingOut, AdminRatingsOut, AskForPasswordResetData, AskForPasswordResetError, AskForPasswordResetErrors, AskForPasswordResetResponse, AskForPasswordResetResponses, BidFieldsRefusedOut, BidIn, BidLogOut, BidOut, BidRefusedOut, BuyerOrderOut, CancelListingData, CancelListingError, CancelListingErrors, CancelListingResponse, CancelListingResponses, CheckInviteData, CheckInviteError, CheckInviteErrors, CheckInviteResponse, CheckInviteResponses, CheckoutOut, CheckPasswordResetData, CheckPasswordResetError, CheckPasswordResetErrors, CheckPasswordResetResponse, CheckPasswordResetResponses, CheckPaymentData, CheckPaymentError, CheckPaymentErrors, CheckPaymentResponse, CheckPaymentResponses, ClientOptions, CommentOut, CompletePasswordResetData, CompletePasswordResetError, CompletePasswordResetErrors, CompletePasswordResetResponse, CompletePasswordResetResponses, ConfirmationTokenIn, ConfirmEmailData, ConfirmEmailError, ConfirmEmailErrors, ConfirmEmailResponse, ConfirmEmailResponses, DeleteAccountData, DeleteAccountError, DeleteAccountErrors, DeleteAccountIn, DeleteAccountResponse, DeleteAccountResponses, DraftIn, DraftOut, EmailConfirmationOut, EmailSettingsIn, EmailSettingsOut, ErrorOut, FeaturedOut, FieldErrorsOut, FindAccountsData, FindAccountsError, FindAccountsErrors, FindAccountsResponse, FindAccountsResponses, FindListingsData, FindListingsError, FindListingsErrors, FindListingsResponse, FindListingsResponses, FinishPhotoData, FinishPhotoError, FinishPhotoErrors, FinishPhotoResponse, FinishPhotoResponses, HealthOut, InviteData, InviteError, InviteErrors, InviteIn, InviteOut, InviteResponse, InviteResponses, InviteTokenIn, JsonValue, ListingIn, ListingOut, LiveTicketOut, LogEntryOut, LotCardOut, LotOut, LotsOut, LotViewerOut, MakeLiveTicketData, MakeLiveTicketError, MakeLiveTicketErrors, MakeLiveTicketResponse, MakeLiveTicketResponses, MarkNoticesSeenData, MarkNoticesSeenError, MarkNoticesSeenErrors, MarkNoticesSeenResponse, MarkNoticesSeenResponses, MeOut, MyBidOut, MyBidsOut, MyListingOut, MyListingsOut, NewPasswordWithTokenIn, NoticeOut, NoticesOut, NoticesSeenIn, PasswordResetIn, PasswordResetOut, PaymentOut, PhotoCopiesOut, PhotoIn, PhotoOut, PhotosOut, PhotoUploadOut, PlaceBidData, PlaceBidError, PlaceBidErrors, PlaceBidResponse, PlaceBidResponses, PreviewDraftData, PreviewDraftError, PreviewDraftErrors, PreviewDraftResponse, PreviewDraftResponses, ProfileListingOut, ProfileOut, PublishDraftData, PublishDraftError, PublishDraftErrors, PublishDraftResponse, PublishDraftResponses, PublishedOut, RateData, RateError, RateErrors, RateResponse, RateResponses, RatingIn, RatingOut, ReadAdminLogData, ReadAdminLogError, ReadAdminLogErrors, ReadAdminLogResponse, ReadAdminLogResponses, ReadBidLogData, ReadBidLogError, ReadBidLogErrors, ReadBidLogResponse, ReadBidLogResponses, ReadDraftData, ReadDraftError, ReadDraftErrors, ReadDraftResponse, ReadDraftResponses, ReadEmailConfirmationData, ReadEmailConfirmationError, ReadEmailConfirmationErrors, ReadEmailConfirmationResponse, ReadEmailConfirmationResponses, ReadEmailSettingsData, ReadEmailSettingsError, ReadEmailSettingsErrors, ReadEmailSettingsResponse, ReadEmailSettingsResponses, ReadFeaturedData, ReadFeaturedError, ReadFeaturedErrors, ReadFeaturedResponse, ReadFeaturedResponses, ReadHealthData, ReadHealthError, ReadHealthErrors, ReadHealthResponse, ReadHealthResponses, ReadListingData, ReadListingError, ReadListingErrors, ReadListingResponse, ReadListingResponses, ReadLotData, ReadLotError, ReadLotErrors, ReadLotResponse, ReadLotResponses, ReadLotsData, ReadLotsError, ReadLotsErrors, ReadLotsResponse, ReadLotsResponses, ReadMeData, ReadMeError, ReadMeErrors, ReadMeResponse, ReadMeResponses, ReadMyBidsData, ReadMyBidsError, ReadMyBidsErrors, ReadMyBidsResponse, ReadMyBidsResponses, ReadMyListingsData, ReadMyListingsError, ReadMyListingsErrors, ReadMyListingsResponse, ReadMyListingsResponses, ReadNoticesData, ReadNoticesError, ReadNoticesErrors, ReadNoticesResponse, ReadNoticesResponses, ReadOrderData, ReadOrderError, ReadOrderErrors, ReadOrderResponse, ReadOrderResponses, ReadPhotosData, ReadPhotosError, ReadPhotosErrors, ReadPhotosResponse, ReadPhotosResponses, ReadProfileData, ReadProfileError, ReadProfileErrors, ReadProfileResponse, ReadProfileResponses, ReadRatingsOfAccountData, ReadRatingsOfAccountError, ReadRatingsOfAccountErrors, ReadRatingsOfAccountResponse, ReadRatingsOfAccountResponses, ReadReceiptData, ReadReceiptError, ReadReceiptErrors, ReadReceiptResponse, ReadReceiptResponses, ReadSavedLogData, ReadSavedLogError, ReadSavedLogErrors, ReadSavedLogResponse, ReadSavedLogResponses, ReadSavedReceiptsData, ReadSavedReceiptsError, ReadSavedReceiptsErrors, ReadSavedReceiptsResponse, ReadSavedReceiptsResponses, ReadSessionData, ReadSessionError, ReadSessionErrors, ReadSessionResponse, ReadSessionResponses, ReadVersionData, ReadVersionError, ReadVersionErrors, ReadVersionResponse, ReadVersionResponses, ReadWatchesData, ReadWatchesError, ReadWatchesErrors, ReadWatchesResponse, ReadWatchesResponses, ReadWorkerHealthData, ReadWorkerHealthError, ReadWorkerHealthErrors, ReadWorkerHealthResponse, ReadWorkerHealthResponses, ReasonIn, ReceiptOut, ReceiveStripeEventData, ReceiveStripeEventError, ReceiveStripeEventErrors, ReceiveStripeEventResponse, ReceiveStripeEventResponses, RemoveListingData, RemoveListingError, RemoveListingErrors, RemoveListingResponse, RemoveListingResponses, RemovePhotoData, RemovePhotoError, RemovePhotoErrors, RemovePhotoResponse, RemovePhotoResponses, RemoveRatingData, RemoveRatingError, RemoveRatingErrors, RemoveRatingResponse, RemoveRatingResponses, ResendEmailConfirmationData, ResendEmailConfirmationError, ResendEmailConfirmationErrors, ResendEmailConfirmationResponse, ResendEmailConfirmationResponses, ResetTokenIn, RestoreAccountData, RestoreAccountError, RestoreAccountErrors, RestoreAccountResponse, RestoreAccountResponses, SavedLogEntryOut, SavedLogOut, SaveDraftData, SaveDraftError, SaveDraftErrors, SaveDraftResponse, SaveDraftResponses, SavedReceiptOut, SavedReceiptsOut, SaveEmailSettingsData, SaveEmailSettingsError, SaveEmailSettingsErrors, SaveEmailSettingsResponse, SaveEmailSettingsResponses, SaveListingData, SaveListingError, SaveListingErrors, SaveListingResponse, SaveListingResponses, SellerOrderOut, SendEmailConfirmationData, SendEmailConfirmationError, SendEmailConfirmationErrors, SendEmailConfirmationResponse, SendEmailConfirmationResponses, SessionOut, SignInData, SignInError, SignInErrors, SignInIn, SignInResponse, SignInResponses, SignOutData, SignOutError, SignOutErrors, SignOutResponse, SignOutResponses, SignUpData, SignUpError, SignUpErrors, SignUpIn, SignUpResponse, SignUpResponses, StartDraftData, StartDraftError, StartDraftErrors, StartDraftResponse, StartDraftResponses, StartPaymentData, StartPaymentError, StartPaymentErrors, StartPaymentResponse, StartPaymentResponses, StopWatchingData, StopWatchingError, StopWatchingErrors, StopWatchingResponse, StopWatchingResponses, SuspendAccountData, SuspendAccountError, SuspendAccountErrors, SuspendAccountResponse, SuspendAccountResponses, VersionOut, WatchData, WatchError, WatchErrors, WatchesOut, WatchResponse, WatchResponses } from './types.gen.ts';
+diff --git a/web/lib/api/generated/sdk.gen.ts b/web/lib/api/generated/sdk.gen.ts
+index de4bc1a..dd44835 100644
+--- a/web/lib/api/generated/sdk.gen.ts
++++ b/web/lib/api/generated/sdk.gen.ts
+@@ -2,7 +2,7 @@
+ 
+ import { client } from './client.gen.ts';
+ import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.ts';
+-import type { AddPhotoData, AddPhotoErrors, AddPhotoResponses, AskForPasswordResetData, AskForPasswordResetErrors, AskForPasswordResetResponses, CancelListingData, CancelListingErrors, CancelListingResponses, CheckInviteData, CheckInviteErrors, CheckInviteResponses, CheckPasswordResetData, CheckPasswordResetErrors, CheckPasswordResetResponses, CheckPaymentData, CheckPaymentErrors, CheckPaymentResponses, CompletePasswordResetData, CompletePasswordResetErrors, CompletePasswordResetResponses, ConfirmEmailData, ConfirmEmailErrors, ConfirmEmailResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, FindAccountsData, FindAccountsErrors, FindAccountsResponses, FindListingsData, FindListingsErrors, FindListingsResponses, FinishPhotoData, FinishPhotoErrors, FinishPhotoResponses, InviteData, InviteErrors, InviteResponses, MakeLiveTicketData, MakeLiveTicketErrors, MakeLiveTicketResponses, PlaceBidData, PlaceBidErrors, PlaceBidResponses, PreviewDraftData, PreviewDraftErrors, PreviewDraftResponses, PublishDraftData, PublishDraftErrors, PublishDraftResponses, RateData, RateErrors, RateResponses, ReadAdminLogData, ReadAdminLogErrors, ReadAdminLogResponses, ReadBidLogData, ReadBidLogErrors, ReadBidLogResponses, ReadDraftData, ReadDraftErrors, ReadDraftResponses, ReadEmailConfirmationData, ReadEmailConfirmationErrors, ReadEmailConfirmationResponses, ReadEmailSettingsData, ReadEmailSettingsErrors, ReadEmailSettingsResponses, ReadFeaturedData, ReadFeaturedErrors, ReadFeaturedResponses, ReadHealthData, ReadHealthErrors, ReadHealthResponses, ReadListingData, ReadListingErrors, ReadListingResponses, ReadLotData, ReadLotErrors, ReadLotResponses, ReadLotsData, ReadLotsErrors, ReadLotsResponses, ReadMeData, ReadMeErrors, ReadMeResponses, ReadMyBidsData, ReadMyBidsErrors, ReadMyBidsResponses, ReadMyListingsData, ReadMyListingsErrors, ReadMyListingsResponses, ReadOrderData, ReadOrderErrors, ReadOrderResponses, ReadPhotosData, ReadPhotosErrors, ReadPhotosResponses, ReadProfileData, ReadProfileErrors, ReadProfileResponses, ReadRatingsOfAccountData, ReadRatingsOfAccountErrors, ReadRatingsOfAccountResponses, ReadReceiptData, ReadReceiptErrors, ReadReceiptResponses, ReadSavedLogData, ReadSavedLogErrors, ReadSavedLogResponses, ReadSavedReceiptsData, ReadSavedReceiptsErrors, ReadSavedReceiptsResponses, ReadSessionData, ReadSessionErrors, ReadSessionResponses, ReadVersionData, ReadVersionErrors, ReadVersionResponses, ReadWatchesData, ReadWatchesErrors, ReadWatchesResponses, ReadWorkerHealthData, ReadWorkerHealthErrors, ReadWorkerHealthResponses, ReceiveStripeEventData, ReceiveStripeEventErrors, ReceiveStripeEventResponses, RemoveListingData, RemoveListingErrors, RemoveListingResponses, RemovePhotoData, RemovePhotoErrors, RemovePhotoResponses, RemoveRatingData, RemoveRatingErrors, RemoveRatingResponses, ResendEmailConfirmationData, ResendEmailConfirmationErrors, ResendEmailConfirmationResponses, RestoreAccountData, RestoreAccountErrors, RestoreAccountResponses, SaveDraftData, SaveDraftErrors, SaveDraftResponses, SaveEmailSettingsData, SaveEmailSettingsErrors, SaveEmailSettingsResponses, SaveListingData, SaveListingErrors, SaveListingResponses, SendEmailConfirmationData, SendEmailConfirmationErrors, SendEmailConfirmationResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, SignUpData, SignUpErrors, SignUpResponses, StartDraftData, StartDraftErrors, StartDraftResponses, StartPaymentData, StartPaymentErrors, StartPaymentResponses, StopWatchingData, StopWatchingErrors, StopWatchingResponses, SuspendAccountData, SuspendAccountErrors, SuspendAccountResponses, WatchData, WatchErrors, WatchResponses } from './types.gen.ts';
++import type { AddPhotoData, AddPhotoErrors, AddPhotoResponses, AskForPasswordResetData, AskForPasswordResetErrors, AskForPasswordResetResponses, CancelListingData, CancelListingErrors, CancelListingResponses, CheckInviteData, CheckInviteErrors, CheckInviteResponses, CheckPasswordResetData, CheckPasswordResetErrors, CheckPasswordResetResponses, CheckPaymentData, CheckPaymentErrors, CheckPaymentResponses, CompletePasswordResetData, CompletePasswordResetErrors, CompletePasswordResetResponses, ConfirmEmailData, ConfirmEmailErrors, ConfirmEmailResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, FindAccountsData, FindAccountsErrors, FindAccountsResponses, FindListingsData, FindListingsErrors, FindListingsResponses, FinishPhotoData, FinishPhotoErrors, FinishPhotoResponses, InviteData, InviteErrors, InviteResponses, MakeLiveTicketData, MakeLiveTicketErrors, MakeLiveTicketResponses, MarkNoticesSeenData, MarkNoticesSeenErrors, MarkNoticesSeenResponses, PlaceBidData, PlaceBidErrors, PlaceBidResponses, PreviewDraftData, PreviewDraftErrors, PreviewDraftResponses, PublishDraftData, PublishDraftErrors, PublishDraftResponses, RateData, RateErrors, RateResponses, ReadAdminLogData, ReadAdminLogErrors, ReadAdminLogResponses, ReadBidLogData, ReadBidLogErrors, ReadBidLogResponses, ReadDraftData, ReadDraftErrors, ReadDraftResponses, ReadEmailConfirmationData, ReadEmailConfirmationErrors, ReadEmailConfirmationResponses, ReadEmailSettingsData, ReadEmailSettingsErrors, ReadEmailSettingsResponses, ReadFeaturedData, ReadFeaturedErrors, ReadFeaturedResponses, ReadHealthData, ReadHealthErrors, ReadHealthResponses, ReadListingData, ReadListingErrors, ReadListingResponses, ReadLotData, ReadLotErrors, ReadLotResponses, ReadLotsData, ReadLotsErrors, ReadLotsResponses, ReadMeData, ReadMeErrors, ReadMeResponses, ReadMyBidsData, ReadMyBidsErrors, ReadMyBidsResponses, ReadMyListingsData, ReadMyListingsErrors, ReadMyListingsResponses, ReadNoticesData, ReadNoticesErrors, ReadNoticesResponses, ReadOrderData, ReadOrderErrors, ReadOrderResponses, ReadPhotosData, ReadPhotosErrors, ReadPhotosResponses, ReadProfileData, ReadProfileErrors, ReadProfileResponses, ReadRatingsOfAccountData, ReadRatingsOfAccountErrors, ReadRatingsOfAccountResponses, ReadReceiptData, ReadReceiptErrors, ReadReceiptResponses, ReadSavedLogData, ReadSavedLogErrors, ReadSavedLogResponses, ReadSavedReceiptsData, ReadSavedReceiptsErrors, ReadSavedReceiptsResponses, ReadSessionData, ReadSessionErrors, ReadSessionResponses, ReadVersionData, ReadVersionErrors, ReadVersionResponses, ReadWatchesData, ReadWatchesErrors, ReadWatchesResponses, ReadWorkerHealthData, ReadWorkerHealthErrors, ReadWorkerHealthResponses, ReceiveStripeEventData, ReceiveStripeEventErrors, ReceiveStripeEventResponses, RemoveListingData, RemoveListingErrors, RemoveListingResponses, RemovePhotoData, RemovePhotoErrors, RemovePhotoResponses, RemoveRatingData, RemoveRatingErrors, RemoveRatingResponses, ResendEmailConfirmationData, ResendEmailConfirmationErrors, ResendEmailConfirmationResponses, RestoreAccountData, RestoreAccountErrors, RestoreAccountResponses, SaveDraftData, SaveDraftErrors, SaveDraftResponses, SaveEmailSettingsData, SaveEmailSettingsErrors, SaveEmailSettingsResponses, SaveListingData, SaveListingErrors, SaveListingResponses, SendEmailConfirmationData, SendEmailConfirmationErrors, SendEmailConfirmationResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, SignUpData, SignUpErrors, SignUpResponses, StartDraftData, StartDraftErrors, StartDraftResponses, StartPaymentData, StartPaymentErrors, StartPaymentResponses, StopWatchingData, StopWatchingErrors, StopWatchingResponses, SuspendAccountData, SuspendAccountErrors, SuspendAccountResponses, WatchData, WatchErrors, WatchResponses } from './types.gen.ts';
+ 
+ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
+     /**
+@@ -390,6 +390,27 @@ export const readMyBids = <ThrowOnError extends boolean = false>(options?: Optio
+  */
+ export const readMyListings = <ThrowOnError extends boolean = false>(options?: Options<ReadMyListingsData, ThrowOnError>): RequestResult<ReadMyListingsResponses, ReadMyListingsErrors, ThrowOnError> => (options?.client ?? client).get<ReadMyListingsResponses, ReadMyListingsErrors, ThrowOnError>({ url: '/api/my-listings', ...options });
+ 
++/**
++ * Read Notices
++ *
++ * The 20 newest notices, newest first, and whether one is new to the panel.
++ */
++export const readNotices = <ThrowOnError extends boolean = false>(options?: Options<ReadNoticesData, ThrowOnError>): RequestResult<ReadNoticesResponses, ReadNoticesErrors, ThrowOnError> => (options?.client ?? client).get<ReadNoticesResponses, ReadNoticesErrors, ThrowOnError>({ url: '/api/notices', ...options });
++
++/**
++ * Mark Notices Seen
++ *
++ * Marks every notice up to `id` as seen. The mark never moves back, nor past the newest.
++ */
++export const markNoticesSeen = <ThrowOnError extends boolean = false>(options: Options<MarkNoticesSeenData, ThrowOnError>): RequestResult<MarkNoticesSeenResponses, MarkNoticesSeenErrors, ThrowOnError> => (options.client ?? client).post<MarkNoticesSeenResponses, MarkNoticesSeenErrors, ThrowOnError>({
++    url: '/api/notices/seen',
++    ...options,
++    headers: {
++        'Content-Type': 'application/json',
++        ...options.headers
++    }
++});
++
+ /**
+  * Read Order
+  *
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index eddb061..e262b94 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -1241,6 +1241,56 @@ export type NewPasswordWithTokenIn = {
+     token: string;
+ };
+ 
++/**
++ * NoticeOut
++ */
++export type NoticeOut = {
++    /**
++     * Id
++     */
++    id: number;
++    /**
++     * Kind
++     */
++    kind: string;
++    /**
++     * Lot Number
++     */
++    lot_number: number;
++    /**
++     * Text
++     */
++    text: string;
++    /**
++     * At
++     */
++    at: string;
++};
++
++/**
++ * NoticesOut
++ */
++export type NoticesOut = {
++    /**
++     * Notices
++     */
++    notices: Array<NoticeOut>;
++    /**
++     * Has New
++     */
++    has_new: boolean;
++};
++
++/**
++ * NoticesSeenIn
++ */
++export type NoticesSeenIn = {
++    /**
++     * Id
++     */
++    id: number;
++};
++
+ /**
+  * PasswordResetIn
+  */
+@@ -3178,6 +3228,60 @@ export type ReadMyListingsResponses = {
+ 
+ export type ReadMyListingsResponse = ReadMyListingsResponses[keyof ReadMyListingsResponses];
+ 
++export type ReadNoticesData = {
++    body?: never;
++    path?: never;
++    query?: never;
++    url: '/api/notices';
++};
++
++export type ReadNoticesErrors = {
++    /**
++     * Response 4Xx Read Notices
++     *
++     * Refused
++     */
++    '4XX': ErrorOut | FieldErrorsOut;
++};
++
++export type ReadNoticesError = ReadNoticesErrors[keyof ReadNoticesErrors];
++
++export type ReadNoticesResponses = {
++    /**
++     * Successful Response
++     */
++    200: NoticesOut;
++};
++
++export type ReadNoticesResponse = ReadNoticesResponses[keyof ReadNoticesResponses];
++
++export type MarkNoticesSeenData = {
++    body: NoticesSeenIn;
++    path?: never;
++    query?: never;
++    url: '/api/notices/seen';
++};
++
++export type MarkNoticesSeenErrors = {
++    /**
++     * Response 4Xx Mark Notices Seen
++     *
++     * Refused
++     */
++    '4XX': ErrorOut | FieldErrorsOut;
++};
++
++export type MarkNoticesSeenError = MarkNoticesSeenErrors[keyof MarkNoticesSeenErrors];
++
++export type MarkNoticesSeenResponses = {
++    /**
++     * Successful Response
++     */
++    204: void;
++};
++
++export type MarkNoticesSeenResponse = MarkNoticesSeenResponses[keyof MarkNoticesSeenResponses];
++
+ export type ReadOrderData = {
+     body?: never;
+     path: {
+diff --git a/web/lib/api/notices.ts b/web/lib/api/notices.ts
+new file mode 100644
+index 0000000..410701f
+--- /dev/null
++++ b/web/lib/api/notices.ts
+@@ -0,0 +1,17 @@
++import { type Answer, call } from './client.ts'
++import { markNoticesSeen, readNotices } from './generated/sdk.gen.ts'
++import type { NoticesOut } from './generated/types.gen.ts'
++
++/** The signed-in person's 20 newest notices, and whether one is new, read from the browser. */
++export function readNoticesNow(): Promise<Answer<NoticesOut>> {
++  return call((options) => readNotices(options))
++}
++
++/** Marks every notice up to `id`, the newest the panel shows, as seen (REQ-23 AC6). */
++export function markSeen(id: number, csrfToken: string): Promise<Answer<unknown>> {
++  return call(async (options) => {
++    const result = await markNoticesSeen({ ...options, body: { id }, headers: { 'X-CSRF-Token': csrfToken } })
++    // A 204 has no body, so its data is empty: it is still an answer.
++    return result.response?.ok ? { ...result, data: null } : result
++  })
++}

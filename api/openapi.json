@@ -654,7 +654,7 @@
           "bid logs"
         ],
         "summary": "Read Bid Log",
-        "description": "The newest entries, or the ones before `before`.",
+        "description": "The newest entries, or the ones before `before`. With `only=bids`, the lot's bid history:\nits bids, and on the first page of a closed lot the reveal that gives their maximums.",
         "operationId": "read_bid_log",
         "parameters": [
           {
@@ -684,6 +684,23 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "bids",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Only"
             }
           }
         ],
@@ -2350,6 +2367,89 @@
                     }
                   ],
                   "title": "Response 4Xx Read My Listings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notices": {
+      "get": {
+        "tags": [
+          "notices"
+        ],
+        "summary": "Read Notices",
+        "description": "The 20 newest notices, newest first, and whether one is new to the panel.",
+        "operationId": "read_notices",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesOut"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Read Notices"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notices/seen": {
+      "post": {
+        "tags": [
+          "notices"
+        ],
+        "summary": "Mark Notices Seen",
+        "description": "Marks every notice up to `id` as seen. The mark never moves back, nor past the newest.",
+        "operationId": "mark_notices_seen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticesSeenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FieldErrorsOut"
+                    }
+                  ],
+                  "title": "Response 4Xx Mark Notices Seen"
                 }
               }
             }
@@ -5286,6 +5386,76 @@
         ],
         "title": "NewPasswordWithTokenIn",
         "description": "A new password, and the link that allows it."
+      },
+      "NoticeOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "lot_number": {
+            "type": "integer",
+            "title": "Lot Number"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "lot_number",
+          "text",
+          "at"
+        ],
+        "title": "NoticeOut"
+      },
+      "NoticesOut": {
+        "properties": {
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeOut"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
+          "has_new": {
+            "type": "boolean",
+            "title": "Has New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notices",
+          "has_new"
+        ],
+        "title": "NoticesOut"
+      },
+      "NoticesSeenIn": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "NoticesSeenIn"
       },
       "PasswordResetIn": {
         "properties": {

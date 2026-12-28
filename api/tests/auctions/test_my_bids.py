@@ -19,7 +19,7 @@ from app.db.models import Auction, Listing, ListingPhoto, User
 from app.settings import get_settings
 from tests.auctions.test_extension import ends_in
 from tests.live import test_live
-from tests.live.test_own_status import page, ticket_for, until
+from tests.live.test_own_status import NOTICES, page, ticket_for, until
 from tests.support.accounts import add_user, sign_in
 
 pytestmark = pytest.mark.anyio
@@ -369,10 +369,11 @@ async def test_a_bidder_with_101_live_lots_hears_about_the_100_ending_soonest(
             heard.add(message["lot_number"])
         assert heard == set(numbers[:100])
 
-        # Outbid on the one ending last: nothing comes, as it is not followed.
+        # Outbid on the one ending last: no lot message comes, as it is not followed. The bell's
+        # sign for the new outbid notice does (STR-71).
         latest = (await lots_by_number(db))[numbers[100]]
         await bid(db, latest, sam, 200_00)
-        assert await viewer.all_for(0.5) == []
+        assert [m for _, m in await viewer.all_for(0.5) if m != NOTICES] == []
 
         # Outbid on the one ending soonest: the notice comes within a second.
         soonest = (await lots_by_number(db))[numbers[0]]
