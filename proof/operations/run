@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Runs the published operations proofs (REQ-17 AC9 and AC10, REQ-16 AC8) in the production-like
+# setup of proof/compose.yaml with proof/operations/compose.yaml, then writes the date, the commit
+# and every test's full output, timings and failures included, to proof/results/operations/.
+#   proof/operations/run                    restore, rollback and deploy
+#   proof/operations/run restore deploy     only those named
+# Each test gets a fresh setup, which it may stop, replace or lose, and which is removed after it.
+# It builds the images of this commit and of the two next releases: a good one, the same apps with
+# a commit of their own, and a broken one (proof/operations/releases/). Exits 0 when every test
+# passes and 1 when any fails. The result file's path prints last.
+# PROOF_RESTORE_FAULT=old-backup or wrong-seal-key breaks the restore on purpose, for test_run.py.
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+
+usage() { printf "usage: proof/operations/run [restore|rollback|deploy ...]\n" >&2; exit 2; }
+all=(restore rollback deploy)
+names=("$@")
+if ((${#names[@]} == 0)); then names=("${all[@]}"); fi
+for name in "${names[@]}"; do
+    [[ " ${all[*]} " == *" $name "* ]] || { printf "There is no operations proof called %s.\n" "$name" >&2; usage; }
+done
+
+# What the scripts on this computer need: uv, Node.js and both apps' packages. Safe to run twice.
+bin/setup --tools >/dev/null
+# shellcheck source=bin/tools.sh
+. bin/tools.sh
+# shellcheck source=proof/support/env.sh
+. proof/support/env.sh
+commit=$(git rev-parse HEAD)
+changed=$(git status --porcelain --untracked-files=no)
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+started=${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z
+work=$(mktemp -d)
+export PROOF_LIVE_DIR=$work/live
+export PROOF_NEXT_COMMIT=$PROOF_COMMIT-next
+export PROOF_NEXT_WEB_IMAGE=lotline-proof-web:$PROOF_NEXT_COMMIT
+good_api=lotline-proof-api:$PROOF_COMMIT
+broken_api=lotline-proof-api:$PROOF_COMMIT-broken
+compose=(docker compose --file proof/compose.yaml --file proof/operations/compose.yaml
+    --project-name "$PROOF_PROJECT")
+mkdir -p "$PROOF_LIVE_DIR"
+
+# shellcheck disable=SC2329 # The trap calls it.
+finish() {
+    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
+
+printf "Building the proof setup and the next releases for %s. The first build takes several minutes.\n" \
+    "${commit:0:12}"
+build() {
+    "${compose[@]}" build --quiet &&
+        docker build --quiet --file proof/support/web.Dockerfile \
+            --build-arg "RELEASE_COMMIT=$PROOF_NEXT_COMMIT" --tag "$PROOF_NEXT_WEB_IMAGE" . &&
+        docker build --quiet --file proof/operations/releases/broken.Dockerfile \
+            --build-arg "BASE=$good_api" --tag "$broken_api" proof/operations/releases
+}
+if build >"$work/build" 2>&1; then built=ok; else built=failed; printf "The build failed.\n" >&2; fi
+
+failed=0
+for name in "${names[@]}"; do
+    printf "\n== %s\n" "$name"
+    if [[ $built != ok ]]; then
+        printf "Fail: the build failed, so the test did not run.\n%s\n" "$(tail -n 60 "$work/build")" |
+            tee "$work/$name"
+        printf Fail >"$work/$name.outcome"
+        failed=$((failed + 1))
+        continue
+    fi
+    # The release under test: blue, the running one, takes all the traffic.
+    printf "upstream web { zone web 64k; server web1:3000 resolve; server web2:3000 resolve; }\n%s\n" \
+        "upstream api { zone api 64k; server api1:8000 resolve; server api2:8000 resolve; }" \
+        >"$PROOF_LIVE_DIR/upstreams.conf"
+    case $name in
+        rollback) export PROOF_NEXT_API_IMAGE=$broken_api ;;
+        *) export PROOF_NEXT_API_IMAGE=$good_api ;;
+    esac
+    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
+    if ! "${compose[@]}" up --detach --wait --quiet-pull >"$work/setup" 2>&1; then
+        "${compose[@]}" logs --no-color --tail 80 >>"$work/setup" 2>&1 || true
+        printf "Fail: the setup did not start, so the test did not run.\n%s\n" "$(tail -n 120 "$work/setup")" |
+            tee "$work/$name"
+        printf Fail >"$work/$name.outcome"
+        failed=$((failed + 1))
+        continue
+    fi
+    if (cd api && PYTHONPATH=.:../proof/support:../proof/operations uv run --quiet python "../proof/operations/$name.py") 2>&1 |
+        tee "$work/$name"; then
+        printf Pass >"$work/$name.outcome"
+    else
+        printf Fail >"$work/$name.outcome"
+        failed=$((failed + 1))
+    fi
+    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
+done
+
+mkdir -p proof/results/operations
+result=proof/results/operations/$stamp-${commit:0:7}.md
+{
+    printf "# Operations proof tests\n\n"
+    printf "date: %s\n" "$started"
+    printf "finished: %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf "commit: %s\n" "$commit"
+    if [[ -n $changed ]]; then
+        printf "changed since the commit:\n"
+        printf "%s\n" "$changed" | sed 's/^/    /'
+    fi
+    if [[ -n ${PROOF_RESTORE_FAULT:-} ]]; then
+        printf "fault on purpose: PROOF_RESTORE_FAULT=%s\n" "$PROOF_RESTORE_FAULT"
+    fi
+    if ((failed)); then
+        printf "result: fail (%s of %s failed)\n" "$failed" "${#names[@]}"
+    else
+        printf "result: pass\n"
+    fi
+    printf "command: proof/operations/run%s\n" "${*:+ $*}"
+    for name in "${names[@]}"; do
+        printf "\n## %s: %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$name" "$(cat "$work/$name.outcome")" "$(cat "$work/$name")"
+    done
+} >"$result"
+
+printf "\n"
+for name in "${names[@]}"; do printf "%s: %s\n" "$name" "$(cat "$work/$name.outcome")"; done
+printf "Result: %s\n" "$result"
+((failed == 0))

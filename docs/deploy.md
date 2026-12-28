@@ -103,7 +103,7 @@ The founder signs each item before launch (REQ-16 AC11, D-18):
 - [ ] `bin/verify-all` passes against production: the separate verifier passes the saved log of every closed auction.
 - [ ] Staging and production are kept apart: separate databases, settings, `SEAL_KEY`s, buckets and fingerprint repositories, and no production data in staging.
 - [ ] The deployment is set up for 99.5% uptime: two API copies, health checks that count only an exact 200, alerts within 5 minutes, and a tested rollback.
-- [ ] A password reset request does not show whether an email has an account on the first real host (BUG-76): before launch, while nobody else uses it, run `proof/access/on-host` from another computer with the host's `DATABASE_URL`, `PROOF_RESET_API` and `PROOF_RESET_ORIGIN` set, as the script's first lines say. It needs none of the app's secrets. `DATABASE_URL` must reach the database from that computer, and its user must own the database and its tables. It turns the database read-only, then makes the queue refuse jobs, then stops it replying, for about 16 minutes each, about 70 minutes in all. If it stops part way, run the statements its first lines give to put the database back. Commit the result file it writes to `proof/results/access/`. BUG-76 stays open until this passes.
+- [ ] A password reset request does not show whether an email has an account on the first real host (BUG-76): before launch, while nobody else uses it, run `proof/access/on-host` from another computer with the host's `DATABASE_URL`, `PROOF_RESET_API` and `PROOF_RESET_ORIGIN` set, as the script's first lines say. It needs none of the app's secrets. `DATABASE_URL` must reach the database from that computer, and its user must own the database and its tables. It first checks that the worker is running and that a request gets the expected answer, and stops if not, such as when `PROOF_RESET_ORIGIN` is not the front end's exact address (BUG-284). Then it sets the database read-only and ends its open connections, then makes the queue refuse jobs, then stops it replying, for about 16 minutes each, about 70 minutes in all. The worker stops while the database is read-only: start it again afterwards. The "Reset …" test accounts it adds stay, at Postmark's blackhole domain. If it stops part way, run the statements its first lines give to put the database back; the last of them reconnects the API copies, whose connections opened during the read-only time refuse writes until then. Restarting the API copies does the same. Commit the result file it writes to `proof/results/access/`. BUG-76 stays open until this passes.
 - [ ] A replaced Stripe key still reads older payment pages (REQ-8 AC10): in the real sandbox, open a payment page, replace `STRIPE_SECRET_KEY` with a new key for the same account, restart, and check that the order still reads that page's session. Until this passes, AC10's part about older payment pages is unproven.
 
 Signed: ____________________  Date: ____________
@@ -208,7 +208,7 @@ SELECT kind, started_at, finished_at, result, stored_file FROM ops_runs ORDER BY
 Restore by hand after the database is lost or damaged. The restore test does steps 2 and 3 into a temporary database each month, so they are known to work.
 
 1. Stop the front end, the API and the worker.
-2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard. `ops_runs` names it: the newest `backup` row with `passed` and a `stored_file`.
+2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard. `ops_runs` names it: the newest `backup` row with `passed` and a `stored_file`. It should be at most 24 hours old; an older one means the nightly backups stopped (see [Alerts](#alerts)), and more is lost.
 3. Make an empty database and restore into it. Never restore over the old one:
 
    ```
@@ -217,10 +217,12 @@ Restore by hand after the database is lost or damaged. The restore test does ste
    ```
 
    If `pg_restore` stops with an error, nothing was restored. Try the backup before it.
-4. Set `DATABASE_URL` to the new database. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
+4. Set `DATABASE_URL` to the new database, and keep `SEAL_KEY` as it was: with any other key, no live auction can close. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
 5. Start the API, the worker and the front end, then run `bin/live-check`.
 
 Bids made after the backup are lost. Your database service may offer recovery to a point in time, which loses less.
+
+`proof/operations/run restore` follows these steps word for word in the proof setup, from the worker's nightly backup into a fresh environment (REQ-17 AC9). `proof/operations/run rollback` and `proof/operations/run deploy` do the same for [Roll back](#roll-back) and [Later deploys](#later-deploys) while people bid. See [proof/operations/README.md](../proof/operations/README.md).
 
 ## Migration commands
 

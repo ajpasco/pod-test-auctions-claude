@@ -1,0 +1,66 @@
+# The operations proofs' additions to proof/compose.yaml (REQ-17 AC9 and AC10, REQ-16 AC8). For
+# tests only, not a deploy setting. proof/operations/run passes both files, this one second, so its
+# paths are read from proof/, as the first file's are.
+#
+# - The worker has pg_dump and pg_restore 19, as docs/deploy.md asks of the worker's computer, so it
+#   takes the nightly backup itself.
+# - The load balancer reads its copies from live/upstreams.conf, which the proofs rewrite and reload,
+#   as a host sends traffic to new copies and away from old ones.
+# - The next release: api3 and api4, web3 and web4 and worker2, from the images and commit that
+#   PROOF_NEXT_API_IMAGE, PROOF_NEXT_WEB_IMAGE and PROOF_NEXT_COMMIT name. They start only when a
+#   proof names them.
+
+x-next: &next
+  profiles: ["next"]
+  image: ${PROOF_NEXT_API_IMAGE:-unset}
+  pull_policy: never
+  ports: !reset []
+
+services:
+  worker:
+    image: lotline-proof-worker:${PROOF_COMMIT}
+    build:
+      context: ..
+      dockerfile: proof/operations/worker.Dockerfile
+
+  balancer:
+    volumes: !override
+      - ./operations/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${PROOF_LIVE_DIR:-./operations/live}:/etc/nginx/live:ro
+
+  api3:
+    <<: *next
+    build: !reset null
+    extends: { file: compose.yaml, service: api1 }
+    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
+    depends_on: !reset {}
+
+  api4:
+    <<: *next
+    build: !reset null
+    extends: { file: compose.yaml, service: api2 }
+    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
+    depends_on: !reset {}
+
+  worker2:
+    <<: *next
+    build: !reset null
+    extends: { file: compose.yaml, service: worker }
+    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
+    depends_on: !reset {}
+
+  web3:
+    <<: *next
+    image: ${PROOF_NEXT_WEB_IMAGE:-unset}
+    extends: { file: compose.yaml, service: web1 }
+    build: !reset null
+    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
+    depends_on: !reset {}
+
+  web4:
+    <<: *next
+    image: ${PROOF_NEXT_WEB_IMAGE:-unset}
+    extends: { file: compose.yaml, service: web2 }
+    build: !reset null
+    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
+    depends_on: !reset {}

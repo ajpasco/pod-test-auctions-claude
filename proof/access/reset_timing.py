@@ -29,7 +29,12 @@ it against a real host instead (docs/deploy.md, launch checklist): then PROOF_RE
 API's address, PROOF_RESET_ORIGIN the front end's, no jobs are added, and the rounds are
 `host_rounds_per_kind`, as many as BUG-72's QA ran.
 
-If a run stops during a fault, `UNDO` puts the database back; the probe prints it first.
+If a run stops during a fault, `UNDO` puts the database back and ends the connections opened during
+it, or the API copies are restarted; the probe prints it first.
+
+Before any round, `/healthz/worker` must answer 200, or the late measures would have nothing to see,
+and the healthy rounds must get the answer expected.json pins, status and message, or they measured
+a refusal such as a wrong origin's (BUG-284). Either failing stops the run.
 """
 
 import asyncio
@@ -56,19 +61,22 @@ HERE = Path(__file__).parent
 ASK = "/api/password-resets"
 # Postmark accepts mail to this address, with any tag after the +, and delivers none.
 BLACKHOLE = "test+{}@blackhole.postmarkapp.com"
-# What puts the database back after a run that stopped during a fault. Each is safe to run again.
-UNDO = (
-    "SET default_transaction_read_only = off",
-    "ALTER DATABASE {database} RESET default_transaction_read_only",
-    "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs",
-    "DROP FUNCTION IF EXISTS proof_refuse_job()",
-)
 # Ends every other connection of this user to this database, so that each is opened again with the
 # database's setting. Pools replace them, and the API's live listener connects again.
 RECONNECT = (
     "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity"
     " WHERE datname = current_database() AND usename = current_user"
     " AND pid <> pg_backend_pid()"
+)
+# What puts the database back after a run that stopped during a fault. Each is safe to run again.
+# The last ends the connections opened during the read-only fault, which stay read-only for as long
+# as they last, so that each API copy writes again (BUG-284); restarting the API copies does too.
+UNDO = (
+    "SET default_transaction_read_only = off",
+    "ALTER DATABASE {database} RESET default_transaction_read_only",
+    "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs",
+    "DROP FUNCTION IF EXISTS proof_refuse_job()",
+    RECONNECT,
 )
 
 
@@ -156,7 +164,7 @@ async def queue_refuses(stack: Stack) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        await psql(stack, *UNDO[2:])
+        await psql(stack, *UNDO[2:4])
 
 
 @asynccontextmanager
@@ -307,6 +315,19 @@ async def round_(
     }
 
 
+def pinned(answer: str) -> object:
+    """An answer as expected.json pins it: its status and message."""
+    found = json.loads(answer)
+    if found is None:
+        return None
+    status, body = found
+    try:
+        message = json.loads(body).get("message")
+    except ValueError, AttributeError:
+        message = body
+    return [status, message]
+
+
 MEASURES = {
     "the answer's time": "answer_ms",
     "the next request's time": "next_ms",
@@ -351,6 +372,17 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
     }
     shuffle = random.Random(RUN)
 
+    # A worker that is not running would leave the late measures nothing to see (BUG-284).
+    try:
+        worker = (await stack.http.get(f"{api}/healthz/worker")).status_code
+    except httpx.HTTPError as error:
+        worker = f"no answer: {error}"
+    if not proof.check(
+        "the worker is running before the rounds: /healthz/worker answers", 200, worker
+    ):
+        proof.note("The worker is not running, so the run stops before its rounds.")
+        return
+
     for fault, start in FAULTS.items():
         results: dict[str, list[dict[str, Any]]] = {"known": [], "unknown": []}
         order = ["known"] * rounds + ["unknown"] * rounds
@@ -377,6 +409,16 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
             answers["known"],
         )
         proof.check(f"{fault}: every round got one answer", 1, len(answers["known"]))
+        if fault == "healthy" and not proof.check(
+            "healthy: the answer is the one expected.json pins",
+            [json.dumps(want["healthy_answer"])],
+            [json.dumps(pinned(each)) for each in answers["known"]],
+        ):
+            proof.note(
+                "The healthy answer is wrong, so the rounds measured something else, such as a"
+                " refusal of PROOF_RESET_ORIGIN. The run stops here."
+            )
+            return
         for measure, key in MEASURES.items():
             a = [r[key] for r in results["known"]]
             b = [r[key] for r in results["unknown"]]

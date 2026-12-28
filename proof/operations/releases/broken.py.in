@@ -1,0 +1,8 @@
+
+
+# The rollback proof's broken release (proof/operations/releases/): every bid fails.
+@app.middleware("http")
+async def _broken_release(request: Request, call_next):  # type: ignore[no-untyped-def]
+    if request.method == "POST" and request.url.path.endswith("/bids"):
+        return refusal(request, 500, "unexpected", "That didn't go through. Try again.")
+    return await call_next(request)

@@ -69,4 +69,4 @@ REQ-17 AC6, REQ-16 and BUG-76.
 
 Each run writes `results/<suite>/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
 
-The other REQ-17 tests (load, search, backup restore, rollback and the security scans) are not here yet.
+The backup restore, rollback and deploy proofs are in [operations/](operations/README.md), with their own command, `proof/operations/run`. The other REQ-17 tests (load, search and the security scans) are not here yet.

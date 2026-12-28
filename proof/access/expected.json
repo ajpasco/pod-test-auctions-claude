@@ -8,6 +8,7 @@
     "gap_seconds": 7.6,
     "late_from_seconds": 1,
     "late_to_seconds": 6.6,
-    "least_p": 0.001
+    "least_p": 0.001,
+    "healthy_answer": [200, "If that email has an account, a reset link is on its way."]
   }
 }
