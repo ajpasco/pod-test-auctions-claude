@@ -9,9 +9,10 @@ proof/run auctions              # every auction proof
 proof/run auctions rush seller  # only those named
 proof/run payments              # the repeated payment event
 proof/run access                # the cross-account probes and the reset timing probe
+proof/run load                  # the load at the close, search at scale and page speed (k6)
 ```
 
-It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; the auction run takes about ten, the payment run about six and the access run about twenty.
+It needs Docker with Compose and Playwright's Chromium, which `bin/setup` installs. It runs `bin/setup --tools` first, for uv, Node.js 26 and both apps' packages, then builds the images from this commit, starts a fresh setup, runs each test, writes the result file and removes the setup. It exits 0 when every test passes and 1 when any fails. The result file's path prints last. The first build takes several minutes; the auction run takes about ten, the payment run about six, the access run about twenty and the load run about ten.
 
 ## The setup
 
@@ -65,8 +66,20 @@ REQ-17 AC6, REQ-16 and BUG-76.
 
 `reset_timing` must also pass on the first real host before launch (BUG-76): [access/on-host](access/on-host) runs it there, as the launch checklist in [docs/deploy.md](../docs/deploy.md#launch-checklist) says. It needs only `DATABASE_URL` and the two addresses, never the app's secrets, and its addresses send no mail. Its faults turn the host's database read-only, with the database's own setting, and hold its queue, so it runs only while nobody else uses the host; it puts them back, and its first lines say how to if it stops part way. The worker stops while the database is read-only; the proof setup's is started again afterwards, as a host's must be.
 
+## The load proofs
+
+REQ-17 AC7 and AC8, REQ-16 AC4 and AC5. Each Python script plans its load and judges the answers; [k6](https://k6.io) sends it, with the scripts in [load/](../load), from the pinned `grafana/k6` image in a container on the setup's network, through the load balancer as browsers would. Each result names the machine it ran on, the share Docker gives the containers and k6's version. The setup and k6 share that machine.
+
+| Test | What it does | Expected |
+| --- | --- | --- |
+| [close](load/close.py) | 1,000 watchers follow one auction on `/ws`, then 200 accounts, 15 bids each (under 20 a minute), send 50 bids a second for the 60 seconds before its end as it stood when the load started: 3,000 bids, each maximum one increment above the last. Then no more bids, and the watchers stay until the close. Ten watchers drop in the rush and reconnect 3 seconds later | Accepted bids and refusals counted apart, with both answer times; no server errors and none refused for bidding too fast; 95% of accepted bids answered within 500 ms (refusals reported only, D-19 a); the log holds every accepted bid once and the separate verifier passes it; an extension for each accepted bid; the final end 2 minutes after the last accepted bid and the close within 1 second of it; every update at every watcher that stayed within 1 second; and every watcher, the dropped ones too, ending with the sold price, bid count and end |
+| [search](load/search.py) | Seeds the 100,000 listings of `python -m app.seed --load-test`, then 10 users search for 60 seconds: words, lot numbers, and words with a category, a price range, a sort, another view or page 2 | Every search answered with 200, each word finds lots and each lot number its lot, and 95% within 1 second |
+| [pages](load/pages.py) | With those listings, 10 users load 13 main pages for 60 seconds: browse, a search, a category, closed lots, a lot with bids, a profile, verify and sign in, and signed in, my bids, watchlist, my listings, settings and sell | Every page answered with 200, without a redirect, and 95% of each page's loads within 2 seconds, timed until its HTML has come in full |
+
+The targets are in [load/expected.json](load/expected.json). [load/test_measure.py](load/test_measure.py) checks the measures without a setup, in a second; [load/test_run.py](load/test_run.py) runs `proof/run load` on a fresh clone, and sets a search target no search can meet to see the run exit 1 with the miss in the result file. A page's time is the server's answer in full, not a browser's drawing of it.
+
 ## Results
 
 Each run writes `results/<suite>/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
 
-The other REQ-17 tests (load, search, backup restore, rollback and the security scans) are not here yet.
+The other REQ-17 tests (backup restore, rollback and the security scans) are not here yet.
