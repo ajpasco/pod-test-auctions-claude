@@ -5,18 +5,20 @@
 #   proof/run auctions rush seller only those named
 #   proof/run payments             the repeated payment event proofs
 #   proof/run access               the cross-account probes and the reset timing probe
+#   proof/run load                 the load at the close, search at scale and page speed (k6)
 # A suite's proofs are its proof/<suite>/*.py, apart from helpers (_*.py) and their tests (test_*.py).
 # It builds and starts a fresh setup, and removes it at the end. Exits 0 when every test passes and
 # 1 when any fails. The result file's path prints last.
 set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-usage() { printf "usage: proof/run auctions|payments|access [test ...]\n" >&2; exit 2; }
+usage() { printf "usage: proof/run auctions|payments|access|load [test ...]\n" >&2; exit 2; }
 suite=${1:-}
 case $suite in
     auctions) title="Auction proof tests" ;;
     payments) title="Payment proof tests" ;;
     access) title="Access proof tests" ;;
+    load) title="Load proof tests" ;;
     *) usage ;;
 esac
 shift
