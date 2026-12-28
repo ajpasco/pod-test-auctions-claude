@@ -300,15 +300,21 @@ lot-drawn.spec.ts:322:1 › every receipt code is in Geist Mono: in bid logs, a 
 lot-drawn.spec.ts:390:3 › signed in, with classic scrollbars drawn › at 360 by 640, with the bid form open, no photo control overlaps
 lot-drawn.spec.ts:95:1 › the unsold lamp’s closed entry says Unsold at its right, at 1280 and 390
 lot.spec.ts:117:1 › the lot's own address shows the same dialog, also after a reload
-lot.spec.ts:141:1 › a lot opened from My listings is over the catalog and closes to My listings
-lot.spec.ts:157:1 › the dialog shows everything about a live lot
-lot.spec.ts:191:1 › each person sees their own message where the bidding is
-lot.spec.ts:229:1 › a scheduled lot shows its start and starting price, and no countdown
-lot.spec.ts:245:1 › an unknown lot or a draft is not found, with a link to the auctions
-lot.spec.ts:260:1 › a lot that cannot be loaded says so over the catalog, and can be tried again
-lot.spec.ts:295:1 › a long description scrolls inside the dialog on a phone
-lot.spec.ts:315:1 › on a phone the photo comes first, then the bidding, then the description
+lot.spec.ts:143:1 › a lot opened from My listings is over the catalog and closes to My listings
+lot.spec.ts:159:1 › the dialog shows everything about a live lot
+lot.spec.ts:193:1 › each person sees their own message where the bidding is
+lot.spec.ts:231:1 › a scheduled lot shows its start and starting price, and no countdown
+lot.spec.ts:247:1 › an unknown lot or a draft is not found, with a link to the auctions
+lot.spec.ts:262:1 › a lot that cannot be loaded says so over the catalog, and can be tried again
+lot.spec.ts:297:1 › a long description scrolls inside the dialog on a phone
+lot.spec.ts:317:1 › on a phone the photo comes first, then the bidding, then the description
+lot.spec.ts:378:1 › on a phone, Close stays clear of the bid history once the lot scrolls (BUG-360)
+lot.spec.ts:414:1 › on a phone, the bid history keeps the mockup full width until it reaches Close (BUG-360)
+lot.spec.ts:465:1 › at every width, rows level with Close keep clear of it and the rest stay full width (BUG-365)
+lot.spec.ts:534:1 › a live bid that arrives while the lot rests keeps its rows clear of Close (BUG-365)
 lot.spec.ts:57:1 › a card opens its lot over the catalog, which keeps its place
+lot.spec.ts:602:1 › a cancelled or unsold lot's bid log keeps clear of Close too (BUG-365)
+lot.spec.ts:678:1 › the Bid log dialog's entries stay full width as they scroll under its title (BUG-365)
 lot.spec.ts:92:1 › the lot keeps the page of the catalog it was opened from
 mockup-small.spec.ts:111:5 › classic scrollbars drawn › at 390 the lot shows its scrollbar, and Close sits on the photo
 mockup-small.spec.ts:111:5 › classic scrollbars drawn › at 740 the lot shows its scrollbar, and Close sits on the photo
@@ -348,6 +354,15 @@ my-listings.spec.ts:379:1 › a Scheduled listing opens while the page is open: 
 my-listings.spec.ts:403:1 › the connection drops: prices are marked as last known, then caught up
 my-listings.spec.ts:425:1 › a page past the last goes to the last page, never the empty state
 my-listings.spec.ts:62:1 › a seller opens the page from the profile menu and reads a listing in each status
+nested-close.spec.ts:40:3 › at 1280 by 600 the Bid log opened from the lot puts Close 16 pixels in
+nested-close.spec.ts:40:3 › at 390 by 700 the Bid log opened from the lot puts Close 16 pixels in
+nested-close.spec.ts:60:3 › at 1280 by 600 the verified result opened from the lot puts Close 16 pixels in
+nested-close.spec.ts:60:3 › at 390 by 700 the verified result opened from the lot puts Close 16 pixels in
+notices-live.spec.ts:180:1 › outbid while on other pages: the red dot within a second on each, and the outbid notice as before
+notices-live.spec.ts:216:1 › the winner and the loser each see the red dot within a second of the close
+notices-live.spec.ts:238:1 › a confirmation email row loads the list again, and the dot stays off
+notices-live.spec.ts:254:1 › the bidder who passes her and a visitor hear nothing of it
+notices-live.spec.ts:280:1 › when the connection drops and returns, the list is loaded again
 notices.spec.ts:105:1 › the bell sits between search and the account button, and before it where there is no search
 notices.spec.ts:134:1 › a visitor sees no bell
 notices.spec.ts:140:1 › an unseen outbid notice shows a red dot, and opening the panel lists it and takes the dot away
