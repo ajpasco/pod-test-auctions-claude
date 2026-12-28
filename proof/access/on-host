@@ -14,13 +14,19 @@
 # host. It ends every other connection of DATABASE_URL's user twice in the read-only fault; the
 # host's processes connect again, and the worker is started again by the host. The accounts it
 # adds are named "Reset ...", with addresses at Postmark's blackhole domain, which sends no mail.
+# The accounts stay afterwards. Before its rounds it checks that /healthz/worker answers 200 and
+# that a healthy request gets the answer proof/access/expected.json pins, and stops if either is
+# wrong, such as a PROOF_RESET_ORIGIN the app refuses (BUG-284).
 # Should it stop during a fault (a lost connection, a sleeping computer), the database can stay
-# read-only or keep refusing jobs. These put it back, run as the database's owner:
+# read-only or keep refusing jobs, and each API copy's connections opened during the read-only
+# fault stay read-only. These put it back, run as the database's owner; the last reconnects the API
+# copies, or restart them instead:
 #   SET default_transaction_read_only = off;
 #   ALTER DATABASE <name> RESET default_transaction_read_only;
 #   DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs;
 #   DROP FUNCTION IF EXISTS proof_refuse_job();
-# The probe prints them with the database's name as it starts.
+#   SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid();
+# The probe prints them with the database's name as it starts. Then start the worker again.
 # Exits 0 when the probe passes and 1 when it fails. The result file's path prints last.
 set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."

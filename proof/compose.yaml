@@ -8,7 +8,7 @@ x-settings: &settings
   API_HOST: ${API_HOST}
   API_INTERNAL_URL: http://balancer:8001
   LOCAL_SERVICES_URL: http://local:8000
-  DATABASE_URL: postgresql://lotline:lotline@db:5432/lotline_proof
+  DATABASE_URL: postgresql://lotline:lotline@db:5432/${PROOF_DATABASE:-lotline_proof}
   RELEASE_COMMIT: ${PROOF_COMMIT}
   SEAL_KEY: ${SEAL_KEY}
   CSRF_SECRET: ${CSRF_SECRET}

@@ -462,20 +462,21 @@ async function sweepPastClose(page: Page) {
   })
 }
 
-test('at every width, rows level with Close keep clear of it and the rest stay full width (BUG-365)', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await signIn(context, baseURL!, 'priya@example.com')
-  for (const [width, height] of [
-    [1280, 600],
-    [1000, 600],
-    [741, 600],
-    [740, 600],
-    [600, 700],
-    [390, 700],
-  ]) {
+// One test per window size, so each sweep has the whole time limit to itself (BUG-374).
+for (const [width, height] of [
+  [1280, 600],
+  [1000, 600],
+  [741, 600],
+  [740, 600],
+  [600, 700],
+  [390, 700],
+]) {
+  test(`at ${width} by ${height}, rows level with Close keep clear of it and the rest stay full width (BUG-365)`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await signIn(context, baseURL!, 'priya@example.com')
     await page.setViewportSize({ width, height })
     await open(page, '/lots/1308')
     const rows = dialog(page).first().getByRole('region', { name: 'Bid history' }).getByRole('listitem')
@@ -483,8 +484,8 @@ test('at every width, rows level with Close keep clear of it and the rest stay f
     const { under, short } = await sweepPastClose(page)
     expect(under, `${width} by ${height}: rows under Close`).toEqual([])
     expect(short, `${width} by ${height}: rows narrowed away from Close`).toEqual([])
-  }
-})
+  })
+}
 
 /** A bid on `lot` through the API, as `email`'s own browser would send it. */
 async function bidAs(baseURL: string, email: string, lot: number, dollars: number) {
