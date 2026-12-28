@@ -430,3 +430,56 @@ test('on a phone, the bid history keeps the mockup full width until it reaches C
     expect(box.x + box.width, `${await row.textContent()} unscrolled`).toBeCloseTo(edge.x + edge.width, 0)
   }
 })
+
+/**
+ * Scrolls the lot a few pixels at a time from top to end, and at each step returns the history
+ * rows that meet Close and the rows that are not level with it yet end short of the history's
+ * right edge.
+ */
+async function sweepPastClose(page: Page) {
+  return content(page).evaluate(async (element) => {
+    const dialog = element.closest('dialog')!
+    const close = dialog.querySelector('button[aria-label="Close"]')!
+    const history = dialog.querySelector('section[aria-labelledby] ol')!.closest('section')!
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const [under, short] = [new Set<string>(), new Set<string>()]
+    for (let top = 0; top <= element.scrollHeight - element.clientHeight + 4; top += 4) {
+      element.scrollTo(0, top)
+      await frame()
+      const button = close.getBoundingClientRect()
+      const edge = history.getBoundingClientRect().right
+      for (const row of history.querySelectorAll('li')) {
+        const box = row.getBoundingClientRect()
+        const level = box.top < button.bottom && box.bottom > button.top
+        const name = `${row.textContent} at ${element.scrollTop}`
+        if (level && box.left < button.right && box.right > button.left) under.add(name)
+        if (!level && Math.abs(box.right - edge) > 0.5) short.add(name)
+      }
+    }
+    return { under: [...under], short: [...short] }
+  })
+}
+
+test('at every width, rows level with Close keep clear of it and the rest stay full width (BUG-365)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signIn(context, baseURL!, 'priya@example.com')
+  for (const [width, height] of [
+    [1280, 600],
+    [1000, 600],
+    [741, 600],
+    [740, 600],
+    [600, 700],
+    [390, 700],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await open(page, '/lots/1308')
+    const rows = dialog(page).first().getByRole('region', { name: 'Bid history' }).getByRole('listitem')
+    await expect(rows).toHaveCount(4)
+    const { under, short } = await sweepPastClose(page)
+    expect(under, `${width} by ${height}: rows under Close`).toEqual([])
+    expect(short, `${width} by ${height}: rows narrowed away from Close`).toEqual([])
+  }
+})
