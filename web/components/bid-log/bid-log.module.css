@@ -124,10 +124,10 @@
   padding: 8px 0;
 }
 
-/* The lot's Close stays in the dialog's corner while the content scrolls. A row level with it keeps
-   out of its column, measured from where it is, so none passes under it at any width (BUG-360,
-   BUG-365). */
-.history .log > [data-under-close] {
+/* The lot's Close stays in the dialog's corner while the content scrolls. A row of the history or
+   the log level with it keeps out of its column, measured from where it is, so none passes under it
+   at any width (BUG-360, BUG-365). */
+.log > [data-under-close] {
   margin-right: var(--close-gap, 0px);
 }
 
