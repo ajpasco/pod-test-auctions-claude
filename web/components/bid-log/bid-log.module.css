@@ -124,13 +124,11 @@
   padding: 8px 0;
 }
 
-/* On a phone the lot's Close stays pinned 8 pixels inside the content's right edge while the
-   content scrolls, 44 pixels wide, with 6 more for its focus ring. While the rows are level with
-   it they keep out of that column, so none passes under it (BUG-360). */
-@media (max-width: 740px) {
-  .history .underClose {
-    padding-right: 58px;
-  }
+/* The lot's Close stays in the dialog's corner while the content scrolls. A row level with it keeps
+   out of its column, measured from where it is, so none passes under it at any width (BUG-360,
+   BUG-365). */
+.history .log > [data-under-close] {
+  margin-right: var(--close-gap, 0px);
 }
 
 .more {

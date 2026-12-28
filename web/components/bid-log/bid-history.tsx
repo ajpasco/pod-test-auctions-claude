@@ -131,10 +131,12 @@ export function BidHistory({ lot }: { lot: Lot }) {
 }
 
 /**
- * Narrows the list while it sits level with its dialog's Close, which on a phone stays pinned over
- * the scrolling content, so no row passes under it. Elsewhere the rows keep the full width the
- * mockup draws (BUG-360). Checked as the dialog scrolls or resizes and as rows come. The class is
- * set in the scroll event itself, so it applies in the same frame as the scroll.
+ * Narrows each row while it sits level with its dialog's Close, which stays in the corner over the
+ * scrolling content, so no row passes under it. The gap is measured from where Close is, so it
+ * holds at every width. Rows that are not level keep the full width the mockup draws (BUG-360,
+ * BUG-365). Checked as the dialog scrolls, as it or anything around the rows changes size, and as
+ * rows come. The attribute is set in the scroll event itself, so it applies in the same frame as
+ * the scroll.
  */
 function useClearOfClose(list: RefObject<HTMLOListElement | null>, rows: number) {
   useEffect(() => {
@@ -143,15 +145,24 @@ function useClearOfClose(list: RefObject<HTMLOListElement | null>, rows: number)
     const close = dialog?.querySelector(':scope > * > button[aria-label="Close"]')
     if (!element || !dialog || !close) return
     const measure = () => {
-      const [list, button] = [element.getBoundingClientRect(), close.getBoundingClientRect()]
-      element.classList.toggle(styles.underClose, list.top < button.bottom && list.bottom > button.top)
+      const button = close.getBoundingClientRect()
+      // Close's focus ring reaches 6 pixels past the button.
+      const gap = Math.max(0, element.getBoundingClientRect().right - button.left + 6)
+      element.style.setProperty('--close-gap', `${gap}px`)
+      const level = [...element.children].map((row) => {
+        const box = row.getBoundingClientRect()
+        return box.top < button.bottom && box.bottom > button.top
+      })
+      level.forEach((under, index) => element.children[index].toggleAttribute('data-under-close', under))
     }
     measure()
     // Scrolling does not bubble, so the dialog listens as it goes down to the content.
     dialog.addEventListener('scroll', measure, { capture: true, passive: true })
+    // Each box from the list up to the dialog, so a change in height above the rows counts too.
     const watcher = new ResizeObserver(measure)
-    watcher.observe(element)
-    watcher.observe(dialog)
+    for (let box: Element | null = element; box && box !== dialog.parentElement; box = box.parentElement) {
+      watcher.observe(box)
+    }
     return () => {
       dialog.removeEventListener('scroll', measure, { capture: true })
       watcher.disconnect()
