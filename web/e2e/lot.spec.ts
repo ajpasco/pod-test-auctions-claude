@@ -118,6 +118,8 @@ test("the lot's own address shows the same dialog, also after a reload", async (
   await open(page, '/')
   await page.getByRole('link', { name: '1989 Porsche 911 Turbo' }).click()
   await expect(dialog(page)).toContainText('47 bids')
+  // The history loads after the dialog opens, so its rows are part of the copy.
+  await expect(dialog(page).getByRole('region', { name: 'Bid history' }).getByRole('listitem')).toHaveCount(4)
   // The time left differs from one moment to the next.
   const words = async () => (await dialog(page).innerText()).replaceAll(/\d+h \d+m \d+s/g, 'TIME')
   const opened = await words()
