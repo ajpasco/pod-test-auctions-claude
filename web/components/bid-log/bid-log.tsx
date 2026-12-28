@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/button/button'
 import { Message } from '@/components/message/message'
 import { SaveLog } from '@/components/save-log/save-log'
@@ -10,6 +10,7 @@ import type { BidLogOut, LogEntryOut } from '@/lib/api/generated/types.gen'
 import type { Why } from '@/components/verify-result/faults'
 import type { SavedLog } from '@/lib/verify/types'
 import styles from './bid-log.module.css'
+import { useClearOfClose } from './clear-of-close'
 import { LogEntry, type Revealed, revealedBids } from './log-entry'
 
 interface Props {
@@ -55,6 +56,8 @@ export function BidLog({
   const [problem, setProblem] = useState(newest?.ok === false ? newest.message : undefined)
   // Counts the tries at the newest entries.
   const [attempt, setAttempt] = useState(0)
+  const list = useRef<HTMLOListElement>(null)
+  useClearOfClose(list, log, shown)
 
   async function load(before: number) {
     const answer = await getLogPage(auctionId, before)
@@ -106,7 +109,7 @@ export function BidLog({
   const total = log.entries[0]?.seq ?? 0
   return (
     <>
-      <ol className={styles.log} aria-label="Bid log">
+      <ol ref={list} className={styles.log} aria-label="Bid log">
         {visible.map((entry) => (
           <LogEntry
             key={entry.seq}
