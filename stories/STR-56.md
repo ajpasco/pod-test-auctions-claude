@@ -2,7 +2,7 @@
 Requirements: REQ-17, REQ-16
 Visible: no
 Product: no
-Files: proof/operations/**, proof/results/operations/**, docs/deploy.md, proof/compose.yaml, proof/access/**
+Files: proof/operations/**, proof/results/operations/**, docs/deploy.md, proof/compose.yaml, proof/access/**, and for BUG-374 only web/e2e/lot.spec.ts
 ## What
 - Backup restore: the newest nightly backup, at most 24 hours old, goes into a fresh environment, following `docs/deploy.md` word for word. The app starts and every auction's log verifies: the chains of live, scheduled and cancelled lots, and the results of closed ones (D-19 c).
 - Rollback: a deliberately broken release goes out, then is rolled back, with bids arriving throughout.
@@ -28,3 +28,5 @@ Needs STR-31, STR-52, STR-53 and STR-54.
 Closes BUG-284 (medium, test): it gets `Status: fixed` when this story merges. Allan's "yes", 2026-12-27 08:48 EST (relayed by Opus 5.6, msg_ecf0d3821a3b): BUG-284 is fixed here as the only exception to the backlog rule.
 Not in scope: BUG-283, BUG-285 and BUG-310 stay on the backlog (Opus 5.6 for the founder, msg_608a1b437a98, under the founder's backlog rule of 2026-12-27).
 Order (Opus 5.6 for the founder, msg_2021c0b5462c): BUG-284 is fixed before anyone runs `proof/access/on-host` on a real host. A pass from an earlier version does not count toward closing BUG-76.
+- BUG-374 rides in this pull request, as its own `fix BUG-374` run after this story's build, under the founder's "yes" (2026-12-28 about 10:04 EST, relayed by Opus 5.6, msg_c30eb92889ea). Only that bug's commit touches `web/e2e/lot.spec.ts`: it splits the BUG-365 sweep test into one test per window size, keeping every check, under a `Test-change:`. Review rules on it with this story.
+- Review (Opus 5.6 for the founder, msg_3aec18108b13): rule on BUG-284's `Test-change: STR-54` and on BUG-374's split of `web/e2e/lot.spec.ts` as two separate rulings. Confirm that every commit on the branch ran with the hooks on: the build report says one scratch commit was made with `--no-verify`, reset at once, made again with hooks on and never pushed.

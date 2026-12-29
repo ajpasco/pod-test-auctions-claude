@@ -675,7 +675,7 @@ Each test's script and results are published, failures included. None may fail a
 - AC8 · Search at scale: across 100,000 seeded listings, 95% of searches answer within 1 second.
 - AC9 · Backup restore: the newest nightly backup, at most 24 hours old, is restored into a fresh environment. The app starts and every auction's log verifies: the chains of live, scheduled and cancelled lots, and the results of closed ones (D-19 c).
 - AC10 · Rollback: a deliberately broken release is deployed, then rolled back. It works again within 10 minutes, with no accepted bid lost.
-- AC11 · Security scans: a standard web security scan, a secrets scan and a dependency audit show no high-severity findings.
+- AC11 · Removed on 2026-12-28. The founder: "lets remove that from the PRD and we make it part of the final review" (relayed by Opus 5.6, msg_afeb2fdbea71). The web security scan is part of the founder's final review, not a proof test. The secrets scan and the dependency audits still run on every change (REQ-16 AC3).
 
 ### REQ-18 · Report a refused bid (JRN-3, JRN-4)
 

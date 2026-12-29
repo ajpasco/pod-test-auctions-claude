@@ -1,0 +1,24 @@
+{
+  "restore": {
+    "backup_wait_seconds": 150,
+    "newest_backup_hours": 24,
+    "heads": 2,
+    "verifier_exit": 0,
+    "kinds": { "sold": 1, "unsold": 1, "live": 2, "scheduled": 1, "cancelled": 1 }
+  },
+  "rollback": {
+    "warm_up_seconds": 10,
+    "notice_seconds": 60,
+    "after_seconds": 15,
+    "working_again_seconds": 600
+  },
+  "deploy": {
+    "warm_up_seconds": 10,
+    "ending_in_seconds": 150,
+    "after_seconds": 15,
+    "closes": 1,
+    "emails_to_winner": 1,
+    "emails_to_seller": 1,
+    "emails_to_runner_up": 1
+  }
+}

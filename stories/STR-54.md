@@ -10,7 +10,7 @@ Files: proof/payments/**, proof/access/**, proof/results/payments/**, proof/resu
 - The probes are built from `openapi.json`, so a new endpoint cannot be missed.
 - Both publish their script and results in `proof/results/`.
 ## Out of scope
-The web security scan (STR-57).
+The web security scan, which is part of the founder's final review (REQ-17 AC11, removed).
 ## Test matrix
 | Case | Kind (works / fails properly / edge) | Expected |
 | --- | --- | --- |

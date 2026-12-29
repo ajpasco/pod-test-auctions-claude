@@ -1,0 +1,3722 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.6bTzpvKyct/policy/AGENTS.md", Rules for all work)
+
+### d52f19e Run the restore, rollback and deploy proofs, and fix BUG-284's launch check
+proof/operations/run builds this commit's images, the next release's front end with a commit of
+its own and the broken release, gives each proof a fresh setup and writes the result file to
+proof/results/operations/. Its compose.yaml adds a worker with pg_dump and pg_restore 19, a load
+balancer whose copies the proofs rewrite and reload, and the next release's copies beside the
+running ones. _ops.py runs docs/deploy.md's "Later deploys" and "Roll back" steps off the event
+loop while bidders and visitors keep sending requests; live-page.mjs holds a lot page open in
+Chromium. proof/compose.yaml takes the database's name from PROOF_DATABASE, so a restored database
+can be run.
+
+reset_timing.py stops unless the worker is running and the healthy answer is the pinned one, and
+UNDO reconnects the API copies (BUG-284).
+
+docs/deploy.md: the restore steps say the backup should be at most 24 hours old and SEAL_KEY must
+stay as it was, and name the proofs. The BUG-76 launch check item says what the check does to the
+database (read-only, its connections ended), that the "Reset ..." accounts stay, that the worker
+must be started again and that the printed steps reconnect the API copies (BUG-284); on-host's
+header says the same.
+
+Test-change: STR-54 BUG-284: the launch check could pass while measuring nothing
+Why: Nothing is removed or loosened. In proof/access/reset_timing.py, UNDO gains a last statement,
+the existing RECONNECT, so a run stopped during the read-only fault also ends the API copies'
+read-only connections; UNDO moves below RECONNECT to use it, and queue_refuses' teardown changes
+from UNDO[2:] to UNDO[2:4] so it still drops only the trigger and its function, as before. Two
+checks are added before the measures: /healthz/worker answers 200 before any round, and the healthy
+rounds get [200, "If that email has an account, a reset link is on its way."], pinned in
+proof/access/expected.json as healthy_answer; either failing stops the run. The docstring line on
+UNDO is reworded to say so. In expected.json the "least_p" line only gains a trailing comma for the
+new key; its value is unchanged.
+To pass as written: the app as it stands passes the old test unchanged, and that is BUG-284's
+defect, not the app's: the old test also passes when PROOF_RESET_ORIGIN is refused (a fast 403 for
+both kinds of email), when the worker is not running, and after a stopped run leaves each API copy
+refusing writes (500 for both), so BUG-76 could close on a run that measured nothing.
+test_launch_check.py, locked in the commit before, fails on all three until this change. No app
+code is wrong here; the test is.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/README.md b/README.md
+index a8d6601..86d4cdb 100644
+--- a/README.md
++++ b/README.md
+@@ -170,7 +170,7 @@ npm --prefix web run test:e2e
+ 
+ `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
+ 
+-The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments` and `proof/run access` run the auction, payment and access ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
++The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments` and `proof/run access` run the auction, payment and access ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does. `proof/operations/run` runs the backup restore, rollback and deploy proofs the same way ([proof/operations/README.md](proof/operations/README.md)).
+ 
+ After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
+ 
+diff --git a/docs/deploy.md b/docs/deploy.md
+index b802b59..3739533 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -103,7 +103,7 @@ The founder signs each item before launch (REQ-16 AC11, D-18):
+ - [ ] `bin/verify-all` passes against production: the separate verifier passes the saved log of every closed auction.
+ - [ ] Staging and production are kept apart: separate databases, settings, `SEAL_KEY`s, buckets and fingerprint repositories, and no production data in staging.
+ - [ ] The deployment is set up for 99.5% uptime: two API copies, health checks that count only an exact 200, alerts within 5 minutes, and a tested rollback.
+-- [ ] A password reset request does not show whether an email has an account on the first real host (BUG-76): before launch, while nobody else uses it, run `proof/access/on-host` from another computer with the host's `DATABASE_URL`, `PROOF_RESET_API` and `PROOF_RESET_ORIGIN` set, as the script's first lines say. It needs none of the app's secrets. `DATABASE_URL` must reach the database from that computer, and its user must own the database and its tables. It turns the database read-only, then makes the queue refuse jobs, then stops it replying, for about 16 minutes each, about 70 minutes in all. If it stops part way, run the statements its first lines give to put the database back. Commit the result file it writes to `proof/results/access/`. BUG-76 stays open until this passes.
++- [ ] A password reset request does not show whether an email has an account on the first real host (BUG-76): before launch, while nobody else uses it, run `proof/access/on-host` from another computer with the host's `DATABASE_URL`, `PROOF_RESET_API` and `PROOF_RESET_ORIGIN` set, as the script's first lines say. It needs none of the app's secrets. `DATABASE_URL` must reach the database from that computer, and its user must own the database and its tables. It first checks that the worker is running and that a request gets the expected answer, and stops if not, such as when `PROOF_RESET_ORIGIN` is not the front end's exact address (BUG-284). Then it sets the database read-only and ends its open connections, then makes the queue refuse jobs, then stops it replying, for about 16 minutes each, about 70 minutes in all. The worker stops while the database is read-only: start it again afterwards. The "Reset …" test accounts it adds stay, at Postmark's blackhole domain. If it stops part way, run the statements its first lines give to put the database back; the last of them reconnects the API copies, whose connections opened during the read-only time refuse writes until then. Restarting the API copies does the same. Commit the result file it writes to `proof/results/access/`. BUG-76 stays open until this passes.
+ - [ ] A replaced Stripe key still reads older payment pages (REQ-8 AC10): in the real sandbox, open a payment page, replace `STRIPE_SECRET_KEY` with a new key for the same account, restart, and check that the order still reads that page's session. Until this passes, AC10's part about older payment pages is unproven.
+ 
+ Signed: ____________________  Date: ____________
+@@ -208,7 +208,7 @@ SELECT kind, started_at, finished_at, result, stored_file FROM ops_runs ORDER BY
+ Restore by hand after the database is lost or damaged. The restore test does steps 2 and 3 into a temporary database each month, so they are known to work.
+ 
+ 1. Stop the front end, the API and the worker.
+-2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard. `ops_runs` names it: the newest `backup` row with `passed` and a `stored_file`.
++2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard. `ops_runs` names it: the newest `backup` row with `passed` and a `stored_file`. It should be at most 24 hours old; an older one means the nightly backups stopped (see [Alerts](#alerts)), and more is lost.
+ 3. Make an empty database and restore into it. Never restore over the old one:
+ 
+    ```
+@@ -217,11 +217,13 @@ Restore by hand after the database is lost or damaged. The restore test does ste
+    ```
+ 
+    If `pg_restore` stops with an error, nothing was restored. Try the backup before it.
+-4. Set `DATABASE_URL` to the new database. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
++4. Set `DATABASE_URL` to the new database, and keep `SEAL_KEY` as it was: with any other key, no live auction can close. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
+ 5. Start the API, the worker and the front end, then run `bin/live-check`.
+ 
+ Bids made after the backup are lost. Your database service may offer recovery to a point in time, which loses less.
+ 
++`proof/operations/run restore` follows these steps word for word in the proof setup, from the worker's nightly backup into a fresh environment (REQ-17 AC9). `proof/operations/run rollback` and `proof/operations/run deploy` do the same for [Roll back](#roll-back) and [Later deploys](#later-deploys) while people bid. See [proof/operations/README.md](../proof/operations/README.md).
++
+ ## Migration commands
+ 
+ There are two branches, the app's and Procrastinate's, so the bare target `head` fails. Always name one:
+diff --git a/proof/README.md b/proof/README.md
+index a9dcba7..ba5d5b6 100644
+--- a/proof/README.md
++++ b/proof/README.md
+@@ -69,4 +69,4 @@ REQ-17 AC6, REQ-16 and BUG-76.
+ 
+ Each run writes `results/<suite>/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
+ 
+-The other REQ-17 tests (load, search, backup restore, rollback and the security scans) are not here yet.
++The backup restore, rollback and deploy proofs are in [operations/](operations/README.md), with their own command, `proof/operations/run`. The other REQ-17 tests (load, search and the security scans) are not here yet.
+diff --git a/proof/access/expected.json b/proof/access/expected.json
+index 4c1ca4b..dad2b50 100644
+--- a/proof/access/expected.json
++++ b/proof/access/expected.json
+@@ -8,6 +8,7 @@
+     "gap_seconds": 7.6,
+     "late_from_seconds": 1,
+     "late_to_seconds": 6.6,
+-    "least_p": 0.001
++    "least_p": 0.001,
++    "healthy_answer": [200, "If that email has an account, a reset link is on its way."]
+   }
+ }
+diff --git a/proof/access/on-host b/proof/access/on-host
+index dce87f2..c7bb437 100755
+--- a/proof/access/on-host
++++ b/proof/access/on-host
+@@ -14,13 +14,19 @@
+ # host. It ends every other connection of DATABASE_URL's user twice in the read-only fault; the
+ # host's processes connect again, and the worker is started again by the host. The accounts it
+ # adds are named "Reset ...", with addresses at Postmark's blackhole domain, which sends no mail.
++# The accounts stay afterwards. Before its rounds it checks that /healthz/worker answers 200 and
++# that a healthy request gets the answer proof/access/expected.json pins, and stops if either is
++# wrong, such as a PROOF_RESET_ORIGIN the app refuses (BUG-284).
+ # Should it stop during a fault (a lost connection, a sleeping computer), the database can stay
+-# read-only or keep refusing jobs. These put it back, run as the database's owner:
++# read-only or keep refusing jobs, and each API copy's connections opened during the read-only
++# fault stay read-only. These put it back, run as the database's owner; the last reconnects the API
++# copies, or restart them instead:
+ #   SET default_transaction_read_only = off;
+ #   ALTER DATABASE <name> RESET default_transaction_read_only;
+ #   DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs;
+ #   DROP FUNCTION IF EXISTS proof_refuse_job();
+-# The probe prints them with the database's name as it starts.
++#   SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid();
++# The probe prints them with the database's name as it starts. Then start the worker again.
+ # Exits 0 when the probe passes and 1 when it fails. The result file's path prints last.
+ set -euo pipefail
+ cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+diff --git a/proof/access/reset_timing.py b/proof/access/reset_timing.py
+index a5ad2dd..689a806 100644
+--- a/proof/access/reset_timing.py
++++ b/proof/access/reset_timing.py
+@@ -29,7 +29,12 @@ it against a real host instead (docs/deploy.md, launch checklist): then PROOF_RE
+ API's address, PROOF_RESET_ORIGIN the front end's, no jobs are added, and the rounds are
+ `host_rounds_per_kind`, as many as BUG-72's QA ran.
+ 
+-If a run stops during a fault, `UNDO` puts the database back; the probe prints it first.
++If a run stops during a fault, `UNDO` puts the database back and ends the connections opened during
++it, or the API copies are restarted; the probe prints it first.
++
++Before any round, `/healthz/worker` must answer 200, or the late measures would have nothing to see,
++and the healthy rounds must get the answer expected.json pins, status and message, or they measured
++a refusal such as a wrong origin's (BUG-284). Either failing stops the run.
+ """
+ 
+ import asyncio
+@@ -56,13 +61,6 @@ HERE = Path(__file__).parent
+ ASK = "/api/password-resets"
+ # Postmark accepts mail to this address, with any tag after the +, and delivers none.
+ BLACKHOLE = "test+{}@blackhole.postmarkapp.com"
+-# What puts the database back after a run that stopped during a fault. Each is safe to run again.
+-UNDO = (
+-    "SET default_transaction_read_only = off",
+-    "ALTER DATABASE {database} RESET default_transaction_read_only",
+-    "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs",
+-    "DROP FUNCTION IF EXISTS proof_refuse_job()",
+-)
+ # Ends every other connection of this user to this database, so that each is opened again with the
+ # database's setting. Pools replace them, and the API's live listener connects again.
+ RECONNECT = (
+@@ -70,6 +68,16 @@ RECONNECT = (
+     " WHERE datname = current_database() AND usename = current_user"
+     " AND pid <> pg_backend_pid()"
+ )
++# What puts the database back after a run that stopped during a fault. Each is safe to run again.
++# The last ends the connections opened during the read-only fault, which stay read-only for as long
++# as they last, so that each API copy writes again (BUG-284); restarting the API copies does too.
++UNDO = (
++    "SET default_transaction_read_only = off",
++    "ALTER DATABASE {database} RESET default_transaction_read_only",
++    "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs",
++    "DROP FUNCTION IF EXISTS proof_refuse_job()",
++    RECONNECT,
++)
+ 
+ 
+ def expected() -> dict[str, Any]:
+@@ -156,7 +164,7 @@ async def queue_refuses(stack: Stack) -> AsyncIterator[None]:
+     try:
+         yield
+     finally:
+-        await psql(stack, *UNDO[2:])
++        await psql(stack, *UNDO[2:4])
+ 
+ 
+ @asynccontextmanager
+@@ -307,6 +315,19 @@ async def round_(
+     }
+ 
+ 
++def pinned(answer: str) -> object:
++    """An answer as expected.json pins it: its status and message."""
++    found = json.loads(answer)
++    if found is None:
++        return None
++    status, body = found
++    try:
++        message = json.loads(body).get("message")
++    except ValueError, AttributeError:
++        message = body
++    return [status, message]
++
++
+ MEASURES = {
+     "the answer's time": "answer_ms",
+     "the next request's time": "next_ms",
+@@ -351,6 +372,17 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
+     }
+     shuffle = random.Random(RUN)
+ 
++    # A worker that is not running would leave the late measures nothing to see (BUG-284).
++    try:
++        worker = (await stack.http.get(f"{api}/healthz/worker")).status_code
++    except httpx.HTTPError as error:
++        worker = f"no answer: {error}"
++    if not proof.check(
++        "the worker is running before the rounds: /healthz/worker answers", 200, worker
++    ):
++        proof.note("The worker is not running, so the run stops before its rounds.")
++        return
++
+     for fault, start in FAULTS.items():
+         results: dict[str, list[dict[str, Any]]] = {"known": [], "unknown": []}
+         order = ["known"] * rounds + ["unknown"] * rounds
+@@ -377,6 +409,16 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
+             answers["known"],
+         )
+         proof.check(f"{fault}: every round got one answer", 1, len(answers["known"]))
++        if fault == "healthy" and not proof.check(
++            "healthy: the answer is the one expected.json pins",
++            [json.dumps(want["healthy_answer"])],
++            [json.dumps(pinned(each)) for each in answers["known"]],
++        ):
++            proof.note(
++                "The healthy answer is wrong, so the rounds measured something else, such as a"
++                " refusal of PROOF_RESET_ORIGIN. The run stops here."
++            )
++            return
+         for measure, key in MEASURES.items():
+             a = [r[key] for r in results["known"]]
+             b = [r[key] for r in results["unknown"]]
+diff --git a/proof/compose.yaml b/proof/compose.yaml
+index 5f7ddc6..1d2a060 100644
+--- a/proof/compose.yaml
++++ b/proof/compose.yaml
+@@ -8,7 +8,7 @@ x-settings: &settings
+   API_HOST: ${API_HOST}
+   API_INTERNAL_URL: http://balancer:8001
+   LOCAL_SERVICES_URL: http://local:8000
+-  DATABASE_URL: postgresql://lotline:lotline@db:5432/lotline_proof
++  DATABASE_URL: postgresql://lotline:lotline@db:5432/${PROOF_DATABASE:-lotline_proof}
+   RELEASE_COMMIT: ${PROOF_COMMIT}
+   SEAL_KEY: ${SEAL_KEY}
+   CSRF_SECRET: ${CSRF_SECRET}
+diff --git a/proof/operations/README.md b/proof/operations/README.md
+new file mode 100644
+index 0000000..e0d62bb
+--- /dev/null
++++ b/proof/operations/README.md
+@@ -0,0 +1,28 @@
++# Operations proof tests
++
++The published proofs of REQ-17 AC9 (backup restore) and AC10 (rollback), and of REQ-16 AC8's deploys without downtime. Each one runs the written steps of [docs/deploy.md](../../docs/deploy.md) in the production-like setup of [proof/compose.yaml](../compose.yaml), and its script, timings and results, failures included, go to [proof/results/operations/](../results/operations/). They run before launch, not on every pull request.
++
++```
++proof/operations/run                 # restore, rollback and deploy
++proof/operations/run restore         # only those named
++```
++
++It needs what `proof/run` needs (Docker with Compose, and Playwright's Chromium from `bin/setup`). It builds this commit's images, the next release's front end with a commit of its own (`<commit>-next`) and the broken release of [releases/](releases/). Each test then gets a fresh setup, which it may stop, replace or lose, and which is removed after it. It exits 0 when every test passes and 1 when any fails; the result file's path prints last. A run takes about 30 minutes, the first build longer.
++
++[compose.yaml](compose.yaml) adds to the proof setup: a worker with `pg_dump` and `pg_restore` 19, as the runbook asks of the worker's computer; a load balancer whose copies the proofs rewrite and reload ([nginx.conf](nginx.conf)), as a host sends traffic to new copies; and the next release's copies, `api3`, `api4`, `web3`, `web4` and `worker2`, beside the running ones.
++
++| Test | What it does | Expected |
++| --- | --- | --- |
++| [restore](restore.py) | Makes a sold, an unsold, two live, a scheduled and a cancelled auction, lets a day pass so the worker takes the nightly backup, then loses the whole environment, database and bucket. A fresh one is made from the backup alone by the runbook's "Restore", whose commands are read from `docs/deploy.md` and run as written, with only the placeholders filled in | The newest backup is at most 24 hours old; both migration branches show a revision; the restored `SEAL_KEY` opens every sealed maximum; `bin/live-check` passes; every auction is there with its status and entries, and its saved log passes the separate verifier: the chains of live, scheduled and cancelled lots and the results of closed ones (D-19 c); a live lot closes afterwards, and its result verifies |
++| [rollback](rollback.py) | Six bidders raise their maximums every few seconds and visitors load pages throughout. The broken release, whose migration adds a column and whose every bid fails while its health checks pass, goes out by "Later deploys"; once a bid fails on it, "Roll back" puts the release before back, leaving the database as it is | Working again within 10 minutes of the broken release taking traffic; every accepted bid in the saved log and the database, which verifies; the release before runs on the newer schema, with no failed bid or page after the rollback |
++| [deploy](deploy.py) | The same traffic, and a lot page held open in Chromium, while the next release replaces the running one by "Later deploys". Another auction ends during the deploy, as the old copies stop and the worker restarts | No failed page or bid; the open page shows a bid made after the deploy with no reload; `bin/deployed-commit` gives the next release; the ended auction closes once, with one email each to the winner, the seller and the other bidder, and verifies |
++
++A failed bid or page is one with no answer, or a 5xx; a page must answer 200. The expected values are in [expected.json](expected.json). `./release merge`'s backup before a release is the kit's own and is not run here.
++
++[test_run.py](test_run.py) runs all three on a fresh clone, and breaks the restore on purpose with `PROOF_RESTORE_FAULT`: `old-backup` makes every backup's record 25 hours older, and the run fails saying the backup is too old; `wrong-seal-key` starts the restored environment with another `SEAL_KEY`, and the run fails naming it.
++
++```
++uv run --directory api pytest ../proof/operations/test_run.py
++```
++
++The founder can repeat these on a host with the same steps; running them there is not part of this suite.
+diff --git a/proof/operations/_ops.py b/proof/operations/_ops.py
+new file mode 100644
+index 0000000..2064fe4
+--- /dev/null
++++ b/proof/operations/_ops.py
+@@ -0,0 +1,361 @@
++"""What the operations proofs share: the setup's processes, the load balancer's copies, the steps of
++docs/deploy.md as a host runs them, and traffic that bids and loads pages throughout.
++
++The running release is "blue": api1, api2, web1, web2 and worker. The next one is "green": api3,
++api4, web3, web4 and worker2, from the images proof/operations/run names in PROOF_NEXT_API_IMAGE,
++PROOF_NEXT_WEB_IMAGE and PROOF_NEXT_COMMIT.
++"""
++
++import asyncio
++import json
++import os
++import subprocess
++import time
++from collections.abc import Awaitable, Callable, Sequence
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any
++
++import httpx
++from sqlalchemy import text
++from stage import Account, Lot, Proof, Stack
++
++ROOT = Path(__file__).parents[2]
++HERE = Path(__file__).parent
++BLUE = {"api": ("api1", "api2"), "web": ("web1", "web2"), "worker": "worker"}
++GREEN = {"api": ("api3", "api4"), "web": ("web3", "web4"), "worker": "worker2"}
++
++
++def expected(name: str) -> dict[str, Any]:
++    """The proof's expected results, from proof/operations/expected.json."""
++    found: dict[str, Any] = json.loads((HERE / "expected.json").read_text("utf-8"))[
++        name
++    ]
++    return found
++
++
++def compose(
++    *args: str, env: dict[str, str] | None = None, check: bool = True
++) -> subprocess.CompletedProcess[str]:
++    """Runs `docker compose` on the setup, with both files."""
++    done = subprocess.run(
++        [
++            "docker",
++            "compose",
++            "--file",
++            str(ROOT / "proof" / "compose.yaml"),
++            "--file",
++            str(HERE / "compose.yaml"),
++            "--project-name",
++            os.environ["PROOF_PROJECT"],
++            *args,
++        ],
++        env={**os.environ, **(env or {})},
++        capture_output=True,
++        text=True,
++        check=False,
++        timeout=900,
++    )
++    if check and done.returncode:
++        raise RuntimeError(
++            f"docker compose {' '.join(args)} failed:\n{done.stdout[-3000:]}{done.stderr[-3000:]}"
++        )
++    return done
++
++
++def script(*command: str) -> tuple[int, str]:
++    """Runs one of the repository's scripts, such as bin/live-check, from its top folder."""
++    done = subprocess.run(
++        list(command),
++        cwd=ROOT,
++        capture_output=True,
++        text=True,
++        check=False,
++        timeout=600,
++    )
++    return done.returncode, (done.stdout + done.stderr).strip()
++
++
++def upstreams(*releases: dict[str, Any]) -> str:
++    """The load balancer's copies: every API and front end of each release named."""
++    lines = []
++    for kind, port in (("web", 3000), ("api", 8000)):
++        servers = " ".join(
++            f"server {name}:{port} resolve;"
++            for release in releases
++            for name in release[kind]
++        )
++        lines.append(f"upstream {kind} {{ zone {kind} 64k; {servers} }}")
++    return "\n".join(lines) + "\n"
++
++
++def route(*releases: dict[str, Any]) -> None:
++    """Sends traffic to the copies of the releases named, and away from any other: rewrites the
++    load balancer's copies and reloads it. Old connections finish on the copies they reached."""
++    Path(os.environ["PROOF_LIVE_DIR"], "upstreams.conf").write_text(
++        upstreams(*releases), "utf-8"
++    )
++    compose("exec", "-T", "balancer", "nginx", "-s", "reload")
++    # nginx starts its new workers in the background.
++    time.sleep(1)
++
++
++class Clock:
++    """Seconds since the proof began, for the timings it publishes."""
++
++    def __init__(self) -> None:
++        self.start = time.monotonic()
++
++    def __call__(self) -> float:
++        return time.monotonic() - self.start
++
++
++# The steps of docs/deploy.md
++
++
++async def deploy(
++    proof: Proof,
++    clock: Clock,
++    before_step_4: Callable[[], Awaitable[None]] | None = None,
++) -> dict[str, float]:
++    """docs/deploy.md's "Later deploys", steps 1 to 5, from blue to green. `./release merge`'s
++    backup is the kit's own and is left out. Returns when each step began, by `clock`."""
++    began: dict[str, float] = {}
++    began["1"] = clock()
++    proof.note(
++        f"{began['1']:.1f}s: step 1, the next release is built:"
++        f" {os.environ['PROOF_NEXT_API_IMAGE']} and {os.environ['PROOF_NEXT_WEB_IMAGE']}"
++        f" ({os.environ['PROOF_NEXT_COMMIT']})."
++    )
++    began["2"] = clock()
++    migrated = await asyncio.to_thread(
++        compose, "run", "--rm", "--no-deps", "api3", "alembic", "upgrade", "app@head"
++    )
++    proof.note(
++        f"{began['2']:.1f}s: step 2, `alembic upgrade app@head` from the next release:\n"
++        + (migrated.stdout + migrated.stderr).strip()
++    )
++    began["3"] = clock()
++    await asyncio.to_thread(
++        compose, "up", "--detach", "--wait", "--no-deps", *GREEN["api"], *GREEN["web"]
++    )
++    await asyncio.to_thread(route, BLUE, GREEN)
++    proof.note(
++        f"{began['3']:.1f}s: step 3, the new copies answer /healthz with 200 and take traffic"
++        f" from {clock():.1f}s."
++    )
++    if before_step_4:
++        await before_step_4()
++    began["4"] = clock()
++    await asyncio.to_thread(route, GREEN)
++    await asyncio.to_thread(
++        compose, "stop", "--timeout", "10", *BLUE["api"], *BLUE["web"]
++    )
++    await asyncio.to_thread(compose, "stop", "--timeout", "10", BLUE["worker"])
++    await asyncio.to_thread(compose, "up", "--detach", "--no-deps", GREEN["worker"])
++    proof.note(
++        f"{began['4']:.1f}s: step 4, the old copies stopped and the worker restarted on the next"
++        f" commit by {clock():.1f}s."
++    )
++    began["5"] = clock()
++    began["done"] = await checked_after(proof, clock, "step 5")
++    return began
++
++
++async def roll_back(proof: Proof, clock: Clock) -> dict[str, float]:
++    """docs/deploy.md's "Roll back", steps 1 to 4, from green to blue."""
++    began: dict[str, float] = {}
++    began["1"] = clock()
++    await asyncio.to_thread(
++        compose,
++        "up",
++        "--detach",
++        "--wait",
++        "--no-deps",
++        *BLUE["api"],
++        *BLUE["web"],
++        BLUE["worker"],
++    )
++    proof.note(
++        f"{began['1']:.1f}s: step 1, the previous build started; /healthz answers 200 by"
++        f" {clock():.1f}s."
++    )
++    began["2"] = clock()
++    await asyncio.to_thread(route, BLUE)
++    await asyncio.to_thread(
++        compose,
++        "stop",
++        "--timeout",
++        "10",
++        *GREEN["api"],
++        *GREEN["web"],
++        GREEN["worker"],
++    )
++    proof.note(
++        f"{began['2']:.1f}s: step 2, traffic sent to it and the bad copies stopped by"
++        f" {clock():.1f}s."
++    )
++    proof.note(f"{clock():.1f}s: step 3, the database is left as it is.")
++    began["4"] = clock()
++    began["done"] = await checked_after(proof, clock, "step 4")
++    return began
++
++
++async def checked_after(proof: Proof, clock: Clock, step: str) -> float:
++    """Runs bin/deployed-commit and bin/live-check, as the step says. Returns when they ended."""
++    code, said = await asyncio.to_thread(script, "bin/deployed-commit")
++    proof.note(f"{clock():.1f}s: {step}, bin/deployed-commit ({code}): {said}")
++    code, said = await asyncio.to_thread(script, "bin/live-check")
++    proof.note(f"{clock():.1f}s: {step}, bin/live-check ({code}):\n{said}")
++    proof.check(f"{step}: bin/live-check passes", 0, code)
++    return clock()
++
++
++# Traffic
++
++
++@dataclass
++class Sent:
++    """One request and its answer. `failed` is a request with no answer or a 5xx."""
++
++    kind: str
++    sent: float
++    answered: float
++    status: int | None
++    body: dict[str, Any] = field(default_factory=dict)
++
++    @property
++    def failed(self) -> bool:
++        if self.kind == "page":
++            return self.status != 200
++        return self.status is None or self.status >= 500
++
++
++class Traffic:
++    """Bidders who raise their maximum on one lot every few seconds, staying under the limit of
++    20 bids a minute, and visitors who load its page and the home page, through the load
++    balancer, until stopped."""
++
++    BID_EVERY = 4.0
++    PAGE_EVERY = 0.5
++
++    def __init__(
++        self, stack: Stack, clock: Clock, lot: Lot, bidders: Sequence[Account]
++    ) -> None:
++        self.stack, self.clock, self.lot, self.bidders = stack, clock, lot, bidders
++        self.sent: list[Sent] = []
++        self.raises = 0
++        self.stopping = asyncio.Event()
++        self.tasks: list[asyncio.Task[None]] = []
++
++    def start(self) -> None:
++        gap = self.BID_EVERY / len(self.bidders)
++        self.tasks = [
++            asyncio.create_task(self._bidder(who, i * gap))
++            for i, who in enumerate(self.bidders)
++        ]
++        self.tasks += [
++            asyncio.create_task(self._visitor(path, i * self.PAGE_EVERY / 2))
++            for i, path in enumerate((f"/lots/{self.lot.number}", "/"))
++        ]
++
++    async def stop(self) -> None:
++        self.stopping.set()
++        await asyncio.gather(*self.tasks)
++
++    def next_maximum(self) -> int:
++        # Each one $100 above every maximum before it, so each is accepted.
++        self.raises += 1
++        return self.lot_start + self.raises * 100_00
++
++    lot_start = 1_000_00
++
++    async def _bidder(self, who: Account, delay: float) -> None:
++        await asyncio.sleep(delay)
++        while not self.stopping.is_set():
++            sent = self.clock()
++            answer = await self.stack.bid(who, self.lot.auction_id, self.next_maximum())
++            body: dict[str, Any] = {}
++            if answer is not None:
++                try:
++                    body = answer.json()
++                except ValueError:
++                    body = {}
++            self.sent.append(
++                Sent(
++                    "bid",
++                    sent,
++                    self.clock(),
++                    answer.status_code if answer else None,
++                    body,
++                )
++            )
++            await self._wait(self.BID_EVERY)
++
++    async def _visitor(self, path: str, delay: float) -> None:
++        await asyncio.sleep(delay)
++        while not self.stopping.is_set():
++            sent = self.clock()
++            try:
++                answer = await self.stack.http.get(
++                    f"{self.stack.web}{path}", follow_redirects=True
++                )
++                status: int | None = answer.status_code
++            except httpx.HTTPError:
++                status = None
++            self.sent.append(Sent("page", sent, self.clock(), status))
++            await self._wait(self.PAGE_EVERY)
++
++    async def _wait(self, seconds: float) -> None:
++        try:
++            await asyncio.wait_for(self.stopping.wait(), seconds)
++        except TimeoutError:
++            pass
++
++    # What happened
++
++    def bids(self) -> list[Sent]:
++        return [s for s in self.sent if s.kind == "bid"]
++
++    def pages(self) -> list[Sent]:
++        return [s for s in self.sent if s.kind == "page"]
++
++    def accepted(self) -> list[Sent]:
++        return [s for s in self.bids() if s.status == 201]
++
++    def summary(self) -> str:
++        bids, pages = self.bids(), self.pages()
++        return (
++            f"{len(bids)} bids sent: {len(self.accepted())} accepted,"
++            f" {sum(s.failed for s in bids)} failed; {len(pages)} pages loaded,"
++            f" {sum(s.failed for s in pages)} failed."
++        )
++
++    def failures(self, kind: str, since: float = 0.0) -> list[str]:
++        """Each failed request of the kind sent from `since` on, with its answer."""
++        return [
++            f"{s.sent:.1f}s: {s.status} {json.dumps(s.body)[:160]}"
++            for s in self.sent
++            if s.kind == kind and s.failed and s.sent >= since
++        ]
++
++
++async def receipts(stack: Stack, auction_id: int) -> tuple[set[str], set[str]]:
++    """The receipt codes of the auction's bids in its saved log, as **Save log** gives it, and in
++    the database."""
++    log = await stack.log_file(auction_id)
++    logged = {e["code"] for e in log["entries"] if e["kind"] == "bid"}
++    async with stack.sessions() as db:
++        stored = set(
++            await db.scalars(
++                text("SELECT receipt_code FROM bids WHERE auction_id = :id"),
++                {"id": auction_id},
++            )
++        )
++    return logged, stored
++
++
++def price_text(cents: int) -> str:
++    """A price as the page writes it: $1,234.50, or $129,500 with no cents."""
++    dollars = f"${cents / 100:,.2f}"
++    return dollars.removesuffix(".00")
+diff --git a/proof/operations/compose.yaml b/proof/operations/compose.yaml
+new file mode 100644
+index 0000000..3ba3dfb
+--- /dev/null
++++ b/proof/operations/compose.yaml
+@@ -0,0 +1,66 @@
++# The operations proofs' additions to proof/compose.yaml (REQ-17 AC9 and AC10, REQ-16 AC8). For
++# tests only, not a deploy setting. proof/operations/run passes both files, this one second, so its
++# paths are read from proof/, as the first file's are.
++#
++# - The worker has pg_dump and pg_restore 19, as docs/deploy.md asks of the worker's computer, so it
++#   takes the nightly backup itself.
++# - The load balancer reads its copies from live/upstreams.conf, which the proofs rewrite and reload,
++#   as a host sends traffic to new copies and away from old ones.
++# - The next release: api3 and api4, web3 and web4 and worker2, from the images and commit that
++#   PROOF_NEXT_API_IMAGE, PROOF_NEXT_WEB_IMAGE and PROOF_NEXT_COMMIT name. They start only when a
++#   proof names them.
++
++x-next: &next
++  profiles: ["next"]
++  image: ${PROOF_NEXT_API_IMAGE:-unset}
++  pull_policy: never
++  ports: !reset []
++
++services:
++  worker:
++    image: lotline-proof-worker:${PROOF_COMMIT}
++    build:
++      context: ..
++      dockerfile: proof/operations/worker.Dockerfile
++
++  balancer:
++    volumes: !override
++      - ./operations/nginx.conf:/etc/nginx/nginx.conf:ro
++      - ${PROOF_LIVE_DIR:-./operations/live}:/etc/nginx/live:ro
++
++  api3:
++    <<: *next
++    build: !reset null
++    extends: { file: compose.yaml, service: api1 }
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
++
++  api4:
++    <<: *next
++    build: !reset null
++    extends: { file: compose.yaml, service: api2 }
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
++
++  worker2:
++    <<: *next
++    build: !reset null
++    extends: { file: compose.yaml, service: worker }
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
++
++  web3:
++    <<: *next
++    image: ${PROOF_NEXT_WEB_IMAGE:-unset}
++    extends: { file: compose.yaml, service: web1 }
++    build: !reset null
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
++
++  web4:
++    <<: *next
++    image: ${PROOF_NEXT_WEB_IMAGE:-unset}
++    extends: { file: compose.yaml, service: web2 }
++    build: !reset null
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
+diff --git a/proof/operations/live-page.mjs b/proof/operations/live-page.mjs
+new file mode 100644
+index 0000000..650a5f8
+--- /dev/null
++++ b/proof/operations/live-page.mjs
+@@ -0,0 +1,62 @@
++#!/usr/bin/env node
++// Keeps a lot page open in headless Chromium while the app is deployed, as a person watching it
++// would. It notes each time the page shows "Reconnecting". Once the file <signal> holds a price,
++// such as $1,234, it waits up to 30 seconds for the lot's dialog to show it, with no reload, and
++// prints as JSON what it saw. Uses web/'s Playwright and the Chromium that bin/setup installs.
++//
++//   node proof/operations/live-page.mjs <front end address> <lot number> <title> <signal>
++
++import { readFile } from 'node:fs/promises'
++import { createRequire } from 'node:module'
++
++const [web, lot, title, signal] = process.argv.slice(2)
++if (!web || !lot || !title || !signal) {
++  console.error('usage: node proof/operations/live-page.mjs <front end address> <lot> <title> <signal>')
++  process.exit(2)
++}
++
++const require = createRequire(new URL('../../web/package.json', import.meta.url))
++const { chromium } = require('@playwright/test')
++
++const started = Date.now()
++const seconds = () => Math.round((Date.now() - started) / 100) / 10
++const browser = await chromium.launch()
++const seen = { reconnecting: [], shows: false, reloaded: false, errors: [] }
++try {
++  const page = await browser.newPage()
++  page.on('pageerror', (error) => seen.errors.push(`${seconds()}s: ${error.message}`))
++  await page.goto(`${web}/lots/${lot}`)
++  await page.waitForLoadState('networkidle')
++  const dialog = page.getByRole('dialog', { name: title })
++  await dialog.waitFor({ timeout: 30_000 })
++  // Gone if the page reloads.
++  await page.evaluate(() => {
++    window.proofMark = true
++  })
++  let price = ''
++  let showing = false
++  for (;;) {
++    const body = await page.locator('body').innerText().catch(() => '')
++    const now = body.includes('Reconnecting')
++    if (now && !showing) seen.reconnecting.push(seconds())
++    showing = now
++    if (!price) price = (await readFile(signal, 'utf8').catch(() => '')).trim()
++    if (price) {
++      const text = await dialog.innerText().catch(() => '')
++      if (text.includes(price)) {
++        seen.shows = true
++        break
++      }
++      if (seen.waitedFrom && Date.now() - seen.waitedFrom > 30_000) break
++      seen.waitedFrom ??= Date.now()
++    }
++    await page.waitForTimeout(200)
++  }
++  seen.reloaded = !(await page.evaluate(() => window.proofMark === true).catch(() => false))
++  seen.price = price
++  seen.text = (await dialog.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 400)
++  delete seen.waitedFrom
++} finally {
++  await browser.close()
++}
++console.log(JSON.stringify(seen))
+diff --git a/proof/operations/nginx.conf b/proof/operations/nginx.conf
+new file mode 100644
+index 0000000..9c7fcae
+--- /dev/null
++++ b/proof/operations/nginx.conf
+@@ -0,0 +1,35 @@
++# The load balancer of the operations proofs: proof/support/nginx.conf, with its copies read from
++# live/upstreams.conf. A proof rewrites that file and reloads nginx to send traffic to new copies or
++# away from old ones, as a host does in docs/deploy.md's "Later deploys" and "Roll back". A reload
++# lets each old connection finish; a request that meets a stopped copy before it does goes to the
++# next one, as GET and any request that never reached a copy may.
++events {}
++
++http {
++    resolver 127.0.0.11 valid=2s ipv6=off;
++
++    map $http_upgrade $connection_upgrade {
++        default upgrade;
++        "" close;
++    }
++
++    include /etc/nginx/live/upstreams.conf;
++
++    proxy_http_version 1.1;
++    proxy_set_header Host $http_host;
++    proxy_set_header Upgrade $http_upgrade;
++    proxy_set_header Connection $connection_upgrade;
++    proxy_set_header X-Forwarded-For $remote_addr;
++    proxy_read_timeout 1h;
++    proxy_next_upstream error timeout http_502 http_503;
++
++    server {
++        listen 8000;
++        location / { proxy_pass http://web; }
++    }
++
++    server {
++        listen 8001;
++        location / { proxy_pass http://api; }
++    }
++}
+diff --git a/proof/operations/releases/add_column.py b/proof/operations/releases/add_column.py
+new file mode 100644
+index 0000000..df96c51
+--- /dev/null
++++ b/proof/operations/releases/add_column.py
+@@ -0,0 +1,18 @@
++"""The broken release's migration: it adds a column, which the release before it must run with
++(proof/operations/rollback.py)."""
++
++import sqlalchemy as sa
++from alembic import op
++
++revision = "proof_release_column"
++down_revision = "@APP_HEAD@"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.add_column("listings", sa.Column("proof_release_note", sa.Text()))
++
++
++def downgrade() -> None:
++    op.drop_column("listings", "proof_release_note")
+diff --git a/proof/operations/releases/broken.Dockerfile b/proof/operations/releases/broken.Dockerfile
+new file mode 100644
+index 0000000..39b4bc2
+--- /dev/null
++++ b/proof/operations/releases/broken.Dockerfile
+@@ -0,0 +1,9 @@
++# The deliberately broken release of the rollback proof: the API of the commit under test, with a
++# migration that adds a column and every bid failing with a 500. Its health checks still pass, as a
++# real broken release's can. For the proof setup only.
++ARG BASE
++FROM ${BASE}
++COPY add_column.py broken.py.in /tmp/
++RUN head=$(python -c "from alembic.config import Config; from alembic.script import ScriptDirectory; print(ScriptDirectory.from_config(Config('alembic.ini')).get_revision('app@head').revision)") \
++    && sed "s/@APP_HEAD@/$head/" /tmp/add_column.py >alembic/versions/9000_proof_release_column.py \
++    && cat /tmp/broken.py.in >>app/main.py
+diff --git a/proof/operations/releases/broken.py.in b/proof/operations/releases/broken.py.in
+new file mode 100644
+index 0000000..b658b5d
+--- /dev/null
++++ b/proof/operations/releases/broken.py.in
+@@ -0,0 +1,8 @@
++
++
++# The rollback proof's broken release (proof/operations/releases/): every bid fails.
++@app.middleware("http")
++async def _broken_release(request: Request, call_next):  # type: ignore[no-untyped-def]
++    if request.method == "POST" and request.url.path.endswith("/bids"):
++        return refusal(request, 500, "unexpected", "That didn't go through. Try again.")
++    return await call_next(request)
+diff --git a/proof/operations/run b/proof/operations/run
+new file mode 100755
+index 0000000..e9b6363
+--- /dev/null
++++ b/proof/operations/run
+@@ -0,0 +1,127 @@
++#!/usr/bin/env bash
++# Runs the published operations proofs (REQ-17 AC9 and AC10, REQ-16 AC8) in the production-like
++# setup of proof/compose.yaml with proof/operations/compose.yaml, then writes the date, the commit
++# and every test's full output, timings and failures included, to proof/results/operations/.
++#   proof/operations/run                    restore, rollback and deploy
++#   proof/operations/run restore deploy     only those named
++# Each test gets a fresh setup, which it may stop, replace or lose, and which is removed after it.
++# It builds the images of this commit and of the two next releases: a good one, the same apps with
++# a commit of their own, and a broken one (proof/operations/releases/). Exits 0 when every test
++# passes and 1 when any fails. The result file's path prints last.
++# PROOF_RESTORE_FAULT=old-backup or wrong-seal-key breaks the restore on purpose, for test_run.py.
++set -euo pipefail
++cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
++
++usage() { printf "usage: proof/operations/run [restore|rollback|deploy ...]\n" >&2; exit 2; }
++all=(restore rollback deploy)
++names=("$@")
++if ((${#names[@]} == 0)); then names=("${all[@]}"); fi
++for name in "${names[@]}"; do
++    [[ " ${all[*]} " == *" $name "* ]] || { printf "There is no operations proof called %s.\n" "$name" >&2; usage; }
++done
++
++# What the scripts on this computer need: uv, Node.js and both apps' packages. Safe to run twice.
++bin/setup --tools >/dev/null
++# shellcheck source=bin/tools.sh
++. bin/tools.sh
++# shellcheck source=proof/support/env.sh
++. proof/support/env.sh
++commit=$(git rev-parse HEAD)
++changed=$(git status --porcelain --untracked-files=no)
++stamp=$(date -u +%Y%m%dT%H%M%SZ)
++started=${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z
++work=$(mktemp -d)
++export PROOF_LIVE_DIR=$work/live
++export PROOF_NEXT_COMMIT=$PROOF_COMMIT-next
++export PROOF_NEXT_WEB_IMAGE=lotline-proof-web:$PROOF_NEXT_COMMIT
++good_api=lotline-proof-api:$PROOF_COMMIT
++broken_api=lotline-proof-api:$PROOF_COMMIT-broken
++compose=(docker compose --file proof/compose.yaml --file proof/operations/compose.yaml
++    --project-name "$PROOF_PROJECT")
++mkdir -p "$PROOF_LIVE_DIR"
++
++# shellcheck disable=SC2329 # The trap calls it.
++finish() {
++    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
++    rm -rf "$work"
++}
++trap finish EXIT
++trap 'exit 130' INT TERM
++
++printf "Building the proof setup and the next releases for %s. The first build takes several minutes.\n" \
++    "${commit:0:12}"
++build() {
++    "${compose[@]}" build --quiet &&
++        docker build --quiet --file proof/support/web.Dockerfile \
++            --build-arg "RELEASE_COMMIT=$PROOF_NEXT_COMMIT" --tag "$PROOF_NEXT_WEB_IMAGE" . &&
++        docker build --quiet --file proof/operations/releases/broken.Dockerfile \
++            --build-arg "BASE=$good_api" --tag "$broken_api" proof/operations/releases
++}
++if build >"$work/build" 2>&1; then built=ok; else built=failed; printf "The build failed.\n" >&2; fi
++
++failed=0
++for name in "${names[@]}"; do
++    printf "\n== %s\n" "$name"
++    if [[ $built != ok ]]; then
++        printf "Fail: the build failed, so the test did not run.\n%s\n" "$(tail -n 60 "$work/build")" |
++            tee "$work/$name"
++        printf Fail >"$work/$name.outcome"
++        failed=$((failed + 1))
++        continue
++    fi
++    # The release under test: blue, the running one, takes all the traffic.
++    printf "upstream web { zone web 64k; server web1:3000 resolve; server web2:3000 resolve; }\n%s\n" \
++        "upstream api { zone api 64k; server api1:8000 resolve; server api2:8000 resolve; }" \
++        >"$PROOF_LIVE_DIR/upstreams.conf"
++    case $name in
++        rollback) export PROOF_NEXT_API_IMAGE=$broken_api ;;
++        *) export PROOF_NEXT_API_IMAGE=$good_api ;;
++    esac
++    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
++    if ! "${compose[@]}" up --detach --wait --quiet-pull >"$work/setup" 2>&1; then
++        "${compose[@]}" logs --no-color --tail 80 >>"$work/setup" 2>&1 || true
++        printf "Fail: the setup did not start, so the test did not run.\n%s\n" "$(tail -n 120 "$work/setup")" |
++            tee "$work/$name"
++        printf Fail >"$work/$name.outcome"
++        failed=$((failed + 1))
++        continue
++    fi
++    if (cd api && PYTHONPATH=.:../proof/support:../proof/operations uv run --quiet python "../proof/operations/$name.py") 2>&1 |
++        tee "$work/$name"; then
++        printf Pass >"$work/$name.outcome"
++    else
++        printf Fail >"$work/$name.outcome"
++        failed=$((failed + 1))
++    fi
++    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
++done
++
++mkdir -p proof/results/operations
++result=proof/results/operations/$stamp-${commit:0:7}.md
++{
++    printf "# Operations proof tests\n\n"
++    printf "date: %s\n" "$started"
++    printf "finished: %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
++    printf "commit: %s\n" "$commit"
++    if [[ -n $changed ]]; then
++        printf "changed since the commit:\n"
++        printf "%s\n" "$changed" | sed 's/^/    /'
++    fi
++    if [[ -n ${PROOF_RESTORE_FAULT:-} ]]; then
++        printf "fault on purpose: PROOF_RESTORE_FAULT=%s\n" "$PROOF_RESTORE_FAULT"
++    fi
++    if ((failed)); then
++        printf "result: fail (%s of %s failed)\n" "$failed" "${#names[@]}"
++    else
++        printf "result: pass\n"
++    fi
++    printf "command: proof/operations/run%s\n" "${*:+ $*}"
++    for name in "${names[@]}"; do
++        printf "\n## %s: %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$name" "$(cat "$work/$name.outcome")" "$(cat "$work/$name")"
++    done
++} >"$result"
++
++printf "\n"
++for name in "${names[@]}"; do printf "%s: %s\n" "$name" "$(cat "$work/$name.outcome")"; done
++printf "Result: %s\n" "$result"
++((failed == 0))
+diff --git a/proof/operations/worker.Dockerfile b/proof/operations/worker.Dockerfile
+new file mode 100644
+index 0000000..df5094b
+--- /dev/null
++++ b/proof/operations/worker.Dockerfile
+@@ -0,0 +1,22 @@
++# The worker of the operations proofs: the API's image, as proof/support/api.Dockerfile builds it,
++# with pg_dump and pg_restore of PostgreSQL 19, which docs/deploy.md asks of the worker's computer
++# for its backups and restore tests. For the proof setup only, not a deploy setting.
++FROM python:3.14-slim
++RUN apt-get update \
++    && apt-get install --yes --no-install-recommends ca-certificates curl \
++    && install -d /usr/share/postgresql-common/pgdg \
++    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
++        https://www.postgresql.org/media/keys/ACCC4CF8.asc \
++    && . /etc/os-release \
++    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" \
++        >/etc/apt/sources.list.d/pgdg.list \
++    && apt-get update \
++    && apt-get install --yes --no-install-recommends postgresql-client-19 \
++    && rm -rf /var/lib/apt/lists/*
++COPY --from=ghcr.io/astral-sh/uv:0.13.8 /uv /usr/local/bin/uv
++ENV UV_PROJECT_ENVIRONMENT=/venv UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
++    PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1
++WORKDIR /lotline/api
++COPY api/pyproject.toml api/uv.lock ./
++RUN uv sync --frozen --no-dev --no-install-project
++COPY api/ ./
+diff --git a/proof/operations/worker.Dockerfile.dockerignore b/proof/operations/worker.Dockerfile.dockerignore
+new file mode 100644
+index 0000000..83a4e58
+--- /dev/null
++++ b/proof/operations/worker.Dockerfile.dockerignore
+@@ -0,0 +1,8 @@
++*
++!api/pyproject.toml
++!api/uv.lock
++!api/alembic.ini
++!api/alembic/
++!api/app/
++!api/local/
++**/__pycache__
+
+### 43883c7 Split the BUG-365 width sweep into one test per window size (BUG-374)
+The sweep at web/e2e/lot.spec.ts:465 scrolled the lot 4 px at a time at
+six window sizes inside one test. On GitHub it took 27.1 to 29.9 s of
+Playwright's 30 s limit and failed at 30.7 s in the STR-80 trial; locally
+it took 26.1 s. It is now six tests, one per size, each about 7 s. The
+sizes, the steps and both checks are unchanged; each test signs in after
+the file's beforeEach reloads the sample data, as the one test did.
+
+Test-change: BUG-365 for BUG-374, split the width sweep into one test per window size
+Why: The one test ran six sweeps against a single 30 s limit and so fails by chance on a slower runner (BUG-374). No check is removed or loosened: the same six sizes (1280x600, 1000x600, 741x600, 740x600, 600x700, 390x700), the same open, row count wait and 4 px sweep, and both expectations (no row under Close, no row narrowed away from Close) run in each new test. No time limit is raised, nothing is skipped or retried. Undoing the BUG-365 narrowing (gap 0) fails all six on "rows under Close"; narrowing every row fails all six on "rows narrowed away from Close".
+To pass as written: the app would have to let the browser finish every 4 px scroll step, each waiting two animation frames, at all six sizes in well under 30 s on every runner. The waits are requestAnimationFrame pairs set by the display, not by app code, so no correct app change makes that reliable; making the sweep faster would mean dropping the per-frame wait or the 4 px step, which loosens the check BUG-365 needs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index d23da40..8b92670 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -462,20 +462,21 @@ async function sweepPastClose(page: Page) {
+   })
+ }
+ 
+-test('at every width, rows level with Close keep clear of it and the rest stay full width (BUG-365)', async ({
+-  page,
+-  context,
+-  baseURL,
+-}) => {
+-  await signIn(context, baseURL!, 'priya@example.com')
+-  for (const [width, height] of [
+-    [1280, 600],
+-    [1000, 600],
+-    [741, 600],
+-    [740, 600],
+-    [600, 700],
+-    [390, 700],
+-  ]) {
++// One test per window size, so each sweep has the whole time limit to itself (BUG-374).
++for (const [width, height] of [
++  [1280, 600],
++  [1000, 600],
++  [741, 600],
++  [740, 600],
++  [600, 700],
++  [390, 700],
++]) {
++  test(`at ${width} by ${height}, rows level with Close keep clear of it and the rest stay full width (BUG-365)`, async ({
++    page,
++    context,
++    baseURL,
++  }) => {
++    await signIn(context, baseURL!, 'priya@example.com')
+     await page.setViewportSize({ width, height })
+     await open(page, '/lots/1308')
+     const rows = dialog(page).first().getByRole('region', { name: 'Bid history' }).getByRole('listitem')
+@@ -483,8 +484,8 @@ test('at every width, rows level with Close keep clear of it and the rest stay f
+     const { under, short } = await sweepPastClose(page)
+     expect(under, `${width} by ${height}: rows under Close`).toEqual([])
+     expect(short, `${width} by ${height}: rows narrowed away from Close`).toEqual([])
+-  }
+-})
++  })
++}
+ 
+ /** A bid on `lot` through the API, as `email`'s own browser would send it. */
+ async function bidAs(baseURL: string, email: string, lot: number, dollars: number) {
+
+## All commits and the whole change
+
+93f5d09 Test the restore, rollback and deploy proofs, and BUG-284's launch check
+REQ-17 AC9 and AC10 and REQ-16 AC8, in proof/operations/:
+
+- restore: an auction of every kind, the worker's nightly backup, then the whole environment lost
+  and a fresh one made by docs/deploy.md's "Restore", its commands read from that file and run as
+  written. The backup must be at most 24 hours old, both branches must show a revision, SEAL_KEY
+  must open every sealed maximum, bin/live-check must pass, every auction must come back with its
+  status and entries and its saved log must pass the separate verifier, and a live lot must close
+  afterwards.
+- rollback: bids and pages throughout while a broken release (a new column, every bid failing) is
+  deployed and rolled back. Working again within 10 minutes, no accepted bid lost, and the release
+  before runs on the newer schema.
+- deploy: the same traffic and a lot page open in Chromium while a good release replaces the
+  running one, with an auction ending during it. No failed page or bid, the page reconnects with
+  no reload, and the auction closes once with one set of emails.
+- test_run.py runs all three on a fresh clone, and breaks the restore on purpose with an old backup
+  and with a wrong SEAL_KEY to see each fail and say why.
+
+BUG-284: proof/access/test_launch_check.py runs on-host with a wrong origin and with the worker
+stopped, and must see each fail, say why and never write "result: pass"; and it stops a run during
+the read-only fault, runs the steps it printed and checks both API copies write again.
+
+Tests: STR-56
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+d52f19e Run the restore, rollback and deploy proofs, and fix BUG-284's launch check
+proof/operations/run builds this commit's images, the next release's front end with a commit of
+its own and the broken release, gives each proof a fresh setup and writes the result file to
+proof/results/operations/. Its compose.yaml adds a worker with pg_dump and pg_restore 19, a load
+balancer whose copies the proofs rewrite and reload, and the next release's copies beside the
+running ones. _ops.py runs docs/deploy.md's "Later deploys" and "Roll back" steps off the event
+loop while bidders and visitors keep sending requests; live-page.mjs holds a lot page open in
+Chromium. proof/compose.yaml takes the database's name from PROOF_DATABASE, so a restored database
+can be run.
+
+reset_timing.py stops unless the worker is running and the healthy answer is the pinned one, and
+UNDO reconnects the API copies (BUG-284).
+
+docs/deploy.md: the restore steps say the backup should be at most 24 hours old and SEAL_KEY must
+stay as it was, and name the proofs. The BUG-76 launch check item says what the check does to the
+database (read-only, its connections ended), that the "Reset ..." accounts stay, that the worker
+must be started again and that the printed steps reconnect the API copies (BUG-284); on-host's
+header says the same.
+
+Test-change: STR-54 BUG-284: the launch check could pass while measuring nothing
+Why: Nothing is removed or loosened. In proof/access/reset_timing.py, UNDO gains a last statement,
+the existing RECONNECT, so a run stopped during the read-only fault also ends the API copies'
+read-only connections; UNDO moves below RECONNECT to use it, and queue_refuses' teardown changes
+from UNDO[2:] to UNDO[2:4] so it still drops only the trigger and its function, as before. Two
+checks are added before the measures: /healthz/worker answers 200 before any round, and the healthy
+rounds get [200, "If that email has an account, a reset link is on its way."], pinned in
+proof/access/expected.json as healthy_answer; either failing stops the run. The docstring line on
+UNDO is reworded to say so. In expected.json the "least_p" line only gains a trailing comma for the
+new key; its value is unchanged.
+To pass as written: the app as it stands passes the old test unchanged, and that is BUG-284's
+defect, not the app's: the old test also passes when PROOF_RESET_ORIGIN is refused (a fast 403 for
+both kinds of email), when the worker is not running, and after a stopped run leaves each API copy
+refusing writes (500 for both), so BUG-76 could close on a run that measured nothing.
+test_launch_check.py, locked in the commit before, fails on all three until this change. No app
+code is wrong here; the test is.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b477ec1 Publish the operations proofs' run: pass
+proof/operations/run at d52f19e on a fresh clone, from test_run.py: restore, rollback and deploy
+pass, 64 checks. The restore follows docs/deploy.md's steps; the rollback is working again 13.2
+seconds after the broken release took traffic, with all 47 accepted bids in the log; the deploy
+answers 250 bids and 646 pages with none failed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+de4e525 Add the STR-56 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ea94fc6 Merge remote-tracking branch 'origin/planning/proofs' into story/STR-56
+
+43883c7 Split the BUG-365 width sweep into one test per window size (BUG-374)
+The sweep at web/e2e/lot.spec.ts:465 scrolled the lot 4 px at a time at
+six window sizes inside one test. On GitHub it took 27.1 to 29.9 s of
+Playwright's 30 s limit and failed at 30.7 s in the STR-80 trial; locally
+it took 26.1 s. It is now six tests, one per size, each about 7 s. The
+sizes, the steps and both checks are unchanged; each test signs in after
+the file's beforeEach reloads the sample data, as the one test did.
+
+Test-change: BUG-365 for BUG-374, split the width sweep into one test per window size
+Why: The one test ran six sweeps against a single 30 s limit and so fails by chance on a slower runner (BUG-374). No check is removed or loosened: the same six sizes (1280x600, 1000x600, 741x600, 740x600, 600x700, 390x700), the same open, row count wait and 4 px sweep, and both expectations (no row under Close, no row narrowed away from Close) run in each new test. No time limit is raised, nothing is skipped or retried. Undoing the BUG-365 narrowing (gap 0) fails all six on "rows under Close"; narrowing every row fails all six on "rows narrowed away from Close".
+To pass as written: the app would have to let the browser finish every 4 px scroll step, each waiting two animation frames, at all six sizes in well under 30 s on every runner. The waits are requestAnimationFrame pairs set by the display, not by app code, so no correct app change makes that reliable; making the sweep faster would mean dropping the per-frame wait or the 4 px step, which loosens the check BUG-365 needs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2aed717 Add the BUG-374 fix report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2c2440c Merge remote-tracking branch 'origin/planning/proofs' into story/STR-56
+# Conflicts:
+#	README.md
+#	proof/README.md
+
+
+diff --git a/README.md b/README.md
+index 8827d69..da3fa13 100644
+--- a/README.md
++++ b/README.md
+@@ -170,7 +170,7 @@ npm --prefix web run test:e2e
+ 
+ `PLAYWRIGHT_BROWSER` chooses the browser engine for the Playwright tests: `chromium` (the default), `firefox` or `webkit`. `bin/setup` installs the one it names.
+ 
+-The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments`, `proof/run access` and `proof/run load` run the auction, payment, access and load ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does.
++The published proof tests (REQ-17) run before launch, not on every pull request. `proof/run auctions`, `proof/run payments`, `proof/run access` and `proof/run load` run the auction, payment, access and load ones in a production-like Docker Compose setup and write the result to `proof/results/`; [proof/README.md](proof/README.md) says what each does. `proof/operations/run` runs the backup restore, rollback and deploy proofs the same way ([proof/operations/README.md](proof/operations/README.md)).
+ 
+ After a change to an endpoint, run `bin/generate-client`. It writes `api/openapi.json` and the client in `web/lib/api/generated/`.
+ 
+diff --git a/docs/deploy.md b/docs/deploy.md
+index b802b59..3739533 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -103,7 +103,7 @@ The founder signs each item before launch (REQ-16 AC11, D-18):
+ - [ ] `bin/verify-all` passes against production: the separate verifier passes the saved log of every closed auction.
+ - [ ] Staging and production are kept apart: separate databases, settings, `SEAL_KEY`s, buckets and fingerprint repositories, and no production data in staging.
+ - [ ] The deployment is set up for 99.5% uptime: two API copies, health checks that count only an exact 200, alerts within 5 minutes, and a tested rollback.
+-- [ ] A password reset request does not show whether an email has an account on the first real host (BUG-76): before launch, while nobody else uses it, run `proof/access/on-host` from another computer with the host's `DATABASE_URL`, `PROOF_RESET_API` and `PROOF_RESET_ORIGIN` set, as the script's first lines say. It needs none of the app's secrets. `DATABASE_URL` must reach the database from that computer, and its user must own the database and its tables. It turns the database read-only, then makes the queue refuse jobs, then stops it replying, for about 16 minutes each, about 70 minutes in all. If it stops part way, run the statements its first lines give to put the database back. Commit the result file it writes to `proof/results/access/`. BUG-76 stays open until this passes.
++- [ ] A password reset request does not show whether an email has an account on the first real host (BUG-76): before launch, while nobody else uses it, run `proof/access/on-host` from another computer with the host's `DATABASE_URL`, `PROOF_RESET_API` and `PROOF_RESET_ORIGIN` set, as the script's first lines say. It needs none of the app's secrets. `DATABASE_URL` must reach the database from that computer, and its user must own the database and its tables. It first checks that the worker is running and that a request gets the expected answer, and stops if not, such as when `PROOF_RESET_ORIGIN` is not the front end's exact address (BUG-284). Then it sets the database read-only and ends its open connections, then makes the queue refuse jobs, then stops it replying, for about 16 minutes each, about 70 minutes in all. The worker stops while the database is read-only: start it again afterwards. The "Reset …" test accounts it adds stay, at Postmark's blackhole domain. If it stops part way, run the statements its first lines give to put the database back; the last of them reconnects the API copies, whose connections opened during the read-only time refuse writes until then. Restarting the API copies does the same. Commit the result file it writes to `proof/results/access/`. BUG-76 stays open until this passes.
+ - [ ] A replaced Stripe key still reads older payment pages (REQ-8 AC10): in the real sandbox, open a payment page, replace `STRIPE_SECRET_KEY` with a new key for the same account, restart, and check that the order still reads that page's session. Until this passes, AC10's part about older payment pages is unproven.
+ 
+ Signed: ____________________  Date: ____________
+@@ -208,7 +208,7 @@ SELECT kind, started_at, finished_at, result, stored_file FROM ops_runs ORDER BY
+ Restore by hand after the database is lost or damaged. The restore test does steps 2 and 3 into a temporary database each month, so they are known to work.
+ 
+ 1. Stop the front end, the API and the worker.
+-2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard. `ops_runs` names it: the newest `backup` row with `passed` and a `stored_file`.
++2. Download the newest file under `backups/` in the private bucket, from Cloudflare's dashboard. `ops_runs` names it: the newest `backup` row with `passed` and a `stored_file`. It should be at most 24 hours old; an older one means the nightly backups stopped (see [Alerts](#alerts)), and more is lost.
+ 3. Make an empty database and restore into it. Never restore over the old one:
+ 
+    ```
+@@ -217,11 +217,13 @@ Restore by hand after the database is lost or damaged. The restore test does ste
+    ```
+ 
+    If `pg_restore` stops with an error, nothing was restored. Try the backup before it.
+-4. Set `DATABASE_URL` to the new database. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
++4. Set `DATABASE_URL` to the new database, and keep `SEAL_KEY` as it was: with any other key, no live auction can close. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
+ 5. Start the API, the worker and the front end, then run `bin/live-check`.
+ 
+ Bids made after the backup are lost. Your database service may offer recovery to a point in time, which loses less.
+ 
++`proof/operations/run restore` follows these steps word for word in the proof setup, from the worker's nightly backup into a fresh environment (REQ-17 AC9). `proof/operations/run rollback` and `proof/operations/run deploy` do the same for [Roll back](#roll-back) and [Later deploys](#later-deploys) while people bid. See [proof/operations/README.md](../proof/operations/README.md).
++
+ ## Migration commands
+ 
+ There are two branches, the app's and Procrastinate's, so the bare target `head` fails. Always name one:
+diff --git a/proof/README.md b/proof/README.md
+index a0a2d8e..3012b63 100644
+--- a/proof/README.md
++++ b/proof/README.md
+@@ -82,4 +82,4 @@ The targets are in [load/expected.json](load/expected.json). [load/test_measure.
+ 
+ Each run writes `results/<suite>/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
+ 
+-The other REQ-17 tests (backup restore, rollback and the security scans) are not here yet.
++The backup restore, rollback and deploy proofs are in [operations/](operations/README.md), with their own command, `proof/operations/run`. The other REQ-17 test, the security scans, is not here yet.
+diff --git a/proof/access/expected.json b/proof/access/expected.json
+index 4c1ca4b..dad2b50 100644
+--- a/proof/access/expected.json
++++ b/proof/access/expected.json
+@@ -8,6 +8,7 @@
+     "gap_seconds": 7.6,
+     "late_from_seconds": 1,
+     "late_to_seconds": 6.6,
+-    "least_p": 0.001
++    "least_p": 0.001,
++    "healthy_answer": [200, "If that email has an account, a reset link is on its way."]
+   }
+ }
+diff --git a/proof/access/on-host b/proof/access/on-host
+index dce87f2..c7bb437 100755
+--- a/proof/access/on-host
++++ b/proof/access/on-host
+@@ -14,13 +14,19 @@
+ # host. It ends every other connection of DATABASE_URL's user twice in the read-only fault; the
+ # host's processes connect again, and the worker is started again by the host. The accounts it
+ # adds are named "Reset ...", with addresses at Postmark's blackhole domain, which sends no mail.
++# The accounts stay afterwards. Before its rounds it checks that /healthz/worker answers 200 and
++# that a healthy request gets the answer proof/access/expected.json pins, and stops if either is
++# wrong, such as a PROOF_RESET_ORIGIN the app refuses (BUG-284).
+ # Should it stop during a fault (a lost connection, a sleeping computer), the database can stay
+-# read-only or keep refusing jobs. These put it back, run as the database's owner:
++# read-only or keep refusing jobs, and each API copy's connections opened during the read-only
++# fault stay read-only. These put it back, run as the database's owner; the last reconnects the API
++# copies, or restart them instead:
+ #   SET default_transaction_read_only = off;
+ #   ALTER DATABASE <name> RESET default_transaction_read_only;
+ #   DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs;
+ #   DROP FUNCTION IF EXISTS proof_refuse_job();
+-# The probe prints them with the database's name as it starts.
++#   SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid();
++# The probe prints them with the database's name as it starts. Then start the worker again.
+ # Exits 0 when the probe passes and 1 when it fails. The result file's path prints last.
+ set -euo pipefail
+ cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+diff --git a/proof/access/reset_timing.py b/proof/access/reset_timing.py
+index a5ad2dd..689a806 100644
+--- a/proof/access/reset_timing.py
++++ b/proof/access/reset_timing.py
+@@ -29,7 +29,12 @@ it against a real host instead (docs/deploy.md, launch checklist): then PROOF_RE
+ API's address, PROOF_RESET_ORIGIN the front end's, no jobs are added, and the rounds are
+ `host_rounds_per_kind`, as many as BUG-72's QA ran.
+ 
+-If a run stops during a fault, `UNDO` puts the database back; the probe prints it first.
++If a run stops during a fault, `UNDO` puts the database back and ends the connections opened during
++it, or the API copies are restarted; the probe prints it first.
++
++Before any round, `/healthz/worker` must answer 200, or the late measures would have nothing to see,
++and the healthy rounds must get the answer expected.json pins, status and message, or they measured
++a refusal such as a wrong origin's (BUG-284). Either failing stops the run.
+ """
+ 
+ import asyncio
+@@ -56,13 +61,6 @@ HERE = Path(__file__).parent
+ ASK = "/api/password-resets"
+ # Postmark accepts mail to this address, with any tag after the +, and delivers none.
+ BLACKHOLE = "test+{}@blackhole.postmarkapp.com"
+-# What puts the database back after a run that stopped during a fault. Each is safe to run again.
+-UNDO = (
+-    "SET default_transaction_read_only = off",
+-    "ALTER DATABASE {database} RESET default_transaction_read_only",
+-    "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs",
+-    "DROP FUNCTION IF EXISTS proof_refuse_job()",
+-)
+ # Ends every other connection of this user to this database, so that each is opened again with the
+ # database's setting. Pools replace them, and the API's live listener connects again.
+ RECONNECT = (
+@@ -70,6 +68,16 @@ RECONNECT = (
+     " WHERE datname = current_database() AND usename = current_user"
+     " AND pid <> pg_backend_pid()"
+ )
++# What puts the database back after a run that stopped during a fault. Each is safe to run again.
++# The last ends the connections opened during the read-only fault, which stay read-only for as long
++# as they last, so that each API copy writes again (BUG-284); restarting the API copies does too.
++UNDO = (
++    "SET default_transaction_read_only = off",
++    "ALTER DATABASE {database} RESET default_transaction_read_only",
++    "DROP TRIGGER IF EXISTS proof_refuse_job ON procrastinate_jobs",
++    "DROP FUNCTION IF EXISTS proof_refuse_job()",
++    RECONNECT,
++)
+ 
+ 
+ def expected() -> dict[str, Any]:
+@@ -156,7 +164,7 @@ async def queue_refuses(stack: Stack) -> AsyncIterator[None]:
+     try:
+         yield
+     finally:
+-        await psql(stack, *UNDO[2:])
++        await psql(stack, *UNDO[2:4])
+ 
+ 
+ @asynccontextmanager
+@@ -307,6 +315,19 @@ async def round_(
+     }
+ 
+ 
++def pinned(answer: str) -> object:
++    """An answer as expected.json pins it: its status and message."""
++    found = json.loads(answer)
++    if found is None:
++        return None
++    status, body = found
++    try:
++        message = json.loads(body).get("message")
++    except ValueError, AttributeError:
++        message = body
++    return [status, message]
++
++
+ MEASURES = {
+     "the answer's time": "answer_ms",
+     "the next request's time": "next_ms",
+@@ -351,6 +372,17 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
+     }
+     shuffle = random.Random(RUN)
+ 
++    # A worker that is not running would leave the late measures nothing to see (BUG-284).
++    try:
++        worker = (await stack.http.get(f"{api}/healthz/worker")).status_code
++    except httpx.HTTPError as error:
++        worker = f"no answer: {error}"
++    if not proof.check(
++        "the worker is running before the rounds: /healthz/worker answers", 200, worker
++    ):
++        proof.note("The worker is not running, so the run stops before its rounds.")
++        return
++
+     for fault, start in FAULTS.items():
+         results: dict[str, list[dict[str, Any]]] = {"known": [], "unknown": []}
+         order = ["known"] * rounds + ["unknown"] * rounds
+@@ -377,6 +409,16 @@ async def reset_timing(proof: Proof, stack: Stack) -> None:
+             answers["known"],
+         )
+         proof.check(f"{fault}: every round got one answer", 1, len(answers["known"]))
++        if fault == "healthy" and not proof.check(
++            "healthy: the answer is the one expected.json pins",
++            [json.dumps(want["healthy_answer"])],
++            [json.dumps(pinned(each)) for each in answers["known"]],
++        ):
++            proof.note(
++                "The healthy answer is wrong, so the rounds measured something else, such as a"
++                " refusal of PROOF_RESET_ORIGIN. The run stops here."
++            )
++            return
+         for measure, key in MEASURES.items():
+             a = [r[key] for r in results["known"]]
+             b = [r[key] for r in results["unknown"]]
+diff --git a/proof/access/test_launch_check.py b/proof/access/test_launch_check.py
+new file mode 100644
+index 0000000..13689a9
+--- /dev/null
++++ b/proof/access/test_launch_check.py
+@@ -0,0 +1,216 @@
++"""BUG-284: the BUG-76 launch check, `proof/access/on-host`, cannot pass without measuring the reset
++path, and a run stopped part way can be put back.
++
++- A PROOF_RESET_ORIGIN the app refuses, or a stopped worker, makes the run fail and say which, and
++  it never writes "result: pass".
++- A run stopped during the read-only fault prints steps that reconnect or restart the API copies;
++  run as printed, each API copy writes again.
++
++Each starts the whole Docker Compose setup, as test_on_host.py does, so it runs before launch, not
++on every pull request:
++
++    uv run --directory api pytest ../proof/access/test_launch_check.py
++"""
++
++import os
++import re
++import signal
++import subprocess
++import sys
++import time
++from collections.abc import Callable
++from pathlib import Path
++
++import httpx
++import psycopg
++
++sys.path.insert(0, str(Path(__file__).parent))
++
++from test_on_host import clone, setup
++from test_run import HOUR
++
++__all__ = ["clone", "setup"]
++
++ANSWER = "If that email has an account, a reset link is on its way."
++UNDO_INTRO = "Should the run stop during a fault, these put the database back"
++
++
++def compose(clone: Path, found: dict[str, str], *args: str) -> None:
++    subprocess.run(
++        [
++            "bash",
++            "-c",
++            '. proof/support/env.sh && "$@"',
++            "compose",
++            "docker",
++            "compose",
++            "--file",
++            "proof/compose.yaml",
++            "--project-name",
++            found["PROOF_PROJECT"],
++            *args,
++        ],
++        cwd=clone,
++        capture_output=True,
++        check=True,
++        timeout=600,
++    )
++
++
++def environment(found: dict[str, str], origin: str) -> dict[str, str]:
++    kept = {n: os.environ[n] for n in ("PATH", "HOME", "TMPDIR") if n in os.environ}
++    return kept | {
++        "DATABASE_URL": found["DATABASE_URL"],
++        "PROOF_RESET_API": f"http://127.0.0.1:{found['PROOF_API1_PORT']}",
++        "PROOF_RESET_ORIGIN": origin,
++        "PROOF_RESET_ROUNDS": "2",
++    }
++
++
++def on_host(clone: Path, found: dict[str, str], origin: str) -> tuple[int, str]:
++    """Runs on-host as the launch checklist says, and returns its exit code and result file."""
++    done = subprocess.run(
++        [str(clone / "proof" / "access" / "on-host")],
++        cwd=clone,
++        env=environment(found, origin),
++        capture_output=True,
++        text=True,
++        check=False,
++        timeout=HOUR,
++    )
++    lines = done.stdout.strip().splitlines()
++    assert lines, done.stderr[-4000:]
++    result = re.fullmatch(r"Result: (proof/results/access/\S+-host-\w+\.md)", lines[-1])
++    assert result, done.stdout[-4000:] + done.stderr[-4000:]
++    return done.returncode, (clone / result[1]).read_text("utf-8")
++
++
++def ask(found: dict[str, str], port: str, email: str) -> httpx.Response:
++    return httpx.post(
++        f"http://127.0.0.1:{port}/api/password-resets",
++        json={"email": email},
++        headers={"Origin": f"http://{found['APP_HOST']}"},
++        timeout=60,
++    )
++
++
++def worker_answers(found: dict[str, str], until: Callable[[int], bool]) -> int:
++    """What /healthz/worker answers once `until` holds, or after two minutes."""
++    port = found["PROOF_API1_PORT"]
++    for _ in range(60):
++        status = httpx.get(f"http://127.0.0.1:{port}/healthz/worker").status_code
++        if until(status):
++            break
++        time.sleep(2)
++    return status
++
++
++def test_a_wrong_origin_fails_and_says_the_answer_was_wrong(
++    clone: Path, setup: dict[str, str]
++) -> None:
++    code, result = on_host(clone, setup, f"http://{setup['APP_HOST']}/")
++    assert code == 1
++    assert "result: pass" not in result
++    assert "result: fail\n" in result
++    assert "Fail: healthy: the answer is the one expected.json pins" in result
++    assert "The healthy answer is wrong" in result
++    # It stops there: no fault was started.
++    assert "the database reads but cannot write" not in result
++
++
++def test_a_stopped_worker_fails_and_says_the_worker_was_wrong(
++    clone: Path, setup: dict[str, str]
++) -> None:
++    compose(clone, setup, "stop", "worker")
++    try:
++        # Its last heartbeat counts for 30 seconds; then the API says it has stopped.
++        assert worker_answers(setup, lambda status: status != 200) != 200
++        code, result = on_host(clone, setup, f"http://{setup['APP_HOST']}")
++    finally:
++        compose(clone, setup, "start", "worker")
++    assert code == 1
++    assert "result: pass" not in result
++    assert "result: fail\n" in result
++    assert (
++        "Fail: the worker is running before the rounds: /healthz/worker answers"
++        in result
++    )
++    assert "The worker is not running" in result
++    assert "healthy: the answer is the same" not in result
++
++
++def test_a_run_stopped_in_the_read_only_fault_is_put_back_by_its_printed_steps(
++    clone: Path, setup: dict[str, str]
++) -> None:
++    # The worker answers again after the test above restarted it.
++    assert worker_answers(setup, lambda status: status == 200) == 200
++    running = subprocess.Popen(
++        [str(clone / "proof" / "access" / "on-host")],
++        cwd=clone,
++        env=environment(setup, f"http://{setup['APP_HOST']}"),
++        stdout=subprocess.PIPE,
++        stderr=subprocess.STDOUT,
++        text=True,
++        start_new_session=True,
++    )
++    printed: list[str] = []
++    try:
++        assert running.stdout
++        for line in running.stdout:
++            printed.append(line)
++            if "Pass: the database reads but cannot write: a test write" in line:
++                break
++        # Stopped part way, with no chance to put anything back.
++        os.killpg(running.pid, signal.SIGKILL)
++    finally:
++        running.wait(timeout=60)
++    output = "".join(printed)
++    assert "Pass: the database reads but cannot write: a test write" in output, output
++
++    # The steps it printed, as the launch checklist says to run them.
++    after = output.split(UNDO_INTRO, 1)[1].splitlines()[1:]
++    steps = []
++    for line in after:
++        if not line.strip().endswith(";"):
++            break
++        steps.append(line.strip())
++    assert any("pg_terminate_backend" in each for each in steps), steps
++
++    with psycopg.connect(setup["DATABASE_URL"], autocommit=True) as db:
++        emails = [
++            row[0]
++            for row in db.execute(
++                "SELECT email FROM users WHERE display_name LIKE 'Reset %'"
++                " ORDER BY id DESC LIMIT 4"
++            )
++        ]
++    # Each API copy on its own: proof/support/env.sh puts the second next to the first.
++    ports = (setup["PROOF_API1_PORT"], str(int(setup["PROOF_API1_PORT"]) + 1))
++    # Still read-only: the API copies cannot write.
++    before = [
++        ask(setup, port, email).status_code
++        for port, email in zip(ports, emails[:2], strict=True)
++    ]
++    assert before == [500, 500], before
++
++    with psycopg.connect(setup["DATABASE_URL"], autocommit=True) as db:
++        for each in steps:
++            db.execute(each.removesuffix(";").encode())
++
++    time.sleep(2)
++    for port, email in zip(ports, emails[2:], strict=True):
++        # A pool may meet one connection that was ended; the next request has a new one.
++        answers = [ask(setup, port, email) for _ in range(2)]
++        assert [(a.status_code, a.json().get("message")) for a in answers][-1] == (
++            200,
++            ANSWER,
++        )
++    with psycopg.connect(setup["DATABASE_URL"], autocommit=True) as db:
++        assert db.execute("SHOW default_transaction_read_only").fetchone() == ("off",)
++        written = db.execute(
++            "SELECT count(*) FROM account_tokens t JOIN users u ON u.id = t.user_id"
++            " WHERE u.email = ANY(%s)",
++            (emails[2:],),
++        ).fetchone()
++    assert written is not None and written[0] >= 2
++    compose(clone, setup, "start", "worker")
+diff --git a/proof/compose.yaml b/proof/compose.yaml
+index 5f7ddc6..1d2a060 100644
+--- a/proof/compose.yaml
++++ b/proof/compose.yaml
+@@ -8,7 +8,7 @@ x-settings: &settings
+   API_HOST: ${API_HOST}
+   API_INTERNAL_URL: http://balancer:8001
+   LOCAL_SERVICES_URL: http://local:8000
+-  DATABASE_URL: postgresql://lotline:lotline@db:5432/lotline_proof
++  DATABASE_URL: postgresql://lotline:lotline@db:5432/${PROOF_DATABASE:-lotline_proof}
+   RELEASE_COMMIT: ${PROOF_COMMIT}
+   SEAL_KEY: ${SEAL_KEY}
+   CSRF_SECRET: ${CSRF_SECRET}
+diff --git a/proof/operations/README.md b/proof/operations/README.md
+new file mode 100644
+index 0000000..e0d62bb
+--- /dev/null
++++ b/proof/operations/README.md
+@@ -0,0 +1,28 @@
++# Operations proof tests
++
++The published proofs of REQ-17 AC9 (backup restore) and AC10 (rollback), and of REQ-16 AC8's deploys without downtime. Each one runs the written steps of [docs/deploy.md](../../docs/deploy.md) in the production-like setup of [proof/compose.yaml](../compose.yaml), and its script, timings and results, failures included, go to [proof/results/operations/](../results/operations/). They run before launch, not on every pull request.
++
++```
++proof/operations/run                 # restore, rollback and deploy
++proof/operations/run restore         # only those named
++```
++
++It needs what `proof/run` needs (Docker with Compose, and Playwright's Chromium from `bin/setup`). It builds this commit's images, the next release's front end with a commit of its own (`<commit>-next`) and the broken release of [releases/](releases/). Each test then gets a fresh setup, which it may stop, replace or lose, and which is removed after it. It exits 0 when every test passes and 1 when any fails; the result file's path prints last. A run takes about 30 minutes, the first build longer.
++
++[compose.yaml](compose.yaml) adds to the proof setup: a worker with `pg_dump` and `pg_restore` 19, as the runbook asks of the worker's computer; a load balancer whose copies the proofs rewrite and reload ([nginx.conf](nginx.conf)), as a host sends traffic to new copies; and the next release's copies, `api3`, `api4`, `web3`, `web4` and `worker2`, beside the running ones.
++
++| Test | What it does | Expected |
++| --- | --- | --- |
++| [restore](restore.py) | Makes a sold, an unsold, two live, a scheduled and a cancelled auction, lets a day pass so the worker takes the nightly backup, then loses the whole environment, database and bucket. A fresh one is made from the backup alone by the runbook's "Restore", whose commands are read from `docs/deploy.md` and run as written, with only the placeholders filled in | The newest backup is at most 24 hours old; both migration branches show a revision; the restored `SEAL_KEY` opens every sealed maximum; `bin/live-check` passes; every auction is there with its status and entries, and its saved log passes the separate verifier: the chains of live, scheduled and cancelled lots and the results of closed ones (D-19 c); a live lot closes afterwards, and its result verifies |
++| [rollback](rollback.py) | Six bidders raise their maximums every few seconds and visitors load pages throughout. The broken release, whose migration adds a column and whose every bid fails while its health checks pass, goes out by "Later deploys"; once a bid fails on it, "Roll back" puts the release before back, leaving the database as it is | Working again within 10 minutes of the broken release taking traffic; every accepted bid in the saved log and the database, which verifies; the release before runs on the newer schema, with no failed bid or page after the rollback |
++| [deploy](deploy.py) | The same traffic, and a lot page held open in Chromium, while the next release replaces the running one by "Later deploys". Another auction ends during the deploy, as the old copies stop and the worker restarts | No failed page or bid; the open page shows a bid made after the deploy with no reload; `bin/deployed-commit` gives the next release; the ended auction closes once, with one email each to the winner, the seller and the other bidder, and verifies |
++
++A failed bid or page is one with no answer, or a 5xx; a page must answer 200. The expected values are in [expected.json](expected.json). `./release merge`'s backup before a release is the kit's own and is not run here.
++
++[test_run.py](test_run.py) runs all three on a fresh clone, and breaks the restore on purpose with `PROOF_RESTORE_FAULT`: `old-backup` makes every backup's record 25 hours older, and the run fails saying the backup is too old; `wrong-seal-key` starts the restored environment with another `SEAL_KEY`, and the run fails naming it.
++
++```
++uv run --directory api pytest ../proof/operations/test_run.py
++```
++
++The founder can repeat these on a host with the same steps; running them there is not part of this suite.
+diff --git a/proof/operations/_ops.py b/proof/operations/_ops.py
+new file mode 100644
+index 0000000..2064fe4
+--- /dev/null
++++ b/proof/operations/_ops.py
+@@ -0,0 +1,361 @@
++"""What the operations proofs share: the setup's processes, the load balancer's copies, the steps of
++docs/deploy.md as a host runs them, and traffic that bids and loads pages throughout.
++
++The running release is "blue": api1, api2, web1, web2 and worker. The next one is "green": api3,
++api4, web3, web4 and worker2, from the images proof/operations/run names in PROOF_NEXT_API_IMAGE,
++PROOF_NEXT_WEB_IMAGE and PROOF_NEXT_COMMIT.
++"""
++
++import asyncio
++import json
++import os
++import subprocess
++import time
++from collections.abc import Awaitable, Callable, Sequence
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any
++
++import httpx
++from sqlalchemy import text
++from stage import Account, Lot, Proof, Stack
++
++ROOT = Path(__file__).parents[2]
++HERE = Path(__file__).parent
++BLUE = {"api": ("api1", "api2"), "web": ("web1", "web2"), "worker": "worker"}
++GREEN = {"api": ("api3", "api4"), "web": ("web3", "web4"), "worker": "worker2"}
++
++
++def expected(name: str) -> dict[str, Any]:
++    """The proof's expected results, from proof/operations/expected.json."""
++    found: dict[str, Any] = json.loads((HERE / "expected.json").read_text("utf-8"))[
++        name
++    ]
++    return found
++
++
++def compose(
++    *args: str, env: dict[str, str] | None = None, check: bool = True
++) -> subprocess.CompletedProcess[str]:
++    """Runs `docker compose` on the setup, with both files."""
++    done = subprocess.run(
++        [
++            "docker",
++            "compose",
++            "--file",
++            str(ROOT / "proof" / "compose.yaml"),
++            "--file",
++            str(HERE / "compose.yaml"),
++            "--project-name",
++            os.environ["PROOF_PROJECT"],
++            *args,
++        ],
++        env={**os.environ, **(env or {})},
++        capture_output=True,
++        text=True,
++        check=False,
++        timeout=900,
++    )
++    if check and done.returncode:
++        raise RuntimeError(
++            f"docker compose {' '.join(args)} failed:\n{done.stdout[-3000:]}{done.stderr[-3000:]}"
++        )
++    return done
++
++
++def script(*command: str) -> tuple[int, str]:
++    """Runs one of the repository's scripts, such as bin/live-check, from its top folder."""
++    done = subprocess.run(
++        list(command),
++        cwd=ROOT,
++        capture_output=True,
++        text=True,
++        check=False,
++        timeout=600,
++    )
++    return done.returncode, (done.stdout + done.stderr).strip()
++
++
++def upstreams(*releases: dict[str, Any]) -> str:
++    """The load balancer's copies: every API and front end of each release named."""
++    lines = []
++    for kind, port in (("web", 3000), ("api", 8000)):
++        servers = " ".join(
++            f"server {name}:{port} resolve;"
++            for release in releases
++            for name in release[kind]
++        )
++        lines.append(f"upstream {kind} {{ zone {kind} 64k; {servers} }}")
++    return "\n".join(lines) + "\n"
++
++
++def route(*releases: dict[str, Any]) -> None:
++    """Sends traffic to the copies of the releases named, and away from any other: rewrites the
++    load balancer's copies and reloads it. Old connections finish on the copies they reached."""
++    Path(os.environ["PROOF_LIVE_DIR"], "upstreams.conf").write_text(
++        upstreams(*releases), "utf-8"
++    )
++    compose("exec", "-T", "balancer", "nginx", "-s", "reload")
++    # nginx starts its new workers in the background.
++    time.sleep(1)
++
++
++class Clock:
++    """Seconds since the proof began, for the timings it publishes."""
++
++    def __init__(self) -> None:
++        self.start = time.monotonic()
++
++    def __call__(self) -> float:
++        return time.monotonic() - self.start
++
++
++# The steps of docs/deploy.md
++
++
++async def deploy(
++    proof: Proof,
++    clock: Clock,
++    before_step_4: Callable[[], Awaitable[None]] | None = None,
++) -> dict[str, float]:
++    """docs/deploy.md's "Later deploys", steps 1 to 5, from blue to green. `./release merge`'s
++    backup is the kit's own and is left out. Returns when each step began, by `clock`."""
++    began: dict[str, float] = {}
++    began["1"] = clock()
++    proof.note(
++        f"{began['1']:.1f}s: step 1, the next release is built:"
++        f" {os.environ['PROOF_NEXT_API_IMAGE']} and {os.environ['PROOF_NEXT_WEB_IMAGE']}"
++        f" ({os.environ['PROOF_NEXT_COMMIT']})."
++    )
++    began["2"] = clock()
++    migrated = await asyncio.to_thread(
++        compose, "run", "--rm", "--no-deps", "api3", "alembic", "upgrade", "app@head"
++    )
++    proof.note(
++        f"{began['2']:.1f}s: step 2, `alembic upgrade app@head` from the next release:\n"
++        + (migrated.stdout + migrated.stderr).strip()
++    )
++    began["3"] = clock()
++    await asyncio.to_thread(
++        compose, "up", "--detach", "--wait", "--no-deps", *GREEN["api"], *GREEN["web"]
++    )
++    await asyncio.to_thread(route, BLUE, GREEN)
++    proof.note(
++        f"{began['3']:.1f}s: step 3, the new copies answer /healthz with 200 and take traffic"
++        f" from {clock():.1f}s."
++    )
++    if before_step_4:
++        await before_step_4()
++    began["4"] = clock()
++    await asyncio.to_thread(route, GREEN)
++    await asyncio.to_thread(
++        compose, "stop", "--timeout", "10", *BLUE["api"], *BLUE["web"]
++    )
++    await asyncio.to_thread(compose, "stop", "--timeout", "10", BLUE["worker"])
++    await asyncio.to_thread(compose, "up", "--detach", "--no-deps", GREEN["worker"])
++    proof.note(
++        f"{began['4']:.1f}s: step 4, the old copies stopped and the worker restarted on the next"
++        f" commit by {clock():.1f}s."
++    )
++    began["5"] = clock()
++    began["done"] = await checked_after(proof, clock, "step 5")
++    return began
++
++
++async def roll_back(proof: Proof, clock: Clock) -> dict[str, float]:
++    """docs/deploy.md's "Roll back", steps 1 to 4, from green to blue."""
++    began: dict[str, float] = {}
++    began["1"] = clock()
++    await asyncio.to_thread(
++        compose,
++        "up",
++        "--detach",
++        "--wait",
++        "--no-deps",
++        *BLUE["api"],
++        *BLUE["web"],
++        BLUE["worker"],
++    )
++    proof.note(
++        f"{began['1']:.1f}s: step 1, the previous build started; /healthz answers 200 by"
++        f" {clock():.1f}s."
++    )
++    began["2"] = clock()
++    await asyncio.to_thread(route, BLUE)
++    await asyncio.to_thread(
++        compose,
++        "stop",
++        "--timeout",
++        "10",
++        *GREEN["api"],
++        *GREEN["web"],
++        GREEN["worker"],
++    )
++    proof.note(
++        f"{began['2']:.1f}s: step 2, traffic sent to it and the bad copies stopped by"
++        f" {clock():.1f}s."
++    )
++    proof.note(f"{clock():.1f}s: step 3, the database is left as it is.")
++    began["4"] = clock()
++    began["done"] = await checked_after(proof, clock, "step 4")
++    return began
++
++
++async def checked_after(proof: Proof, clock: Clock, step: str) -> float:
++    """Runs bin/deployed-commit and bin/live-check, as the step says. Returns when they ended."""
++    code, said = await asyncio.to_thread(script, "bin/deployed-commit")
++    proof.note(f"{clock():.1f}s: {step}, bin/deployed-commit ({code}): {said}")
++    code, said = await asyncio.to_thread(script, "bin/live-check")
++    proof.note(f"{clock():.1f}s: {step}, bin/live-check ({code}):\n{said}")
++    proof.check(f"{step}: bin/live-check passes", 0, code)
++    return clock()
++
++
++# Traffic
++
++
++@dataclass
++class Sent:
++    """One request and its answer. `failed` is a request with no answer or a 5xx."""
++
++    kind: str
++    sent: float
++    answered: float
++    status: int | None
++    body: dict[str, Any] = field(default_factory=dict)
++
++    @property
++    def failed(self) -> bool:
++        if self.kind == "page":
++            return self.status != 200
++        return self.status is None or self.status >= 500
++
++
++class Traffic:
++    """Bidders who raise their maximum on one lot every few seconds, staying under the limit of
++    20 bids a minute, and visitors who load its page and the home page, through the load
++    balancer, until stopped."""
++
++    BID_EVERY = 4.0
++    PAGE_EVERY = 0.5
++
++    def __init__(
++        self, stack: Stack, clock: Clock, lot: Lot, bidders: Sequence[Account]
++    ) -> None:
++        self.stack, self.clock, self.lot, self.bidders = stack, clock, lot, bidders
++        self.sent: list[Sent] = []
++        self.raises = 0
++        self.stopping = asyncio.Event()
++        self.tasks: list[asyncio.Task[None]] = []
++
++    def start(self) -> None:
++        gap = self.BID_EVERY / len(self.bidders)
++        self.tasks = [
++            asyncio.create_task(self._bidder(who, i * gap))
++            for i, who in enumerate(self.bidders)
++        ]
++        self.tasks += [
++            asyncio.create_task(self._visitor(path, i * self.PAGE_EVERY / 2))
++            for i, path in enumerate((f"/lots/{self.lot.number}", "/"))
++        ]
++
++    async def stop(self) -> None:
++        self.stopping.set()
++        await asyncio.gather(*self.tasks)
++
++    def next_maximum(self) -> int:
++        # Each one $100 above every maximum before it, so each is accepted.
++        self.raises += 1
++        return self.lot_start + self.raises * 100_00
++
++    lot_start = 1_000_00
++
++    async def _bidder(self, who: Account, delay: float) -> None:
++        await asyncio.sleep(delay)
++        while not self.stopping.is_set():
++            sent = self.clock()
++            answer = await self.stack.bid(who, self.lot.auction_id, self.next_maximum())
++            body: dict[str, Any] = {}
++            if answer is not None:
++                try:
++                    body = answer.json()
++                except ValueError:
++                    body = {}
++            self.sent.append(
++                Sent(
++                    "bid",
++                    sent,
++                    self.clock(),
++                    answer.status_code if answer else None,
++                    body,
++                )
++            )
++            await self._wait(self.BID_EVERY)
++
++    async def _visitor(self, path: str, delay: float) -> None:
++        await asyncio.sleep(delay)
++        while not self.stopping.is_set():
++            sent = self.clock()
++            try:
++                answer = await self.stack.http.get(
++                    f"{self.stack.web}{path}", follow_redirects=True
++                )
++                status: int | None = answer.status_code
++            except httpx.HTTPError:
++                status = None
++            self.sent.append(Sent("page", sent, self.clock(), status))
++            await self._wait(self.PAGE_EVERY)
++
++    async def _wait(self, seconds: float) -> None:
++        try:
++            await asyncio.wait_for(self.stopping.wait(), seconds)
++        except TimeoutError:
++            pass
++
++    # What happened
++
++    def bids(self) -> list[Sent]:
++        return [s for s in self.sent if s.kind == "bid"]
++
++    def pages(self) -> list[Sent]:
++        return [s for s in self.sent if s.kind == "page"]
++
++    def accepted(self) -> list[Sent]:
++        return [s for s in self.bids() if s.status == 201]
++
++    def summary(self) -> str:
++        bids, pages = self.bids(), self.pages()
++        return (
++            f"{len(bids)} bids sent: {len(self.accepted())} accepted,"
++            f" {sum(s.failed for s in bids)} failed; {len(pages)} pages loaded,"
++            f" {sum(s.failed for s in pages)} failed."
++        )
++
++    def failures(self, kind: str, since: float = 0.0) -> list[str]:
++        """Each failed request of the kind sent from `since` on, with its answer."""
++        return [
++            f"{s.sent:.1f}s: {s.status} {json.dumps(s.body)[:160]}"
++            for s in self.sent
++            if s.kind == kind and s.failed and s.sent >= since
++        ]
++
++
++async def receipts(stack: Stack, auction_id: int) -> tuple[set[str], set[str]]:
++    """The receipt codes of the auction's bids in its saved log, as **Save log** gives it, and in
++    the database."""
++    log = await stack.log_file(auction_id)
++    logged = {e["code"] for e in log["entries"] if e["kind"] == "bid"}
++    async with stack.sessions() as db:
++        stored = set(
++            await db.scalars(
++                text("SELECT receipt_code FROM bids WHERE auction_id = :id"),
++                {"id": auction_id},
++            )
++        )
++    return logged, stored
++
++
++def price_text(cents: int) -> str:
++    """A price as the page writes it: $1,234.50, or $129,500 with no cents."""
++    dollars = f"${cents / 100:,.2f}"
++    return dollars.removesuffix(".00")
+diff --git a/proof/operations/compose.yaml b/proof/operations/compose.yaml
+new file mode 100644
+index 0000000..3ba3dfb
+--- /dev/null
++++ b/proof/operations/compose.yaml
+@@ -0,0 +1,66 @@
++# The operations proofs' additions to proof/compose.yaml (REQ-17 AC9 and AC10, REQ-16 AC8). For
++# tests only, not a deploy setting. proof/operations/run passes both files, this one second, so its
++# paths are read from proof/, as the first file's are.
++#
++# - The worker has pg_dump and pg_restore 19, as docs/deploy.md asks of the worker's computer, so it
++#   takes the nightly backup itself.
++# - The load balancer reads its copies from live/upstreams.conf, which the proofs rewrite and reload,
++#   as a host sends traffic to new copies and away from old ones.
++# - The next release: api3 and api4, web3 and web4 and worker2, from the images and commit that
++#   PROOF_NEXT_API_IMAGE, PROOF_NEXT_WEB_IMAGE and PROOF_NEXT_COMMIT name. They start only when a
++#   proof names them.
++
++x-next: &next
++  profiles: ["next"]
++  image: ${PROOF_NEXT_API_IMAGE:-unset}
++  pull_policy: never
++  ports: !reset []
++
++services:
++  worker:
++    image: lotline-proof-worker:${PROOF_COMMIT}
++    build:
++      context: ..
++      dockerfile: proof/operations/worker.Dockerfile
++
++  balancer:
++    volumes: !override
++      - ./operations/nginx.conf:/etc/nginx/nginx.conf:ro
++      - ${PROOF_LIVE_DIR:-./operations/live}:/etc/nginx/live:ro
++
++  api3:
++    <<: *next
++    build: !reset null
++    extends: { file: compose.yaml, service: api1 }
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
++
++  api4:
++    <<: *next
++    build: !reset null
++    extends: { file: compose.yaml, service: api2 }
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
++
++  worker2:
++    <<: *next
++    build: !reset null
++    extends: { file: compose.yaml, service: worker }
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
++
++  web3:
++    <<: *next
++    image: ${PROOF_NEXT_WEB_IMAGE:-unset}
++    extends: { file: compose.yaml, service: web1 }
++    build: !reset null
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
++
++  web4:
++    <<: *next
++    image: ${PROOF_NEXT_WEB_IMAGE:-unset}
++    extends: { file: compose.yaml, service: web2 }
++    build: !reset null
++    environment: { RELEASE_COMMIT: "${PROOF_NEXT_COMMIT:-unset}" }
++    depends_on: !reset {}
+diff --git a/proof/operations/deploy.py b/proof/operations/deploy.py
+new file mode 100644
+index 0000000..a05b4b9
+--- /dev/null
++++ b/proof/operations/deploy.py
+@@ -0,0 +1,162 @@
++"""Deploy without downtime (REQ-16 AC8, REQ-5, REQ-7).
++
++Bidders raise their maximums on one lot every few seconds, visitors load its page and the home
++page, and a person keeps the lot page open in Chromium, through the load balancer, while the next
++release replaces the running one by docs/deploy.md's "Later deploys". Another auction ends during
++the deploy: its end falls between the new copies taking traffic and the worker's restart.
++
++Expected: no failed page or bid; the open page reconnects, and shows a bid made after the deploy
++with no reload; the deployed commit is the next release's; and the auction that ended during the
++deploy is closed once, with one set of emails, and its result verifies.
++"""
++
++import asyncio
++import json
++import os
++import subprocess
++import tempfile
++from datetime import timedelta
++from pathlib import Path
++
++from _ops import HERE, Clock, Traffic, deploy, expected, price_text, script
++from stage import Proof, Stack, proof
++
++# The worker's sweep starts any email still waiting within a minute; this leaves room for it.
++MAIL_WAIT = timedelta(seconds=90)
++
++
++async def deploy_(proof: Proof, stack: Stack) -> None:
++    want = expected("deploy")
++    clock = Clock()
++    seller = await stack.account("Deploy Seller")
++    bidders = [await stack.account(f"Deploy Bidder {n}") for n in range(1, 7)]
++    lot = await stack.lot(seller, "Deploy proof lot", timedelta(hours=2))
++    first, second = bidders[:2]
++    # It ends during the deploy. Its bids come over 2 minutes before, so they do not move the end.
++    ending = await stack.lot(
++        seller, "Deploy ending lot", timedelta(seconds=want["ending_in_seconds"])
++    )
++    for who, cents in ((first, 150_00), (second, 210_00)):
++        answer = await stack.bid(who, ending.auction_id, cents)
++        proof.check(
++            f"{who.name}'s bid on {ending.title}",
++            201,
++            answer.status_code if answer else None,
++        )
++    end = (await stack.row(ending.auction_id))["ends_at"]
++    proof.note(f"{ending.title} ends at {end.isoformat()} by the database clock.")
++
++    signal = Path(tempfile.mkdtemp()) / "price"
++    # It runs beside the proof, which reads its answer in a thread.
++    watcher = subprocess.Popen(  # noqa: ASYNC220
++        [
++            "node",
++            str(HERE / "live-page.mjs"),
++            stack.web,
++            str(lot.number),
++            lot.title,
++            str(signal),
++        ],
++        stdout=subprocess.PIPE,
++        stderr=subprocess.PIPE,
++        text=True,
++    )
++    traffic = Traffic(stack, clock, lot, bidders)
++    traffic.start()
++    try:
++        await asyncio.sleep(want["warm_up_seconds"])
++        proof.note(f"{clock():.1f}s: before the deploy, {traffic.summary()}")
++
++        async def until_the_end() -> None:
++            # Step 4 starts a second before the end. Moving the traffic alone takes longer, so the
++            # end comes as the old copies stop and the worker restarts.
++            await stack.sleep_until(end - timedelta(seconds=1))
++            proof.note(f"{clock():.1f}s: {ending.title} ends in 1 second.")
++
++        started = await stack.now()
++        await deploy(proof, clock, before_step_4=until_the_end)
++        finished = await stack.now()
++        proof.check(
++            f"{ending.title} ends during the deploy", True, started < end < finished
++        )
++        code, said = await asyncio.to_thread(script, "bin/deployed-commit")
++        proof.check(
++            "bin/deployed-commit gives the next release",
++            [0, os.environ["PROOF_NEXT_COMMIT"]],
++            [code, said],
++        )
++        await asyncio.sleep(want["after_seconds"])
++    finally:
++        await traffic.stop()
++    proof.note(f"{clock():.1f}s: the traffic stopped. {traffic.summary()}")
++    proof.check("failed bids", [], traffic.failures("bid"))
++    proof.check("failed pages", [], traffic.failures("page"))
++    proof.check(
++        "bids accepted after the deploy",
++        True,
++        any(s.sent >= clock() - want["after_seconds"] for s in traffic.accepted()),
++    )
++
++    # A bid after the deploy reaches the page that stayed open.
++    answer = await stack.bid(bidders[2], lot.auction_id, traffic.next_maximum())
++    proof.check("a bid after the deploy", 201, answer.status_code if answer else None)
++    price = price_text(answer.json()["price_cents"]) if answer else ""
++    signal.write_text(price, "utf-8")
++    try:
++        out, err = await asyncio.to_thread(watcher.communicate, timeout=120)
++    except subprocess.TimeoutExpired:
++        watcher.kill()
++        out, err = watcher.communicate()
++    seen = json.loads(out) if watcher.returncode == 0 and out.strip() else {}
++    proof.note(f"The open lot page: {json.dumps(seen)[:800]} {err.strip()[-800:]}")
++    proof.note(
++        f"It showed Reconnecting at {seen.get('reconnecting')} seconds after it opened."
++    )
++    proof.check(f"the open page shows the new price, {price}", True, seen.get("shows"))
++    proof.check("the open page did not reload", False, seen.get("reloaded"))
++
++    # The auction that ended during the deploy: closed once, with one set of emails.
++    status = await stack.wait_closed(ending.auction_id, timedelta(seconds=60))
++    proof.check(f"{ending.title}'s status", "sold", status)
++    entries = await stack.entries(ending.auction_id)
++    proof.check(
++        "closed entries in its log",
++        want["closes"],
++        sum(e.kind == "closed" for e in entries),
++    )
++    proof.check("orders for it", 1, await stack.orders(ending.auction_id))
++    deadline = await stack.now() + MAIL_WAIT
++    while await stack.now() < deadline:
++        mail = stack.mail_for(seller, first, second)
++        if all(mail.values()):
++            break
++        await asyncio.sleep(1)
++    await asyncio.sleep(15)
++    mail = stack.mail_for(seller, first, second)
++    title = ending.title
++    for who, messages in mail.items():
++        proof.note(
++            f"Emails to {who.name}: {[m['Subject'] for m in messages if title in m['Subject']]}"
++        )
++    proof.check(
++        "'You won' emails to the winner",
++        want["emails_to_winner"],
++        sum(m["Subject"] == f"You won {title}" for m in mail[second]),
++    )
++    proof.check(
++        "'sold' emails to the seller",
++        want["emails_to_seller"],
++        sum(m["Subject"].startswith(f"{title} sold for ") for m in mail[seller]),
++    )
++    proof.check(
++        "'has ended' emails to the other bidder",
++        want["emails_to_runner_up"],
++        sum(m["Subject"] == f"{title} has ended" for m in mail[first]),
++    )
++    code, said = stack.verify(await stack.log_file(ending.auction_id))
++    proof.note(f"The separate verifier on {title}:\n{said}")
++    proof.check(f"{title}: the separate verifier's exit code", 0, code)
++
++
++if __name__ == "__main__":
++    proof("deploy", deploy_)
+diff --git a/proof/operations/expected.json b/proof/operations/expected.json
+new file mode 100644
+index 0000000..b2f2e25
+--- /dev/null
++++ b/proof/operations/expected.json
+@@ -0,0 +1,24 @@
++{
++  "restore": {
++    "backup_wait_seconds": 150,
++    "newest_backup_hours": 24,
++    "heads": 2,
++    "verifier_exit": 0,
++    "kinds": { "sold": 1, "unsold": 1, "live": 2, "scheduled": 1, "cancelled": 1 }
++  },
++  "rollback": {
++    "warm_up_seconds": 10,
++    "notice_seconds": 60,
++    "after_seconds": 15,
++    "working_again_seconds": 600
++  },
++  "deploy": {
++    "warm_up_seconds": 10,
++    "ending_in_seconds": 150,
++    "after_seconds": 15,
++    "closes": 1,
++    "emails_to_winner": 1,
++    "emails_to_seller": 1,
++    "emails_to_runner_up": 1
++  }
++}
+diff --git a/proof/operations/live-page.mjs b/proof/operations/live-page.mjs
+new file mode 100644
+index 0000000..650a5f8
+--- /dev/null
++++ b/proof/operations/live-page.mjs
+@@ -0,0 +1,62 @@
++#!/usr/bin/env node
++// Keeps a lot page open in headless Chromium while the app is deployed, as a person watching it
++// would. It notes each time the page shows "Reconnecting". Once the file <signal> holds a price,
++// such as $1,234, it waits up to 30 seconds for the lot's dialog to show it, with no reload, and
++// prints as JSON what it saw. Uses web/'s Playwright and the Chromium that bin/setup installs.
++//
++//   node proof/operations/live-page.mjs <front end address> <lot number> <title> <signal>
++
++import { readFile } from 'node:fs/promises'
++import { createRequire } from 'node:module'
++
++const [web, lot, title, signal] = process.argv.slice(2)
++if (!web || !lot || !title || !signal) {
++  console.error('usage: node proof/operations/live-page.mjs <front end address> <lot> <title> <signal>')
++  process.exit(2)
++}
++
++const require = createRequire(new URL('../../web/package.json', import.meta.url))
++const { chromium } = require('@playwright/test')
++
++const started = Date.now()
++const seconds = () => Math.round((Date.now() - started) / 100) / 10
++const browser = await chromium.launch()
++const seen = { reconnecting: [], shows: false, reloaded: false, errors: [] }
++try {
++  const page = await browser.newPage()
++  page.on('pageerror', (error) => seen.errors.push(`${seconds()}s: ${error.message}`))
++  await page.goto(`${web}/lots/${lot}`)
++  await page.waitForLoadState('networkidle')
++  const dialog = page.getByRole('dialog', { name: title })
++  await dialog.waitFor({ timeout: 30_000 })
++  // Gone if the page reloads.
++  await page.evaluate(() => {
++    window.proofMark = true
++  })
++  let price = ''
++  let showing = false
++  for (;;) {
++    const body = await page.locator('body').innerText().catch(() => '')
++    const now = body.includes('Reconnecting')
++    if (now && !showing) seen.reconnecting.push(seconds())
++    showing = now
++    if (!price) price = (await readFile(signal, 'utf8').catch(() => '')).trim()
++    if (price) {
++      const text = await dialog.innerText().catch(() => '')
++      if (text.includes(price)) {
++        seen.shows = true
++        break
++      }
++      if (seen.waitedFrom && Date.now() - seen.waitedFrom > 30_000) break
++      seen.waitedFrom ??= Date.now()
++    }
++    await page.waitForTimeout(200)
++  }
++  seen.reloaded = !(await page.evaluate(() => window.proofMark === true).catch(() => false))
++  seen.price = price
++  seen.text = (await dialog.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 400)
++  delete seen.waitedFrom
++} finally {
++  await browser.close()
++}
++console.log(JSON.stringify(seen))
+diff --git a/proof/operations/nginx.conf b/proof/operations/nginx.conf
+new file mode 100644
+index 0000000..9c7fcae
+--- /dev/null
++++ b/proof/operations/nginx.conf
+@@ -0,0 +1,35 @@
++# The load balancer of the operations proofs: proof/support/nginx.conf, with its copies read from
++# live/upstreams.conf. A proof rewrites that file and reloads nginx to send traffic to new copies or
++# away from old ones, as a host does in docs/deploy.md's "Later deploys" and "Roll back". A reload
++# lets each old connection finish; a request that meets a stopped copy before it does goes to the
++# next one, as GET and any request that never reached a copy may.
++events {}
++
++http {
++    resolver 127.0.0.11 valid=2s ipv6=off;
++
++    map $http_upgrade $connection_upgrade {
++        default upgrade;
++        "" close;
++    }
++
++    include /etc/nginx/live/upstreams.conf;
++
++    proxy_http_version 1.1;
++    proxy_set_header Host $http_host;
++    proxy_set_header Upgrade $http_upgrade;
++    proxy_set_header Connection $connection_upgrade;
++    proxy_set_header X-Forwarded-For $remote_addr;
++    proxy_read_timeout 1h;
++    proxy_next_upstream error timeout http_502 http_503;
++
++    server {
++        listen 8000;
++        location / { proxy_pass http://web; }
++    }
++
++    server {
++        listen 8001;
++        location / { proxy_pass http://api; }
++    }
++}
+diff --git a/proof/operations/releases/add_column.py b/proof/operations/releases/add_column.py
+new file mode 100644
+index 0000000..df96c51
+--- /dev/null
++++ b/proof/operations/releases/add_column.py
+@@ -0,0 +1,18 @@
++"""The broken release's migration: it adds a column, which the release before it must run with
++(proof/operations/rollback.py)."""
++
++import sqlalchemy as sa
++from alembic import op
++
++revision = "proof_release_column"
++down_revision = "@APP_HEAD@"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.add_column("listings", sa.Column("proof_release_note", sa.Text()))
++
++
++def downgrade() -> None:
++    op.drop_column("listings", "proof_release_note")
+diff --git a/proof/operations/releases/broken.Dockerfile b/proof/operations/releases/broken.Dockerfile
+new file mode 100644
+index 0000000..39b4bc2
+--- /dev/null
++++ b/proof/operations/releases/broken.Dockerfile
+@@ -0,0 +1,9 @@
++# The deliberately broken release of the rollback proof: the API of the commit under test, with a
++# migration that adds a column and every bid failing with a 500. Its health checks still pass, as a
++# real broken release's can. For the proof setup only.
++ARG BASE
++FROM ${BASE}
++COPY add_column.py broken.py.in /tmp/
++RUN head=$(python -c "from alembic.config import Config; from alembic.script import ScriptDirectory; print(ScriptDirectory.from_config(Config('alembic.ini')).get_revision('app@head').revision)") \
++    && sed "s/@APP_HEAD@/$head/" /tmp/add_column.py >alembic/versions/9000_proof_release_column.py \
++    && cat /tmp/broken.py.in >>app/main.py
+diff --git a/proof/operations/releases/broken.py.in b/proof/operations/releases/broken.py.in
+new file mode 100644
+index 0000000..b658b5d
+--- /dev/null
++++ b/proof/operations/releases/broken.py.in
+@@ -0,0 +1,8 @@
++
++
++# The rollback proof's broken release (proof/operations/releases/): every bid fails.
++@app.middleware("http")
++async def _broken_release(request: Request, call_next):  # type: ignore[no-untyped-def]
++    if request.method == "POST" and request.url.path.endswith("/bids"):
++        return refusal(request, 500, "unexpected", "That didn't go through. Try again.")
++    return await call_next(request)
+diff --git a/proof/operations/restore.py b/proof/operations/restore.py
+new file mode 100644
+index 0000000..8d59c14
+--- /dev/null
++++ b/proof/operations/restore.py
+@@ -0,0 +1,424 @@
++"""Backup restore (REQ-17 AC9, REQ-16 AC7, D-19 c).
++
++The setup holds an auction of every kind: sold, unsold, live, scheduled and cancelled, and one live
++lot that ends after the restore. A day passes for the worker's backup, so its minute sweep takes
++the nightly backup, as on a host. Then the environment is lost, database, bucket and all, and a
++fresh one is made from that backup alone, following docs/deploy.md's "Restore" word for word: the
++commands of its steps are read from that file and run as written, with only the placeholders
++filled in.
++
++Expected: the newest backup is at most 24 hours old; both migration branches show a revision; the
++restored SEAL_KEY opens every sealed maximum; the app starts and bin/live-check passes; every
++auction is there with its status, and its saved log passes the separate verifier, the chains of
++live, scheduled and cancelled lots and the results of closed ones; and the live lot closes in the
++restored environment, with a result that verifies.
++
++PROOF_RESTORE_FAULT breaks the run on purpose, for proof/operations/test_run.py: `old-backup`
++moves every backup's record 25 hours back before the newest is chosen, and `wrong-seal-key` starts the
++restored environment with a SEAL_KEY of its own.
++"""
++
++import asyncio
++import os
++import re
++import tempfile
++from datetime import timedelta
++from pathlib import Path
++from typing import Any
++
++from _ops import ROOT, Clock, compose, expected, script
++from cryptography.fernet import Fernet
++from pydantic import SecretStr
++from sqlalchemy import make_url, text
++from stage import Account, Proof, Stack, proof
++
++from app.auctions import scheduling
++from app.auctions.clock import db_now
++from app.db.engine import make_engine, make_sessions
++from app.db.models import LOT_NUMBERS, Listing, ListingPhoto
++from app.log import seals
++from app.log.errors import WrongSealKey
++from app.settings import StorageSettings, load
++from app.storage import fetch_file
++
++RESTORED = "lotline_restored"
++# Inside the database's container, where the restore's commands run.
++INSIDE = {
++    "<server address>": "postgresql://lotline:lotline@127.0.0.1:5432/postgres",
++    f"<address of {RESTORED}>": f"postgresql://lotline:lotline@127.0.0.1:5432/{RESTORED}",
++    "<file>": "/tmp/backup.dump",  # noqa: S108 - in the container, which holds nothing else
++}
++APP = ("api1", "api2", "worker", "web1", "web2")
++
++
++def restore_section() -> str:
++    """docs/deploy.md's "Restore", up to the next heading of its level."""
++    text_ = (ROOT / "docs" / "deploy.md").read_text("utf-8")
++    found = re.search(r"^## Restore\n(.*?)(?=^## )", text_, re.MULTILINE | re.DOTALL)
++    if not found:
++        raise RuntimeError('docs/deploy.md has no "## Restore" section')
++    return found[1]
++
++
++def step(section: str, number: int) -> str:
++    """One numbered step of the section, with its indented lines."""
++    found = re.search(
++        rf"^{number}\. (.*?)(?=^\d+\. |^\S|\Z)", section, re.MULTILINE | re.DOTALL
++    )
++    if not found:
++        raise RuntimeError(f'docs/deploy.md\'s "Restore" has no step {number}')
++    return found[1]
++
++
++def commands(text_: str) -> list[str]:
++    """The lines of the step's fenced blocks, with the placeholders filled in."""
++    lines = [
++        line.strip()
++        for block in re.findall(r"```\n(.*?)```", text_, re.DOTALL)
++        for line in block.splitlines()
++        if line.strip()
++    ]
++    filled = []
++    for line in lines:
++        for placeholder, value in INSIDE.items():
++            line = line.replace(placeholder, value)
++        if re.search(r"<[^>]+>", line):
++            raise RuntimeError(f"A placeholder the proof cannot fill: {line}")
++        filled.append(line)
++    return filled
++
++
++def inline(text_: str, holding: str) -> str:
++    """The step's one inline command that holds `holding`."""
++    found = [c for c in re.findall(r"`([^`]+)`", text_) if holding in c]
++    if len(found) != 1:
++        raise RuntimeError(f"Expected one command with {holding!r}, found {found}")
++    return found[0]
++
++
++async def scheduled_lot(stack: Stack, seller: Account, title: str) -> int:
++    """A one-day auction that opens tomorrow, as a seller who sets a start makes it. Its ID."""
++    async with stack.sessions() as db:
++        now = await db_now(db)
++        listing = Listing(
++            seller_id=seller.user_id,
++            lot_number=await db.scalar(LOT_NUMBERS.next_value()),
++            title=title,
++            description="Made by the proof tests in proof/.",
++            category="Other",
++            location="Portland, OR",
++            starting_price_cents=100_00,
++            length_days=1,
++            starts_at=now + timedelta(days=1),
++            status="published",
++            published_at=now,
++        )
++        db.add(listing)
++        await db.flush()
++        db.add(
++            ListingPhoto(
++                listing_id=listing.id,
++                position=1,
++                upload_key=f"uploads/proof-{listing.id}",
++                small_key=f"proof/{listing.id}/small.webp",
++                medium_key=f"proof/{listing.id}/medium.webp",
++                large_key=f"proof/{listing.id}/large.webp",
++                checked_at=now,
++            )
++        )
++        auction = await scheduling.schedule(db, listing)
++        await db.commit()
++        return auction.id
++
++
++async def statuses(stack: Stack) -> dict[int, tuple[str, int]]:
++    """Each auction's status and the number of its log entries."""
++    async with stack.sessions() as db:
++        rows = await db.execute(
++            text(
++                "SELECT a.id, a.status, count(e.sequence) FROM auctions a"
++                " LEFT JOIN log_entries e ON e.auction_id = a.id GROUP BY a.id ORDER BY a.id"
++            )
++        )
++        return {row[0]: (row[1], row[2]) for row in rows}
++
++
++async def wait_for_backup(stack: Stack, after: int, longest: float) -> dict[str, Any]:
++    """The worker's first backup row past `after` once it has a result."""
++    deadline = asyncio.get_running_loop().time() + longest
++    while True:
++        async with stack.sessions() as db:
++            row = (
++                await db.execute(
++                    text(
++                        "SELECT id, result, stored_file FROM ops_runs WHERE kind = 'backup'"
++                        " AND id > :after AND result IS NOT NULL ORDER BY id DESC LIMIT 1"
++                    ),
++                    {"after": after},
++                )
++            ).first()
++        if row or asyncio.get_running_loop().time() > deadline:
++            return dict(row._mapping) if row else {}
++        await asyncio.sleep(2)
++
++
++async def restore(proof: Proof, stack: Stack) -> None:
++    want = expected("restore")
++    fault = os.environ.get("PROOF_RESTORE_FAULT", "")
++    clock = Clock()
++
++    # An auction of every kind
++    seller = await stack.account("Restore Seller")
++    first = await stack.account("Restore Bidder One")
++    second = await stack.account("Restore Bidder Two")
++    # Over 2 minutes away, so the bids do not move the end.
++    sold = await stack.lot(seller, "Restore sold lot", timedelta(seconds=130))
++    unsold = await stack.lot(seller, "Restore unsold lot", timedelta(seconds=25))
++    live = await stack.lot(seller, "Restore live lot", timedelta(hours=2))
++    later = await stack.lot(seller, "Restore closes later", timedelta(minutes=9))
++    await scheduled_lot(stack, seller, "Restore scheduled lot")
++    cancelled = await stack.lot(seller, "Restore cancelled lot", timedelta(hours=2))
++    for lot in (sold, live, later):
++        for who, cents in ((first, 150_00), (second, 210_00)):
++            answer = await stack.bid(who, lot.auction_id, cents)
++            proof.check(
++                f"{who.name}'s bid on {lot.title}",
++                201,
++                answer.status_code if answer else None,
++            )
++    async with stack.sessions() as db:
++        listing = await db.scalar(
++            text("SELECT listing_id FROM auctions WHERE id = :id"),
++            {"id": cancelled.auction_id},
++        )
++    answer = await stack.http.post(
++        f"{stack.api}/api/listings/{listing}/cancel", headers=seller.headers
++    )
++    proof.check("the seller cancels a lot", 204, answer.status_code)
++    for lot, closed in ((sold, "sold"), (unsold, "unsold")):
++        status = await stack.wait_closed(lot.auction_id, timedelta(seconds=180))
++        proof.check(f"{lot.title} closes before the backup", closed, status)
++    before = await statuses(stack)
++    proof.note(
++        f"{clock():.1f}s: auctions before the backup: "
++        + ", ".join(f"{i} {s} ({n} entries)" for i, (s, n) in before.items())
++    )
++
++    # The nightly backup: a day passes, and the worker's sweep takes the next one.
++    async with stack.sessions() as db:
++        last = int(
++            await db.scalar(text("SELECT coalesce(max(id), 0) FROM ops_runs")) or 0
++        )
++        await db.execute(
++            text(
++                "UPDATE ops_runs SET started_at = started_at - interval '1 day',"
++                " finished_at = finished_at - interval '1 day' WHERE kind = 'backup'"
++            )
++        )
++        await db.commit()
++    backup = await wait_for_backup(stack, last, want["backup_wait_seconds"])
++    proof.check("the worker takes the nightly backup", "passed", backup.get("result"))
++    if backup.get("result") != "passed":
++        return
++    proof.note(f"{clock():.1f}s: the worker stored {backup['stored_file']}.")
++    section = restore_section()
++
++    # 1. Stop the front end, the API and the worker.
++    compose("stop", "--timeout", "10", *APP)
++    proof.note(f"{clock():.1f}s: step 1, the app stopped.")
++
++    # 2. The newest backup that passed, as ops_runs names it.
++    if fault == "old-backup":
++        async with stack.sessions() as db:
++            await db.execute(
++                text(
++                    "UPDATE ops_runs SET started_at = started_at - interval '25 hours',"
++                    " finished_at = finished_at - interval '25 hours' WHERE kind = 'backup'"
++                )
++            )
++            await db.commit()
++        proof.note(
++            "PROOF_RESTORE_FAULT=old-backup: every backup's record is 25 hours older."
++        )
++    async with stack.sessions() as db:
++        newest = (
++            await db.execute(
++                text(
++                    "SELECT stored_file, extract(epoch FROM now() - started_at) / 3600 AS hours"
++                    " FROM ops_runs WHERE kind = 'backup' AND result = 'passed'"
++                    " AND stored_file IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1"
++                )
++            )
++        ).one()
++    hours = float(newest.hours)
++    proof.note(
++        f"Step 2: the newest backup is {newest.stored_file}, {hours:.2f} hours old."
++    )
++    if not proof.check(
++        f"the newest backup is at most {want['newest_backup_hours']} hours old",
++        True,
++        hours <= want["newest_backup_hours"],
++    ):
++        proof.note(
++            f"The backup is too old: {newest.stored_file} is {hours:.2f} hours old, over"
++            f" {want['newest_backup_hours']}. The restore stops here."
++        )
++        return
++    folder = Path(tempfile.mkdtemp())
++    dump = folder / "backup.dump"
++    await asyncio.to_thread(fetch_file, load(StorageSettings), newest.stored_file, dump)
++    proof.note(
++        f"{clock():.1f}s: step 2, downloaded {newest.stored_file},"
++        f" {dump.stat().st_size} bytes."
++    )
++
++    # The environment is lost: its database and its bucket. A fresh one has only the file.
++    compose("down", "--volumes", "--remove-orphans")
++    compose("up", "--detach", "--wait", "--no-deps", "db", "local")
++    proof.note(f"{clock():.1f}s: a fresh environment: an empty database server.")
++
++    # 3. An empty database, and the restore into it, as written.
++    compose("cp", str(dump), "db:/tmp/backup.dump")
++    for command in commands(step(section, 3)):
++        started = clock()
++        done = compose("exec", "-T", "db", "sh", "-c", command, check=False)
++        proof.note(
++            f"{started:.1f}s: step 3, `{command}`: exit {done.returncode} in"
++            f" {clock() - started:.1f}s {(done.stdout + done.stderr).strip()[:500]}"
++        )
++        proof.check(f"step 3: {command.split()[0]} exits 0", 0, done.returncode)
++
++    # 4. DATABASE_URL names the new database; both branches show a revision.
++    current = inline(step(section, 4), "alembic current")
++    done = compose(
++        "run",
++        "--rm",
++        "--no-deps",
++        "--workdir",
++        "/lotline",
++        "--env",
++        f"DATABASE_URL=postgresql://lotline:lotline@db:5432/{RESTORED}",
++        "migrate",
++        "sh",
++        "-c",
++        current,
++        check=False,
++    )
++    said = (done.stdout + done.stderr).strip()
++    proof.note(f"{clock():.1f}s: step 4, `{current}`:\n{said}")
++    revisions = re.findall(r"^(\w+) \(head\)", said, re.MULTILINE)
++    proof.check("step 4: both branches show a revision", want["heads"], len(revisions))
++
++    url = make_url(os.environ["DATABASE_URL"]).set(database=RESTORED)
++    engine = make_engine(url.render_as_string(hide_password=False))
++    restored = Stack(make_sessions(engine))
++    try:
++        seal_key = os.environ["SEAL_KEY"]
++        if fault == "wrong-seal-key":
++            seal_key = Fernet.generate_key().decode()
++            proof.note(
++                "PROOF_RESTORE_FAULT=wrong-seal-key: the restored SEAL_KEY differs."
++            )
++        if not await seal_key_opens(proof, restored, seal_key):
++            return
++
++        # 5. Start the API, the worker and the front end, then run bin/live-check.
++        compose(
++            "up",
++            "--detach",
++            "--wait",
++            "--no-deps",
++            *APP,
++            "balancer",
++            env={"PROOF_DATABASE": RESTORED, "SEAL_KEY": seal_key},
++        )
++        proof.note(f"{clock():.1f}s: step 5, the app started on {RESTORED}.")
++        code, said = await asyncio.to_thread(script, "bin/live-check")
++        proof.note(f"{clock():.1f}s: step 5, bin/live-check ({code}):\n{said}")
++        proof.check("step 5: bin/live-check passes", 0, code)
++
++        await every_log_verifies(proof, restored, before, want)
++
++        # The live lot closes in the restored environment.
++        status = await restored.wait_closed(
++            later.auction_id,
++            later.ends_at - await restored.now() + timedelta(seconds=90),
++        )
++        proof.check(f"{later.title} closes after the restore", "sold", status)
++        code, said = restored.verify(await restored.log_file(later.auction_id))
++        proof.note(f"The separate verifier on {later.title}:\n{said}")
++        proof.check(f"{later.title}: the separate verifier's exit code", 0, code)
++        proof.note(f"{clock():.1f}s: done.")
++    finally:
++        await restored.http.aclose()
++        await engine.dispose()
++
++
++async def seal_key_opens(proof: Proof, stack: Stack, seal_key: str) -> bool:
++    """Whether the restored SEAL_KEY opens every sealed maximum the backup holds. Without the key
++    they were sealed with, no live auction can close."""
++    async with stack.sessions() as db:
++        sealed = list(
++            await db.scalars(
++                text("SELECT encrypted_salt FROM bid_seals WHERE revealed_at IS NULL")
++            )
++        )
++    opened = 0
++    for each in sealed:
++        try:
++            seals.decrypt_salt(each, SecretStr(seal_key))
++            opened += 1
++        except WrongSealKey:
++            pass
++    proof.note(
++        f"The restored SEAL_KEY opens {opened} of {len(sealed)} sealed maximums."
++    )
++    if proof.check(
++        "SEAL_KEY opens every sealed maximum of the backup",
++        True,
++        bool(sealed) and opened == len(sealed),
++    ):
++        return True
++    proof.note(
++        "SEAL_KEY is wrong: it is not the key the backup's sealed maximums were made with, so no"
++        " live auction could close. Set SEAL_KEY to the lost environment's. The restore stops"
++        " here."
++    )
++    return False
++
++
++async def every_log_verifies(
++    proof: Proof,
++    stack: Stack,
++    before: dict[int, tuple[str, int]],
++    want: dict[str, Any],
++) -> None:
++    """Every auction of the backup is restored with its status and entries, and its saved log,
++    read through the restored API, passes the separate verifier."""
++    after = await statuses(stack)
++    proof.check(
++        "every auction is restored with its status and log entries", before, after
++    )
++    kinds: dict[str, int] = {}
++    for auction_id, (status, _) in after.items():
++        kinds[status] = kinds.get(status, 0) + 1
++        log = await stack.log_file(auction_id)
++        code, said = stack.verify(log)
++        proof.note(
++            f"Auction {auction_id} ({status}): {said.splitlines()[0] if said else ''}"
++        )
++        proof.check(
++            f"auction {auction_id} ({status}): its saved log says {status}",
++            status,
++            log["status"],
++        )
++        proof.check(
++            f"auction {auction_id} ({status}): the separate verifier's exit code",
++            want["verifier_exit"],
++            code,
++        )
++    proof.check("auctions restored of each kind", want["kinds"], kinds)
++
++
++if __name__ == "__main__":
++    proof("restore", restore)
+diff --git a/proof/operations/rollback.py b/proof/operations/rollback.py
+new file mode 100644
+index 0000000..b215264
+--- /dev/null
++++ b/proof/operations/rollback.py
+@@ -0,0 +1,139 @@
++"""Roll back a broken release (REQ-17 AC10, REQ-16 AC8).
++
++Bidders raise their maximums on one lot every few seconds, and visitors load its page, through the
++load balancer, from before the deploy to after the rollback. The broken release
++(proof/operations/releases/) goes out by docs/deploy.md's "Later deploys": its migration adds a
++column, and its health checks pass, but every bid it is sent fails. As soon as a bid fails on it,
++it is rolled back by docs/deploy.md's "Roll back", which leaves the database as it is.
++
++Expected: working again, a bid accepted, within 10 minutes of the broken release taking traffic;
++every accepted bid is in the saved log, which verifies; and the release before runs on the newer
++schema: the column is there, and its bids and pages work.
++"""
++
++import asyncio
++from datetime import timedelta
++
++from _ops import Clock, Traffic, deploy, expected, receipts, roll_back
++from sqlalchemy import text
++from stage import Proof, Stack, proof
++
++COLUMN = ("listings", "proof_release_note")
++
++
++async def has_column(stack: Stack) -> bool:
++    async with stack.sessions() as db:
++        found = await db.scalar(
++            text(
++                "SELECT count(*) FROM information_schema.columns"
++                " WHERE table_name = :table AND column_name = :column"
++            ),
++            {"table": COLUMN[0], "column": COLUMN[1]},
++        )
++    return bool(found)
++
++
++async def rollback(proof: Proof, stack: Stack) -> None:
++    want = expected("rollback")
++    clock = Clock()
++    seller = await stack.account("Rollback Seller")
++    bidders = [await stack.account(f"Rollback Bidder {n}") for n in range(1, 7)]
++    lot = await stack.lot(seller, "Rollback proof lot", timedelta(hours=2))
++    proof.check("the column is not there before", False, await has_column(stack))
++
++    traffic = Traffic(stack, clock, lot, bidders)
++    traffic.start()
++    await asyncio.sleep(want["warm_up_seconds"])
++    proof.note(f"{clock():.1f}s: before the deploy, {traffic.summary()}")
++
++    deployed = await deploy(proof, clock)
++    proof.check(
++        "the broken release's migration added its column", True, await has_column(stack)
++    )
++
++    # The bad release has all the traffic now. Wait for a bid to fail on it.
++    broken_at = None
++    for _ in range(int(want["notice_seconds"] / 0.5)):
++        failed = [s for s in traffic.bids() if s.failed and s.sent >= deployed["3"]]
++        if failed:
++            broken_at = min(s.answered for s in failed)
++            break
++        await asyncio.sleep(0.5)
++    proof.check("a bid fails on the broken release", True, broken_at is not None)
++    if broken_at is None:
++        await traffic.stop()
++        return
++    proof.note(f"{broken_at:.1f}s: a bid failed on the broken release. Rolling back.")
++
++    rolled = await roll_back(proof, clock)
++    # Working again: a bid sent after the rollback began is accepted.
++    working_at = None
++    for _ in range(120):
++        ok = [s for s in traffic.accepted() if s.sent >= rolled["1"]]
++        if ok:
++            working_at = min(s.answered for s in ok)
++            break
++        await asyncio.sleep(0.5)
++    await asyncio.sleep(want["after_seconds"])
++    await traffic.stop()
++    proof.note(f"{clock():.1f}s: the traffic stopped. {traffic.summary()}")
++
++    if working_at is not None:
++        proof.note(
++            f"Working again {working_at - broken_at:.1f} seconds after the first failed bid on"
++            f" the broken release, and {working_at - deployed['3']:.1f} seconds after it took"
++            " traffic."
++        )
++    proof.check(
++        f"working again within {want['working_again_seconds']} seconds of the broken release"
++        " taking traffic",
++        True,
++        working_at is not None
++        and working_at - deployed["3"] <= want["working_again_seconds"],
++    )
++    for line in traffic.failures("bid")[:10]:
++        proof.note(f"A failed bid: {line}")
++
++    # No accepted bid is lost.
++    accepted = {s.body["receipt_code"] for s in traffic.accepted()}
++    logged, stored = await receipts(stack, lot.auction_id)
++    proof.note(
++        f"{len(accepted)} bids accepted; {len(logged)} in the saved log, {len(stored)} stored."
++    )
++    proof.check(
++        "accepted bids missing from the saved log", [], sorted(accepted - logged)
++    )
++    proof.check(
++        "accepted bids missing from the database", [], sorted(accepted - stored)
++    )
++    proof.check(
++        "bids in the log that no answer accepted", [], sorted(logged - accepted)
++    )
++    code, said = stack.verify(await stack.log_file(lot.auction_id))
++    proof.note(f"The separate verifier:\n{said}")
++    proof.check("the separate verifier's exit code", 0, code)
++
++    # The release before runs on the newer schema.
++    after = rolled["done"]
++    proof.check(
++        "the column is still there after the rollback", True, await has_column(stack)
++    )
++    proof.check(
++        "bids accepted by the release before, on the newer schema",
++        True,
++        any(s.sent >= after for s in traffic.accepted()),
++    )
++    proof.check(
++        "bids failed after the rollback",
++        [],
++        traffic.failures("bid", since=after),
++    )
++    proof.check(
++        "pages failed after the rollback",
++        [],
++        traffic.failures("page", since=after),
++    )
++
++
++if __name__ == "__main__":
++    proof("rollback", rollback)
+diff --git a/proof/operations/run b/proof/operations/run
+new file mode 100755
+index 0000000..e9b6363
+--- /dev/null
++++ b/proof/operations/run
+@@ -0,0 +1,127 @@
++#!/usr/bin/env bash
++# Runs the published operations proofs (REQ-17 AC9 and AC10, REQ-16 AC8) in the production-like
++# setup of proof/compose.yaml with proof/operations/compose.yaml, then writes the date, the commit
++# and every test's full output, timings and failures included, to proof/results/operations/.
++#   proof/operations/run                    restore, rollback and deploy
++#   proof/operations/run restore deploy     only those named
++# Each test gets a fresh setup, which it may stop, replace or lose, and which is removed after it.
++# It builds the images of this commit and of the two next releases: a good one, the same apps with
++# a commit of their own, and a broken one (proof/operations/releases/). Exits 0 when every test
++# passes and 1 when any fails. The result file's path prints last.
++# PROOF_RESTORE_FAULT=old-backup or wrong-seal-key breaks the restore on purpose, for test_run.py.
++set -euo pipefail
++cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
++
++usage() { printf "usage: proof/operations/run [restore|rollback|deploy ...]\n" >&2; exit 2; }
++all=(restore rollback deploy)
++names=("$@")
++if ((${#names[@]} == 0)); then names=("${all[@]}"); fi
++for name in "${names[@]}"; do
++    [[ " ${all[*]} " == *" $name "* ]] || { printf "There is no operations proof called %s.\n" "$name" >&2; usage; }
++done
++
++# What the scripts on this computer need: uv, Node.js and both apps' packages. Safe to run twice.
++bin/setup --tools >/dev/null
++# shellcheck source=bin/tools.sh
++. bin/tools.sh
++# shellcheck source=proof/support/env.sh
++. proof/support/env.sh
++commit=$(git rev-parse HEAD)
++changed=$(git status --porcelain --untracked-files=no)
++stamp=$(date -u +%Y%m%dT%H%M%SZ)
++started=${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z
++work=$(mktemp -d)
++export PROOF_LIVE_DIR=$work/live
++export PROOF_NEXT_COMMIT=$PROOF_COMMIT-next
++export PROOF_NEXT_WEB_IMAGE=lotline-proof-web:$PROOF_NEXT_COMMIT
++good_api=lotline-proof-api:$PROOF_COMMIT
++broken_api=lotline-proof-api:$PROOF_COMMIT-broken
++compose=(docker compose --file proof/compose.yaml --file proof/operations/compose.yaml
++    --project-name "$PROOF_PROJECT")
++mkdir -p "$PROOF_LIVE_DIR"
++
++# shellcheck disable=SC2329 # The trap calls it.
++finish() {
++    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
++    rm -rf "$work"
++}
++trap finish EXIT
++trap 'exit 130' INT TERM
++
++printf "Building the proof setup and the next releases for %s. The first build takes several minutes.\n" \
++    "${commit:0:12}"
++build() {
++    "${compose[@]}" build --quiet &&
++        docker build --quiet --file proof/support/web.Dockerfile \
++            --build-arg "RELEASE_COMMIT=$PROOF_NEXT_COMMIT" --tag "$PROOF_NEXT_WEB_IMAGE" . &&
++        docker build --quiet --file proof/operations/releases/broken.Dockerfile \
++            --build-arg "BASE=$good_api" --tag "$broken_api" proof/operations/releases
++}
++if build >"$work/build" 2>&1; then built=ok; else built=failed; printf "The build failed.\n" >&2; fi
++
++failed=0
++for name in "${names[@]}"; do
++    printf "\n== %s\n" "$name"
++    if [[ $built != ok ]]; then
++        printf "Fail: the build failed, so the test did not run.\n%s\n" "$(tail -n 60 "$work/build")" |
++            tee "$work/$name"
++        printf Fail >"$work/$name.outcome"
++        failed=$((failed + 1))
++        continue
++    fi
++    # The release under test: blue, the running one, takes all the traffic.
++    printf "upstream web { zone web 64k; server web1:3000 resolve; server web2:3000 resolve; }\n%s\n" \
++        "upstream api { zone api 64k; server api1:8000 resolve; server api2:8000 resolve; }" \
++        >"$PROOF_LIVE_DIR/upstreams.conf"
++    case $name in
++        rollback) export PROOF_NEXT_API_IMAGE=$broken_api ;;
++        *) export PROOF_NEXT_API_IMAGE=$good_api ;;
++    esac
++    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
++    if ! "${compose[@]}" up --detach --wait --quiet-pull >"$work/setup" 2>&1; then
++        "${compose[@]}" logs --no-color --tail 80 >>"$work/setup" 2>&1 || true
++        printf "Fail: the setup did not start, so the test did not run.\n%s\n" "$(tail -n 120 "$work/setup")" |
++            tee "$work/$name"
++        printf Fail >"$work/$name.outcome"
++        failed=$((failed + 1))
++        continue
++    fi
++    if (cd api && PYTHONPATH=.:../proof/support:../proof/operations uv run --quiet python "../proof/operations/$name.py") 2>&1 |
++        tee "$work/$name"; then
++        printf Pass >"$work/$name.outcome"
++    else
++        printf Fail >"$work/$name.outcome"
++        failed=$((failed + 1))
++    fi
++    "${compose[@]}" --profile next down --volumes --remove-orphans >/dev/null 2>&1 || true
++done
++
++mkdir -p proof/results/operations
++result=proof/results/operations/$stamp-${commit:0:7}.md
++{
++    printf "# Operations proof tests\n\n"
++    printf "date: %s\n" "$started"
++    printf "finished: %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
++    printf "commit: %s\n" "$commit"
++    if [[ -n $changed ]]; then
++        printf "changed since the commit:\n"
++        printf "%s\n" "$changed" | sed 's/^/    /'
++    fi
++    if [[ -n ${PROOF_RESTORE_FAULT:-} ]]; then
++        printf "fault on purpose: PROOF_RESTORE_FAULT=%s\n" "$PROOF_RESTORE_FAULT"
++    fi
++    if ((failed)); then
++        printf "result: fail (%s of %s failed)\n" "$failed" "${#names[@]}"
++    else
++        printf "result: pass\n"
++    fi
++    printf "command: proof/operations/run%s\n" "${*:+ $*}"
++    for name in "${names[@]}"; do
++        printf "\n## %s: %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$name" "$(cat "$work/$name.outcome")" "$(cat "$work/$name")"
++    done
++} >"$result"
++
++printf "\n"
++for name in "${names[@]}"; do printf "%s: %s\n" "$name" "$(cat "$work/$name.outcome")"; done
++printf "Result: %s\n" "$result"
++((failed == 0))
+diff --git a/proof/operations/test_run.py b/proof/operations/test_run.py
+new file mode 100644
+index 0000000..42f5f7f
+--- /dev/null
++++ b/proof/operations/test_run.py
+@@ -0,0 +1,172 @@
++"""The operations proofs (STR-56) on a fresh clone: `proof/operations/run` passes restore, rollback and
++deploy with its result file, and a restore of a backup over 24 hours old, or with the wrong
++SEAL_KEY, fails and says so.
++
++Each starts the whole Docker Compose setup, so this takes many minutes. It runs before launch, not
++on every pull request:
++
++    uv run --directory api pytest ../proof/operations/test_run.py
++"""
++
++import os
++import re
++import subprocess
++from collections.abc import Iterator
++from pathlib import Path
++
++import pytest
++
++ROOT = Path(__file__).parents[2]
++HOUR = 3600
++
++
++def commit() -> str:
++    return subprocess.run(
++        ["git", "rev-parse", "HEAD"],
++        cwd=ROOT,
++        capture_output=True,
++        text=True,
++        check=True,
++    ).stdout.strip()
++
++
++@pytest.fixture(scope="module")
++def clone(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
++    """A fresh clone of the commit under test, with nothing but what git holds."""
++    target = tmp_path_factory.mktemp("fresh") / "lotline"
++    subprocess.run(["git", "clone", "--quiet", str(ROOT), str(target)], check=True)
++    subprocess.run(["git", "checkout", "--quiet", commit()], cwd=target, check=True)
++    yield target
++
++
++def run(
++    clone: Path, *names: str, fault: str = ""
++) -> tuple[subprocess.CompletedProcess[str], str]:
++    """Runs `proof/operations/run [names]` and returns its result file's text."""
++    environment = dict(os.environ)
++    environment.pop("PROOF_RESTORE_FAULT", None)
++    if fault:
++        environment["PROOF_RESTORE_FAULT"] = fault
++    done = subprocess.run(
++        [str(clone / "proof" / "operations" / "run"), *names],
++        cwd=clone,
++        env=environment,
++        capture_output=True,
++        check=False,
++        text=True,
++        timeout=2 * HOUR,
++    )
++    lines = done.stdout.strip().splitlines()
++    assert lines, done.stderr[-4000:]
++    found = re.fullmatch(r"Result: (proof/results/operations/\S+\.md)", lines[-1])
++    assert found, done.stdout[-4000:] + done.stderr[-4000:]
++    return done, (clone / found[1]).read_text("utf-8")
++
++
++def section(result: str, name: str) -> str:
++    found = re.search(
++        rf"^## {name}: \w+\n\n```text\n(.*?)\n```", result, re.MULTILINE | re.DOTALL
++    )
++    assert found, result[-4000:]
++    return found[1]
++
++
++@pytest.fixture(scope="module")
++def passing(clone: Path) -> tuple[subprocess.CompletedProcess[str], str]:
++    return run(clone)
++
++
++def test_every_operations_proof_passes_on_a_fresh_clone(
++    passing: tuple[subprocess.CompletedProcess[str], str],
++) -> None:
++    done, result = passing
++    assert done.returncode == 0, result[-8000:]
++    assert f"commit: {commit()}\n" in result
++    assert re.search(r"^date: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", result, re.MULTILINE)
++    assert "result: pass\n" in result
++    for name in ("restore", "rollback", "deploy"):
++        assert f"## {name}: Pass\n" in result
++    assert not re.search(r"^Fail", result, re.MULTILINE)
++
++
++def test_the_restore_follows_the_runbook_and_every_log_verifies(
++    passing: tuple[subprocess.CompletedProcess[str], str],
++) -> None:
++    said = section(passing[1], "restore")
++    # The steps of docs/deploy.md, as written there.
++    assert "Pass: the worker takes the nightly backup" in said
++    assert "Pass: the newest backup is at most 24 hours old" in said
++    assert "step 3, `createdb --maintenance-db=" in said
++    assert "step 3, `pg_restore --exit-on-error --single-transaction" in said
++    assert "Pass: step 4: both branches show a revision" in said
++    assert "Pass: SEAL_KEY opens every sealed maximum of the backup" in said
++    assert "Pass: step 5: bin/live-check passes" in said
++    assert "Pass: every auction is restored with its status and log entries" in said
++    for status in ("sold", "unsold", "live", "scheduled", "cancelled"):
++        assert re.search(
++            rf"^Pass: auction \d+ \({status}\): the separate verifier's exit code$",
++            said,
++            re.MULTILINE,
++        )
++    assert "Pass: auctions restored of each kind" in said
++    assert "Pass: Restore closes later closes after the restore" in said
++
++
++def test_a_rollback_works_again_within_10_minutes_with_no_bid_lost(
++    passing: tuple[subprocess.CompletedProcess[str], str],
++) -> None:
++    said = section(passing[1], "rollback")
++    assert "Pass: the broken release's migration added its column" in said
++    assert "Pass: a bid fails on the broken release" in said
++    assert (
++        "Pass: working again within 600 seconds of the broken release taking traffic"
++        in said
++    )
++    assert "Pass: accepted bids missing from the saved log" in said
++    assert "Pass: accepted bids missing from the database" in said
++    assert "Pass: the separate verifier's exit code" in said
++    # The release before runs on the newer schema.
++    assert "Pass: the column is still there after the rollback" in said
++    assert "Pass: bids accepted by the release before, on the newer schema" in said
++    assert "Pass: bids failed after the rollback" in said
++    assert "Pass: pages failed after the rollback" in said
++    assert re.search(r"Working again [\d.]+ seconds after", said)
++
++
++def test_a_deploy_under_traffic_fails_no_page_or_bid_and_closes_once(
++    passing: tuple[subprocess.CompletedProcess[str], str],
++) -> None:
++    said = section(passing[1], "deploy")
++    assert "Pass: step 5: bin/live-check passes" in said
++    assert "Pass: bin/deployed-commit gives the next release" in said
++    assert "Pass: failed bids" in said
++    assert "Pass: failed pages" in said
++    assert re.search(r"^Pass: the open page shows the new price", said, re.MULTILINE)
++    assert "Pass: the open page did not reload" in said
++    assert "Pass: Deploy ending lot ends during the deploy" in said
++    assert "Pass: closed entries in its log" in said
++    assert "Pass: 'You won' emails to the winner" in said
++    assert "Pass: 'sold' emails to the seller" in said
++    assert "Pass: 'has ended' emails to the other bidder" in said
++
++
++def test_a_backup_over_24_hours_old_fails_and_says_so(clone: Path) -> None:
++    done, result = run(clone, "restore", fault="old-backup")
++    assert done.returncode == 1
++    assert "result: fail (1 of 1 failed)\n" in result
++    assert "## restore: Fail\n" in result
++    assert "Fail: the newest backup is at most 24 hours old" in result
++    assert re.search(
++        r"The backup is too old: backups/\S+ is 2\d\.\d\d hours old", result
++    )
++    assert "step 3" not in result
++
++
++def test_a_wrong_seal_key_fails_and_names_the_setting(clone: Path) -> None:
++    done, result = run(clone, "restore", fault="wrong-seal-key")
++    assert done.returncode == 1
++    assert "result: fail (1 of 1 failed)\n" in result
++    assert "## restore: Fail\n" in result
++    assert "Fail: SEAL_KEY opens every sealed maximum of the backup" in result
++    assert "SEAL_KEY is wrong" in result
++    assert "step 5" not in result
+diff --git a/proof/operations/worker.Dockerfile b/proof/operations/worker.Dockerfile
+new file mode 100644
+index 0000000..df5094b
+--- /dev/null
++++ b/proof/operations/worker.Dockerfile
+@@ -0,0 +1,22 @@
++# The worker of the operations proofs: the API's image, as proof/support/api.Dockerfile builds it,
++# with pg_dump and pg_restore of PostgreSQL 19, which docs/deploy.md asks of the worker's computer
++# for its backups and restore tests. For the proof setup only, not a deploy setting.
++FROM python:3.14-slim
++RUN apt-get update \
++    && apt-get install --yes --no-install-recommends ca-certificates curl \
++    && install -d /usr/share/postgresql-common/pgdg \
++    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
++        https://www.postgresql.org/media/keys/ACCC4CF8.asc \
++    && . /etc/os-release \
++    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" \
++        >/etc/apt/sources.list.d/pgdg.list \
++    && apt-get update \
++    && apt-get install --yes --no-install-recommends postgresql-client-19 \
++    && rm -rf /var/lib/apt/lists/*
++COPY --from=ghcr.io/astral-sh/uv:0.13.8 /uv /usr/local/bin/uv
++ENV UV_PROJECT_ENVIRONMENT=/venv UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
++    PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1
++WORKDIR /lotline/api
++COPY api/pyproject.toml api/uv.lock ./
++RUN uv sync --frozen --no-dev --no-install-project
++COPY api/ ./
+diff --git a/proof/operations/worker.Dockerfile.dockerignore b/proof/operations/worker.Dockerfile.dockerignore
+new file mode 100644
+index 0000000..83a4e58
+--- /dev/null
++++ b/proof/operations/worker.Dockerfile.dockerignore
+@@ -0,0 +1,8 @@
++*
++!api/pyproject.toml
++!api/uv.lock
++!api/alembic.ini
++!api/alembic/
++!api/app/
++!api/local/
++**/__pycache__
+diff --git a/proof/results/operations/20261228T150557Z-d52f19e.md b/proof/results/operations/20261228T150557Z-d52f19e.md
+new file mode 100644
+index 0000000..eb217ee
+--- /dev/null
++++ b/proof/results/operations/20261228T150557Z-d52f19e.md
+@@ -0,0 +1,213 @@
++# Operations proof tests
++
++date: 2026-12-28T15:05:57Z
++finished: 2026-12-28T15:20:17Z
++commit: d52f19e382923810801e7d515629aabe79d1a319
++result: pass
++command: proof/operations/run
++
++## restore: Pass
++
++```text
++Pass: Restore Bidder One's bid on Restore sold lot
++Pass: Restore Bidder Two's bid on Restore sold lot
++Pass: Restore Bidder One's bid on Restore live lot
++Pass: Restore Bidder Two's bid on Restore live lot
++Pass: Restore Bidder One's bid on Restore closes later
++Pass: Restore Bidder Two's bid on Restore closes later
++Pass: the seller cancels a lot
++Pass: Restore sold lot closes before the backup
++Pass: Restore unsold lot closes before the backup
++      130.4s: auctions before the backup: 1 sold (5 entries), 2 unsold (2 entries), 3 live (3 entries), 4 live (3 entries), 5 scheduled (0 entries), 6 cancelled (2 entries)
++Pass: the worker takes the nightly backup
++      156.4s: the worker stored backups/2026-12-28T15-09-00Z.dump.
++      157.4s: step 1, the app stopped.
++      Step 2: the newest backup is backups/2026-12-28T15-09-00Z.dump, 0.00 hours old.
++Pass: the newest backup is at most 24 hours old
++      157.5s: step 2, downloaded backups/2026-12-28T15-09-00Z.dump, 216637 bytes.
++      161.5s: a fresh environment: an empty database server.
++      161.5s: step 3, `createdb --maintenance-db="postgresql://lotline:lotline@127.0.0.1:5432/postgres" lotline_restored`: exit 0 in 0.1s 
++Pass: step 3: createdb exits 0
++      161.6s: step 3, `pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --dbname="postgresql://lotline:lotline@127.0.0.1:5432/lotline_restored" /tmp/backup.dump`: exit 0 in 0.1s 
++Pass: step 3: pg_restore exits 0
++      163.7s: step 4, `(cd api && uv run --no-dev alembic current)`:
++      procrastinate_0043 (head)
++      0008 (head)
++       Container lotline-proof-20563-migrate-run-b554788a7408 Creating 
++       Container lotline-proof-20563-migrate-run-b554788a7408 Created
++Pass: step 4: both branches show a revision
++      The restored SEAL_KEY opens 4 of 4 sealed maximums.
++Pass: SEAL_KEY opens every sealed maximum of the backup
++      172.0s: step 5, the app started on lotline_restored.
++      172.4s: step 5, bin/live-check (0):
++      Healthy: http://localhost:20563/healthz
++      Healthy: http://localhost:20564/healthz
++      Healthy: http://localhost:20564/healthz/worker
++      Pass: lot 2001 (sold)
++Pass: step 5: bin/live-check passes
++Pass: every auction is restored with its status and log entries
++      Auction 1 (sold): Lot 2001 · Restore sold lot · sold
++Pass: auction 1 (sold): its saved log says sold
++Pass: auction 1 (sold): the separate verifier's exit code
++      Auction 2 (unsold): Lot 2002 · Restore unsold lot · unsold
++Pass: auction 2 (unsold): its saved log says unsold
++Pass: auction 2 (unsold): the separate verifier's exit code
++      Auction 3 (live): Lot 2003 · Restore live lot · live
++Pass: auction 3 (live): its saved log says live
++Pass: auction 3 (live): the separate verifier's exit code
++      Auction 4 (live): Lot 2004 · Restore closes later · live
++Pass: auction 4 (live): its saved log says live
++Pass: auction 4 (live): the separate verifier's exit code
++      Auction 5 (scheduled): Lot 2005 · Restore scheduled lot · scheduled
++Pass: auction 5 (scheduled): its saved log says scheduled
++Pass: auction 5 (scheduled): the separate verifier's exit code
++      Auction 6 (cancelled): Lot 2006 · Restore cancelled lot · cancelled
++Pass: auction 6 (cancelled): its saved log says cancelled
++Pass: auction 6 (cancelled): the separate verifier's exit code
++Pass: auctions restored of each kind
++Pass: Restore closes later closes after the restore
++      The separate verifier on Restore closes later:
++      Lot 2004 · Restore closes later · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: 358a74ca91974c03d79b5744e0d93e819b16d7099c4257cd715d96a77b3dbce2
++Pass: Restore closes later: the separate verifier's exit code
++      540.4s: done.
++restore: 32 passed, 0 failed.
++```
++
++## rollback: Pass
++
++```text
++Pass: the column is not there before
++      10.0s: before the deploy, 15 bids sent: 15 accepted, 0 failed; 38 pages loaded, 0 failed.
++      10.0s: step 1, the next release is built: lotline-proof-api:d52f19e38292-broken and lotline-proof-web:d52f19e38292-next (d52f19e38292-next).
++      10.0s: step 2, `alembic upgrade app@head` from the next release:
++      Container lotline-proof-20563-api3-run-13db4e40bd64 Creating 
++       Container lotline-proof-20563-api3-run-13db4e40bd64 Created
++      11.0s: step 3, the new copies answer /healthz with 200 and take traffic from 15.1s.
++      15.1s: step 4, the old copies stopped and the worker restarted on the next commit by 17.6s.
++      17.8s: step 5, bin/deployed-commit (0): d52f19e38292-next
++      17.9s: step 5, bin/live-check (0):
++      Healthy: http://localhost:20563/healthz
++      Healthy: http://localhost:20564/healthz
++      Healthy: http://localhost:20564/healthz/worker
++      No auction has closed, so there is no bid log to verify.
++Pass: step 5: bin/live-check passes
++Pass: the broken release's migration added its column
++Pass: a bid fails on the broken release
++      14.8s: a bid failed on the broken release. Rolling back.
++      17.9s: step 1, the previous build started; /healthz answers 200 by 23.5s.
++      23.5s: step 2, traffic sent to it and the bad copies stopped by 25.3s.
++      25.3s: step 3, the database is left as it is.
++      25.3s: step 4, bin/deployed-commit (0): d52f19e38292
++      25.5s: step 4, bin/live-check (0):
++      Healthy: http://localhost:20563/healthz
++      Healthy: http://localhost:20564/healthz
++      Healthy: http://localhost:20564/healthz/worker
++      No auction has closed, so there is no bid log to verify.
++Pass: step 4: bin/live-check passes
++      40.5s: the traffic stopped. 61 bids sent: 47 accepted, 14 failed; 156 pages loaded, 1 failed.
++      Working again 9.4 seconds after the first failed bid on the broken release, and 13.2 seconds after it took traffic.
++Pass: working again within 600 seconds of the broken release taking traffic
++      A failed bid: 14.8s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 15.4s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 16.1s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 16.8s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 17.4s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 18.1s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 18.8s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 19.4s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 20.2s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      A failed bid: 20.8s: 500 {"code": "unexpected", "message": "That didn't go through. Try again."}
++      47 bids accepted; 47 in the saved log, 47 stored.
++Pass: accepted bids missing from the saved log
++Pass: accepted bids missing from the database
++Pass: bids in the log that no answer accepted
++      The separate verifier:
++      Lot 2001 · Rollback proof lot · live
++      
++      Pass  Entries are unbroken and in order
++      
++      Entries verified.
++      The auction has not closed, so the maximums are still sealed and there is no result to check.
++      Latest fingerprint: 17857c3af9c049228a8579173e8c47307e2ed97401364131d1ced570dede363f
++Pass: the separate verifier's exit code
++Pass: the column is still there after the rollback
++Pass: bids accepted by the release before, on the newer schema
++Pass: bids failed after the rollback
++Pass: pages failed after the rollback
++rollback: 14 passed, 0 failed.
++```
++
++## deploy: Pass
++
++```text
++Pass: Deploy Bidder 1's bid on Deploy ending lot
++Pass: Deploy Bidder 2's bid on Deploy ending lot
++      Deploy ending lot ends at 2026-12-28T15:19:03.122000+00:00 by the database clock.
++      10.1s: before the deploy, 15 bids sent: 15 accepted, 0 failed; 38 pages loaded, 0 failed.
++      10.1s: step 1, the next release is built: lotline-proof-api:d52f19e38292 and lotline-proof-web:d52f19e38292-next (d52f19e38292-next).
++      10.1s: step 2, `alembic upgrade app@head` from the next release:
++      Container lotline-proof-20563-api3-run-e374ca471276 Creating 
++       Container lotline-proof-20563-api3-run-e374ca471276 Created
++      11.8s: step 3, the new copies answer /healthz with 200 and take traffic from 17.9s.
++      149.0s: Deploy ending lot ends in 1 second.
++      149.0s: step 4, the old copies stopped and the worker restarted on the next commit by 151.6s.
++      151.6s: step 5, bin/deployed-commit (0): d52f19e38292-next
++      151.9s: step 5, bin/live-check (0):
++      Healthy: http://localhost:20563/healthz
++      Healthy: http://localhost:20564/healthz
++      Healthy: http://localhost:20564/healthz/worker
++      Pass: lot 2002 (sold)
++Pass: step 5: bin/live-check passes
++Pass: Deploy ending lot ends during the deploy
++Pass: bin/deployed-commit gives the next release
++      166.9s: the traffic stopped. 250 bids sent: 250 accepted, 0 failed; 646 pages loaded, 0 failed.
++Pass: failed bids
++Pass: failed pages
++Pass: bids accepted after the deploy
++Pass: a bid after the deploy
++      The open lot page: {"reconnecting": [150.2], "shows": true, "reloaded": false, "errors": [], "price": "$26,100", "text": "Deploy proof lot Live Lot 2001 \u00b7 Other Deploy proof lot Sold by Deploy Seller 07b22c Current bid $26,100 251 bids Ends in 01h 57m 12s Dec 28, 12:16 PM EST Bid history Bid 251 \u00b7 Bidder 3 Sealed 251-643f93b95cb0 Dec 28, 10:19 AM EST Bid 250 \u00b7 Bidder 4 Sealed 250-4a9cd3a6d213 Dec 28, 10:19 AM EST Bid 249 \u00b7 Bidder 3 Sealed 249-a1478e45c983 Dec 28, 10:19 AM EST Bid 248 \u00b7 Bidder 2 Sealed 248-dec04c8f2c5"} 
++      It showed Reconnecting at [150.2] seconds after it opened.
++Pass: the open page shows the new price, $26,100
++Pass: the open page did not reload
++Pass: Deploy ending lot's status
++Pass: closed entries in its log
++Pass: orders for it
++      Emails to Deploy Seller: ['Deploy ending lot sold for $155']
++      Emails to Deploy Bidder 1: ['You’ve been outbid on Deploy ending lot', 'Deploy ending lot ends within 1 hour', 'Deploy ending lot has ended']
++      Emails to Deploy Bidder 2: ['Deploy ending lot ends within 1 hour', 'You won Deploy ending lot']
++Pass: 'You won' emails to the winner
++Pass: 'sold' emails to the seller
++Pass: 'has ended' emails to the other bidder
++      The separate verifier on Deploy ending lot:
++      Lot 2002 · Deploy ending lot · sold
++      
++      Pass  Entries are unbroken and in order
++      Pass  All 2 maximums match their seals
++      Pass  The rules give the same winner and price
++      Pass  No bids after the end
++      Pass  No bids from the seller
++      
++      Result verified.
++      Winner: Bidder 2
++      Final price: $155
++      Winning maximum: $210
++      Runner-up’s maximum: $150
++      Increment: $5
++      Final fingerprint: 5760d2eda93b071267a0cc3e2bebfb36360df71cc99c21d76e7bf19cbeecc3e6
++Pass: Deploy ending lot: the separate verifier's exit code
++deploy: 18 passed, 0 failed.
++```
+diff --git a/web/e2e/lot.spec.ts b/web/e2e/lot.spec.ts
+index d23da40..8b92670 100644
+--- a/web/e2e/lot.spec.ts
++++ b/web/e2e/lot.spec.ts
+@@ -462,20 +462,21 @@ async function sweepPastClose(page: Page) {
+   })
+ }
+ 
+-test('at every width, rows level with Close keep clear of it and the rest stay full width (BUG-365)', async ({
+-  page,
+-  context,
+-  baseURL,
+-}) => {
+-  await signIn(context, baseURL!, 'priya@example.com')
+-  for (const [width, height] of [
+-    [1280, 600],
+-    [1000, 600],
+-    [741, 600],
+-    [740, 600],
+-    [600, 700],
+-    [390, 700],
+-  ]) {
++// One test per window size, so each sweep has the whole time limit to itself (BUG-374).
++for (const [width, height] of [
++  [1280, 600],
++  [1000, 600],
++  [741, 600],
++  [740, 600],
++  [600, 700],
++  [390, 700],
++]) {
++  test(`at ${width} by ${height}, rows level with Close keep clear of it and the rest stay full width (BUG-365)`, async ({
++    page,
++    context,
++    baseURL,
++  }) => {
++    await signIn(context, baseURL!, 'priya@example.com')
+     await page.setViewportSize({ width, height })
+     await open(page, '/lots/1308')
+     const rows = dialog(page).first().getByRole('region', { name: 'Bid history' }).getByRole('listitem')
+@@ -483,8 +484,8 @@ test('at every width, rows level with Close keep clear of it and the rest stay f
+     const { under, short } = await sweepPastClose(page)
+     expect(under, `${width} by ${height}: rows under Close`).toEqual([])
+     expect(short, `${width} by ${height}: rows narrowed away from Close`).toEqual([])
+-  }
+-})
++  })
++}
+ 
+ /** A bid on `lot` through the API, as `email`'s own browser would send it. */
+ async function bidAs(baseURL: string, email: string, lot: number, dollars: number) {
