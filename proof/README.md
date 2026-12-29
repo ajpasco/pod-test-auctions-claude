@@ -82,4 +82,4 @@ The targets are in [load/expected.json](load/expected.json). [load/test_measure.
 
 Each run writes `results/<suite>/<UTC time>-<commit>.md`: the date, the commit (and any file changed since it), pass or fail, and each test's full output, every check with Pass or Fail and what was expected. Commit the file of the run you publish, whatever it says. A failure becomes a bug story; the app is not changed here.
 
-The backup restore, rollback and deploy proofs are in [operations/](operations/README.md), with their own command, `proof/operations/run`. The other REQ-17 test, the security scans, is not here yet.
+The backup restore, rollback and deploy proofs are in [operations/](operations/README.md), with their own command, `proof/operations/run`. The web security scan is part of the founder's final review, not a proof (REQ-17 AC11, removed).
