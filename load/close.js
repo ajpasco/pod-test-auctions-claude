@@ -2,7 +2,9 @@
 // steady rate in the 60 seconds before its end. proof/load/close.py plans it, runs it with k6 on
 // the proof setup's network, and judges what this logs: one JSON line for each bid's answer and one
 // for each watcher, with every message it got. Times are this machine's clock, in milliseconds,
-// which the containers share with the database.
+// which the containers share with the database. Each watcher is a signed-in bidder's lot page with
+// its bid form, so it reads the lot again whenever a message changes the price, bid count or
+// status, as that page does (STR-81).
 import http from "k6/http";
 import ws from "k6/ws";
 import exec from "k6/execution";
@@ -100,7 +102,10 @@ export function watch() {
     dropped: false,
     messages: [],
     last: null,
+    reads: 0,
   };
+  // The page's own session: one of the bidders' accounts.
+  const headers = bids[w % bids.length].headers;
   // Spread over the time given, as people open the page one by one.
   sleepUntil(
     config.watch_from_ms + (w * config.watch_spread_ms) / config.watchers,
@@ -139,6 +144,23 @@ export function watch() {
         }
         if (lot.lot_number !== config.lot_number) return;
         const ends = msOf(lot.ends_at);
+        const before = seen.last;
+        if (
+          before !== null &&
+          (before[0] !== lot.status ||
+            before[1] !== lot.price_cents ||
+            before[2] !== lot.bid_count)
+        ) {
+          // Sent at once, as the page's fetch is, without holding up the next message. Its answer
+          // shows in k6's summary under the name "lot read".
+          http.asyncRequest(
+            "GET",
+            `${config.api}/api/lots/${config.lot_number}`,
+            null,
+            { headers, timeout: "30s", tags: { name: "lot read" } },
+          );
+          seen.reads += 1;
+        }
         seen.messages.push([
           at,
           lot.bid_count,
