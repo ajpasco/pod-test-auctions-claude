@@ -43,7 +43,7 @@ export function BidStanding({ lot }: { lot: LotOut }) {
 export function BidPanel({ lot: first, session, reconnecting = false }: Props) {
   const router = useRouter()
   const [receipt, setReceipt] = useState<BidOut>()
-  const { lot, reload } = useCurrentLot(first)
+  const { lot, reload } = useCurrentLot(first, (now) => hasBidForm(now, session))
   return (
     <>
       <Bidding
@@ -115,6 +115,11 @@ function cannotBid(lot: LotOut, session: SessionOut | null) {
   if (session.is_admin) return <Message icon="lock">Admins can&apos;t bid.</Message>
   if (!session.email_confirmed) return <ConfirmEmailNotice csrfToken={session.csrf_token} />
   return null
+}
+
+/** Whether the lot shows this person a bid form, open to bids or not. */
+function hasBidForm(lot: LotOut, session: SessionOut | null) {
+  return Boolean(session && lot.viewer && !cannotBid(lot, session))
 }
 
 /** What this person can do about the lot's bidding now. */
