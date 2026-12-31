@@ -27,7 +27,9 @@ export function ProfileListings({ listings, now, page, pages, total, path }: Pro
   const reconnecting = useReconnecting() && listings.some((listing) => listing.status === 'live')
   return (
     <section aria-labelledby="listings">
-      <h2 id="listings">Listings</h2>
+      <h2 id="listings" className={styles.caption}>
+        Listings
+      </h2>
       {reconnecting && <Reconnecting />}
       {total === 0 ? (
         <p className={styles.none}>No listings yet.</p>

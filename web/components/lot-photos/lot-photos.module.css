@@ -8,13 +8,19 @@
   object-fit: cover;
 }
 
-/* Twice the width of its view, so there is more to see either way. */
+/* A photo of another shape than 4:3, such as a portrait or a wide one, shows whole and centred in
+   its place, so no part of it is cut off (REQ-14 AC4, BUG-146). A 4:3 photo still fills it. */
+.image[data-shape='other'] {
+  object-fit: contain;
+}
+
+/* Twice the width of its view, so there is more to see either way, in the photo's own shape, so
+   every part of it can be reached. 4:3 holds its place only until the file loads (BUG-146). */
 .large {
   display: block;
   width: 200%;
   max-width: none;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
+  aspect-ratio: auto 4 / 3;
   user-select: none;
 }
 

@@ -19,6 +19,19 @@ export function useClose(closeTo?: string) {
   }
 }
 
-/** Whether a link of this site led here. In a tab of its own there is still nothing to go back to. */
-const cameFromThisSite = () =>
-  history.length > 1 && document.referrer.startsWith(`${location.origin}/`)
+/** The Navigation API, where the browser has it. */
+interface Navigation {
+  canGoBack: boolean
+}
+
+/**
+ * Whether a page of this site comes before this one in this tab, for Back to return to. The
+ * browser's own list says so where it has one: it holds only this site's pages, and none of those
+ * ahead, as after Back (BUG-91). Elsewhere a link of this site must have led here, in a tab with
+ * more than this page.
+ */
+function cameFromThisSite() {
+  const navigation = (window as { navigation?: Navigation }).navigation
+  if (navigation) return navigation.canGoBack
+  return history.length > 1 && document.referrer.startsWith(`${location.origin}/`)
+}
