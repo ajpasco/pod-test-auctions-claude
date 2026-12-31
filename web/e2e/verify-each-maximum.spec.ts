@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { truncate } from "./support/database.ts";
 import { checkScreen } from "./support/screen-check.ts";
@@ -10,7 +9,6 @@ import { loadSampleData } from "./support/session.ts";
 // Technics sale (lot 1254) has nine bids: Bidder 4's $790 wins over Bidder 3's $770.
 const technics = "Technics SL-1200 MK2";
 const root = new URL("../../", import.meta.url).pathname;
-const shared = new URL("../../tests/vectors/auctions/", import.meta.url);
 
 // Bid, bidder and maximum in dollars, newest first, as api/app/seed/closed.py places them.
 const TECHNICS_BIDS = [
@@ -135,10 +133,30 @@ test('a Sold log with bid 6’s seal changed shows "No match" on bid 6 and fails
 test("a Sold lot with one bid has one row under Revealed maximums", async ({
   page,
 }) => {
+  // A closed log with exactly one bid, $420 over a $250 start, written as the shared logs are
+  // (tests/vectors/auctions/make.py). The shared one-bidder log has two bids: its bidder raised.
   const log = JSON.parse(
-    await readFile(new URL("one-bidder.json", shared), "utf8"),
-  ).log;
-  // The Technics lot made to agree with the shared one-bid log: its number, price and winner.
+    execFileSync(
+      "uv",
+      [
+        "run",
+        "--quiet",
+        "--directory",
+        "../api",
+        "python",
+        "-c",
+        `
+import json, sys
+sys.path.insert(0, "../tests/vectors/auctions")
+import make
+bids = [(1, 420_00, make.END - 4 * make.HOUR)]
+print(json.dumps(make.auction("single", 250_00, bids, lot=1256, title="Olivetti Lettera 22")))
+`,
+      ],
+      { encoding: "utf8" },
+    ),
+  );
+  // The Technics lot made to agree with that log: its number, price and winner.
   python(`
 import asyncio
 from sqlalchemy import select
