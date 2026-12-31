@@ -49,12 +49,13 @@
   padding-left: var(--copy);
   object-fit: contain;
   object-position: right center;
+  /* A mask counts only the opacity of its colours, so any opaque token serves. */
   mask-image:
-    linear-gradient(90deg, transparent var(--edge), #000 calc(var(--edge) + 96px)),
+    linear-gradient(90deg, transparent var(--edge), var(--night) calc(var(--edge) + 96px)),
     linear-gradient(
       transparent calc(50cqh - var(--half)),
-      #000 calc(50cqh - var(--half) + var(--fade)),
-      #000 calc(50cqh + var(--half) - var(--fade)),
+      var(--night) calc(50cqh - var(--half) + var(--fade)),
+      var(--night) calc(50cqh + var(--half) - var(--fade)),
       transparent calc(50cqh + var(--half))
     );
   mask-composite: intersect;
