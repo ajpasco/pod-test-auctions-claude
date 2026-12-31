@@ -226,7 +226,7 @@ test('after "The price has moved", another bid: the refusal and the next review 
   await expect(dialog).toContainText('Enter $136,000 to $1,000,000.')
   await expect(review(page)).toHaveCount(0)
 
-  await field.fill('$140,000')
+  await field.fill('$160,000')
   await dialog.getByRole('button', { name: 'Review bid' }).click()
   await expect(valueOf(review(page), 'Current bid')).toContainText('$135,500')
   await expect(review(page)).not.toContainText('$131,500')
