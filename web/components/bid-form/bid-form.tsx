@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { type FormEvent, useId, useRef, useState } from 'react'
+import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { Button } from '@/components/button/button'
 import { IconButton } from '@/components/button/icon-button'
 import { BidEnded, BidMoved } from '@/components/bid-refused/bid-refused'
@@ -9,7 +9,7 @@ import { BidReview } from '@/components/bid-review/bid-review'
 import { Icon, type IconName } from '@/components/icon/icon'
 import { Message } from '@/components/message/message'
 import { ReportRefusal } from '@/components/report-refusal/report-refusal'
-import { HIGHEST_CENTS, placeBid, readLotNow } from '@/lib/api/bids'
+import { HIGHEST_CENTS, placeBid } from '@/lib/api/bids'
 import type { BidOut, LotOut, LotViewerOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
 import { waitForReturn } from '@/lib/live'
@@ -17,14 +17,22 @@ import { stepDown, stepUp, toCents } from './amount'
 import styles from './bid-form.module.css'
 
 interface Props {
+  /** The lot as it is now, with the viewer's own minimum, maximum and standing. */
   lot: LotOut
   viewer: LotViewerOut
   /** The session's. */
   csrfToken: string
   /** While the live connection is down, nothing is reviewed or sent, and the amount stays. */
   reconnecting?: boolean
+  /**
+   * Why the lot takes no bid now, shown in place of the form: it has not started, or it ended,
+   * was cancelled or was removed. A review already open stays open (BUG-389, BUG-168).
+   */
+  closed?: ReactNode
   /** Told when the API accepts the bid, to show its receipt. */
   onReceipt: (receipt: BidOut) => void
+  /** Reads the lot again now, and gives it, or null when the read failed. */
+  reload: () => Promise<LotOut | null>
 }
 
 /** What a refusal needs to be reported: the address the API gave and when it was shown (REQ-18). */
@@ -39,7 +47,15 @@ type Step =
       kind: 'review'
       maximumCents: number
       busy: boolean
-      refusal?: { message: string; icon: IconName; failed: boolean } & Reportable
+      refusal?: {
+        message: string
+        icon: IconName
+        failed: boolean
+        /** Nothing can be placed now, so the review only leads back to the lot. */
+        final: boolean
+        /** What the report says, which never names the maximum (REQ-18 AC4). */
+        reported: string
+      } & Reportable
       notice?: string
     }
   | ({ kind: 'moved'; maximumCents: number; message: string } & Reportable)
@@ -49,25 +65,43 @@ type Step =
 const icons: Record<string, IconName> = { too_many_bids: 'clock' }
 
 /**
+ * The words a report gives for a refusal whose message names the bidder's maximum: the body
+ * leaves the maximum out (REQ-18 AC4, BUG-213). Others give the message as shown.
+ */
+const reportedAs: Record<string, string> = {
+  maximum_already_highest: 'Your maximum is already the highest allowed.',
+}
+
+/** The amounts a bidder may enter now, from their own minimum (REQ-3 AC9). */
+const rangeFrom = (minimumCents: number) =>
+  `Enter ${formatPrice(minimumCents)} to ${formatPrice(HIGHEST_CENTS)}.`
+
+/**
  * The maximum a bidder enters, its review and its receipt (REQ-3 AC8 to AC12). Only Confirm bid
  * sends it, and the receipt shows only once the API has taken it.
  */
 export function BidForm({
-  lot: given,
-  viewer: givenViewer,
+  lot,
+  viewer,
   csrfToken,
   reconnecting = false,
+  closed,
   onReceipt,
+  reload,
 }: Props) {
   const router = useRouter()
   const id = useId()
-  const [typed, setTyped] = useState(() => formatPrice(givenViewer.suggested_cents))
-  const [error, setError] = useState<string>()
+  const [typed, setTyped] = useState(() => formatPrice(viewer.suggested_cents))
+  // Until the bidder types or steps the amount, the field follows the lot's suggestion (BUG-152).
+  const [following, setFollowing] = useState(true)
+  const [suggested, setSuggested] = useState(viewer.suggested_cents)
+  if (suggested !== viewer.suggested_cents) {
+    setSuggested(viewer.suggested_cents)
+    if (following) setTyped(formatPrice(viewer.suggested_cents))
+  }
+  // The range shown is the one checked now, so it follows the lot too.
+  const [invalid, setInvalid] = useState(false)
   const [step, setStep] = useState<Step>({ kind: 'form' })
-  // The lot as read again after the price moved, until the lot is shown again.
-  const [latest, setLatest] = useState<LotOut>()
-  const lot = latest ?? given
-  const viewer = latest?.viewer ?? givenViewer
   // A second click can come before the first one's render.
   const sending = useRef(false)
   // One token from review until a receipt or a refusal. A failure keeps it, so that trying again,
@@ -80,11 +114,11 @@ export function BidForm({
     if (reconnecting) return
     const cents = toCents(typed)
     if (cents === null || cents < viewer.minimum_cents || cents > HIGHEST_CENTS) {
-      // A leader's range starts where the field was filled in, not a cent above their maximum.
-      setError(`Enter ${formatPrice(viewer.suggested_cents)} to ${formatPrice(HIGHEST_CENTS)}.`)
+      // From the minimum checked: a leader's starts a cent above their maximum (BUG-188).
+      setInvalid(true)
       return
     }
-    setError(undefined)
+    setInvalid(false)
     setStep({ kind: 'review', maximumCents: cents, busy: false })
   }
 
@@ -116,6 +150,8 @@ export function BidForm({
     if (answer.ok) {
       sending.current = false
       setStep({ kind: 'form' })
+      // The next suggestion, above this bid, fills the field again.
+      setFollowing(true)
       onReceipt(answer.data)
       return
     }
@@ -130,11 +166,11 @@ export function BidForm({
       setStep({ kind: 'ended', maximumCents, message: answer.message, ...reportable })
       return
     }
-    if (answer.code === 'maximum_out_of_range' && lot.lot_number !== null) {
-      const now = await readLotNow(lot.lot_number)
+    if (answer.code === 'maximum_out_of_range') {
+      // The lot as it is now, with this bidder's new minimum.
+      const now = await reload()
       sending.current = false
-      if (now.ok && now.data.viewer) {
-        setLatest(now.data)
+      if (now?.viewer) {
         setStep({ kind: 'moved', maximumCents, message: answer.message, ...reportable })
         return
       }
@@ -148,6 +184,8 @@ export function BidForm({
         message: answer.message,
         icon: (answer.code && icons[answer.code]) || 'warn',
         failed: !answer.code,
+        final: answer.code === 'auction_cancelled',
+        reported: (answer.code && reportedAs[answer.code]) || answer.message,
         ...reportable,
       },
     })
@@ -170,25 +208,30 @@ export function BidForm({
   /** Back to the lot, which the API gives again with this bid in it. */
   function backToLot() {
     setStep({ kind: 'form' })
-    setLatest(undefined)
     router.refresh()
+  }
+
+  function type(amount: string) {
+    setFollowing(false)
+    setTyped(amount)
   }
 
   function move(by: (cents: number) => number, sign: 1 | -1) {
     const cents = toCents(typed) ?? viewer.suggested_cents
-    setTyped(formatPrice(cents + sign * by(cents)))
+    type(formatPrice(cents + sign * by(cents)))
   }
 
-  const own =
-    isLeading && viewer.maximum_cents !== null ? `Your maximum is ${formatPrice(viewer.maximum_cents)}.` : ''
+  // Leading or outbid, a bidder sees their own maximum before the close (BUG-187).
+  const own = viewer.maximum_cents !== null ? `Your maximum is ${formatPrice(viewer.maximum_cents)}.` : ''
+  const error = invalid ? rangeFrom(viewer.minimum_cents) : undefined
   const base = toCents(typed) ?? viewer.suggested_cents
   const canBid = viewer.minimum_cents <= HIGHEST_CENTS
   const errorId = `${id}-error`
   const hintId = `${id}-hint`
   return (
     <>
-      {own && <p className={styles.own}>{own}</p>}
-      {canBid ? (
+      {closed ?? (own && <p className={styles.own}>{own}</p>)}
+      {closed ? null : canBid ? (
         <form className={styles.form} onSubmit={review} noValidate>
           <label htmlFor={id} className={styles.label}>
             {isLeading ? 'Raise your maximum' : 'Your maximum'}
@@ -205,7 +248,7 @@ export function BidForm({
               inputMode="decimal"
               autoComplete="off"
               value={typed}
-              onChange={(event) => setTyped(event.target.value)}
+              onChange={(event) => type(event.target.value)}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? `${errorId} ${hintId}` : hintId}
             />
@@ -248,10 +291,11 @@ export function BidForm({
           busy={step.busy}
           reconnecting={reconnecting}
           refusal={step.refusal}
-          report={report(step.refusal, step.refusal?.message ?? '')}
+          report={report(step.refusal, step.refusal?.reported ?? '')}
           notice={step.notice}
           onConfirm={confirm}
           onEdit={() => setStep({ kind: 'form' })}
+          onBack={step.refusal?.final ? backToLot : undefined}
         />
       )}
       {step.kind === 'moved' && (
@@ -261,7 +305,7 @@ export function BidForm({
           message={step.message}
           onReview={(cents) => {
             // Edit bid returns to the main form with this amount, not the refused one (BUG-116).
-            setTyped(formatPrice(cents))
+            type(formatPrice(cents))
             setStep({ kind: 'review', maximumCents: cents, busy: false })
           }}
           onClose={backToLot}

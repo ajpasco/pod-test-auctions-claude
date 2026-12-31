@@ -34,7 +34,10 @@ export async function placeBid(
   return !answer.ok && answer.code && supportEmail ? { ...answer, supportEmail } : answer
 }
 
-/** The lot as it is now, read from the browser after a bid was refused for a moved price. */
+/**
+ * The lot as it is now, read from the browser: when the live lot changes, and after a bid was
+ * refused for a moved price. It holds the viewer's own minimum, maximum and standing.
+ */
 export function readLotNow(lotNumber: number): Promise<Answer<LotOut>> {
   return call((options) => readLot({ ...options, path: { lot_number: lotNumber } }))
 }

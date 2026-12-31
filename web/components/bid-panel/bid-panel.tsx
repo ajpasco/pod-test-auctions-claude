@@ -10,6 +10,7 @@ import { ConfirmEmailNotice } from '@/components/confirm-email/confirm-email-not
 import { useOwnStanding } from '@/components/live-provider/live-provider'
 import { Message } from '@/components/message/message'
 import type { BidOut, LotOut, SessionOut } from '@/lib/api/generated/types.gen'
+import { useCurrentLot } from './current-lot'
 
 interface Props {
   lot: LotOut
@@ -36,14 +37,22 @@ export function BidStanding({ lot }: { lot: LotOut }) {
 
 /**
  * Where a lot's bidding is, and the receipt of a bid just placed. The receipt stays open when the
- * lot closes, or loads again, under it (STR-61).
+ * lot closes, or loads again, under it (STR-61). Both follow the lot as it changes: another bid,
+ * its start, its cancellation or its removal shows here as a reload would (REQ-5 AC1).
  */
-export function BidPanel({ lot, session, reconnecting = false }: Props) {
+export function BidPanel({ lot: first, session, reconnecting = false }: Props) {
   const router = useRouter()
   const [receipt, setReceipt] = useState<BidOut>()
+  const { lot, reload } = useCurrentLot(first)
   return (
     <>
-      <Bidding lot={lot} session={session} reconnecting={reconnecting} onReceipt={setReceipt} />
+      <Bidding
+        lot={lot}
+        session={session}
+        reconnecting={reconnecting}
+        onReceipt={setReceipt}
+        reload={reload}
+      />
       {receipt && (
         <BidReceipt
           lot={lot}
@@ -59,13 +68,8 @@ export function BidPanel({ lot, session, reconnecting = false }: Props) {
   )
 }
 
-/** What this person can do about the lot's bidding now. */
-function Bidding({
-  lot,
-  session,
-  reconnecting = false,
-  onReceipt,
-}: Props & { onReceipt: (receipt: BidOut) => void }) {
+/** Why no one can bid on the lot, whoever they are, or null while it is live. */
+function closedMessage(lot: LotOut) {
   if (lot.status === 'scheduled') {
     return <Message icon="clock">Bidding opens when the auction starts.</Message>
   }
@@ -80,7 +84,11 @@ function Bidding({
     )
   }
   if (lot.status === 'cancelled') return <Message icon="lock">This auction was cancelled.</Message>
-  if (lot.status !== 'live') return null
+  return null
+}
+
+/** Why this person can't bid on a live lot, or null when they can. */
+function cannotBid(lot: LotOut, session: SessionOut | null) {
   if (!session || !lot.viewer) {
     return (
       <>
@@ -106,19 +114,35 @@ function Bidding({
   // No admin can create, change or delete a bid (REQ-11 AC2). The API refuses them too.
   if (session.is_admin) return <Message icon="lock">Admins can&apos;t bid.</Message>
   if (!session.email_confirmed) return <ConfirmEmailNotice csrfToken={session.csrf_token} />
+  return null
+}
+
+/** What this person can do about the lot's bidding now. */
+function Bidding({
+  lot,
+  session,
+  reconnecting = false,
+  onReceipt,
+  reload,
+}: Props & { onReceipt: (receipt: BidOut) => void; reload: () => Promise<LotOut | null> }) {
+  const closed = closedMessage(lot)
+  const person = cannotBid(lot, session)
+  if (!session || !lot.viewer || person) return closed ?? person
   // The API refuses a late bid, and STR-32 closes the lot.
-  if (Date.parse(lot.now) >= Date.parse(lot.ends_at)) {
-    return <Message icon="clock">This auction has ended.</Message>
-  }
+  const ended = Date.parse(lot.now) >= Date.parse(lot.ends_at) && (
+    <Message icon="clock">This auction has ended.</Message>
+  )
+  // A bidder's form stays while the lot is not open to bids, in place of its message, so that a
+  // review open when the lot starts, is cancelled or is removed stays open (BUG-389, BUG-168).
   return (
-    // A new answer from the API starts the field again from its new amount.
     <BidForm
-      key={`${lot.bid_count} ${lot.viewer.suggested_cents}`}
       lot={lot}
       viewer={lot.viewer}
       csrfToken={session.csrf_token}
       reconnecting={reconnecting}
+      closed={closed ?? (ended || undefined)}
       onReceipt={onReceipt}
+      reload={reload}
     />
   )
 }

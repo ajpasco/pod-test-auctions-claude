@@ -14,11 +14,11 @@ import { toCents } from '@/components/bid-form/amount'
 import styles from './bid-refused.module.css'
 
 interface MovedProps {
-  /** The lot as it is now. */
+  /** The lot as it is now, read again when it changes, with the bidder's own minimum. */
   lot: LotOut
   /** The maximum that was refused, kept in the field. */
   maximumCents: number
-  /** The API's range, with the new minimum. */
+  /** The API's range when it refused, with the new minimum. */
   message: string
   /** A maximum in the new range, to review. */
   onReview: (maximumCents: number) => void
@@ -28,21 +28,21 @@ interface MovedProps {
 }
 
 /** The price passed the maximum before it was confirmed (REQ-3). Nothing was placed. The lot's
- * price, bid count and time left go on changing while it is open (REQ-5, STR-61). */
+ * price, bid count and time left go on changing while it is open (REQ-5, STR-61), and so does the
+ * range: another bid moves it on, never back (REQ-21 AC4). */
 export function BidMoved({ lot: given, maximumCents, message, onReview, onClose, report }: MovedProps) {
   const { lot, lastKnown } = useLiveLot(given)
   const [typed, setTyped] = useState(() => formatPrice(maximumCents))
-  const [error, setError] = useState(message)
-  // The range is the one the API gave when it refused, as its message says.
   const minimum = given.viewer?.minimum_cents ?? 0
+  // The API's own message, until another bid moves the minimum on.
+  const [refusedAt] = useState(minimum)
+  const range =
+    minimum === refusedAt ? message : `Enter ${formatPrice(minimum)} to ${formatPrice(HIGHEST_CENTS)}.`
 
   function review(event: FormEvent) {
     event.preventDefault()
     const cents = toCents(typed)
-    if (cents === null || cents < minimum || cents > HIGHEST_CENTS) {
-      setError(message)
-      return
-    }
+    if (cents === null || cents < minimum || cents > HIGHEST_CENTS) return
     onReview(cents)
   }
 
@@ -62,7 +62,7 @@ export function BidMoved({ lot: given, maximumCents, message, onReview, onClose,
           autoComplete="off"
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
-          error={error}
+          error={range}
         />
         <div className={styles.actions}>
           <Button kind="primary" type="submit">
