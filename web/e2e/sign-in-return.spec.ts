@@ -69,6 +69,17 @@ for (const elsewhere of [
   })
 }
 
+// A tab the browser drops, and dot segments that leave a path starting with //, as another site.
+for (const elsewhere of ['/\t/other.example', '/.//other.example', '/x/..//other.example']) {
+  test(`a sign-in asked to return to ${JSON.stringify(elsewhere)} opens the browse page`, async ({
+    page,
+  }) => {
+    await page.goto(`/sign-in?next=${encodeURIComponent(elsewhere)}`)
+    await signInHere(page)
+    await expect(page).toHaveURL('/')
+  })
+}
+
 test('a plain sign-in opens the browse page, as before', async ({ page }) => {
   await page.goto('/sign-in')
   await signInHere(page)
