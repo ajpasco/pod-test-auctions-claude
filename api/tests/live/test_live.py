@@ -24,6 +24,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from app.auctions import bidding, scheduling
+from app.auctions.increments import increment
 from app.db.models import Auction, Listing, User
 from app.settings import get_settings
 from tests.support.accounts import add_user
@@ -31,7 +32,15 @@ from tests.support.servers import port, running, status, wait_until
 
 pytestmark = pytest.mark.anyio
 
-FIELDS = {"lot_number", "status", "price_cents", "bid_count", "ends_at"}
+FIELDS = {
+    "lot_number",
+    "status",
+    "price_cents",
+    "bid_count",
+    "ends_at",
+    "increment_cents",
+    "starts_at",
+}
 REFUSED = 1008
 
 
@@ -164,12 +173,18 @@ async def state_of(db: AsyncSession, auction_id: int) -> dict[str, Any]:
         "price_cents": auction.current_price_cents,
         "bid_count": auction.bid_count,
         "ends_at": auction.ends_at,
+        "increment_cents": increment(auction.current_price_cents),
+        "starts_at": auction.starts_at,
     }
 
 
 def same(message: dict[str, Any], expected: dict[str, Any]) -> None:
     assert set(message) == FIELDS
-    got = {**message, "ends_at": datetime.fromisoformat(message["ends_at"])}
+    got = {
+        **message,
+        "ends_at": datetime.fromisoformat(message["ends_at"]),
+        "starts_at": datetime.fromisoformat(message["starts_at"]),
+    }
     assert got == expected
 
 

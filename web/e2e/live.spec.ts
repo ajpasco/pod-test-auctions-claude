@@ -120,7 +120,7 @@ test('a page asks the API for the lots it shows, and nothing private comes back'
   await expect(card(page)).toContainText('$129,500', { timeout: 1000 })
   for (const message of heard) {
     expect(Object.keys(JSON.parse(message)).sort()).toEqual(
-      ['bid_count', 'ends_at', 'lot_number', 'price_cents', 'status'],
+      ['bid_count', 'ends_at', 'increment_cents', 'lot_number', 'price_cents', 'starts_at', 'status'],
     )
     expect(message).not.toContain('131000')
     expect(message).not.toMatch(/priya|leader|maximum|bidder/i)
