@@ -155,11 +155,17 @@ function Row({ bid, now }: { bid: MyBidOut; now: number }) {
       </div>
       <div className={styles.end}>
         {labels[standing]}
-        {standing === 'won' && bid.order_id !== null && (
-          <ButtonLink kind="primary" href={`/orders/${bid.order_id}`}>
-            Pay
-          </ButtonLink>
-        )}
+        {/* Pay while the order awaits payment, and View order once it is Paid or Unpaid
+            (REQ-8 AC1, AC4; BUG-171). */}
+        {standing === 'won' &&
+          bid.order_id !== null &&
+          (bid.order_status === 'awaiting_payment' ? (
+            <ButtonLink kind="primary" href={`/orders/${bid.order_id}`}>
+              Pay
+            </ButtonLink>
+          ) : (
+            <ButtonLink href={`/orders/${bid.order_id}`}>View order</ButtonLink>
+          ))}
       </div>
     </li>
   )

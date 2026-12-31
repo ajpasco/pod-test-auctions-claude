@@ -461,6 +461,8 @@ async def test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing(
         "bid_count": 0,
         "seller_name": "Theo Lind",
         "photo": photo_of(1),
+        # Its value is checked in test_admin_listings_live.py (STR-83).
+        "ends_at": row["ends_at"],
     }
     for part in ("m6", "LEICA M", "Classic"):
         found = await find(client, admin, part)

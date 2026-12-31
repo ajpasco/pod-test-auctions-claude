@@ -177,7 +177,7 @@ async def test_a_draft_is_saved_with_one_gap_and_names_it(
     [
         ("title", ["L", "é" * 80], ["L" * 81, "", "   "]),
         ("description", ["L" * 2000], ["L" * 2001, "", "\n"]),
-        ("location", ["L" * 60], ["L" * 61, "", " "]),
+        ("location", [f"{'L' * 56}, OR"], ["L" * 61, "", " "]),
         ("starting_price_cents", [100, 1_000_000], [99, 1_000_001, "abc", 500.5, -100]),
         ("category", ["Other"], ["Boats", "cameras", ""]),
         ("length_days", [1, 3, 5, 7], [0, 2, 8, "week"]),

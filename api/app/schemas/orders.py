@@ -29,6 +29,8 @@ class BuyerOrderOut(_OrderOut):
     # The Stripe key points to another account, so the order says why in place of Pay
     # (REQ-8 AC10).
     payments_stopped: bool
+    # The seller deleted their account, so there is no one to rate (REQ-9 AC1, REQ-15 AC3).
+    seller_deleted: bool
 
 
 class SellerOrderOut(_OrderOut):

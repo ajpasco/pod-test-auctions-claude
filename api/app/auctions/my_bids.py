@@ -27,8 +27,9 @@ class MyBid:
     price_cents: int
     maximum_cents: int
     ends_at: datetime
-    # A won lot's order, which only its buyer is given.
+    # A won lot's order and its status, which only its buyer is given.
     order_id: int | None = None
+    order_status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,7 @@ async def of_bidder(
             leading.bidder_number,
             Order.buyer_id,
             Order.id,
+            Order.status,
         )
         .join(mine, mine.c.auction_id == Auction.id)
         .join(Listing, Listing.id == Auction.listing_id)
@@ -99,8 +101,18 @@ async def of_bidder(
             maximum_cents=maximum,
             ends_at=auction.ends_at,
             order_id=order_id if buyer_id == user_id else None,
+            order_status=order_status if buyer_id == user_id else None,
         )
-        for auction, listing, number, maximum, leader, buyer_id, order_id in rows
+        for (
+            auction,
+            listing,
+            number,
+            maximum,
+            leader,
+            buyer_id,
+            order_id,
+            order_status,
+        ) in rows
     ]
     if page is None:
         return MyBidsPage(bids, None, 1, len(bids))
