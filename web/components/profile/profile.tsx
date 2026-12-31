@@ -59,7 +59,9 @@ export function Profile({ profile, now, page, pages, total, ratings }: Props) {
       </div>
       {ratings ?? (profile.comments.length > 0 && (
         <>
-          <h2 id="comments">Latest comments</h2>
+          <h2 id="comments" className={styles.caption}>
+            Latest comments
+          </h2>
           <ul aria-labelledby="comments">
             {profile.comments.map((comment, place) => (
               <li key={place} className={styles.comment}>

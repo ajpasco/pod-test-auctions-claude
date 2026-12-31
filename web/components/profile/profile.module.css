@@ -58,8 +58,9 @@
   white-space: nowrap;
 }
 
-/* The captions, 14 pixels and grey. */
-.middle h2 {
+/* The profile's own captions, 14 pixels and grey. A class, so a dialog opened on the profile keeps
+   its own title (BUG-331). */
+.caption {
   margin-top: 32px;
   color: var(--muted);
   font-size: var(--size-body);

@@ -1,4 +1,4 @@
-/* Over the page's top right corner, and across the top on a phone. */
+/* Over the page's top right corner, and across the foot of the screen on a phone. */
 .notices {
   position: fixed;
   top: 16px;
@@ -73,4 +73,19 @@
 :global(dialog):has(> .notices) {
   top: var(--notices, 0px);
   max-height: min(90dvh, 100dvh - var(--notices, 0px) - 16px);
+}
+
+/* On a phone the page's notices sit at the foot of the screen, so the header's account button, bell
+   and menu stay reachable, scrolled or not, with one notice or several (REQ-5 AC5, REQ-29 AC8,
+   BUG-141). Over a lot they stay at its top, above the dialog moved down below them (#b-outbid). */
+@media (max-width: 670px) {
+  .notices {
+    top: auto;
+    bottom: 16px;
+  }
+
+  :global(dialog) > .notices {
+    top: 16px;
+    bottom: auto;
+  }
 }

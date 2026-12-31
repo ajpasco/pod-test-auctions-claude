@@ -35,12 +35,19 @@ export function PhotoZoom({ title, index, count, photo, onMove, onClose }: Props
     view.current?.focus()
   }, [])
 
-  // Each photo starts in the middle.
+  // Each photo starts in the middle, and is centred again once its file loads, as its own shape
+  // may differ from the 4:3 it held until then (BUG-146).
   useEffect(() => {
     const element = view.current
     if (!element) return
-    element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2
-    element.scrollTop = (element.scrollHeight - element.clientHeight) / 2
+    const centre = () => {
+      element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2
+      element.scrollTop = (element.scrollHeight - element.clientHeight) / 2
+    }
+    centre()
+    const image = element.querySelector('img')
+    image?.addEventListener('load', centre)
+    return () => image?.removeEventListener('load', centre)
   }, [index])
 
   function press(event: KeyboardEvent) {

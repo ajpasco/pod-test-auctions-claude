@@ -89,9 +89,18 @@ export function CatalogControls({ view, heading, after }: Props) {
   }
 
   function clear() {
-    // What was typed goes too.
-    setSent([show, isShowChosen, lowest, highest])
-    go({ ...view, show: firstView.show, showChosen: false, lowest: null, highest: null })
+    const cleared: View = { ...view, show: firstView.show, showChosen: false, lowest: null, highest: null }
+    // What was typed and its message go too, and the panel closes, even when the address stays the
+    // same (BUG-230). The cleared fields count as sent, so the new address fills them in.
+    const fields = fieldsOf(cleared)
+    setShow(fields[0])
+    setIsShowChosen(fields[1])
+    setLowest(fields[2])
+    setHighest(fields[3])
+    setSent(fields)
+    setError(undefined)
+    close()
+    go(cleared)
   }
 
   function close() {
