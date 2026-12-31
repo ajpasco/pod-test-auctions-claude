@@ -1,7 +1,9 @@
-"""Sentry and JSON logs. Both hold a user ID and no other personal data (REQ-16 AC9)."""
+"""Sentry and JSON logs. Both hold a user ID and no other personal data (REQ-16 AC9): a log
+line holds any text shaped like an email address as "[email]"."""
 
 import json
 import logging
+import re
 import time
 import traceback
 import uuid
@@ -26,6 +28,8 @@ _user_id: ContextVar[int | None] = ContextVar("user_id", default=None)
 # The text of these libraries' errors can quote the values they were given.
 _QUOTES_VALUES = ("sqlalchemy", "psycopg", "pydantic", "fastapi")
 _WITHHELD = "message withheld: it can quote private values"
+# Text shaped like an email address, which a log line holds as "[email]" (REQ-16 AC9).
+_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
 
 
 def start(settings: Settings) -> None:
@@ -94,7 +98,11 @@ class _JsonLines(logging.Formatter):
         }
         if record.exc_info and record.exc_info[1]:
             entry["error"] = _describe(record.exc_info[1])
-        return json.dumps(entry, default=str)
+        masked = {
+            key: _EMAIL.sub("[email]", value) if isinstance(value, str) else value
+            for key, value in entry.items()
+        }
+        return json.dumps(masked, default=str)
 
 
 def _describe(error: BaseException) -> str:

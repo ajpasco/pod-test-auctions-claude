@@ -154,7 +154,7 @@ Undo a migration only if it did harm itself: `(cd api && uv run --no-dev alembic
 
 ## Endpoints stay compatible
 
-`checks/types` runs `bin/api-compat` on every pull request (REQ-31). It needs the network: it fetches the `release-*` tags from GitHub (`origin`), takes the newest by version order (`release-2027-01-05-10` is newer than `release-2027-01-05-9`) and compares `api/openapi.json` with the same file at that tag. It fails on a removed path, method or success status, a response field removed or no longer always present, a changed field type, a value removed from a response's list or a request's accepted values, a newly required request field or query value, and a tightened request limit.
+`checks/types` runs `bin/api-compat` on every pull request (REQ-31). It needs the network: it fetches the `release-*` tags from GitHub (`origin`), takes the newest by version order (`release-2027-01-05-10` is newer than `release-2027-01-05-9`) and compares `api/openapi.json` with the same file at that tag. It fails on a removed path, method or success status, a response field removed or no longer always present, a changed field type, a value removed from a response's list or a request's accepted values, a newly required request field or query value, a tightened request limit, and a request that stops accepting what it took: a property removed from a request object that refuses unlisted ones (`additionalProperties: false`), a request field or query value that gains an `enum` or `const`, and a request value with no type that gains one.
 
 - No `release-*` tag yet: it says so and passes.
 - The tags cannot be fetched: it fails with "cannot reach GitHub to fetch release tags". Run it again once online.
