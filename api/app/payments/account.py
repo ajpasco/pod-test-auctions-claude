@@ -5,7 +5,12 @@ payment pages made before it too. A key for another account, or for the other mo
 none of the pages already made: Stripe answers `resource_missing` for each, which counts as no
 page (BUG-216), so a payment made on one would be lost. So such a key stops payments instead,
 says why and tells the team once, and no order turns Unpaid. When the key is put back, payments
-restart and each deadline moves by the length of the stop."""
+restart and each deadline moves by the length of the stop.
+
+A live-mode key never runs payments, even as the first key (REQ-8 AC1, REQ-3 AC10, BUG-388):
+Stripe is not asked about it, and payments stop as for another account's key. If no key was used
+before it, the kept row has no account (`NO_ACCOUNT`) and only its stop, so the first test key is
+kept and moves the deadlines."""
 
 import logging
 from datetime import datetime
@@ -26,6 +31,13 @@ log = logging.getLogger(__name__)
 # The account and mode of each key this process has asked Stripe about. A new key needs a
 # restart, so each is asked once.
 _known: dict[tuple[str, str | None], str] = {}
+LIVE_PREFIXES = ("sk_live_", "rk_live_")
+# The kept row's account while only a live-mode key has been used: none is kept yet.
+NO_ACCOUNT = ""
+
+
+def _is_live(secret: str) -> bool:
+    return secret.startswith(LIVE_PREFIXES)
 
 
 async def key_account() -> str:
@@ -40,7 +52,7 @@ async def key_account() -> str:
             )
         except stripe.InvalidRequestError as error:
             raise PaymentsUnavailable from error
-        mode = "live" if secret.startswith(("sk_live_", "rk_live_")) else "test"
+        mode = "live" if _is_live(secret) else "test"
         _known[asked] = f"{found.id}:{mode}"
     return _known[asked]
 
@@ -50,14 +62,21 @@ def _row() -> Select[StripeAccount]:
 
 
 async def ensure(db: AsyncSession) -> None:
-    """Returns while payments may go on. Raises PaymentsStopped while the key points to another
-    account or mode than the first, and PaymentsUnavailable when Stripe cannot say which. The
-    first call keeps the account, the first to see another stops payments and tells the team,
-    and the first to see it back restarts them. Each of those commits, so call it before taking
+    """Returns while payments may go on. Raises PaymentsStopped while the key is a live-mode key
+    or points to another account or mode than the first, and PaymentsUnavailable when Stripe
+    cannot say which. The first call with a test key keeps the account, the first to see a live
+    key or another account stops payments and tells the team, and the first to see a right key
+    back restarts them. Each of those commits, so call it before taking
     an order's row lock."""
-    account = await key_account()
+    live = _is_live(get_settings().stripe_secret_key.get_secret_value())
+    account = NO_ACCOUNT if live else await key_account()
     kept = await db.scalar(_row())
-    if kept is not None and kept.account == account and kept.stopped_at is None:
+    if (
+        not live
+        and kept is not None
+        and kept.account == account
+        and kept.stopped_at is None
+    ):
         return
     if kept is None:
         await db.execute(
@@ -69,7 +88,8 @@ async def ensure(db: AsyncSession) -> None:
     if kept is None:
         raise PaymentsUnavailable
     now: datetime = (await db.execute(select(func.clock_timestamp()))).scalar_one()
-    if kept.account == account:
+    if not live and kept.account in (account, NO_ACCOUNT):
+        kept.account = account
         if kept.stopped_at is not None:
             await _move_deadlines(db, kept.stopped_at, now)
             kept.stopped_at = None
@@ -85,10 +105,16 @@ async def ensure(db: AsyncSession) -> None:
         kept.stopped_at = now
     await db.commit()
     if first_to_see:
-        log.error(
-            "Payments stopped: the Stripe key points to another account or mode than the"
-            " one the app first used (REQ-8 AC10). Put back a key for that account."
-        )
+        if live:
+            log.error(
+                "Payments stopped: the Stripe key is a live-mode key, and only test mode is"
+                " used (REQ-8 AC1). Put back a test-mode key."
+            )
+        else:
+            log.error(
+                "Payments stopped: the Stripe key points to another account or mode than"
+                " the one the app first used (REQ-8 AC10). Put back a key for that account."
+            )
     raise PaymentsStopped
 
 

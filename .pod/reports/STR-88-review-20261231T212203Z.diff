@@ -1,0 +1,1491 @@
+fa8b401 Mark BUG-143, 152, 137, 174, 168, 389, 189, 188, 187 and 213 fixed by STR-81 (#188)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9f1fd4a Mark BUG-31, 34, 386, 28, 177, 37 and 392 fixed by STR-84 (#189)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5663d31 Merge planning/final-check into story/STR-88
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2921895 Add STR-88 tests: live key, seal key start, photo after first bid, load seed writers
+Tests: STR-88
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+062b163 File BUG-406, 407 and 408 from STR-87's review
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5c2a96c Record the founder's answer: STR-87 fixes BUG-406 before it merges
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a0e4096 STR-88: live Stripe keys stop payments, SEAL_KEY start check, photo hold, load seed via writers
+- payments/account.py: a sk_live_/rk_live_ key stops payments in ensure, keeps no account and
+  logs that the key is live-mode; a later test key is kept and moves deadlines (BUG-388).
+- log/seals.py, main.py, worker.py: refuse to start when SEAL_KEY cannot open a live auction's
+  seals (BUG-382).
+- listings/photos.py: the check holds the auction before and after making copies, deleting the
+  row and files when refused (BUG-129).
+- seed/load_test.py: auctions through scheduling.schedule and closing.close, 1,000 a
+  transaction (BUG-107).
+- docs/deploy.md, README.md: say so.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+d137cfb Add STR-88's build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+db032e8 Merge planning/final-check into story/STR-88
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index a1d3f39..b48a8f3 100644
+--- a/README.md
++++ b/README.md
+@@ -146,7 +146,7 @@ source checks/env.sh
+ (cd api && uv run python -m app.seed --load-test)
+ ```
+ 
+-They are made-up lots numbered from 1,000,000, by `load-test@example.com`: one in ten scheduled, one in ten closed unsold, the rest live. They use the sample drawings, so run `bin/sample-data` first to see their photos. They have no bids and no log entries, so they are for timing searches and pages, not for bidding. Name a new database in `POD_DATABASE` to be rid of them.
++They are made-up lots numbered from 1,000,000, by `load-test@example.com`: one in ten closed unsold, the rest live and ending over the coming week. Each auction is made, opened and closed by the app's own auction functions, so each has its log and the verifier passes it. It takes about five minutes. They use the sample drawings, so run `bin/sample-data` first to see their photos. They have no bids, so they are for timing searches and pages, not for bidding. The closed ones each queue an unsold email to that address. Name a new database in `POD_DATABASE` to be rid of them.
+ 
+ ## Checks
+ 
+diff --git a/api/app/listings/photos.py b/api/app/listings/photos.py
+index 8c606c3..b23d32e 100644
+--- a/api/app/listings/photos.py
++++ b/api/app/listings/photos.py
+@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.auctions import scheduling
++from app.auctions.errors import AuctionEnded, AuctionNotFound, ListingHasBid
+ from app.db.models import Listing, ListingPhoto
+ from app.jobs import Job
+ from app.listings import editing
+@@ -210,11 +211,17 @@ async def unchecked(db: AsyncSession) -> list[Job]:
+ 
+ async def check(db: AsyncSession, photo_id: int) -> None:
+     """Checks an uploaded photo's real type and size, and makes its resized copies. Deletes a file
+-    that is not allowed."""
++    that is not allowed. A published listing's photo joins it only while its auction may change:
++    the check holds the auction before making the copies and again before saving them, and when
++    the hold refuses, after the first bid or once it has ended, deletes the photo's row and files
++    (REQ-2 AC2, BUG-129)."""
+     row = await db.get(ListingPhoto, photo_id)
+     if row is None or row.checked_at:
+         return
+-    key = row.upload_key
++    key, listing_id = row.upload_key, row.listing_id
++    if not await _may_join(db, listing_id):
++        await _refuse(db, photo_id, key)
++        return
+     # Nothing is held in the database during the slow part.
+     await db.rollback()
+     try:
+@@ -222,6 +229,10 @@ async def check(db: AsyncSession, photo_id: int) -> None:
+     except FileMissing:
+         await _drop_if_abandoned(db, photo_id)
+         return
++    # Held until the commit, so no bid comes in before the photo is saved.
++    if not await _may_join(db, listing_id):
++        await _refuse(db, photo_id, key)
++        return
+     small, medium, large = _copy_keys(key) if made else (None, None, None)
+     await db.execute(
+         update(ListingPhoto)
+@@ -238,6 +249,26 @@ async def check(db: AsyncSession, photo_id: int) -> None:
+         await asyncio.to_thread(_delete_files, get_settings(), key)
+ 
+ 
++async def _may_join(db: AsyncSession, listing_id: int) -> bool:
++    """Whether a photo may still join the listing. A published listing's auction is held until
++    the caller commits or rolls back, as `add` holds it."""
++    status = await db.scalar(select(Listing.status).where(Listing.id == listing_id))
++    if status != "published":
++        return True
++    try:
++        await scheduling.hold(db, listing_id)
++    except ListingHasBid, AuctionEnded, AuctionNotFound:
++        return False
++    return True
++
++
++async def _refuse(db: AsyncSession, photo_id: int, upload_key: str) -> None:
++    """Deletes a photo that may not join its listing, and then its files."""
++    await db.execute(delete(ListingPhoto).where(ListingPhoto.id == photo_id))
++    await db.commit()
++    await asyncio.to_thread(_delete_files, get_settings(), upload_key)
++
++
+ async def _drop_if_abandoned(db: AsyncSession, photo_id: int) -> None:
+     """Forgets a photo whose file never came, once it no longer can."""
+     await db.execute(
+diff --git a/api/app/log/seals.py b/api/app/log/seals.py
+index af218a7..a891ff1 100644
+--- a/api/app/log/seals.py
++++ b/api/app/log/seals.py
+@@ -8,9 +8,17 @@ import secrets
+ 
+ from cryptography.fernet import Fernet, InvalidToken
+ from pydantic import SecretStr
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ 
++from app.db.models import Auction, Bid, BidSeal
+ from app.log.errors import WrongSealKey
+ 
++WRONG_KEY = (
++    "SEAL_KEY cannot open the seals of the live auctions, so they could not close. Put back"
++    " the key the backup was made with: see Restore in docs/deploy.md."
++)
++
+ 
+ def new_salt() -> str:
+     """32 random bytes in hex."""
+@@ -31,3 +39,23 @@ def decrypt_salt(encrypted: str, seal_key: SecretStr) -> str:
+         return Fernet(seal_key.get_secret_value()).decrypt(encrypted).decode()
+     except InvalidToken as error:
+         raise WrongSealKey from error
++
++
++async def refuse_wrong_key(
++    sessions: async_sessionmaker[AsyncSession], seal_key: SecretStr
++) -> None:
++    """Stops the API or the worker at its start when `seal_key` cannot open every seal of a live
++    auction, so no bid is sealed under a second key and each can still close (REQ-16 AC7, REQ-4
++    AC4, BUG-382). With no such seal any valid key starts."""
++    async with sessions() as db:
++        sealed = await db.scalars(
++            select(BidSeal.encrypted_salt)
++            .join(Bid, Bid.id == BidSeal.bid_id)
++            .join(Auction, Auction.id == Bid.auction_id)
++            .where(Auction.status == "live", BidSeal.revealed_at.is_(None))
++        )
++        for encrypted in sealed:
++            try:
++                decrypt_salt(encrypted, seal_key)
++            except WrongSealKey:
++                raise SystemExit(WRONG_KEY) from None
+diff --git a/api/app/main.py b/api/app/main.py
+index 20e4f56..3374410 100644
+--- a/api/app/main.py
++++ b/api/app/main.py
+@@ -16,6 +16,7 @@ from app.listings.errors import ListingsError
+ from app.live import listener
+ from app.live.errors import LiveError
+ from app.live.hub import Hub
++from app.log import seals
+ from app.log.errors import LogError
+ from app.notify.errors import NotifyError
+ from app.ops.errors import OpsError
+@@ -73,6 +74,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+     observability.start_logs()
+     engine = make_engine(settings.database_url.get_secret_value())
+     app.state.sessions = make_sessions(engine)
++    await seals.refuse_wrong_key(app.state.sessions, settings.seal_key)
+     app.state.live = Hub(app.state.sessions)
+     listening = await listener.start(
+         settings.database_url.get_secret_value(), app.state.live
+diff --git a/api/app/payments/account.py b/api/app/payments/account.py
+index ac34ec4..dd34090 100644
+--- a/api/app/payments/account.py
++++ b/api/app/payments/account.py
+@@ -5,7 +5,12 @@ payment pages made before it too. A key for another account, or for the other mo
+ none of the pages already made: Stripe answers `resource_missing` for each, which counts as no
+ page (BUG-216), so a payment made on one would be lost. So such a key stops payments instead,
+ says why and tells the team once, and no order turns Unpaid. When the key is put back, payments
+-restart and each deadline moves by the length of the stop."""
++restart and each deadline moves by the length of the stop.
++
++A live-mode key never runs payments, even as the first key (REQ-8 AC1, REQ-3 AC10, BUG-388):
++Stripe is not asked about it, and payments stop as for another account's key. If no key was used
++before it, the kept row has no account (`NO_ACCOUNT`) and only its stop, so the first test key is
++kept and moves the deadlines."""
+ 
+ import logging
+ from datetime import datetime
+@@ -26,6 +31,13 @@ log = logging.getLogger(__name__)
+ # The account and mode of each key this process has asked Stripe about. A new key needs a
+ # restart, so each is asked once.
+ _known: dict[tuple[str, str | None], str] = {}
++LIVE_PREFIXES = ("sk_live_", "rk_live_")
++# The kept row's account while only a live-mode key has been used: none is kept yet.
++NO_ACCOUNT = ""
++
++
++def _is_live(secret: str) -> bool:
++    return secret.startswith(LIVE_PREFIXES)
+ 
+ 
+ async def key_account() -> str:
+@@ -40,7 +52,7 @@ async def key_account() -> str:
+             )
+         except stripe.InvalidRequestError as error:
+             raise PaymentsUnavailable from error
+-        mode = "live" if secret.startswith(("sk_live_", "rk_live_")) else "test"
++        mode = "live" if _is_live(secret) else "test"
+         _known[asked] = f"{found.id}:{mode}"
+     return _known[asked]
+ 
+@@ -50,14 +62,21 @@ def _row() -> Select[StripeAccount]:
+ 
+ 
+ async def ensure(db: AsyncSession) -> None:
+-    """Returns while payments may go on. Raises PaymentsStopped while the key points to another
+-    account or mode than the first, and PaymentsUnavailable when Stripe cannot say which. The
+-    first call keeps the account, the first to see another stops payments and tells the team,
+-    and the first to see it back restarts them. Each of those commits, so call it before taking
++    """Returns while payments may go on. Raises PaymentsStopped while the key is a live-mode key
++    or points to another account or mode than the first, and PaymentsUnavailable when Stripe
++    cannot say which. The first call with a test key keeps the account, the first to see a live
++    key or another account stops payments and tells the team, and the first to see a right key
++    back restarts them. Each of those commits, so call it before taking
+     an order's row lock."""
+-    account = await key_account()
++    live = _is_live(get_settings().stripe_secret_key.get_secret_value())
++    account = NO_ACCOUNT if live else await key_account()
+     kept = await db.scalar(_row())
+-    if kept is not None and kept.account == account and kept.stopped_at is None:
++    if (
++        not live
++        and kept is not None
++        and kept.account == account
++        and kept.stopped_at is None
++    ):
+         return
+     if kept is None:
+         await db.execute(
+@@ -69,7 +88,8 @@ async def ensure(db: AsyncSession) -> None:
+     if kept is None:
+         raise PaymentsUnavailable
+     now: datetime = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+-    if kept.account == account:
++    if not live and kept.account in (account, NO_ACCOUNT):
++        kept.account = account
+         if kept.stopped_at is not None:
+             await _move_deadlines(db, kept.stopped_at, now)
+             kept.stopped_at = None
+@@ -85,10 +105,16 @@ async def ensure(db: AsyncSession) -> None:
+         kept.stopped_at = now
+     await db.commit()
+     if first_to_see:
+-        log.error(
+-            "Payments stopped: the Stripe key points to another account or mode than the"
+-            " one the app first used (REQ-8 AC10). Put back a key for that account."
+-        )
++        if live:
++            log.error(
++                "Payments stopped: the Stripe key is a live-mode key, and only test mode is"
++                " used (REQ-8 AC1). Put back a test-mode key."
++            )
++        else:
++            log.error(
++                "Payments stopped: the Stripe key points to another account or mode than"
++                " the one the app first used (REQ-8 AC10). Put back a key for that account."
++            )
+     raise PaymentsStopped
+ 
+ 
+diff --git a/api/app/seed/load_test.py b/api/app/seed/load_test.py
+index bab5f04..9dcc709 100644
+--- a/api/app/seed/load_test.py
++++ b/api/app/seed/load_test.py
+@@ -1,18 +1,25 @@
+ """100,000 made-up listings, to check the speed of search on this computer:
+ `python -m app.seed --load-test` (REQ-16 AC4). Running it again adds nothing.
+ 
+-They are written straight to the tables in one statement, because publishing each one would take
+-many minutes. So their auctions have no log entries and no bids: they are for timing searches and
+-pages, not for bidding. Their photos are the sample data's drawings, which `bin/sample-data` stores.
++The listings and their photos are written straight to the tables in one statement. Each auction
++is made by `scheduling.schedule`, which opens it through `opening.open` and logs it, about 1,000
++to a transaction, and one in ten is closed unsold by `closing.close` at its end (rule 5 of
++`rules/fastapi.md`, BUG-107). Their times are set with the sample clock, so the live ones end
++over the coming week. They have no bids: they are for timing searches and pages. Their photos are
++the sample data's drawings, which `bin/sample-data` stores. A run that stopped part way is
++finished by the next one.
+ """
+ 
+ import asyncio
++from datetime import datetime, timedelta
+ 
+ from sqlalchemy import func, select, text
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
++from app.auctions import closing, scheduling
++from app.auctions.clock import db_now, sample_time
+ from app.db.engine import make_engine, make_sessions
+-from app.db.models import Listing, User
++from app.db.models import Auction, Listing, User
+ from app.listings.photos import WIDTHS
+ from app.schemas.listings import Category
+ from app.seed.listings import LOTS, _keys
+@@ -22,6 +29,9 @@ COUNT = 100_000
+ # Far above the lot numbers that publishing gives, so the two never meet.
+ FIRST_NUMBER = 1_000_000
+ SELLER_EMAIL = "load-test@example.com"
++# Auctions made in each transaction.
++BATCH = 1_000
++LENGTH_DAYS = 7
+ 
+ # Category, title and description. Each listing takes one of these, a place and its own number.
+ KINDS: tuple[tuple[Category, str, str], ...] = (
+@@ -64,8 +74,7 @@ PLACES = (
+     "Seattle, WA",
+ )
+ 
+-# One statement: the listings, a photo for each, their auctions and each seller's number in it.
+-# One in ten is scheduled, one in ten has closed unsold and the rest are live, ending over a week.
++# One statement: the listings and a photo for each.
+ _ADD = text("""
+ WITH kinds AS (
+     SELECT ordinality - 1 AS kind, category, title, description, photo
+@@ -81,53 +90,74 @@ made AS (
+     )
+     SELECT :seller, :first + n, kinds.title || ' no. ' || n, kinds.description,
+         kinds.category, (CAST(:places AS text[]))[1 + (n / :kinds) % :place_count],
+-        1000 + (n * 7919) % 5000000, 7, 'published', now()
++        1000 + (n * 7919) % 5000000, :length_days, 'published', now()
+     FROM generate_series(0, :count - 1) AS n
+     JOIN kinds ON kinds.kind = n % :kinds
+-    RETURNING id, lot_number, category
+-),
+-photos AS (
+-    INSERT INTO listing_photos (
+-        listing_id, position, upload_key, small_key, medium_key, large_key, checked_at
+-    )
+-    SELECT made.id, 1, 'uploads/load-test-' || made.id,
+-        kinds.photo || '/' || :small || '.webp', kinds.photo || '/' || :medium || '.webp',
+-        kinds.photo || '/' || :large || '.webp', now()
+-    FROM made JOIN kinds ON kinds.kind = (made.lot_number - :first) % :kinds
+-),
+-auctions AS (
+-    INSERT INTO auctions (
+-        listing_id, status, starts_at, ends_at, current_price_cents, closed_at
+-    )
+-    SELECT made.id, timing.status, timing.ends_at - interval '7 days', timing.ends_at,
+-        1000 + ((made.lot_number - :first) * 7919) % 5000000,
+-        CASE WHEN timing.status = 'unsold' THEN timing.ends_at END
+-    FROM made, LATERAL (
+-        SELECT status, now() + make_interval(
+-                mins => CAST((made.lot_number - :first) % 10080 + 1 AS integer)
+-            )
+-            + CASE status
+-                WHEN 'scheduled' THEN interval '8 days'
+-                WHEN 'unsold' THEN interval '-8 days'
+-                ELSE interval '0'
+-            END AS ends_at
+-        FROM (
+-            SELECT CASE (made.lot_number - :first) % 10
+-                WHEN 0 THEN 'scheduled' WHEN 1 THEN 'unsold' ELSE 'live'
+-            END AS status
+-        ) AS chosen
+-    ) AS timing
+-    RETURNING id
++    RETURNING id, lot_number
+ )
+-INSERT INTO auction_bidders (auction_id, bidder_number, user_id)
+-SELECT id, 0, :seller FROM auctions
++INSERT INTO listing_photos (
++    listing_id, position, upload_key, small_key, medium_key, large_key, checked_at
++)
++SELECT made.id, 1, 'uploads/load-test-' || made.id,
++    kinds.photo || '/' || :small || '.webp', kinds.photo || '/' || :medium || '.webp',
++    kinds.photo || '/' || :large || '.webp', now()
++FROM made JOIN kinds ON kinds.kind = (made.lot_number - :first) % :kinds
+ """)
+ 
+ 
++def ends_at(lot_number: int, now: datetime) -> datetime:
++    """The end of a lot's auction. One in ten closed unsold over a week ago, and the rest live,
++    ending over the coming week."""
++    n = lot_number - FIRST_NUMBER
++    end = now + timedelta(minutes=n % 10080 + 1)
++    return end - timedelta(days=8) if closes(lot_number) else end
++
++
++def closes(lot_number: int) -> bool:
++    return (lot_number - FIRST_NUMBER) % 10 == 1
++
++
+ async def load(db: AsyncSession) -> bool:
+-    """Adds the listings, and commits. False when they are already there."""
+-    if await db.scalar(select(Listing.id).where(Listing.lot_number == FIRST_NUMBER)):
+-        return False
++    """Adds the listings and their auctions, and commits. False when they are already there."""
++    added = False
++    if not await db.scalar(
++        select(Listing.id).where(Listing.lot_number == FIRST_NUMBER)
++    ):
++        await _add_listings(db)
++        added = True
++    now = await db_now(db)
++    while batch := list(
++        await db.scalars(
++            select(Listing)
++            .outerjoin(Auction, Auction.listing_id == Listing.id)
++            .where(Listing.lot_number >= FIRST_NUMBER, Auction.id.is_(None))
++            .order_by(Listing.lot_number)
++            .limit(BATCH)
++            .with_for_update(of=Listing)
++        )
++    ):
++        for listing in batch:
++            if listing.lot_number is None:
++                continue
++            end = ends_at(listing.lot_number, now)
++            with sample_time(end - timedelta(days=LENGTH_DAYS)):
++                auction = await scheduling.schedule(db, listing)
++            if closes(listing.lot_number):
++                with sample_time(end):
++                    # Its log's copy is published by the sweep.
++                    await closing.close(db, auction.id)
++        await db.commit()
++        added = True
++    if added:
++        # Fresh statistics, so the planner knows the tables have grown.
++        await db.execute(
++            text("ANALYZE listings, listing_photos, auctions, log_entries")
++        )
++        await db.commit()
++    return added
++
++
++async def _add_listings(db: AsyncSession) -> None:
+     seller = await db.scalar(select(User).where(func.lower(User.email) == SELLER_EMAIL))
+     if seller is None:
+         seller = User(
+@@ -145,6 +175,7 @@ async def load(db: AsyncSession) -> bool:
+             "seller": seller.id,
+             "first": FIRST_NUMBER,
+             "count": COUNT,
++            "length_days": LENGTH_DAYS,
+             "kinds": len(KINDS),
+             "place_count": len(PLACES),
+             "categories": [category for category, _, _ in KINDS],
+@@ -162,10 +193,6 @@ async def load(db: AsyncSession) -> bool:
+         },
+     )
+     await db.commit()
+-    # Fresh statistics, so the planner knows the tables have grown.
+-    await db.execute(text("ANALYZE listings, listing_photos, auctions"))
+-    await db.commit()
+-    return True
+ 
+ 
+ async def main() -> None:
+diff --git a/api/app/worker.py b/api/app/worker.py
+index 4c8d4a9..0594a74 100644
+--- a/api/app/worker.py
++++ b/api/app/worker.py
+@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+ from app import observability
+ from app.auctions import closing, opening
+ from app.db.engine import make_engine, make_sessions
++from app.log import seals
+ from app.ops import health
+ from app.settings import get_settings
+ 
+@@ -66,6 +67,7 @@ async def main() -> None:
+ 
+     engine = make_engine(settings.database_url.get_secret_value())
+     sessions = make_sessions(engine)
++    await seals.refuse_wrong_key(sessions, settings.seal_key)
+     loops = [asyncio.create_task(loop(sessions)) for loop in (keep_beating, keep_time)]
+     try:
+         async with app.open_async():
+diff --git a/api/tests/listings/test_photo_after_first_bid.py b/api/tests/listings/test_photo_after_first_bid.py
+new file mode 100644
+index 0000000..120c5a8
+--- /dev/null
++++ b/api/tests/listings/test_photo_after_first_bid.py
+@@ -0,0 +1,159 @@
++"""A photo uploaded to a published listing after its first bid never joins the lot (REQ-2 AC2,
++BUG-129): its check holds the auction, as asking for the address does, and when the hold refuses,
++the photo's row and files are deleted. An Unsold or Cancelled listing takes no photo and loses
++none."""
++
++import asyncio
++import os
++from typing import Any
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import select, update
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, ListingPhoto
++from app.listings import photos
++from tests.listings.test_editing import (
++    Editor,
++    assert_refused,
++    bid_on,
++    listed,
++    sessions,
++)
++from tests.listings.test_photos import (
++    PRIVATE,
++    Sessions,
++    check,
++    picture,
++    send,
++    storage,
++    upload_key,
++)
++from tests.support.servers import status
++
++__all__ = ["sessions", "storage"]
++
++pytestmark = pytest.mark.anyio
++
++ENDED = "This auction has ended."
++
++
++async def ask_and_send(client: AsyncClient, editor: Editor) -> int:
++    """Asks for an upload address and sends the photo to it. Returns the photo's ID."""
++    file = picture(size=(600, 450))
++    asked = await client.post(
++        editor.photos,
++        json={"content_type": "image/jpeg", "size_bytes": len(file)},
++        headers=editor.seller.headers,
++    )
++    assert asked.status_code == 201, asked.text
++    assert (await send(asked, file, "image/jpeg")).status_code == 200
++    photo_id: int = asked.json()["photo"]["id"]
++    return photo_id
++
++
++async def lot_photos(client: AsyncClient, editor: Editor) -> list[str]:
++    lot = await client.get(f"/api/lots/{editor.lot_number}")
++    assert lot.status_code == 200, lot.text
++    return [photo["small_url"] for photo in lot.json()["photos"]]
++
++
++async def photo_row(db: AsyncSession, photo_id: int) -> ListingPhoto | None:
++    await db.rollback()
++    return await db.scalar(select(ListingPhoto).where(ListingPhoto.id == photo_id))
++
++
++async def test_a_photo_sent_after_the_first_bid_is_refused_and_deleted(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions
++) -> None:
++    editor = await listed(client, db)
++    before = await lot_photos(client, editor)
++    photo_id = await ask_and_send(client, editor)
++    upload = PRIVATE + await upload_key(db, photo_id)
++    assert status(upload) == 200
++
++    assert (await bid_on(client, db, editor)).status_code == 201
++    await check(sessions, photo_id)
++
++    assert await photo_row(db, photo_id) is None
++    assert status(upload) == 404
++    assert [status(copy) for copy in copies_of(upload)] == [404] * 3
++    assert await lot_photos(client, editor) == before
++    assert photo_id not in [photo["id"] for photo in (await editor.read())["photos"]]
++
++
++def copies_of(upload: str) -> list[str]:
++    """The public addresses the photo's three copies would have."""
++    name = upload.rsplit("/", 1)[-1]
++    base = os.environ["R2_PUBLIC_BASE_URL"]
++    return [f"{base}/photos/{name}/{width}.webp" for width in (400, 800, 1600)]
++
++
++async def test_a_bid_that_lands_while_the_copies_are_made_still_refuses_the_photo(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    editor = await listed(client, db)
++    before = await lot_photos(client, editor)
++    photo_id = await ask_and_send(client, editor)
++    upload = PRIVATE + await upload_key(db, photo_id)
++    stored: list[str] = []
++    bids: list[int] = []
++    store, loop = photos.store_copy, asyncio.get_running_loop()
++
++    def store_then_bid(settings: Any, key: str, data: bytes) -> None:
++        """Runs in the check's own thread, so the app can take the bid meanwhile."""
++        store(settings, key, data)
++        stored.append(key)
++        if len(stored) == 3:
++            answer = asyncio.run_coroutine_threadsafe(bid_on(client, db, editor), loop)
++            bids.append(answer.result(timeout=20).status_code)
++
++    monkeypatch.setattr(photos, "store_copy", store_then_bid)
++    await check(sessions, photo_id)
++    assert (bids, len(stored)) == ([201], 3)
++    assert await photo_row(db, photo_id) is None
++    assert status(upload) == 404
++    assert [status(copy) for copy in copies_of(upload)] == [404] * 3
++    assert await lot_photos(client, editor) == before
++
++
++async def test_a_photo_checked_before_the_first_bid_joins_the_lot(
++    client: AsyncClient, db: AsyncSession, sessions: Sessions
++) -> None:
++    editor = await listed(client, db)
++    before = await lot_photos(client, editor)
++    photo_id = await ask_and_send(client, editor)
++    await check(sessions, photo_id)
++    row = await photo_row(db, photo_id)
++    assert row is not None and row.small_key is not None
++    after = await lot_photos(client, editor)
++    assert len(after) == len(before) + 1
++    assert after[-1].endswith(row.small_key)
++
++
++@pytest.mark.parametrize("ended", ["unsold", "cancelled"])
++async def test_an_ended_listing_takes_no_photo_and_loses_none(
++    client: AsyncClient, db: AsyncSession, ended: str
++) -> None:
++    editor = await listed(client, db, photo_count=2)
++    shown = (await editor.read())["photos"]
++    await db.execute(
++        update(Auction)
++        .where(Auction.listing_id == editor.listing_id)
++        .values(status=ended)
++    )
++    await db.commit()
++    headers = editor.seller.headers
++    added = await client.post(
++        editor.photos,
++        json={"content_type": "image/jpeg", "size_bytes": 1000},
++        headers=headers,
++    )
++    assert_refused(added, 409, "auction_ended", ENDED)
++    removed = await client.delete(f"{editor.photos}/{shown[0]['id']}", headers=headers)
++    assert_refused(removed, 409, "auction_ended", ENDED)
++    assert (await editor.read())["photos"] == shown
+diff --git a/api/tests/log/test_seal_key_start.py b/api/tests/log/test_seal_key_start.py
+new file mode 100644
+index 0000000..b2deb89
+--- /dev/null
++++ b/api/tests/log/test_seal_key_start.py
+@@ -0,0 +1,131 @@
++"""The API and the worker refuse to start with a `SEAL_KEY` that cannot open the seals of a live
++auction, so no bid is sealed under a second key and every live auction can still close (REQ-16
++AC7, REQ-4 AC4, REQ-10 AC3, BUG-382). With no unrevealed seal, any valid key starts."""
++
++import asyncio
++import base64
++import os
++import subprocess
++import sys
++from datetime import timedelta
++
++import pytest
++from sqlalchemy import func, select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.auctions import closing
++from app.db.models import Auction, LogEntry, User, WorkerHeartbeat
++from tests.auctions.test_extension import ends_in
++from tests.log.test_public_log import add_lot, bid, bidders, seller
++from tests.support.servers import API, port, running, status, wait_until
++
++__all__ = ["bidders", "seller"]
++
++pytestmark = pytest.mark.anyio
++
++# Valid Fernet keys, other than the one in checks/env.sh that sealed the bids.
++OTHER_KEY = base64.urlsafe_b64encode(b"B" * 32).decode()
++API_PORT = port(4)
++PROCESSES = {
++    "api": ("uvicorn", "app.main:app", "--port", str(API_PORT)),
++    "worker": ("app.worker",),
++}
++
++
++def start_with(process: str, seal_key: str) -> tuple[int, str]:
++    """How the process ends with this key. One that starts anyway is stopped, and reads as 0."""
++    try:
++        done = subprocess.run(
++            [sys.executable, "-m", *PROCESSES[process]],
++            cwd=API,
++            env={**os.environ, "SEAL_KEY": seal_key},
++            capture_output=True,
++            text=True,
++            timeout=20,
++        )
++    except subprocess.TimeoutExpired as expired:
++        return 0, str(expired.output)
++    return done.returncode, done.stdout + done.stderr
++
++
++async def heartbeats(db: AsyncSession) -> int:
++    await db.rollback()
++    return int(await db.scalar(select(func.count()).select_from(WorkerHeartbeat)) or 0)
++
++
++async def both_start(db: AsyncSession, seal_key: str) -> None:
++    env = {"SEAL_KEY": seal_key}
++    with running(*PROCESSES["api"], env=env):
++        wait_until(lambda: status(f"http://127.0.0.1:{API_PORT}/healthz") == 200)
++    before = await heartbeats(db)
++    with running(*PROCESSES["worker"], env=env) as worker:
++        for _ in range(200):
++            if await heartbeats(db) > before or worker.poll() is not None:
++                break
++            await db.rollback()
++            await asyncio.sleep(0.1)
++        assert worker.poll() is None, "the worker stopped"
++        assert await heartbeats(db) > before
++
++
++@pytest.mark.parametrize("process", PROCESSES)
++async def test_a_key_that_cannot_open_a_live_auctions_seals_stops_the_start(
++    db: AsyncSession, seller: User, bidders: list[User], process: str
++) -> None:
++    auction = await add_lot(db, seller)
++    await bid(db, auction.id, bidders, 2)
++    code, output = start_with(process, OTHER_KEY)
++    assert code != 0, f"{process} started"
++    assert "SEAL_KEY" in output
++    assert "put back the key the backup was made with" in output.lower()
++    assert OTHER_KEY not in output
++    assert os.environ["SEAL_KEY"] not in output
++
++
++async def test_the_right_key_starts_both_and_the_auction_closes_with_its_maximums(
++    db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    auction = await add_lot(db, seller)
++    auction_id = auction.id
++    await bid(db, auction_id, bidders, 2)
++    await both_start(db, os.environ["SEAL_KEY"])
++
++    end = await ends_in(db, auction_id, timedelta(seconds=3))
++    with running(*PROCESSES["worker"]):
++
++        async def closed() -> Auction | None:
++            await db.rollback()
++            found = await db.scalar(
++                select(Auction)
++                .where(Auction.id == auction_id, Auction.status == "sold")
++                .execution_options(populate_existing=True)
++            )
++            return found
++
++        for _ in range(300):
++            if await closed() is not None:
++                break
++            await asyncio.sleep(0.1)
++        sold = await closed()
++        assert sold is not None, "it did not close"
++    assert sold.closed_at is not None
++    assert end <= sold.closed_at < end + timedelta(seconds=5)
++    revealed = await db.scalar(
++        select(LogEntry).where(
++            LogEntry.auction_id == auction_id, LogEntry.kind == "revealed"
++        )
++    )
++    assert revealed is not None
++    assert [shown["maximum"] for shown in revealed.data["bids"]] == [100_00, 200_00]
++
++
++async def test_another_valid_key_starts_both_with_no_unrevealed_seal(
++    db: AsyncSession, seller: User, bidders: list[User]
++) -> None:
++    # A closed lot, whose seals are all revealed.
++    closed = await add_lot(db, seller)
++    await bid(db, closed.id, bidders, 2)
++    await ends_in(db, closed.id, -timedelta(seconds=1))
++    assert await closing.close(db, closed.id)
++    await db.commit()
++    await both_start(db, OTHER_KEY)
+diff --git a/api/tests/payments/test_live_key_refused.py b/api/tests/payments/test_live_key_refused.py
+new file mode 100644
+index 0000000..e11fb29
+--- /dev/null
++++ b/api/tests/payments/test_live_key_refused.py
+@@ -0,0 +1,170 @@
++"""A live-mode Stripe key never runs payments, even as the first key the app uses (REQ-8 AC1,
++AC10, AC11; REQ-3 AC10; BUG-388).
++
++With a live key no payment page opens and no account or mode is kept: payments stop as for a key
++of another account or mode, the team's log says the key is a live-mode key, and no order turns
++Unpaid. A test key then restarts them, with each deadline moved by the stop."""
++
++import logging
++from datetime import timedelta
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Order, StripeAccount, User
++from tests.payments.test_account import (
++    KEY,
++    STOPPED,
++    Sessions,
++    buyers_view,
++    deadline_in,
++    order,
++    pay_by,
++    priya,
++    sessions,
++    stand_in,
++    stop_began,
++    stripe_url,
++    sweep,
++    theo,
++    unpaid_emails,
++    use_key,
++)
++from tests.payments.test_payment import headers_for, reread, start
++
++__all__ = ["order", "priya", "sessions", "stand_in", "stripe_url", "theo"]
++
++pytestmark = pytest.mark.anyio
++
++LIVE = "sk_live_made-up-stripe"
++RESTRICTED_LIVE = "rk_live_made-up-stripe"
++
++
++async def kept_account(db: AsyncSession) -> str | None:
++    """The account and mode the app keeps as its first, if any."""
++    await db.rollback()
++    return await db.scalar(select(StripeAccount.account))
++
++
++def live_alerts(caplog: pytest.LogCaptureFixture) -> list[str]:
++    """The team's error lines that name a live-mode key."""
++    return [
++        record.getMessage()
++        for record in caplog.records
++        if record.levelno >= logging.ERROR and "live-mode" in record.getMessage()
++    ]
++
++
++async def pay_answer(
++    client: AsyncClient, db: AsyncSession, buyer: User, order_id: int
++) -> tuple[int, dict[str, object]]:
++    response = await client.post(
++        f"/api/orders/{order_id}/payment", headers=await headers_for(db, buyer)
++    )
++    answer: dict[str, object] = response.json()
++    return response.status_code, answer
++
++
++@pytest.mark.parametrize("live_key", [LIVE, RESTRICTED_LIVE])
++async def test_a_live_key_as_the_first_key_stops_pay_and_keeps_no_account(
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    order: Order,
++    monkeypatch: pytest.MonkeyPatch,
++    caplog: pytest.LogCaptureFixture,
++    live_key: str,
++) -> None:
++    order_id = order.id
++    caplog.set_level(logging.INFO)
++    use_key(monkeypatch, live_key)
++    code, answer = await pay_answer(client, db, priya, order_id)
++    assert code == 409
++    assert answer["code"] == "payments_stopped"
++    assert answer["message"] == STOPPED
++    assert (await reread(db, order)).stripe_session_id is None
++    assert not await kept_account(db)
++    assert (await buyers_view(client, db, priya, order_id))["payments_stopped"] is True
++    told = live_alerts(caplog)
++    assert len(told) == 1
++    assert live_key not in told[0]
++
++
++async def test_while_a_first_live_key_is_in_place_the_order_stays_awaiting_payment(
++    db: AsyncSession,
++    sessions: Sessions,
++    order: Order,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    order_id = order.id
++    use_key(monkeypatch, LIVE)
++    await deadline_in(db, order, -1)
++    await sweep(sessions)
++    await sweep(sessions)
++    assert (await reread(db, order)).status == "awaiting_payment"
++    assert await unpaid_emails(db, order_id) == 0
++    assert not await kept_account(db)
++
++
++async def test_a_test_key_after_a_first_live_key_restarts_payments_and_moves_the_deadline(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    order_id = order.id
++    await deadline_in(db, order, 60)
++    use_key(monkeypatch, LIVE)
++    await sweep(sessions)
++    before = await pay_by(db, order_id)
++    await stop_began(db, 10)
++
++    use_key(monkeypatch, KEY)
++    await sweep(sessions)
++    moved = await pay_by(db, order_id) - before
++    assert timedelta(hours=10) <= moved < timedelta(hours=10, minutes=1)
++    kept = await kept_account(db)
++    assert kept is not None and kept.endswith(":test")
++    order = await reread(db, order)
++    url = await start(client, await headers_for(db, priya), order)
++    assert url
++    assert (await buyers_view(client, db, priya, order_id))["payments_stopped"] is False
++
++
++async def test_a_live_key_after_a_test_key_stops_payments_and_says_live_mode(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    priya: User,
++    order: Order,
++    monkeypatch: pytest.MonkeyPatch,
++    caplog: pytest.LogCaptureFixture,
++) -> None:
++    order_id = order.id
++    await sweep(sessions)
++    kept = await kept_account(db)
++    assert kept is not None and kept.endswith(":test")
++    caplog.set_level(logging.INFO)
++    use_key(monkeypatch, LIVE)
++    code, answer = await pay_answer(client, db, priya, order_id)
++    assert (code, answer["code"]) == (409, "payments_stopped")
++    assert (await reread(db, order)).stripe_session_id is None
++    assert await kept_account(db) == kept
++    assert len(live_alerts(caplog)) == 1
++
++
++async def test_a_test_key_first_opens_the_payment_page(
++    client: AsyncClient,
++    db: AsyncSession,
++    priya: User,
++    order: Order,
++) -> None:
++    url = await start(client, await headers_for(db, priya), order)
++    assert url
++    assert (await reread(db, order)).stripe_session_id is not None
++    kept = await kept_account(db)
++    assert kept is not None and kept.endswith(":test")
+diff --git a/api/tests/test_load_seed_writers.py b/api/tests/test_load_seed_writers.py
+new file mode 100644
+index 0000000..249e422
+--- /dev/null
++++ b/api/tests/test_load_seed_writers.py
+@@ -0,0 +1,90 @@
++"""`python -m app.seed --load-test` makes its auctions through the auction writers (rule 5 of
++`rules/fastapi.md`, REQ-16 AC4, BUG-107): each opens through `opening.open` and so has its opened
++entry, and each closed one its closed entry from `closing.close`. It still adds 100,000 listings,
++and a second run adds nothing. The separate verifier passes their saved logs (REQ-10 AC5)."""
++
++import time
++from pathlib import Path
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import ColumnElement, Exists, exists, func, select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, Listing, LogEntry
++from app.seed import load_test
++from tests.log.test_public_log import save_log
++from tests.log.test_saved_log import verifier
++
++pytestmark = pytest.mark.anyio
++
++CLOSED = ("sold", "unsold")
++
++
++def has_entry(kind: str) -> Exists:
++    return exists().where(LogEntry.auction_id == Auction.id, LogEntry.kind == kind)
++
++
++async def count(db: AsyncSession, *where: ColumnElement[bool]) -> int:
++    await db.rollback()
++    found = await db.scalar(
++        select(func.count())
++        .select_from(Auction)
++        .join(Listing, Listing.id == Auction.listing_id)
++        .where(Listing.lot_number >= load_test.FIRST_NUMBER, *where)
++    )
++    return int(found or 0)
++
++
++async def totals(db: AsyncSession) -> tuple[int, int, int]:
++    await db.rollback()
++    listings = await db.scalar(select(func.count()).select_from(Listing))
++    auctions = await db.scalar(select(func.count()).select_from(Auction))
++    entries = await db.scalar(select(func.count()).select_from(LogEntry))
++    return int(listings or 0), int(auctions or 0), int(entries or 0)
++
++
++async def test_the_load_seed_opens_and_closes_every_auction_through_the_writers(
++    db: AsyncSession,
++) -> None:
++    began = time.monotonic()
++    await load_test.main()
++    took = time.monotonic() - began
++    print(f"The load seed took {took:.0f} seconds.")
++
++    listings, _, _ = await totals(db)
++    assert listings >= 100_000
++    assert await count(db) == listings
++    assert await count(db, ~has_entry("opened")) == 0
++    closed = await count(db, Auction.status.in_(CLOSED))
++    assert closed > 0
++    assert await count(db, Auction.status.in_(CLOSED), ~has_entry("closed")) == 0
++    assert await count(db, Auction.status == "live") > 0
++
++    # A second run adds nothing.
++    first = await totals(db)
++    await load_test.main()
++    assert await totals(db) == first
++
++
++async def test_the_verifier_passes_a_live_and_a_closed_seeded_log(
++    client: AsyncClient,
++    db: AsyncSession,
++    monkeypatch: pytest.MonkeyPatch,
++    tmp_path: Path,
++) -> None:
++    # A few of them are enough to read two logs.
++    monkeypatch.setattr(load_test, "COUNT", 20)
++    await load_test.main()
++    await db.rollback()
++    for state, verdict in (
++        ("live", "Entries verified."),
++        ("unsold", "Result verified."),
++    ):
++        auction_id = await db.scalar(
++            select(Auction.id).where(Auction.status == state).order_by(Auction.id)
++        )
++        assert auction_id is not None, state
++        done = verifier(await save_log(client, auction_id), tmp_path)
++        assert done.returncode == 0, done.stdout + done.stderr
++        assert verdict in done.stdout, state
+diff --git a/docs/deploy.md b/docs/deploy.md
+index 3739533..69ce800 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -35,7 +35,7 @@ Every setting below is required. A process that lacks one it needs does not star
+ | `SUPPORT_EMAIL` | API | The support address |
+ | `ADMIN_EMAIL` | API | The first admin's email |
+ | `POSTMARK_API_TOKEN` | API | From Postmark |
+-| `STRIPE_SECRET_KEY` | API | From a Stripe sandbox, never live mode |
++| `STRIPE_SECRET_KEY` | API | From a Stripe sandbox, never live mode. With a live-mode key (`sk_live_…` or `rk_live_…`) the app opens no payment page and keeps no account: payments stop, no order turns Unpaid, and the team's log says the key is a live-mode key. Putting back a sandbox key restarts them, with each deadline moved by the stop |
+ | `STRIPE_WEBHOOK_SECRET` | API | From setup step 2 below |
+ | `R2_ACCOUNT_ID` | API | From Cloudflare |
+ | `R2_ACCESS_KEY_ID` | API | A key that can read and write both buckets |
+@@ -217,7 +217,7 @@ Restore by hand after the database is lost or damaged. The restore test does ste
+    ```
+ 
+    If `pg_restore` stops with an error, nothing was restored. Try the backup before it.
+-4. Set `DATABASE_URL` to the new database, and keep `SEAL_KEY` as it was: with any other key, no live auction can close. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
++4. Set `DATABASE_URL` to the new database, and keep `SEAL_KEY` as it was: with any other key, no live auction can close. The API and the worker check this at their start: if `SEAL_KEY` cannot open the seals of an auction still live, neither starts, and each says `SEAL_KEY cannot open the seals of the live auctions` and to put back the key the backup was made with. Nothing was changed: put back that key and start them again. With no live auction holding a sealed bid, any valid key starts. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
+ 5. Start the API, the worker and the front end, then run `bin/live-check`.
+ 
+ Bids made after the backup are lost. Your database service may offer recovery to a point in time, which loses less.
+diff --git a/stories/BUG-137.md b/stories/BUG-137.md
+index a37e4cd..032cd12 100644
+--- a/stories/BUG-137.md
++++ b/stories/BUG-137.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: confirm anyway, or close the review and read the lot's countdown.
+ 
+ Found by: .pod/reports/live-batch-review-20261222T010904Z.md, finding 2
+@@ -12,3 +13,5 @@ Found by: .pod/reports/live-batch-review-20261222T010904Z.md, finding 2
+ Fix: give the review the live end (`useLive`) while the rest of the form keeps the loaded lot. Add a browser test that extends the lot during a review.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: after a refusal, reviewing again never brings back an older price. QA saw the refusal move to "Current bid $135,500" in 219 ms, and the $160,000 review say $135,500, never $131,500.
+diff --git a/stories/BUG-143.md b/stories/BUG-143.md
+index 3e53e48..63f0602 100644
+--- a/stories/BUG-143.md
++++ b/stories/BUG-143.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: reload the lot, select View lot on the notice, or confirm and use the corrected range.
+ 
+ Found by: .pod/reports/STR-30-qa-20261222T152454Z.md, defect 1
+@@ -12,3 +13,5 @@ Found by: .pod/reports/STR-30-qa-20261222T152454Z.md, defect 1
+ Fix: when the live standing changes to outbid on the open lot, refresh the bid form's state and minimum, and add a check that Review bid after an outbid shows the outbid form and new minimum.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: a bidder outbid on the open lot gets b-outbid's form. QA saw "You've been outbid", "Enter $132,000 or more." and the "Your maximum" label in 227 ms when Theo bid $140,000 on lot 1308.
+diff --git a/stories/BUG-152.md b/stories/BUG-152.md
+index 4d766ec..830e3a0 100644
+--- a/stories/BUG-152.md
++++ b/stories/BUG-152.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: select Confirm, then use the new range, or reload the lot.
+ 
+ Found by: .pod/reports/closing-qa-20261222T194241Z.md, defect 3 (.pod/screenshots/closing/stale-minimum-1309-review-1280.png, .pod/screenshots/closing/stale-minimum-1309-confirm-390.png)
+@@ -13,3 +14,5 @@ Fix: when a live price arrives for the open lot, update the field's minimum and
+ Seen again in the orders batch QA (.pod/reports/orders-qa-20261223T121656Z.md, defect 3).
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: while a lot is open, another bidder's bid moves the field, its minimum and "Enter $X or more.", and an open review's current bid and end. QA saw the field go from $295 to $410 with "Enter $410 or more." in 219 ms on lot 1309, and an open review's current bid follow the API's price in 191 ms.
+diff --git a/stories/BUG-168.md b/stories/BUG-168.md
+index 2bcf7d7..c24070e 100644
+--- a/stories/BUG-168.md
++++ b/stories/BUG-168.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: core-flow
++Status: fixed
+ Workaround: reload the lot, which says "This auction was cancelled." with no form.
+ 
+ Found by: .pod/reports/results-batch-review-20261223T051237Z.md, finding 1; .pod/reports/STR-23-review-20261223T035817Z.md, finding 7 (set aside); .pod/reports/STR-73-review-20261226T011714Z.md, finding 5 (set aside), and .pod/reports/STR-73-review-20261226T032329Z.md, finding 4 (the test race)
+@@ -30,3 +31,5 @@ Cause found (2026-12-26, .pod/reports/STR-73-build-20261226T023353Z.md): `cancel
+ Batch 14 (2026-12-26): `cancel-listing.spec.ts:112` failed again: once in STR-75's round 3 build (.pod/reports/STR-75-build-20261226T075800Z.md; then 5 of 5 alone), once in BUG-292's round 2 fix (.pod/reports/BUG-292-fix-20261226T103400Z.md; then 7 of 7 alone), and 4 of 5 alone in BUG-300's fix (.pod/reports/BUG-300-fix-20261226T114637Z.md, also on base 916d3e1). It has not failed CI. The test's race is now its own bug, BUG-301, fixed in this batch (Opus 5.6 for the founder, msg_3c76a4e5c7b4). BUG-168 stays open for the lot page.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: a cancelled or removed lot shows b-cancelled's message with no form, and an open review then ends in Back to lot. QA saw "This auction was cancelled." in 134 ms and the ended step with no Confirm bid, and the removal message in 167 ms.
+diff --git a/stories/BUG-174.md b/stories/BUG-174.md
+index 130bb13..d18a18c 100644
+--- a/stories/BUG-174.md
++++ b/stories/BUG-174.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ Workaround: none needed; **Confirm bid** stays disabled and the warning says the connection is down.
+ 
+ Found by: .pod/reports/STR-31-review-20261223T074203Z.md, finding 3 (set aside); .pod/reports/STR-31-qa-20261223T075217Z.md, defect 2
+@@ -11,3 +12,5 @@ Found by: .pod/reports/STR-31-review-20261223T074203Z.md, finding 3 (set aside);
+ Fix: while the connection is down, label the review's price and time "Last known", as the lot cards do.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: an open review counts down to the current end after an extension, and shows "Last known bid" and "Last known end" with Confirm bid disabled while the connection is down. QA saw Time left go from 19s to 1m 5xs in 222 ms, and Confirm bid stay enabled past the old end.
+diff --git a/stories/BUG-177.md b/stories/BUG-177.md
+index 48b7809..e10f995 100644
+--- a/stories/BUG-177.md
++++ b/stories/BUG-177.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ Workaround: choose the email's button again after signing in, or open My bids and choose **Pay**.
+ 
+ Found by: .pod/reports/orders-batch-review-20261223T120803Z.md, finding 1; .pod/reports/orders-qa-20261223T121656Z.md, defect 1
+@@ -13,3 +14,5 @@ Found by: .pod/reports/orders-batch-review-20261223T120803Z.md, finding 1; .pod/
+ Fix: carry the page asked for through sign-in (a `next` address limited to this site's own paths) and return to it. Add a browser test: signed out, open an order link, sign in, and the order opens.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: a signed-out person sent to sign in from an order returns there. QA followed `/orders/1` to `/sign-in?next=%2Forders%2F1` and landed on the order after signing in. Six other-site addresses all landed on `/` (review round 1's open redirect, fixed in round 2).
+diff --git a/stories/BUG-187.md b/stories/BUG-187.md
+index e1e97ed..d83216c 100644
+--- a/stories/BUG-187.md
++++ b/stories/BUG-187.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: prd
++Status: fixed
+ 
+ Found by: `idea/phase-2/prd.md`, "Defects to file", G-1 (checked in the code by the orchestrator)
+ 
+@@ -12,3 +13,5 @@ Found by: `idea/phase-2/prd.md`, "Defects to file", G-1 (checked in the code by
+ Fix: show "Your maximum is $X." whenever the viewer has a maximum on a live lot, leading or outbid; add a test for the outbid case.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: an outbid bidder sees "Your maximum is $X." above the form. QA saw "Your maximum is $131,000." live on lot 1308 and again after a reload.
+diff --git a/stories/BUG-188.md b/stories/BUG-188.md
+index 0d83a9b..1104825 100644
+--- a/stories/BUG-188.md
++++ b/stories/BUG-188.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: `idea/phase-2/prd.md`, "Defects to file", G-2 (checked in the code by the orchestrator)
+ 
+@@ -12,3 +13,5 @@ Found by: `idea/phase-2/prd.md`, "Defects to file", G-2 (checked in the code by
+ Fix: name the range the check accepts, from `minimum_cents` (capped as BUG-106 says); add a test with a leader.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: an amount out of range shows the range the check accepts. QA saw "Enter $500.01 to $1,000,000." for a leader with a $500 maximum at $300, and $500.01 accepted.
+diff --git a/stories/BUG-189.md b/stories/BUG-189.md
+index 0c04f54..cceb4c0 100644
+--- a/stories/BUG-189.md
++++ b/stories/BUG-189.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: `idea/phase-2/prd.md`, "Defects to file", G-3 (checked in the code by the orchestrator)
+ 
+@@ -12,3 +13,5 @@ Found by: `idea/phase-2/prd.md`, "Defects to file", G-3 (checked in the code by
+ Fix: "Raising your maximum may move the price up by as much as $Y." The founder confirms the words first.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: the leader's warning reads only "Raising your maximum may move the price up by as much as $X.". QA saw it with $5 and $10, with no "holding the price down", and no warning for a leader not at their maximum or a bidder not leading.
+diff --git a/stories/BUG-213.md b/stories/BUG-213.md
+index cc6b4c2..1cc3b79 100644
+--- a/stories/BUG-213.md
++++ b/stories/BUG-213.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: .pod/reports/STR-62-review-20261224T084323Z.md, finding 1, and .pod/reports/restyle-batch-review-20261224T113347Z.md, finding 3. Founder (2026-12-24, msg_c0575f768ee2): "the PRD wins, file BUG-213, fixed with BUG-207 by the next story that touches the report."
+ 
+@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-62-review-20261224T084323Z.md, finding 1, and .pod/re
+ Fix with BUG-207: keep the message on screen; write "Your maximum is already the highest allowed." in the report; change line 179 through `Test-change:`, with `Why:` and `To pass as written:`.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: the cap refusal's report body says "Your maximum is already the highest allowed.", and the screen still shows "Your maximum is already $1,000,000, the highest allowed.". QA decoded the mailto body and found no "$1,000,000" in it.
+diff --git a/stories/BUG-28.md b/stories/BUG-28.md
+index 8521075..345890e 100644
+--- a/stories/BUG-28.md
++++ b/stories/BUG-28.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: .pod/reports/foundation-batch-review-20261219T211628Z.md, finding 7
+ 
+@@ -16,3 +17,5 @@ Also, from .pod/reports/members-batch-review-20261220T000604Z.md, finding 6: the
+ Settled for bids by the founder on 2026-12-20: 20 bids in any 60 seconds (REQ-16 AC2). STR-24 gives bids a counter of their own. Still open: the shared limiter, which confirmation links and password resets use. Changing it needs BUG-72's timing checked again.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: at most 5 confirmation links and 5 reset links in any 60 minutes. QA built the six-in-60-minutes case across the old window's end: the sixth was refused with "You've asked for 5 links in an hour. Try again later." and no email, and one 60 minutes after the first was sent. Six reset requests sent exactly 5 emails.
+diff --git a/stories/BUG-31.md b/stories/BUG-31.md
+index 4db0734..48d1569 100644
+--- a/stories/BUG-31.md
++++ b/stories/BUG-31.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: .pod/reports/STR-6-review-20261219T220945Z.md, finding 2
+ 
+@@ -25,3 +26,5 @@ Also, from .pod/reports/selling-batch-review-20261220T115427Z.md, finding 8: BUG
+ Seen again: .pod/reports/break-1-final-qa-20261231T002459Z.md, F1, at b18156a, rated there critical, security: on Admin invites, retry@example.com was submitted and the 201 answer dropped in Chromium after the server had saved the invite. The page said "That didn't go through. Try again.", and submitting again unchanged showed one success, but the admin log read "Invited retry@example.com" twice, two emails went out, and both links made accounts (retry0@example.com and retry1@example.com). So a lost answer, not only a failed queueing, lets one intended invite admit two accounts, with no way to take the second back.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: sending the same address again while its earlier invite is unused leaves only one working link. QA lost the first 201 on purpose and retried: of the two emailed links, the first showed "This invite link has been used or has expired.", the second made the one account, and both were refused afterwards.
+diff --git a/stories/BUG-34.md b/stories/BUG-34.md
+index c856dc1..7a30897 100644
+--- a/stories/BUG-34.md
++++ b/stories/BUG-34.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ Workaround: correct the malformed fields and submit again.
+ 
+ Found by: .pod/reports/STR-7-review-20261219T224818Z.md, finding 1
+@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-7-review-20261219T224818Z.md, finding 1
+ Fix: run the taken checks on each well-formed field, and answer with all the messages together.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: Create your account shows every message at once. QA saw "That name is taken. Try another." with "Enter an email like name@example.com.", and "That email already has an account. Sign in instead." with "Use 12 to 128 characters.", each pair together as v-join-errors draws them.
+diff --git a/stories/BUG-37.md b/stories/BUG-37.md
+index 4b200ac..296c27e 100644
+--- a/stories/BUG-37.md
++++ b/stories/BUG-37.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ Workaround: open **Settings** from the profile menu.
+ 
+ Found by: .pod/reports/STR-40-review-20261219T224820Z.md, finding 1
+@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-40-review-20261219T224820Z.md, finding 1
+ Fix: decide whether sign-in returns a person to the page they asked for. If so, allow only the app's own pages.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: a signed-out person sent to sign in from Settings returns there. QA followed the real email's Turn off link to `/sign-in?next=%2Fsettings` and landed on Settings after signing in.
+diff --git a/stories/BUG-386.md b/stories/BUG-386.md
+index 61c373d..157ed78 100644
+--- a/stories/BUG-386.md
++++ b/stories/BUG-386.md
+@@ -4,6 +4,7 @@ In plain words: someone who types a password longer than 128 characters is told
+ 
+ Severity: high
+ Category: prd
++Status: fixed
+ When: now
+ Flow: works. A password of 12 to 128 characters still makes the account or resets it; the message misstates the rule for a longer one.
+ Chance: normal. Anyone who submits a password of the wrong length at sign-up or on a reset (REQ-1 AC2 and its field table).
+@@ -21,3 +22,5 @@ Files this fix changes: `api/app/schemas/fields.py`, and the tests that hold the
+ Rated high, prd: it breaks D-20, a founder decision, which `guides/defects.md` puts at least high; the flow still works, so not critical.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: a password of the wrong length gets "Use 12 to 128 characters." at sign-up and on a reset. QA saw it for empty, 11 and 129 characters at sign-up and 129 on a reset, with no account made, and 12 and 128 characters accepted.
+diff --git a/stories/BUG-389.md b/stories/BUG-389.md
+index c61ca3e..27e4a43 100644
+--- a/stories/BUG-389.md
++++ b/stories/BUG-389.md
+@@ -4,6 +4,7 @@ In plain words: a bidder waiting on a Scheduled lot sees it turn Live with a run
+ 
+ Severity: high
+ Category: core-flow
++Status: fixed
+ Workaround: reload the lot. Tried
+ When: now
+ Flow: broken. The dialog says Live and counts down but offers no bid form; reloading the lot shows it (tried in R1 F5).
+@@ -22,3 +23,5 @@ Files this fix changes: `web/components/lot-dialog/lot-dialog.tsx`, `web/compone
+ Rated high, core-flow: a broken bidding flow with a simple way around, reloading the lot, which R1 F5 tried (`guides/defects.md`).
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: when the open lot turns Live, the panel shows what a reload shows. QA saw the bidder get the "Your maximum" field and Review bid in 136 ms when scheduled lot 1312 opened, and the visitor get "Sign in to bid or watch. Lotline is invite-only."
+diff --git a/stories/BUG-392.md b/stories/BUG-392.md
+index 315971a..b356a50 100644
+--- a/stories/BUG-392.md
++++ b/stories/BUG-392.md
+@@ -4,6 +4,7 @@ In plain words: after signing up with a long address, the address runs off the r
+ 
+ Severity: medium
+ Category: visual
++Status: fixed
+ When: release
+ Flow: works, looks different. Send again still works.
+ Chance: occasional. An invitee signs up with a long address; R1 used 254 characters, the longest allowed.
+@@ -22,3 +23,5 @@ Files this fix changes: `web/components/empty-state/**` or `web/app/(account)/ch
+ Rated medium, visual: visual point 2 of `guides/defects.md` (the page scrolls sideways) makes it high, but its chance is occasional, a long address (seen at the 254-character maximum), so the guide lowers it to medium.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: Check your email breaks a long address. QA sent an invite to a 254-character address and saw the whole sentence with `scrollWidth` equal to the viewport at 390 and 1280.
+diff --git a/stories/BUG-406.md b/stories/BUG-406.md
+new file mode 100644
+index 0000000..efb8bcb
+--- /dev/null
++++ b/stories/BUG-406.md
+@@ -0,0 +1,22 @@
++# BUG-406: The new email mask is quadratic on a long path, so one signed-out request can stall an API copy
++
++In plain words: since STR-87, the API masks email-shaped text in every log line with a pattern whose work grows with the square of a long run of letters; one request for "/" plus tens of thousands of letters could hold an API copy, with its bids, live prices and health check, while the line is formatted.
++
++Severity: medium
++Category: core-flow
++When: release
++Flow: broken. Bidding and live prices on that API copy stall while the line is formatted, and users have no way around it.
++Chance: occasional. Anyone, signed out, sends one request with a path thousands of characters long; nothing else has to go wrong.
++Workaround: none. read
++
++Found by: .pod/reports/STR-87-review-20261231T204926Z.md, finding 2 (read, not timed; on story/STR-87, before it merged)
++
++- Read by the review: `_EMAIL` at `api/app/observability.py:32` starts with an unanchored `[\w.%+-]+@`, so on a run of word characters with no `@` each start position scans to the end of the run. `RequestLog` (`observability.py:172-178`) logs every request's `scope["path"]` synchronously in the request's `finally`, and uvicorn's httptools protocol sets no cap on the address. Before STR-87 the path went only through `json.dumps`, which is linear.
++- The web copy (`web/lib/log.ts:8`) has the same shape but matters less: Node caps the request line at 16 KiB, and a path reaches a web log line only when a page errors.
++- Breaks what worked before, and `docs/prd.md:867` "The uptime target is 99.5% a month during the pilot" (REQ-16). New in this batch: STR-87 adds the pattern.
++
++Fix: anchor the start so each run is tried once, `(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}`, in both files; time one request whose path is 100,000 letters before and after.
++
++Files this fix changes: `api/app/observability.py`, `web/lib/log.ts`, and a test for each.
++
++To be fixed in STR-87 before it merges: asked "Should I tell opus-orchestrator to have Claude fix BUG-406 before merging STR-87?", the founder replied "yes" (2026-12-31 about 16:05 EST; Opus 5.6 for the founder, msg_2e96f8b2b8f3, under the backlog rule). Not carried into main.
+diff --git a/stories/BUG-407.md b/stories/BUG-407.md
+new file mode 100644
+index 0000000..55d5394
+--- /dev/null
++++ b/stories/BUG-407.md
+@@ -0,0 +1,21 @@
++# BUG-407: The web server's email mask misses addresses with non-ASCII letters, which the API masks
++
++In plain words: the web server writes an address such as "josé@example.com" whole in its logs, where the API writes "[email]", because JavaScript's `\w` matches only ASCII.
++
++Severity: low
++Category: prd
++When: release
++Flow: works.
++Chance: rare. It needs an account with a non-ASCII address and a web-server error whose message or path holds it; no route puts an address in a path.
++Workaround: none needed by users. read
++
++Found by: .pod/reports/STR-87-review-20261231T204926Z.md, finding 3 (read; on story/STR-87, before it merged)
++
++- Read by the review: `web/lib/log.ts:8` uses `\w` without Unicode classes; `api/app/observability.py:32`'s `\w` matches any letter. The app accepts such addresses (`api/app/schemas/fields.py:34`).
++- Breaks REQ-16 AC9, "logged text shaped like an email address is replaced with "[email]"", and STR-87's "every line both servers log replaces text shaped like an email address". A privacy finding, so never `later`.
++
++Fix: use `[\p{L}\p{N}_.%+-]` and `[\p{L}\p{N}_-]` with the `u` flag in `log.ts`, with BUG-406's anchor; a test with such an address for each server.
++
++Files this fix changes: `web/lib/log.ts`, and a test for each server.
++
++On the backlog (low; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/BUG-408.md b/stories/BUG-408.md
+new file mode 100644
+index 0000000..9ca2602
+--- /dev/null
++++ b/stories/BUG-408.md
+@@ -0,0 +1,21 @@
++# BUG-408: Next.js's own "⨯ Error" line for a signed-in request carries no user ID
++
++In plain words: when a page errors for a signed-in user, the web server writes two lines; the one from `onRequestError` has the request and user IDs, but the "⨯ Error" line Next.js prints itself has neither.
++
++Severity: low
++Category: prd
++When: later
++Flow: works. The operator finds the same error, with its request and user IDs, on `onRequestError`'s line.
++Chance: normal. Every error in a signed-in user's page.
++Workaround: read the `onRequestError` line. read
++
++Found by: .pod/reports/STR-87-review-20261231T204926Z.md, finding 4 (read; raised by STR-87's build report as a gap for review)
++
++- Read by the review: `logConsoleAsJson` (`web/lib/log.ts:55-61`) passes no fields to Next's `console.error` line; `web/instrumentation.ts:15-25` adds the IDs only on `onRequestError`'s line. The build report says closing it would need Next's private APIs.
++- Breaks STR-87's What (BUG-195), "the web server's lines for a signed-in request carry that user's ID". REQ-16 AC9 is met by `onRequestError`'s line. Live with it: yes.
++
++Fix: attach the request's IDs to Next's own error line, if a public hook allows it; otherwise drop the duplicate line.
++
++Files this fix changes: `web/lib/log.ts`, `web/instrumentation.ts`.
++
++On the backlog (low; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/STR-87.md b/stories/STR-87.md
+index 2b8e0fc..49a12b9 100644
+--- a/stories/STR-87.md
++++ b/stories/STR-87.md
+@@ -33,3 +33,5 @@ Needs none.
+ Closes BUG-202, BUG-196, BUG-387 and BUG-195: each bug gets its own `Status: fixed` when this story merges (the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card)).
+ No locked test is expected to change. `api/tests/test_scripts.py` (STR-58, STR-35) holds the scripts' present tests, which must keep passing; the new cases go in the new files above, which may import its helpers.
+ BUG-195 names D-20g as a question; D-20g in `docs/prd.md` REQ-16 AC9 now settles it, and BUG-387 holds the masking for both servers.
++
++BUG-406 is fixed in this story before it merges: asked "Should I tell opus-orchestrator to have Claude fix BUG-406 before merging STR-87?", the founder replied "yes" (2026-12-31 about 16:05 EST; Opus 5.6 for the founder, msg_2e96f8b2b8f3, under the backlog rule). Build round 3 does BUG-406's fix only: anchor the start of the email pattern so each run is tried once, `(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}` or an equivalent, in `api/app/observability.py` and `web/lib/log.ts`, with a test for each server first, and give in the build report the time for one request whose path is 100,000 letters before and after. Also closes BUG-406 when this story merges. BUG-407 and BUG-408 stay on the backlog.
