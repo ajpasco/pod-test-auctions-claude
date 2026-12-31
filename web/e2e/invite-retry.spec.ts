@@ -90,6 +90,7 @@ test('an invite sent again after a lost answer admits one account', async ({
 
   await visitor.goto(second)
   await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Create your account')
+  await formReady(main(visitor).locator('form'))
   const typed = ['Rita Tryagain', retry, 'correct horse battery', 'correct horse battery']
   for (const [index, label] of ['Display name', 'Email', 'Password', 'Password again'].entries()) {
     await field(visitor, label).fill(typed[index])
