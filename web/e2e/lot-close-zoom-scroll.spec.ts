@@ -50,11 +50,15 @@ function at(page: Page, top: number | 'end') {
     )
     const meets: string[] = []
     const covered: string[] = []
+    const shown = (content ?? dialog).getBoundingClientRect()
     for (const button of buttons) {
       const own = button.getBoundingClientRect()
       const name = button.getAttribute('aria-label')!
       if (own.left < box.right && box.left < own.right && own.top < box.bottom && box.top < own.bottom) meets.push(name)
-      const centre = document.elementFromPoint(own.left + own.width / 2, own.top + own.height / 2)
+      // A button scrolled out of the content's view has nothing of its own under its centre.
+      const [x, y] = [own.left + own.width / 2, own.top + own.height / 2]
+      if (y < shown.top || y > shown.bottom) continue
+      const centre = document.elementFromPoint(x, y)
       if (!centre || !button.contains(centre)) covered.push(name)
     }
     return { scrolled: content?.scrollTop ?? 0, meets, covered }
