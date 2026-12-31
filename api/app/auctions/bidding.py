@@ -28,7 +28,7 @@ from app.db.models import Auction, AuctionBidder, Bid, BidSeal, Listing, User
 from app.jobs import Job
 from app.log import entries, seals
 from app.log.fingerprints import receipt_code
-from app.notify import queue
+from app.notify import due, queue
 from app.settings import get_settings
 
 HIGHEST_CENTS = 1_000_000_00
@@ -52,6 +52,8 @@ class Receipt:
     extended: bool
     # The email to the bidder this bid passed, to start after the commit (STR-41).
     outbid: Job | None = field(default=None, compare=False)
+    # The bidder's own ending-soon email, when this first bid came in the lot's last hour (BUG-192).
+    ending_soon: Job | None = field(default=None, compare=False)
 
 
 async def place(
@@ -151,11 +153,12 @@ async def place(
         auction.leading_bid_id = bid.id
     await db.flush()
     extended = await extension.extend(db, auction, now)
+    ending_soon = await due.ending_soon(db, user_id, auction_id)
     # PostgreSQL sends it when the transaction commits, and never if it does not.
     notice = json.dumps({"auction_id": auction_id})
     await db.execute(select(func.pg_notify(CHANNEL, notice)))
     receipt = _receipt(bid, maximums, starting_price, auction.ends_at, extended)
-    return replace(receipt, outbid=outbid)
+    return replace(receipt, outbid=outbid, ending_soon=ending_soon)
 
 
 async def _outbid(db: AsyncSession, auction: Auction, passed: int) -> Job | None:

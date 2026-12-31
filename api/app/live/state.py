@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.auctions.increments import increment
 from app.db.models import Auction, AuctionBidder, Bid, Listing
 
 # The most lots one page may follow.
@@ -33,6 +34,10 @@ class LotStateOut(BaseModel):
     price_cents: int
     bid_count: int
     ends_at: AwareDatetime
+    # The step a bid must rise by at this price (BUG-190), and the start, which a scheduled lot's
+    # edit can move (BUG-128).
+    increment_cents: int
+    starts_at: AwareDatetime
 
 
 class OwnLotStateOut(LotStateOut):
@@ -130,6 +135,8 @@ async def read(db: AsyncSession, auction_ids: Collection[int]) -> dict[int, Lot]
             price_cents=auction.current_price_cents,
             bid_count=auction.bid_count,
             ends_at=auction.ends_at,
+            increment_cents=increment(auction.current_price_cents),
+            starts_at=auction.starts_at,
         )
         lots[auction.id] = Lot(
             state,

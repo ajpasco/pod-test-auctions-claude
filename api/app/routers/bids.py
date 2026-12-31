@@ -54,6 +54,7 @@ async def place_bid(
     )
     # Only a saved bid has a receipt.
     await db.commit()
-    if receipt.outbid:
-        await tasks.start_or_leave(receipt.outbid, QUEUE_SECONDS, wanted=True, wait=0)
+    for job in (receipt.outbid, receipt.ending_soon):
+        if job:
+            await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
     return BidOut.model_validate(receipt, from_attributes=True)

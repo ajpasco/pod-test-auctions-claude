@@ -244,7 +244,10 @@ export function useReconnecting(): boolean {
   )
 }
 
-/** The lot with its latest price, bid count, status and end, which change without a reload. */
+/**
+ * The lot with its latest price, bid count, status, end, increment and start, which change
+ * without a reload.
+ */
 export function useLive<Lot extends Parameters<typeof withLive>[0]>(lot: Lot): Lot {
   const lots = useContext(LiveContext)
   const { lot_number: lotNumber } = lot
