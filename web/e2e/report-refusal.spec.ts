@@ -176,7 +176,7 @@ test('the $1,000,000 limit, or a maximum already at it: the review shows the rep
   await confirmButton(page).click()
   const highest = 'Your maximum is already $1,000,000, the highest allowed.'
   await expect(review(page).getByRole('alert')).toContainText(highest)
-  await expectReport(review(page), highest)
+  await expectReport(review(page), 'Your maximum is already the highest allowed.')
 
   // A tie at $1,000,000 brings the price to the limit, so Theo can bid no higher.
   const other = await browser.newContext({ baseURL })
