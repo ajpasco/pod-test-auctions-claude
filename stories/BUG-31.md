@@ -2,6 +2,7 @@
 
 Severity: low
 Category: prd
+Status: fixed
 
 Found by: .pod/reports/STR-6-review-20261219T220945Z.md, finding 2
 
@@ -25,3 +26,5 @@ Also, from .pod/reports/selling-batch-review-20261220T115427Z.md, finding 8: BUG
 Seen again: .pod/reports/break-1-final-qa-20261231T002459Z.md, F1, at b18156a, rated there critical, security: on Admin invites, retry@example.com was submitted and the 201 answer dropped in Chromium after the server had saved the invite. The page said "That didn't go through. Try again.", and submitting again unchanged showed one success, but the admin log read "Invited retry@example.com" twice, two emails went out, and both links made accounts (retry0@example.com and retry1@example.com). So a lost answer, not only a failed queueing, lets one intended invite admit two accounts, with no way to take the second back.
 
 To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
+
+Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: sending the same address again while its earlier invite is unused leaves only one working link. QA lost the first 201 on purpose and retried: of the two emailed links, the first showed "This invite link has been used or has expired.", the second made the one account, and both were refused afterwards.
