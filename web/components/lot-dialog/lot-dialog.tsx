@@ -60,8 +60,8 @@ export function LotDialog({ lot: first, session, closeTo }: Props) {
               </a>
             )}
           </p>
-          {/* The form and the viewer's own standing keep the lot as loaded: a live change would
-              start the form again mid-review. STR-30 brings the viewer's live status. */}
+          {/* The viewer's standing comes live (STR-30). The panel reads the lot again when it
+              changes, so its form and review follow the lot (STR-81). */}
           {lastKnown ? <Reconnecting /> : <BidStanding lot={first} />}
           {/* A cancelled lot has no price: its message, then its log, as b-cancelled draws it. */}
           {lot.status !== 'cancelled' && (

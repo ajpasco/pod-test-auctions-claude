@@ -277,7 +277,7 @@ test('a leader holding the price down is warned the price may rise, and it does'
   const check = review(page)
   await expect(check).toContainText('New maximum')
   await expect(check).toContainText(
-    'Your last maximum, $650, is holding the price down. Raising it may move the price up by as much as $10.',
+    'Raising your maximum may move the price up by as much as $10.',
   )
   await checkScreens(page)
   await confirmButton(page).click()

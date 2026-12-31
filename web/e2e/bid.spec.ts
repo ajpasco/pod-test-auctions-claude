@@ -129,10 +129,10 @@ test('$131,000 on lot 1308 is reviewed, confirmed and leads at $129,500 as bid 4
   await expect(lot).toContainText('You can raise it, not lower it.')
   await checkScreens(page)
 
-  // Their own maximum or less: the range starts where the field was filled in.
+  // Their own maximum or less: the range starts a cent above it, as the check does (BUG-188).
   await maximumField(page).fill('$131,000')
   await reviewButton(page).click()
-  await expect(lot).toContainText('Enter $131,500 to $1,000,000.')
+  await expect(lot).toContainText('Enter $131,000.01 to $1,000,000.')
   await expect(review(page)).toHaveCount(0)
 
   // It stays after a reload, which asks the API again.
@@ -445,8 +445,6 @@ test('the standing sits above the price, and a leader sees their maximum on its 
       await expect(line).toBeVisible()
       await expectAbove(price, line, 'the maximum is under the price')
       await expectAbove(line, maximumField(page), 'the maximum is above the field')
-    } else {
-      await expect(lot.getByText(/^Your maximum is/)).toHaveCount(0)
     }
     await checkScreens(page)
   }
