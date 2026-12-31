@@ -146,7 +146,7 @@ source checks/env.sh
 (cd api && uv run python -m app.seed --load-test)
 ```
 
-They are made-up lots numbered from 1,000,000, by `load-test@example.com`: one in ten scheduled, one in ten closed unsold, the rest live. They use the sample drawings, so run `bin/sample-data` first to see their photos. They have no bids and no log entries, so they are for timing searches and pages, not for bidding. Name a new database in `POD_DATABASE` to be rid of them.
+They are made-up lots numbered from 1,000,000, by `load-test@example.com`: one in ten closed unsold, the rest live and ending over the coming week. Each auction is made, opened and closed by the app's own auction functions, so each has its log and the verifier passes it. It takes about five minutes. They use the sample drawings, so run `bin/sample-data` first to see their photos. They have no bids, so they are for timing searches and pages, not for bidding. The closed ones each queue an unsold email to that address. Name a new database in `POD_DATABASE` to be rid of them.
 
 ## Checks
 

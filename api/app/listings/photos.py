@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions import scheduling
+from app.auctions.errors import AuctionEnded, AuctionNotFound, ListingHasBid
 from app.db.models import Listing, ListingPhoto
 from app.jobs import Job
 from app.listings import editing
@@ -210,17 +211,27 @@ async def unchecked(db: AsyncSession) -> list[Job]:
 
 async def check(db: AsyncSession, photo_id: int) -> None:
     """Checks an uploaded photo's real type and size, and makes its resized copies. Deletes a file
-    that is not allowed."""
+    that is not allowed. A published listing's photo joins it only while its auction may change:
+    the check holds the auction before making the copies and again before saving them, and when
+    the hold refuses, after the first bid or once it has ended, deletes the photo's row and files
+    (REQ-2 AC2, BUG-129)."""
     row = await db.get(ListingPhoto, photo_id)
     if row is None or row.checked_at:
         return
-    key = row.upload_key
+    key, listing_id = row.upload_key, row.listing_id
+    if not await _may_join(db, listing_id):
+        await _refuse(db, photo_id, key)
+        return
     # Nothing is held in the database during the slow part.
     await db.rollback()
     try:
         made = await asyncio.to_thread(_make_copies, get_settings(), key)
     except FileMissing:
         await _drop_if_abandoned(db, photo_id)
+        return
+    # Held until the commit, so no bid comes in before the photo is saved.
+    if not await _may_join(db, listing_id):
+        await _refuse(db, photo_id, key)
         return
     small, medium, large = _copy_keys(key) if made else (None, None, None)
     await db.execute(
@@ -236,6 +247,26 @@ async def check(db: AsyncSession, photo_id: int) -> None:
     await db.commit()
     if await db.scalar(select(ListingPhoto.id).filter_by(id=photo_id)) is None:
         await asyncio.to_thread(_delete_files, get_settings(), key)
+
+
+async def _may_join(db: AsyncSession, listing_id: int) -> bool:
+    """Whether a photo may still join the listing. A published listing's auction is held until
+    the caller commits or rolls back, as `add` holds it."""
+    status = await db.scalar(select(Listing.status).where(Listing.id == listing_id))
+    if status != "published":
+        return True
+    try:
+        await scheduling.hold(db, listing_id)
+    except ListingHasBid, AuctionEnded, AuctionNotFound:
+        return False
+    return True
+
+
+async def _refuse(db: AsyncSession, photo_id: int, upload_key: str) -> None:
+    """Deletes a photo that may not join its listing, and then its files."""
+    await db.execute(delete(ListingPhoto).where(ListingPhoto.id == photo_id))
+    await db.commit()
+    await asyncio.to_thread(_delete_files, get_settings(), upload_key)
 
 
 async def _drop_if_abandoned(db: AsyncSession, photo_id: int) -> None:
