@@ -92,6 +92,10 @@ export type AdminListingOut = {
      * Seller Name
      */
     seller_name: string;
+    /**
+     * Ends At
+     */
+    ends_at: string;
     photo: PhotoCopiesOut | null;
 };
 
@@ -408,6 +412,10 @@ export type BuyerOrderOut = {
      * Payments Stopped
      */
     payments_stopped: boolean;
+    /**
+     * Seller Deleted
+     */
+    seller_deleted: boolean;
 };
 
 /**
@@ -1043,6 +1051,10 @@ export type LotViewerOut = {
      * Order Id
      */
     order_id: number | null;
+    /**
+     * Order Status
+     */
+    order_status: 'awaiting_payment' | 'paid' | 'unpaid' | null;
 };
 
 /**
@@ -1122,6 +1134,10 @@ export type MyBidOut = {
      * Order Id
      */
     order_id: number | null;
+    /**
+     * Order Status
+     */
+    order_status: 'awaiting_payment' | 'paid' | 'unpaid' | null;
 };
 
 /**

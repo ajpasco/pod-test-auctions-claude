@@ -43,8 +43,13 @@ Description = Annotated[
     Field(max_length=2000, pattern=r"\S"),
     says("Enter a description of up to 2,000 characters."),
 ]
+# A city and state, such as "Salem, OR": words before one comma and words after it (REQ-2 AC1,
+# D-20; BUG-390). `listings.rules` holds a draft saved before this rule to it at publishing.
+CITY_AND_STATE = r"^[^,]*\S[^,]*,[^,]*\S[^,]*$"
 Location = Annotated[
-    str, Field(max_length=60, pattern=r"\S"), says("Enter the item's city and state.")
+    str,
+    Field(max_length=60, pattern=CITY_AND_STATE),
+    says("Enter the item's city and state."),
 ]
 StartingPrice = Annotated[
     int, Field(ge=100, le=1_000_000), says("Enter a price from $1 to $10,000.")

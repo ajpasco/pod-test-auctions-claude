@@ -1,6 +1,7 @@
 """What a listing needs before anyone else can see it (REQ-2 AC1). `schemas/listings.py` has each
 field's limits, and refuses a wrong value before it is saved."""
 
+import re
 from collections.abc import Collection
 from datetime import datetime, timedelta
 
@@ -8,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Listing
+from app.schemas.listings import CITY_AND_STATE
 
 LATEST_START = timedelta(days=7)
 
@@ -45,6 +47,11 @@ async def problems(
     for name, message in MESSAGES.items():
         if name != "starts_at" and getattr(listing, name) is None:
             found[name] = message
+    # A draft saved before a location had to be a city and state still needs one (BUG-390).
+    if listing.location is not None and not re.fullmatch(
+        CITY_AND_STATE, listing.location
+    ):
+        found["location"] = MESSAGES["location"]
     if listing.starts_at is not None:
         now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
         if not now < listing.starts_at <= now + LATEST_START:

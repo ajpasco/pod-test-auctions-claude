@@ -39,6 +39,8 @@ class OrderView:
     seller_amount_cents: int
     # Payments are stopped, so the buyer's order says why in place of Pay (REQ-8 AC10).
     payments_stopped: bool
+    # The seller deleted their account, so the buyer's order offers no rating (BUG-254).
+    seller_deleted: bool
 
 
 async def read(db: AsyncSession, order_id: int, viewer: User) -> OrderView:
@@ -81,4 +83,5 @@ async def read(db: AsyncSession, order_id: int, viewer: User) -> OrderView:
         fee_cents=order.fee_cents,
         seller_amount_cents=order.seller_amount_cents,
         payments_stopped=await account.stopped(db),
+        seller_deleted=sold_by.deleted_at is not None,
     )
