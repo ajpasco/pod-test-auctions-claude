@@ -24,6 +24,9 @@ class LiveLotOut(BaseModel):
     price_cents: int
     bid_count: int
     ends_at: AwareDatetime
+    # The increment at this price, and the start (STR-82).
+    increment_cents: int
+    starts_at: AwareDatetime
     # The viewer's own, when they showed a ticket and have bid.
     standing: Literal["leading", "outbid", "won", "lost"] | None
 

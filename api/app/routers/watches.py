@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
+from app import tasks
 from app.dependencies import CurrentUser, DbSession, csrf_check, current_user
 from app.listings import watches
 from app.schemas.fields import Id
@@ -11,6 +12,9 @@ from app.schemas.watches import WatchesOut
 router = APIRouter(
     prefix="/api", tags=["watches"], dependencies=[Depends(current_user)]
 )
+
+# The watch is saved by then, so a slower queue is left to the sweep, within a minute.
+QUEUE_SECONDS = 1
 
 
 @router.get("/watches")
@@ -28,7 +32,8 @@ async def read_watches(
     "/auctions/{auction_id}/watch", status_code=204, dependencies=[Depends(csrf_check)]
 )
 async def watch(auction_id: Id, db: DbSession, user: CurrentUser) -> None:
-    await watches.watch(db, user.id, auction_id)
+    if job := await watches.watch(db, user.id, auction_id):
+        await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
 
 
 @router.delete(
