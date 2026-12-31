@@ -11,3 +11,5 @@ Found by: .pod/reports/STR-16-review-20261220T191233Z.md, finding 2
 - QA confirmed it in Chromium at 1280 and 390 pixels wide (.pod/reports/STR-16-qa-20261220T193323Z.md, defect 1). No real phone was tried.
 
 Fix: go back only when there is an earlier entry, for example with `navigation.canGoBack` where the browser has it, and otherwise open the start page. Add a browser test with these steps.
+
+To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).

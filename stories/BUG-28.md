@@ -14,3 +14,5 @@ Fix: settle which is meant before STR-24 limits bids, then use one limiter for b
 Also, from .pod/reports/members-batch-review-20261220T000604Z.md, finding 6: there are now three ways to count a limit. Invites count their own rows over any 24 hours (`api/app/accounts/invites.py:26-41`). Confirmation links use the shared window (`api/app/accounts/email_confirmation.py:33`), so 10 can go out within moments. Use one way for all.
 
 Settled for bids by the founder on 2026-12-20: 20 bids in any 60 seconds (REQ-16 AC2). STR-24 gives bids a counter of their own. Still open: the shared limiter, which confirmation links and password resets use. Changing it needs BUG-72's timing checked again.
+
+To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
