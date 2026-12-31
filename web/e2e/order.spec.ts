@@ -291,7 +291,7 @@ test("a third account and an admin find no order, and a visitor is asked to sign
     await other.context().close();
   }
   await open(page, address);
-  await expect(page).toHaveURL("/sign-in");
+  await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(address)}`);
 });
 
 test("each status has its words for the buyer and the seller", async ({
