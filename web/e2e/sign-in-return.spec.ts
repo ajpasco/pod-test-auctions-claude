@@ -58,7 +58,7 @@ for (const elsewhere of [
   '//other.example',
   'https://other.example/orders/1',
   '/\\other.example',
-  '/%09/other.example',
+  '/\t/other.example',
   'orders/1',
   'javascript:alert(1)',
 ]) {
