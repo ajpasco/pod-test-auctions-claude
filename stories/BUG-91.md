@@ -2,6 +2,7 @@
 
 Severity: medium
 Category: core-flow
+Status: fixed
 Workaround: go to the start page's address.
 
 Found by: .pod/reports/STR-16-review-20261220T191233Z.md, finding 2
@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-16-review-20261220T191233Z.md, finding 2
 Fix: go back only when there is an earlier entry, for example with `navigation.canGoBack` where the browser has it, and otherwise open the start page. Add a browser test with these steps.
 
 To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
+
+Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: Close and Escape go back only when this tab has an earlier page of this site, otherwise they open the start page, with or without the Navigation API (a marker on each history entry where it is missing). QA ran new tab, Close, Back, Close, Escape and Sign in at 1280 and 390.

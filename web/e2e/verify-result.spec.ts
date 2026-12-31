@@ -116,7 +116,7 @@ function check(dialog: ReturnType<typeof result>, name: (typeof CHECKS)[number])
 }
 
 async function expectAllPass(dialog: ReturnType<typeof result>) {
-  await expect(dialog.getByRole('listitem')).toHaveCount(5)
+  await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
   for (const name of CHECKS) await expect(check(dialog, name)).toContainText('Pass')
   await expect(dialog).not.toContainText('Fail')
 }
@@ -258,7 +258,7 @@ test('a clean log of another lot is refused', async ({ page }) => {
   await open(page, 1254)
   const dialog = await verifyResult(page)
   await expect(dialog).toHaveAccessibleName('Check failed')
-  await expect(dialog.getByRole('listitem')).toHaveCount(5)
+  await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
   await expect(check(dialog, CHECKS[0])).toContainText('Fail')
   await expect(check(dialog, CHECKS[2])).toContainText('Fail')
   await expect(dialog).not.toContainText('Bidder 1')
@@ -284,7 +284,7 @@ test('a sold lot served an empty scheduled file or a cut-off live file is refuse
     await expect(dialog, name).toHaveAccessibleName('Check failed')
     await expect(dialog, name).not.toContainText('No bids, so there is no winner')
     // Every check ran: each one shows Pass or Fail by what it found.
-    await expect(dialog.getByRole('listitem')).toHaveCount(5)
+    await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
     for (const [place, other] of CHECKS.entries()) {
       const shown = (failed as readonly number[]).includes(place) ? 'Fail' : 'Pass'
       await expect(check(dialog, other), `${name}: ${other}`).toContainText(shown)
