@@ -2,7 +2,7 @@
 // REQ-1 AC1, REQ-11 AC1).
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { truncate } from './support/database.ts'
 import { loadSampleData, signIn } from './support/session.ts'
 
@@ -39,6 +39,16 @@ function sendNewest(token: string) {
 const main = (page: Page) => page.getByRole('main')
 const field = (page: Page, label: string) => main(page).getByLabel(label, { exact: true })
 
+/**
+ * Waits until React has attached the form's submit handler; a click before then would send the
+ * plain HTML form instead.
+ */
+async function formReady(form: Locator) {
+  const attached = (element: Element) =>
+    Object.keys(element).some((key) => key.startsWith('__reactProps$'))
+  await expect.poll(() => form.evaluate(attached)).toBe(true)
+}
+
 test.beforeEach(() => {
   truncate('users CASCADE')
   truncate('notifications, invites, rate_limits')
@@ -54,7 +64,7 @@ test('an invite sent again after a lost answer admits one account', async ({
 }) => {
   await signIn(context, baseURL!, 'admin@example.com')
   await page.goto('/admin/invites')
-  await page.waitForLoadState('networkidle')
+  await formReady(main(page).locator('form'))
 
   // The first invite is saved, and its answer never reaches the page.
   let lose = true

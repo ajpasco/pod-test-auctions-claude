@@ -1,10 +1,20 @@
 // A signed-out person sent to sign in from an order or from Settings returns there (BUG-177,
 // BUG-37: JRN-5 step 2, REQ-7 AC4, REQ-8 AC1). Only this site's own paths are followed.
 import { execFileSync } from 'node:child_process'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { loadSampleData } from './support/session.ts'
 
 const password = 'sample-password'
+
+/**
+ * Waits until React has attached the form's submit handler; a click before then would send the
+ * plain HTML form instead.
+ */
+async function formReady(form: Locator) {
+  const attached = (element: Element) =>
+    Object.keys(element).some((key) => key.startsWith('__reactProps$'))
+  await expect.poll(() => form.evaluate(attached)).toBe(true)
+}
 
 /** The sample Technics order's address, which the won and sold emails open. */
 function technicsOrder() {
@@ -21,7 +31,7 @@ function technicsOrder() {
 
 async function signInHere(page: Page, email = 'priya@example.com') {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in')
-  await page.waitForLoadState('networkidle')
+  await formReady(page.getByRole('main').locator('form'))
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()

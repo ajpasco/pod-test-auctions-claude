@@ -2,7 +2,7 @@
 // (BUG-392: REQ-14 AC1).
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { truncate } from './support/database.ts'
 import { loadSampleData } from './support/session.ts'
 
@@ -10,6 +10,16 @@ const root = new URL('../../', import.meta.url).pathname
 // 64 + 1 + 185 + 4: the longest address the app takes.
 const long = `${'a'.repeat(64)}@${'b'.repeat(185)}.com`
 const sentence = `We sent a link to ${long}. Open it within 24 hours to confirm your email.`
+
+/**
+ * Waits until React has attached the form's submit handler; a click before then would send the
+ * plain HTML form instead.
+ */
+async function formReady(form: Locator) {
+  const attached = (element: Element) =>
+    Object.keys(element).some((key) => key.startsWith('__reactProps$'))
+  await expect.poll(() => form.evaluate(attached)).toBe(true)
+}
 
 /** Makes an invite whose email has gone out, and returns the address of its link. */
 function invite(token: string) {
@@ -44,8 +54,8 @@ test.beforeEach(() => {
 test('a 254-character address fits Check your email at 390 and 1280', async ({ page }) => {
   expect(long).toHaveLength(254)
   await page.goto(invite('long-address'))
-  await page.waitForLoadState('networkidle')
   const main = page.getByRole('main')
+  await formReady(main.locator('form'))
   const typed = ['Lena Longaddress', long, 'correct horse battery', 'correct horse battery']
   for (const [index, label] of ['Display name', 'Email', 'Password', 'Password again'].entries()) {
     await main.getByLabel(label, { exact: true }).fill(typed[index])
