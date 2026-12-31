@@ -38,7 +38,6 @@ async def deleted(client: AsyncClient, db: AsyncSession, user: User) -> None:
 
 
 async def every_rating(db: AsyncSession) -> int:
-    await db.rollback()
     return await db.scalar(select(func.count()).select_from(Rating)) or 0
 
 
