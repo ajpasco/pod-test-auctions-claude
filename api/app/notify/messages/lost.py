@@ -28,8 +28,9 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
             ),
         ),
         button="Verify result",
-        # The closed lot is where its result is checked (STR-33).
-        path=f"/lots/{listing.lot_number}",
+        # The closed lot, with its verified result opened at once (STR-86). The lot's own address
+        # still opens the lot for a browser that cannot run the checks.
+        path=f"/lots/{listing.lot_number}?verify",
     )
 
 

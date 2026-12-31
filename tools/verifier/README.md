@@ -25,7 +25,7 @@ It prints each check with Pass or Fail, then the winner and price, or the entry 
 
 ## What it checks
 
-For a sold or unsold lot, all five checks of the page:
+For a sold or unsold lot, it runs all five checks of the page:
 
 - **Entries are unbroken and in order.** Each entry's fingerprint is the SHA-256 of the previous
   fingerprint (64 lowercase hex characters, 64 zeros for the first) followed directly by the
@@ -38,6 +38,10 @@ For a sold or unsold lot, all five checks of the page:
 - **No bids after the end**, none before the opening, bid times never go back, every bid in the last
   two minutes moves the end, and every bid is at least the lowest maximum allowed when it came.
 - **No bids from the seller.**
+
+For an unsold lot it prints, as the page shows, only the two a log with no bids can fail:
+**Entries are unbroken and in order** and **The rules give no winner**, then "No bids, so there is
+no winner or price." Any other check that fails is printed too.
 
 While a lot is live or scheduled, or once it is cancelled, the maximums are still sealed. Then it
 checks only the entries, and claims no result.
