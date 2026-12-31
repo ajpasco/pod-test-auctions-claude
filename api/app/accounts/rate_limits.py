@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from sqlalchemy import case, func, or_
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,24 +23,39 @@ async def count(db: AsyncSession, key: str, limit: int, window: timedelta) -> bo
 async def add(db: AsyncSession, key: str, limit: int, window: timedelta) -> bool:
     """Like `count`, in the caller's own transaction.
 
-    A window begins with a key's first request. The next begins with the first request after it
-    ends. A key never holds an email or a name: hash one first.
+    At most `limit` requests pass in any `window`, however the windows fall (BUG-28). The key keeps
+    the times of the requests that still count. A refused request is not counted. Every call runs
+    the same statements, passed or not, so its time cannot show which. A key never holds an email
+    or a name: hash one first.
     """
-    now = func.clock_timestamp()
-    ended = RateLimit.window_started_at <= now - window
-    counted = await db.scalar(
+    # The row is there before it is locked, so two first requests cannot both pass.
+    await db.execute(
         insert(RateLimit)
-        .values(key=key, window_started_at=now, count=1)
-        .on_conflict_do_update(
-            index_elements=["key"],
-            set_={
-                "window_started_at": case(
-                    (ended, now), else_=RateLimit.window_started_at
-                ),
-                "count": case((ended, 1), else_=RateLimit.count + 1),
-            },
-            where=or_(ended, RateLimit.count < limit),
-        )
-        .returning(RateLimit.count)
+        .values(key=key, window_started_at=func.clock_timestamp(), count=0)
+        .on_conflict_do_nothing(index_elements=["key"])
     )
-    return counted is not None
+    found = await db.execute(
+        select(RateLimit.window_started_at, RateLimit.count, RateLimit.later_offsets)
+        .where(RateLimit.key == key)
+        .with_for_update()
+    )
+    oldest, counted, offsets = found.one()
+    # Read once the lock is held, so it is later than every time already kept.
+    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+    times = [oldest] * max(counted - len(offsets), 0)
+    times += [oldest + offset for offset in offsets]
+    kept = [at for at in times if at > now - window]
+    passed = len(kept) < limit
+    if passed:
+        kept.append(now)
+    first = kept[0] if kept else now
+    await db.execute(
+        update(RateLimit)
+        .where(RateLimit.key == key)
+        .values(
+            window_started_at=first,
+            count=len(kept),
+            later_offsets=[at - first for at in kept[1:]],
+        )
+    )
+    return passed

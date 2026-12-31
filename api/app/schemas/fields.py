@@ -47,7 +47,7 @@ class NewPasswordIn(BaseModel):
     password: Annotated[
         str,
         Field(min_length=12, max_length=128),
-        says("Use at least 12 characters."),
+        says("Use 12 to 128 characters."),
     ]
     password_again: Annotated[str, says("The passwords don't match.")]
 
