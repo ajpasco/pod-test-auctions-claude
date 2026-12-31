@@ -65,6 +65,7 @@ async def test_a_confirmed_bid_shows_on_the_lot_as_leading_with_its_maximum(
         "suggested_cents": 136_00,
         "raise_may_add_cents": None,
         "order_id": None,
+        "order_status": None,
     }
 
 
