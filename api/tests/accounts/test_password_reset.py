@@ -59,7 +59,7 @@ ON_ITS_WAY = (
     {"message": "If that email has an account, a reset link is on its way."},
 )
 EXPIRED = (410, {"code": "reset_expired", "message": "This link has expired"})
-TOO_SHORT = "Use at least 12 characters."
+TOO_SHORT = "Use 12 to 128 characters."
 DIFFERENT = "The passwords don't match."
 
 
