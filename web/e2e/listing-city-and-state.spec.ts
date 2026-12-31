@@ -119,14 +119,17 @@ test('"Salem, OR" is saved and shown on the lot', async ({ page }) => {
 
 test('an empty location and one of 61 characters are refused, and one of 60 is saved', async ({ page }) => {
   await openDraft(page, 'Minneapolis, MN')
-  for (const wrong of ['', `${'S'.repeat(57)}, OR`]) {
-    expect(await typeLocation(page, wrong)).toBe(422)
-    await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
-  }
+  expect(await typeLocation(page, `${'S'.repeat(57)}, OR`)).toBe(422)
+  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
   expect(draftLocation()).toBe('Minneapolis, MN')
   expect(await typeLocation(page, LONGEST)).toBe(200)
   await expect(location(page)).not.toHaveAttribute('aria-invalid')
   expect(draftLocation()).toBe(LONGEST)
+  // An empty field is a gap that a draft keeps, and the preview refuses it.
+  expect(await typeLocation(page, '')).toBe(200)
+  await main(page).getByRole('button', { name: 'Preview' }).click()
+  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
+  await expect(dialog(page)).toHaveCount(0)
 })
 
 test('"x" in an edit before the first bid shows the message and saves nothing', async ({ page }) => {

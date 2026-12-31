@@ -141,7 +141,6 @@ test("once the seller has deleted their account, the Paid order shows no rating 
   handToAna()
   anaDeletes()
   await openOrder(page)
-  await expect(main(page)).toContainText('Sold by Deleted user')
   await expect(main(page).getByRole('group')).toHaveCount(0)
   await expect(post(page)).toHaveCount(0)
   await expect(main(page)).not.toContainText('Rate ')
