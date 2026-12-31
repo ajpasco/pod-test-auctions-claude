@@ -147,7 +147,7 @@ test('Create your account with wrong fields shows each error under its field, no
   const errors = {
     'Display name': 'Use 2 to 30 letters, numbers or spaces.',
     Email: 'Enter an email like name@example.com.',
-    Password: 'Use at least 12 characters.',
+    Password: 'Use 12 to 128 characters.',
     'Password again': "The passwords don't match.",
   }
   await expect(main(page).getByText(errors.Email)).toBeVisible()
