@@ -34,7 +34,7 @@ function bikeStart() {
     python(
       'import os, psycopg\n' +
         'print(psycopg.connect(os.environ["DATABASE_URL"]).execute(' +
-        '"SELECT (extract(epoch FROM starts_at) * 1000)::bigint FROM auctions' +
+        '"SELECT (extract(epoch FROM auctions.starts_at) * 1000)::bigint FROM auctions' +
         ' JOIN listings ON listings.id = listing_id WHERE lot_number = 1312").fetchone()[0])',
     ),
   )
@@ -116,7 +116,7 @@ test('a scheduled lot’s new start and starting price reach an open lot and its
   browser,
   baseURL,
 }) => {
-  await open(page, '/')
+  await open(page, '/?show=scheduled')
   await expect(card(page)).toContainText('$900 Starting price')
   await card(page).getByRole('link', { name: bike }).click()
   const lot = lotDialog(page)
