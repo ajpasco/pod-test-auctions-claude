@@ -165,6 +165,7 @@ async def test_each_signed_in_person_reads_only_their_own_standing(
         "suggested_cents": 105_00,
         "raise_may_add_cents": None,
         "order_id": None,
+        "order_status": None,
     }
     expected = (
         (seller, nobody | {"is_seller": True}),
