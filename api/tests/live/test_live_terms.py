@@ -97,6 +97,24 @@ async def test_a_bid_from_995_past_1000_raises_the_increment_to_25(
         same(second, await state_of(db, auction))
 
 
+async def test_a_leaders_raise_from_995_to_1000_raises_the_increment_to_25(
+    copy: FastAPI, db: AsyncSession, people: dict[str, User]
+) -> None:
+    # The founder's case (docs/prd.md, "Leader's raise"): Priya leads at $995 over Sam's $990, so
+    # the price is $995. Her raise to $1,200 lets it move to a full increment over $990: $1,000.
+    auction = await lot_at(db, people["Theo Lind"], 2001, 985_00)
+    async with watching(port(4), 2001) as viewer:
+        await bid(db, auction, people["Sam Ortiz"], 990_00)
+        await viewer.next()
+        await bid(db, auction, people["Priya Raman"], 995_00)
+        before = await viewer.next()
+        assert (before["price_cents"], before["increment_cents"]) == (995_00, 10_00)
+        await bid(db, auction, people["Priya Raman"], 1_200_00)
+        after = await viewer.next()
+        assert (after["price_cents"], after["increment_cents"]) == (1_000_00, 25_00)
+        same(after, await state_of(db, auction))
+
+
 async def test_a_bid_inside_one_band_keeps_the_increment(
     copy: FastAPI, db: AsyncSession, people: dict[str, User]
 ) -> None:

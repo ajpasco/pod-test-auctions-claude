@@ -61,6 +61,27 @@ function openBikeAt995() {
   )
 }
 
+/** Opens the bicycle now at the starting price `cents`, as the worker would at its start. */
+function openBikeAtPrice(cents: number) {
+  sql(`UPDATE listings SET starting_price_cents = ${cents} WHERE lot_number = 1312`)
+  sql(
+    `UPDATE auctions SET current_price_cents = ${cents}, starts_at = now() - interval '1 second',
+       ends_at = now() - interval '1 second' + interval '3 days'
+     FROM listings WHERE listings.id = auctions.listing_id AND lot_number = 1312`,
+  )
+  python(
+    'import asyncio\n' +
+      'from app.auctions import opening\n' +
+      'from app.db.engine import make_engine, make_sessions\n' +
+      'from app.settings import get_settings\n' +
+      'async def main():\n' +
+      '    engine = make_engine(get_settings().database_url.get_secret_value())\n' +
+      '    await opening.open_due(make_sessions(engine))\n' +
+      '    await engine.dispose()\n' +
+      'asyncio.run(main())',
+  )
+}
+
 async function open(page: Page, address: string) {
   await page.goto(address)
   await page.waitForLoadState('networkidle')
@@ -108,6 +129,27 @@ test('a bid past $1,000 changes "Bids rise by $10." to "Bids rise by $25." withi
   await bids(browser, baseURL!, 'maximiliana.f@example.com', '$1,005')
   await expect(lot.getByText(/^Bids rise by/)).toHaveText('Bids rise by $25.', { timeout: 1000 })
   await expect(lot).toContainText('$1,005')
+  expect(await navigations(page)).toBe(1)
+})
+
+test('a leader’s raise from $995 to $1,000 changes "Bids rise by $10." to "Bids rise by $25." within a second', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  // The founder's case (docs/prd.md, "Leader's raise"): Priya leads at $995 over Maximiliana's
+  // $990, so the price is $995. Her raise lets it move a full increment over $990, to $1,000.
+  openBikeAtPrice(98500)
+  await bids(browser, baseURL!, 'maximiliana.f@example.com', '$990')
+  await bids(browser, baseURL!, 'priya@example.com', '$995')
+  await open(page, '/lots/1312')
+  const lot = lotDialog(page)
+  await expect(lot).toContainText('$995')
+  await expect(lot.getByText(/^Bids rise by/)).toHaveText('Bids rise by $10.')
+
+  await bids(browser, baseURL!, 'priya@example.com', '$1,200')
+  await expect(lot.getByText(/^Bids rise by/)).toHaveText('Bids rise by $25.', { timeout: 1000 })
+  await expect(lot).toContainText('$1,000')
   expect(await navigations(page)).toBe(1)
 })
 
