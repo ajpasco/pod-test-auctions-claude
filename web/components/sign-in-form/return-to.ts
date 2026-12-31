@@ -1,11 +1,12 @@
 /**
- * Where to go after signing in: the page in the sign-in address's `next`, when it is one of this
- * site's own, and otherwise the browse page (REQ-7 AC4, JRN-5 step 2).
+ * Where to go after signing in: the page in the sign-in address's `next`, when it is one of the
+ * pages that send people to sign in and back (an order or Settings), and otherwise the browse page
+ * (REQ-7 AC4, JRN-5 step 2).
  */
 export function returnTo(next: string | string[] | undefined): string {
   if (typeof next !== 'string' || !next.startsWith('/')) return '/'
-  // A browser reads `//other.example` and `/\other.example` as another site, and drops tabs and
-  // line breaks first, so the address is read the way a browser reads it.
+  // The address is read the way a browser reads it: tabs and line breaks dropped, `\` as `/` and
+  // dot segments resolved, so only the path the browser would open is compared.
   const here = 'http://here.invalid'
   let url: URL
   try {
@@ -14,6 +15,7 @@ export function returnTo(next: string | string[] | undefined): string {
     return '/'
   }
   if (url.origin !== here) return '/'
+  if (url.pathname !== '/settings' && !/^\/orders\/[^/]+$/.test(url.pathname)) return '/'
   return `${url.pathname}${url.search}${url.hash}`
 }
 
