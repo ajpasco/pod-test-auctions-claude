@@ -149,3 +149,69 @@ for (const [width, height] of [
     }
   })
 }
+
+// The Sell form's preview is a lot-size dialog too, with Previous and Next photo at its photo's
+// foot, in Close's column on a phone (review of STR-85, finding 2).
+test('at 390 by 844, the preview of a draft with two photos keeps its photo buttons clear of Close', async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page.context(), baseURL!, 'theo@example.com')
+  await page.goto('/sell')
+  await expect(page.getByRole('main').getByRole('button', { name: 'Preview' })).toBeVisible()
+  const description = 'A long description that runs over many lines on a phone. '.repeat(30)
+  sql(
+    `UPDATE listings SET title = '${leica}', description = '${description}', category = 'Cameras', ` +
+      "location = 'Minneapolis, MN', starting_price_cents = 242500, length_days = 3 WHERE status = 'draft'",
+  )
+  sql(
+    'INSERT INTO listing_photos (listing_id, position, upload_key, checked_at, small_key, medium_key, ' +
+      "large_key) SELECT draft.id, place, 'uploads/test-' || place, now(), small_key, medium_key, large_key " +
+      'FROM listings draft, listing_photos JOIN listings lot ON lot.id = listing_id, ' +
+      "generate_series(1, 2) AS place WHERE draft.status = 'draft' AND lot.lot_number = 1268",
+  )
+  await page.reload()
+  const preview = page.getByRole('dialog', { name: `Preview of ${leica}` })
+  // The button works once the form has come to life.
+  await expect(async () => {
+    await page.getByRole('main').getByRole('button', { name: 'Preview' }).click()
+    await expect(preview).toBeVisible({ timeout: 1000 })
+  }).toPass()
+  await expect(preview.getByRole('button', { name: 'Next photo' })).toBeVisible()
+
+  const result = await preview.evaluate(async (dialog) => {
+    const content = [...dialog.querySelectorAll('*')].find(
+      (element) => /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight,
+    )!
+    const close = dialog.querySelector(':scope > * > button[aria-label="Close"]')!
+    const buttons = [...dialog.querySelectorAll('button')].filter((button) =>
+      ['Previous photo', 'Next photo'].includes(button.getAttribute('aria-label') ?? ''),
+    )
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const meets: string[] = []
+    const covered: string[] = []
+    const end = content.scrollHeight - content.clientHeight
+    for (let top = 0; top <= end + 4; top += 4) {
+      content.scrollTo(0, top)
+      await frame()
+      const box = close.getBoundingClientRect()
+      const shown = content.getBoundingClientRect()
+      for (const button of buttons) {
+        const own = button.getBoundingClientRect()
+        const name = `${button.getAttribute('aria-label')} at ${content.scrollTop}`
+        if (own.left < box.right && box.left < own.right && own.top < box.bottom && box.top < own.bottom) meets.push(name)
+        const [x, y] = [own.left + own.width / 2, own.top + own.height / 2]
+        if (y < shown.top || y > shown.bottom) continue
+        const centre = document.elementFromPoint(x, y)
+        if (!centre || !button.contains(centre)) covered.push(name)
+      }
+    }
+    content.scrollTo(0, 0)
+    return { end, meets, covered }
+  })
+  // The photo's foot passes Close's height as it scrolls.
+  expect(result.end, 'the preview scrolls past the photo').toBeGreaterThan(400)
+  expect(result.meets).toEqual([])
+  expect(result.covered).toEqual([])
+})
