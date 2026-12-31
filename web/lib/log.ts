@@ -21,6 +21,11 @@ const remembered = 1000
 export function rememberUser(requestId: string, userId: UserId | Promise<UserId>) {
   users.set(requestId, userId)
   if (users.size > remembered) users.delete(users.keys().next().value!)
+  // Once answered, the ID itself, so lines written without waiting can carry it too.
+  if (userId instanceof Promise)
+    void userId.then((found) => {
+      if (users.get(requestId) === userId) users.set(requestId, found)
+    })
 }
 
 /** The user of a request, once its session call has answered. */
