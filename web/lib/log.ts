@@ -4,8 +4,9 @@ type Level = 'debug' | 'info' | 'warn' | 'error'
 
 // The query of an address, which can hold a link's token. A question mark in a sentence is kept.
 const query = /(\/[^\s?"'`]*)\?[^\s"'`]+/g
-// Text shaped like an email address, which a line holds as "[email]" (REQ-16 AC9).
-const email = /[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g
+// Text shaped like an email address, which a line holds as "[email]" (REQ-16 AC9). It starts only
+// where a run of address characters starts, so a long run is tried once (BUG-406).
+const email = /(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g
 const mask = (value: unknown) =>
   typeof value === 'string' ? value.replace(email, '[email]') : value
 

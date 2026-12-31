@@ -28,8 +28,9 @@ _user_id: ContextVar[int | None] = ContextVar("user_id", default=None)
 # The text of these libraries' errors can quote the values they were given.
 _QUOTES_VALUES = ("sqlalchemy", "psycopg", "pydantic", "fastapi")
 _WITHHELD = "message withheld: it can quote private values"
-# Text shaped like an email address, which a log line holds as "[email]" (REQ-16 AC9).
-_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
+# Text shaped like an email address, which a log line holds as "[email]" (REQ-16 AC9). It starts
+# only where a run of address characters starts, so a long run is tried once (BUG-406).
+_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
 
 
 def start(settings: Settings) -> None:
