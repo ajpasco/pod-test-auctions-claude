@@ -263,7 +263,7 @@ async function auctionId(page: Page): Promise<number> {
   return lot.auction_id
 }
 
-test('a leader at their own maximum is warned the price may rise, and it does', async ({
+test('a leader holding the price down is warned the price may rise, and it does', async ({
   page,
   context,
   baseURL,
@@ -293,13 +293,13 @@ test('a leader whose maximum is not holding the price sees no warning', async ({
   // Theo's $129,000 leads lot 1308 at $128,500.
   await signIn(context, baseURL!, 'theo@example.com')
   await reviewBid(page, 1308, '$140,000')
-  await expect(review(page)).not.toContainText('may move the price up')
+  await expect(review(page)).not.toContainText('holding the price down')
   // Nor does a bidder who is not leading.
   const other = await browser.newContext({ baseURL })
   await signIn(other, baseURL!, 'priya@example.com')
   const priya = await other.newPage()
   await reviewBid(priya, 1302, '$700')
-  await expect(review(priya)).not.toContainText('may move the price up')
+  await expect(review(priya)).not.toContainText('holding the price down')
   await other.close()
 })
 
