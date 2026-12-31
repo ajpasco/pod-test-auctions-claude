@@ -197,3 +197,30 @@ test("the cap refusal's report leaves out the maximum, which the screen still na
   expect(body).not.toContain('$1,000,000')
   for (const maximum of ['1,000,000', '1000000', '100000000']) expect(href).not.toContain(maximum)
 })
+
+test('a leader not at their maximum, and a bidder who is not leading, see no warning', async ({
+  page,
+  context,
+  baseURL,
+  browser,
+}) => {
+  // Theo's $129,000 leads lot 1308 at $128,500: his maximum is not holding the price.
+  await signIn(context, baseURL!, 'theo@example.com')
+  await open(page, 1308)
+  await maximumField(page).fill('$140,000')
+  await reviewButton(page).click()
+  await expect(confirmButton(page)).toBeVisible()
+  await expect(review(page)).toContainText('$140,000')
+  await expect(review(page)).not.toContainText('may move the price up')
+  // Nor does Priya, who is not leading lot 1302.
+  const other = await browser.newContext({ baseURL })
+  await signIn(other, baseURL!, 'priya@example.com')
+  const priya = await other.newPage()
+  await open(priya, 1302)
+  await maximumField(priya).fill('$700')
+  await reviewButton(priya).click()
+  await expect(confirmButton(priya)).toBeVisible()
+  await expect(review(priya)).toContainText('$700')
+  await expect(review(priya)).not.toContainText('may move the price up')
+  await other.close()
+})
