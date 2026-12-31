@@ -30,12 +30,12 @@ const view = (page: Page) => zoomed(page).getByRole('region', { name: 'Enlarged 
 
 async function open(page: Page, number: number) {
   await page.goto(`/lots/${number}`)
-  await page.waitForLoadState('networkidle')
 }
 
-/** Waits until the photo has loaded, so its own shape is known. */
+/** Waits until the photo has loaded and the page has marked its shape, so the shape is known. */
 async function loaded(image: Locator) {
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
+  await expect(image).toHaveAttribute('data-shape', /^(other|four-by-three)$/)
 }
 
 /**

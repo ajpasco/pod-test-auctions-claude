@@ -27,7 +27,6 @@ async function signInAs(page: Page, baseURL: string, who: 'seller' | 'suspended 
 
 async function open(page: Page) {
   await page.goto('/lots/1268')
-  await page.waitForLoadState('networkidle')
   await expect(lot(page).getByRole('button', { name: 'Zoom photo' })).toBeVisible()
 }
 
@@ -106,10 +105,13 @@ for (const [width, height] of [
       await signInAs(page, baseURL!, who)
       await open(page)
 
-      const scrolled = await at(page, 197)
-      expect(scrolled.scrolled, 'the lot scrolls').toBeGreaterThan(0)
-      expect(scrolled.meets, `scrolled ${scrolled.scrolled}`).toEqual([])
-      expect(scrolled.covered, `scrolled ${scrolled.scrolled}`).toEqual([])
+      // The photo's row keeps clear once the page has come to life and heard the scroll.
+      await expect
+        .poll(async () => {
+          const { scrolled, meets, covered } = await at(page, 197)
+          return { lotScrolls: scrolled > 0, meets, covered }
+        })
+        .toEqual({ lotScrolls: true, meets: [], covered: [] })
 
       const end = await at(page, 'end')
       expect(end.meets, `at the end, ${end.scrolled}`).toEqual([])

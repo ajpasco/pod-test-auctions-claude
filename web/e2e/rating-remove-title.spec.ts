@@ -45,7 +45,7 @@ async function openTheo(page: Page) {
   await page.goto('/lots/1268')
   await page.getByRole('dialog').getByRole('link', { name: 'Theo Lindqvist' }).click()
   await page.waitForURL(/\/profiles\/\d+$/)
-  await page.waitForLoadState('networkidle')
+  await expect(main(page).getByRole('heading', { name: 'Theo Lindqvist' })).toBeVisible()
 }
 
 /** A text's size, weight and colour, with the colour as the browser writes it. */
@@ -80,12 +80,16 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 })
     await signIn(context, baseURL!, 'admin@example.com')
     await openTheo(page)
-    await main(page)
-      .getByRole('list', { name: 'Ratings' })
-      .getByRole('listitem')
-      .filter({ hasText: INSULT })
-      .getByRole('button', { name: 'Remove' })
-      .click()
+    // Remove opens the dialog once the profile has come to life.
+    await expect(async () => {
+      await main(page)
+        .getByRole('list', { name: 'Ratings' })
+        .getByRole('listitem')
+        .filter({ hasText: INSULT })
+        .getByRole('button', { name: 'Remove' })
+        .click()
+      await expect(dialog(page)).toBeVisible({ timeout: 1000 })
+    }).toPass()
     const title = dialog(page).getByRole('heading', { name: 'Remove this rating?' })
     await expect(title).toBeVisible()
     // Every dialog's title: 32 pixels, the page's bold heading weight (650) and the text colour.
