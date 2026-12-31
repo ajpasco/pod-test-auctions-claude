@@ -14,6 +14,10 @@ router = APIRouter(
     dependencies=[Depends(current_user)],
 )
 
+# Seconds to wait for the queue before leaving an email to the sweep. The link is saved by then,
+# so the answer is the usual one whether the queue takes the email or not (BUG-31).
+QUEUE_SECONDS = 1
+
 
 @router.get("")
 async def read_email_confirmation(user: CurrentUser) -> EmailConfirmationOut:
@@ -24,7 +28,8 @@ async def read_email_confirmation(user: CurrentUser) -> EmailConfirmationOut:
 @router.post("", status_code=204, dependencies=[Depends(csrf_check)])
 async def send_email_confirmation(db: DbSession, user: CurrentUser) -> None:
     """Emails the signed-in person a new link."""
-    await tasks.start(await email_confirmation.send_again(db, user.id))
+    job = await email_confirmation.send_again(db, user.id)
+    await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
 
 
 @public.post("/complete", status_code=204, dependencies=[Depends(csrf_check)])
@@ -37,4 +42,4 @@ async def confirm_email(link: ConfirmationTokenIn, db: DbSession) -> None:
 async def resend_email_confirmation(link: ConfirmationTokenIn, db: DbSession) -> None:
     """Emails a new link to the account an old link was for. The answer is the same for a made-up one."""
     if job := await email_confirmation.send_again_for(db, link.token):
-        await tasks.start(job)
+        await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
