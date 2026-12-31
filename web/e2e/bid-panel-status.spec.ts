@@ -188,3 +188,99 @@ test('an admin removes a lot a bidder has open: the removal, with no form', asyn
   await expect(lot.getByRole('button', { name: 'Review bid' })).toHaveCount(0)
   await checkScreens(page)
 })
+
+/** A bid through the API, as `email`'s own browser would send it. */
+async function rivalBid(
+  request: typeof import('@playwright/test').request,
+  baseURL: string,
+  email: string,
+  lot: number,
+  dollars: number,
+) {
+  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
+  const api = await request.newContext({
+    baseURL,
+    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
+  })
+  const { csrf_token } = await (await api.get('/api/session')).json()
+  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
+  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
+    headers: { 'X-CSRF-Token': csrf_token },
+    data: { maximum_cents: dollars * 100, client_token: crypto.randomUUID() },
+  })
+  expect(answer.status(), await answer.text()).toBe(201)
+  await api.dispose()
+}
+
+/** Counts the page's own reads of the lot from the browser, from now on. */
+function countReads(page: Page, lot: number) {
+  const reads = { count: 0 }
+  page.on('request', (sent) => {
+    if (new URL(sent.url()).pathname === `/api/lots/${lot}`) reads.count++
+  })
+  return reads
+}
+
+/** The page's read of the lot that gives it cancelled, as a removal does. */
+function cancelledRead(page: Page, lot: number) {
+  return page.waitForResponse(
+    async (answer) =>
+      new URL(answer.url()).pathname === `/api/lots/${lot}` &&
+      (await answer.json()).status === 'cancelled',
+  )
+}
+
+test('another bid: only a page with a bid form reads the lot again, and every page reads a removal', async ({
+  page,
+  context,
+  baseURL,
+  browser,
+  playwright,
+}) => {
+  execFileSync('bin/sample-admin', { cwd: root })
+  await signIn(context, baseURL!, 'priya@example.com')
+  await openLot(page, 1309)
+  await expect(maximumField(page)).toBeVisible()
+  const guest = await visitor(browser, baseURL!)
+  await openLot(guest.page, 1309)
+  await expect(lotDialog(guest.page)).toContainText(visitorMessage)
+  // Theo sells lot 1309: signed in, with no form.
+  const seller = await visitor(browser, baseURL!)
+  await signIn(seller.context, baseURL!, 'theo@example.com')
+  await openLot(seller.page, 1309)
+  await expect(lotDialog(seller.page)).toContainText("You can't bid on your own listing.")
+  const bidderReads = countReads(page, 1309)
+  const guestReads = countReads(guest.page, 1309)
+  const sellerReads = countReads(seller.page, 1309)
+
+  // Whoever leads at $310, Maximiliana ends up leading at $405, one increment above Garage's $400.
+  await rivalBid(playwright.request, baseURL!, 'garage@example.com', 1309, 400)
+  await rivalBid(playwright.request, baseURL!, 'maximiliana.f@example.com', 1309, 500)
+  for (const each of [page, guest.page, seller.page]) {
+    const price = lotDialog(each).getByText('Current bid', { exact: true }).locator('..')
+    await expect(price).toContainText('$405', second)
+  }
+  // The bidder's form follows the lot by reading it again (REQ-3 AC8).
+  await expect(maximumField(page)).toHaveValue('$410', second)
+  expect(bidderReads.count).toBeGreaterThan(0)
+
+  // A removal, a change of status, reaches every page by a read, as the live message does not say
+  // it was an admin's. Each page reads in order, so a read for the bids would have come before it.
+  const guestRemoved = cancelledRead(guest.page, 1309)
+  const sellerRemoved = cancelledRead(seller.page, 1309)
+  withAuction(
+    1309,
+    [
+      "admin_id = await db.scalar(select(User.id).where(User.email == 'admin@example.com'))",
+      "await listings.remove(db, admin_id, listing_id, 'The maker could not be confirmed.')",
+    ].join('\n'),
+  )
+  await guestRemoved
+  await sellerRemoved
+  await expect(lotDialog(guest.page).getByText(removed)).toBeVisible(second)
+  await expect(lotDialog(seller.page).getByText(removed)).toBeVisible(second)
+  expect(guestReads.count).toBe(1)
+  expect(sellerReads.count).toBe(1)
+  await guest.context.close()
+  await seller.context.close()
+})
