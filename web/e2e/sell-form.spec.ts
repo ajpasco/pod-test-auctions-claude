@@ -259,11 +259,13 @@ test('only text within its limit and prices from $1 to $10,000 pass', async ({ p
   for (const [label, most] of [
     ['Title', 80],
     ['Description', 2000],
-    ['Location', 60],
   ] as const) {
     await check(label, 'a'.repeat(most), true)
     await check(label, 'a'.repeat(most + 1), false)
   }
+  // A city and state: 60 characters, then 61.
+  await check('Location', `${'a'.repeat(56)}, OR`, true)
+  await check('Location', `${'a'.repeat(57)}, OR`, false)
   for (const price of ['$1', '1', '$10,000', '10000.00', ' $19.99 ']) {
     await check('Starting price', price, true)
   }

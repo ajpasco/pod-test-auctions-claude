@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from app.schemas.listing_photos import PhotoCopiesOut
 from app.schemas.listings import ListingStatus
@@ -22,6 +22,8 @@ class AdminListingOut(BaseModel):
     price_cents: int
     bid_count: int
     seller_name: str
+    # When the auction ends, which the page's live updates carry too (BUG-223).
+    ends_at: AwareDatetime
     # None while a photo added since publishing is checking, or once it was refused (BUG-93).
     photo: PhotoCopiesOut | None
 

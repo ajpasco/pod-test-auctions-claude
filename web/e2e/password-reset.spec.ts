@@ -194,7 +194,7 @@ test('wrong passwords show their messages, and the link still works', async ({ p
   await open(page, addLink('patient'))
   await choose(page, 'a'.repeat(11))
   await expect(field(page, 'New password')).toHaveAccessibleDescription(
-    'Use at least 12 characters.',
+    'Use 12 to 128 characters.',
   )
   await expect(field(page, 'New password again')).not.toHaveAttribute('aria-invalid', 'true')
 

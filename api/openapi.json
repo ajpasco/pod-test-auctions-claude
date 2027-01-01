@@ -3410,6 +3410,11 @@
             "type": "string",
             "title": "Seller Name"
           },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
           "photo": {
             "anyOf": [
               {
@@ -3430,6 +3435,7 @@
           "price_cents",
           "bid_count",
           "seller_name",
+          "ends_at",
           "photo"
         ],
         "title": "AdminListingOut"
@@ -3919,6 +3925,10 @@
           "payments_stopped": {
             "type": "boolean",
             "title": "Payments Stopped"
+          },
+          "seller_deleted": {
+            "type": "boolean",
+            "title": "Seller Deleted"
           }
         },
         "type": "object",
@@ -3934,7 +3944,8 @@
           "rating",
           "role",
           "seller_name",
-          "payments_stopped"
+          "payments_stopped",
+          "seller_deleted"
         ],
         "title": "BuyerOrderOut",
         "description": "An order as its buyer sees it. It says nothing of the fee."
@@ -4068,7 +4079,7 @@
               {
                 "type": "string",
                 "maxLength": 60,
-                "pattern": "\\S"
+                "pattern": "^[^,]*\\S[^,]*,[^,]*\\S[^,]*$"
               },
               {
                 "type": "null"
@@ -4518,7 +4529,7 @@
           "location": {
             "type": "string",
             "maxLength": 60,
-            "pattern": "\\S",
+            "pattern": "^[^,]*\\S[^,]*,[^,]*\\S[^,]*$",
             "title": "Location"
           },
           "starting_price_cents": {
@@ -5053,6 +5064,22 @@
               }
             ],
             "title": "Order Id"
+          },
+          "order_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "awaiting_payment",
+                  "paid",
+                  "unpaid"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Status"
           }
         },
         "type": "object",
@@ -5064,7 +5091,8 @@
           "minimum_cents",
           "suggested_cents",
           "raise_may_add_cents",
-          "order_id"
+          "order_id",
+          "order_status"
         ],
         "title": "LotViewerOut",
         "description": "What a lot shows only to the signed-in person looking at it."
@@ -5171,6 +5199,22 @@
               }
             ],
             "title": "Order Id"
+          },
+          "order_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "awaiting_payment",
+                  "paid",
+                  "unpaid"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Status"
           }
         },
         "type": "object",
@@ -5183,7 +5227,8 @@
           "price_cents",
           "maximum_cents",
           "ends_at",
-          "order_id"
+          "order_id",
+          "order_status"
         ],
         "title": "MyBidOut",
         "description": "A lot the person bid on, with their own highest maximum."

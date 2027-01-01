@@ -16,6 +16,7 @@ from app.listings.errors import ListingsError
 from app.live import listener
 from app.live.errors import LiveError
 from app.live.hub import Hub
+from app.log import seals
 from app.log.errors import LogError
 from app.notify.errors import NotifyError
 from app.ops.errors import OpsError
@@ -73,6 +74,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     observability.start_logs()
     engine = make_engine(settings.database_url.get_secret_value())
     app.state.sessions = make_sessions(engine)
+    await seals.refuse_wrong_key(app.state.sessions, settings.seal_key)
     app.state.live = Hub(app.state.sessions)
     listening = await listener.start(
         settings.database_url.get_secret_value(), app.state.live

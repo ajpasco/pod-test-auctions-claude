@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useRef } from 'react'
 import { IconButton } from '@/components/button/icon-button'
+import { useClearOfClose } from './clear-of-close'
 import styles from './lot-photos.module.css'
 
 interface Props {
@@ -11,10 +12,15 @@ interface Props {
   children?: ReactNode
 }
 
-/** The row along a photo's foot: its place and the previous and next buttons, for several photos. */
+/**
+ * The row along a photo's foot: its place and the previous and next buttons, for several photos.
+ * It keeps clear of its dialog's Close as the dialog scrolls (BUG-393).
+ */
 export function PhotoNav({ index, count, onMove, children }: Props) {
+  const row = useRef<HTMLDivElement>(null)
+  useClearOfClose(row)
   return (
-    <div className={styles.bar}>
+    <div ref={row} className={styles.bar}>
       {count > 1 && (
         <>
           <span className={styles.place}>{`${index + 1} of ${count}`}</span>

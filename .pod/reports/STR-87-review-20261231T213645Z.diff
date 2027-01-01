@@ -1,0 +1,1652 @@
+fa8b401 Mark BUG-143, 152, 137, 174, 168, 389, 189, 188, 187 and 213 fixed by STR-81 (#188)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+36a7440 Merge planning/final-check into story/STR-87
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+347c388 Add STR-87's tests: narrowed requests, exact 200, masked emails, web user ID
+Tests: STR-87
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7fbd3e4 Fail narrowed requests, count only 200 as healthy, mask emails and log the web user's ID
+- bin/api-compat: a property removed from a request object with additionalProperties: false,
+  an enum or const added to a request value, and a type added to an untyped one now fail.
+- bin/live-check: each /healthz must answer exactly 200; 204 and 302 fail, naming the address.
+- Both servers write email-shaped text as "[email]" in every log value.
+- getSession notes each request's user, and onRequestError waits for it, so the web server's
+  error line carries the same user ID the API logs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9f1fd4a Mark BUG-31, 34, 386, 28, 177, 37 and 392 fixed by STR-84 (#189)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+977b719 Add STR-87's build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5e767c1 Merge planning/final-check into story/STR-87
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+062b163 File BUG-406, 407 and 408 from STR-87's review
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+04a294b Add STR-87's review report (changes)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+cc48425 Merge planning/final-check into story/STR-87
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+6ecfd80 Add STR-87's tests: the web user ID through getSession
+Review finding 1: no test went through getSession. The e2e test opens lot 1308 on the built
+front end against a fake API, signed in and signed out. The unit test checks a line written
+after the session call has answered.
+
+Tests: STR-87
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ce1c901 Keep the web user's ID once the session call answers
+logLine's own lookup took only a number, while getSession stored a promise, so only
+onRequestError's line could carry the ID. rememberUser now stores the answer when it comes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5c2a96c Record the founder's answer: STR-87 fixes BUG-406 before it merges
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f9347bd Add STR-87's round-2 build report
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ee6d12c Merge planning/final-check into story/STR-87
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9758c8e Add STR-87's tests: masking a long path takes linear time (BUG-406)
+A request for a 65,000-letter path answers within a second and is logged; masking 100,000
+letters with no "@" takes under a second on each server; an email after a long run is still
+masked.
+
+Tests: STR-87
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+e5c02f3 Try each run once when masking emails, so a long path logs at once
+The email pattern now starts only where a run of address characters starts. A request for a
+65,534-letter path took 3.65s on the API before and 0.074s after (BUG-406).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+498ec53 Add STR-87's round-3 build report (BUG-406)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/api/app/observability.py b/api/app/observability.py
+index bb8035d..de3219c 100644
+--- a/api/app/observability.py
++++ b/api/app/observability.py
+@@ -1,7 +1,9 @@
+-"""Sentry and JSON logs. Both hold a user ID and no other personal data (REQ-16 AC9)."""
++"""Sentry and JSON logs. Both hold a user ID and no other personal data (REQ-16 AC9): a log
++line holds any text shaped like an email address as "[email]"."""
+ 
+ import json
+ import logging
++import re
+ import time
+ import traceback
+ import uuid
+@@ -26,6 +28,9 @@ _user_id: ContextVar[int | None] = ContextVar("user_id", default=None)
+ # The text of these libraries' errors can quote the values they were given.
+ _QUOTES_VALUES = ("sqlalchemy", "psycopg", "pydantic", "fastapi")
+ _WITHHELD = "message withheld: it can quote private values"
++# Text shaped like an email address, which a log line holds as "[email]" (REQ-16 AC9). It starts
++# only where a run of address characters starts, so a long run is tried once (BUG-406).
++_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
+ 
+ 
+ def start(settings: Settings) -> None:
+@@ -94,7 +99,11 @@ class _JsonLines(logging.Formatter):
+         }
+         if record.exc_info and record.exc_info[1]:
+             entry["error"] = _describe(record.exc_info[1])
+-        return json.dumps(entry, default=str)
++        masked = {
++            key: _EMAIL.sub("[email]", value) if isinstance(value, str) else value
++            for key, value in entry.items()
++        }
++        return json.dumps(masked, default=str)
+ 
+ 
+ def _describe(error: BaseException) -> str:
+diff --git a/api/tests/test_api_compat_requests.py b/api/tests/test_api_compat_requests.py
+new file mode 100644
+index 0000000..52d0193
+--- /dev/null
++++ b/api/tests/test_api_compat_requests.py
+@@ -0,0 +1,133 @@
++"""STR-87: bin/api-compat fails when a request stops accepting what it took (REQ-31 AC1, AC3).
++
++Each case runs the script in a scratch repository with made-up schemas, as test_scripts.py does.
++"""
++
++from collections.abc import Callable
++from pathlib import Path
++from typing import Any
++
++import pytest
++
++from tests.test_scripts import NEWEST, Scratch, changed, made_up_schema, models
++
++BIDS = "POST /api/lots/{lot}/bids"
++
++
++@pytest.fixture
++def scratch(tmp_path: Path) -> Scratch:
++    return Scratch(tmp_path)
++
++
++def closed_bid(schema: dict[str, Any]) -> None:
++    """The bid's body refuses any property it does not list."""
++    models(schema)["BidIn"]["additionalProperties"] = False
++
++
++def untyped_token(schema: dict[str, Any]) -> None:
++    """The bid's body takes a `token` of any type."""
++    models(schema)["BidIn"]["properties"]["token"] = {}
++
++
++def baseline() -> dict[str, Any]:
++    schema = made_up_schema()
++    closed_bid(schema)
++    untyped_token(schema)
++    return schema
++
++
++def from_baseline(change: Callable[[dict[str, Any]], object]) -> dict[str, Any]:
++    schema = baseline()
++    change(schema)
++    return schema
++
++
++def remove_closed_property(schema: dict[str, Any]) -> None:
++    del models(schema)["BidIn"]["properties"]["note"]
++
++
++def enum_on_free_query(schema: dict[str, Any]) -> None:
++    query = schema["paths"]["/api/lots"]["get"]["parameters"][1]
++    query["schema"] = {
++        "anyOf": [{"type": "string", "enum": ["lamp", "chair"]}, {"type": "null"}]
++    }
++
++
++def const_on_field(schema: dict[str, Any]) -> None:
++    models(schema)["BidIn"]["properties"]["note"]["const"] = "As agreed"
++
++
++def type_on_untyped(schema: dict[str, Any]) -> None:
++    models(schema)["BidIn"]["properties"]["token"] = {"type": "string"}
++
++
++NARROWED = [
++    (remove_closed_property, BIDS, "removed request field note"),
++    (
++        enum_on_free_query,
++        "GET /api/lots",
++        'restricted query value q to ["lamp", "chair"]',
++    ),
++    (const_on_field, BIDS, 'restricted request field note to ["As agreed"]'),
++    (type_on_untyped, BIDS, "added type string to request field token"),
++]
++
++
++@pytest.mark.parametrize(("change", "endpoint", "named"), NARROWED)
++def test_a_narrowed_request_fails_and_is_named(
++    change: Callable[[dict[str, Any]], None],
++    endpoint: str,
++    named: str,
++    scratch: Scratch,
++) -> None:
++    scratch.release(NEWEST, baseline())
++    scratch.commit(from_baseline(change))
++    done = scratch.check()
++    assert done.returncode != 0
++    assert f"{endpoint}\t{named}" in done.stderr
++
++
++def test_an_open_request_object_may_lose_a_property(scratch: Scratch) -> None:
++    # made_up_schema's BidIn has no additionalProperties, so an old client's `note` is still taken.
++    scratch.release(NEWEST, made_up_schema())
++    scratch.commit(changed(remove_closed_property))
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++
++
++def test_an_enum_may_gain_a_value(scratch: Scratch) -> None:
++    def widen(schema: dict[str, Any]) -> None:
++        schema["paths"]["/api/lots"]["get"]["parameters"][0]["schema"]["enum"].append(
++            "scheduled"
++        )
++        models(schema)["BidIn"]["properties"]["kind"]["enum"].append("sealed")
++
++    scratch.release(NEWEST, baseline())
++    scratch.commit(from_baseline(widen))
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++
++
++def test_an_untyped_enum_may_gain_the_type_of_its_values(scratch: Scratch) -> None:
++    def untyped(schema: dict[str, Any]) -> None:
++        del models(schema)["BidIn"]["properties"]["kind"]["type"]
++
++    scratch.release(NEWEST, from_baseline(untyped))
++    scratch.commit(baseline())
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++
++
++@pytest.mark.parametrize(("change", "endpoint", "named"), NARROWED)
++def test_a_listed_narrowing_is_let_through(
++    change: Callable[[dict[str, Any]], None],
++    endpoint: str,
++    named: str,
++    scratch: Scratch,
++) -> None:
++    scratch.release(NEWEST, baseline())
++    line = f"{NEWEST}\t{endpoint}\t{named}\tNo client sends it"
++    scratch.commit(from_baseline(change), exceptions=f"{line}\n")
++    done = scratch.check()
++    assert done.returncode == 0, done.stdout + done.stderr
++    assert f"honoured exception: {line}" in done.stdout
+diff --git a/api/tests/test_live_check_status.py b/api/tests/test_live_check_status.py
+new file mode 100644
+index 0000000..26290bf
+--- /dev/null
++++ b/api/tests/test_live_check_status.py
+@@ -0,0 +1,34 @@
++"""STR-87: bin/live-check counts a /healthz as healthy only when it answers exactly 200 (REQ-16 AC9).
++
++test_scripts.py already checks that all 200s pass and that a 503 fails and is named.
++"""
++
++from collections.abc import Iterator
++
++import pytest
++
++from tests.support.servers import Recorder, run
++from tests.test_scripts import hosts
++
++
++@pytest.fixture
++def web() -> Iterator[Recorder]:
++    with Recorder() as server:
++        yield server
++
++
++@pytest.mark.parametrize("answer", [204, 302])
++@pytest.mark.parametrize(
++    ("app", "path"),
++    [("api", "/healthz"), ("api", "/healthz/worker"), ("web", "/healthz")],
++)
++def test_any_answer_but_200_is_not_healthy(
++    answer: int, app: str, path: str, recorder: Recorder, web: Recorder
++) -> None:
++    server = recorder if app == "api" else web
++    server.answers[path] = (answer, "")
++    done = run("bin/live-check", env=hosts(recorder, web))
++    assert done.returncode != 0
++    assert f"Not healthy: http://{server.address}{path}" in done.stderr
++    # It stops before verifying any auction's log.
++    assert not any(asked.startswith("/api/lots") for _, asked, _ in recorder.requests)
+diff --git a/api/tests/test_log_email_mask.py b/api/tests/test_log_email_mask.py
+new file mode 100644
+index 0000000..d7b2263
+--- /dev/null
++++ b/api/tests/test_log_email_mask.py
+@@ -0,0 +1,52 @@
++"""STR-87: the API's log lines replace text shaped like an email address with "[email]"
++(REQ-16 AC9, D-20g)."""
++
++import json
++import logging
++from pathlib import Path
++
++from app.observability import _JsonLines
++from tests.support.servers import port, running, status, wait_until
++
++ADDRESS = "qa16@example.com"
++
++
++def test_a_request_line_masks_an_email_in_its_path(tmp_path: Path) -> None:
++    log = tmp_path / "api.log"
++    base = f"http://127.0.0.1:{port(3)}"
++    with running("uvicorn", "app.main:app", "--port", str(port(3)), log=log):
++        # Nothing answers until the server is up; then this address is a 404.
++        wait_until(lambda: status(f"{base}/{ADDRESS}") == 404)
++        assert status(f"{base}/lots/{ADDRESS}?token=lt-3f9c1e") == 404
++    written = log.read_text()
++    assert ADDRESS not in written
++    assert "lt-3f9c1e" not in written
++    paths = [json.loads(line).get("path") for line in written.splitlines()]
++    assert "/[email]" in paths
++    assert "/lots/[email]" in paths
++
++
++def test_a_message_masks_an_email() -> None:
++    record = logging.LogRecord(
++        "app.notify",
++        logging.ERROR,
++        __file__,
++        1,
++        "Delivery to %s failed",
++        (ADDRESS,),
++        None,
++    )
++    entry = json.loads(_JsonLines().format(record))
++    assert entry["message"] == "Delivery to [email] failed"
++
++
++def test_an_error_masks_an_email() -> None:
++    try:
++        raise ValueError(f"No account for {ADDRESS}")
++    except ValueError as error:
++        record = logging.LogRecord(
++            "app", logging.ERROR, __file__, 1, "failed", (), (ValueError, error, None)
++        )
++    line = _JsonLines().format(record)
++    assert ADDRESS not in line
++    assert "No account for [email]" in json.loads(line)["error"]
+diff --git a/api/tests/test_log_email_speed.py b/api/tests/test_log_email_speed.py
+new file mode 100644
+index 0000000..eaacee8
+--- /dev/null
++++ b/api/tests/test_log_email_speed.py
+@@ -0,0 +1,61 @@
++"""BUG-406 (STR-87): masking email-shaped text takes time in line with a path's length, so one
++request with a long path cannot hold an API copy (REQ-16 AC9; REQ-16's uptime target)."""
++
++import json
++import socket
++import time
++from pathlib import Path
++
++from tests.support.servers import port, running, status, wait_until
++
++LETTERS = "a" * 100_000
++# The longest path uvicorn takes is 65,535 characters; a longer one is a 400 before any line.
++PATH_LETTERS = "a" * 65_000
++
++
++def test_a_request_for_a_long_path_is_logged_at_once(tmp_path: Path) -> None:
++    log = tmp_path / "api.log"
++    base = f"http://127.0.0.1:{port(4)}"
++    with running("uvicorn", "app.main:app", "--port", str(port(4)), log=log):
++        # Nothing answers until the server is up; then this address is a 404.
++        wait_until(lambda: status(f"{base}/healthz") == 200)
++        started = time.monotonic()
++        # Real time is what this checks. With the pattern that retries each position, this
++        # request took 3.6s here; once each run is tried once, a few hundredths of a second.
++        answer = _get(port(4), f"/{PATH_LETTERS}")
++        elapsed = time.monotonic() - started
++        assert answer.startswith(b"HTTP/1.1 404 ")
++        assert elapsed < 1, f"one request took {elapsed:.1f}s"
++        # Its line may be written just after the answer is sent; this waits for it.
++        wait_until(lambda: f"/{PATH_LETTERS}" in log.read_text())
++    paths = [json.loads(line).get("path") for line in log.read_text().splitlines()]
++    assert f"/{PATH_LETTERS}" in paths
++
++
++def test_masking_100000_letters_with_no_at_sign_is_quick() -> None:
++    from app.observability import _EMAIL
++
++    started = time.monotonic()
++    # Real time is what this checks: minutes with the old pattern, milliseconds with the new.
++    assert _EMAIL.sub("[email]", f"/{LETTERS}") == f"/{LETTERS}"
++    assert time.monotonic() - started < 1
++
++
++def _get(to: int, path: str) -> bytes:
++    """One GET by hand: httpx refuses an address this long."""
++    with socket.create_connection(("127.0.0.1", to), timeout=60) as connection:
++        connection.sendall(
++            f"GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode()
++        )
++        answer = b""
++        while chunk := connection.recv(65536):
++            answer += chunk
++    return answer
++
++
++def test_an_email_after_a_long_run_is_still_masked() -> None:
++    from app.observability import _EMAIL
++
++    text = f"/{LETTERS}/qa16@example.com"
++    assert _EMAIL.sub("[email]", text) == f"/{LETTERS}/[email]"
++    assert _EMAIL.sub("[email]", f"/{LETTERS}qa16@example.com") == "/[email]"
+diff --git a/bin/api-compat b/bin/api-compat
+index 8ebbd35..454fa09 100755
+--- a/bin/api-compat
++++ b/bin/api-compat
+@@ -145,6 +145,18 @@ def covers(wide: set[str], narrow: set[str]) -> bool:
+     return all(kind in wide or (kind == "integer" and "number" in wide) for kind in narrow)
+ 
+ 
++def kind_of(value: Any) -> str:
++    """The JSON Schema type of a listed value."""
++    if value is None:
++        return "null"
++    if isinstance(value, bool):
++        return "boolean"
++    if isinstance(value, int):
++        return "integer"
++    names = {str: "string", float: "number", list: "array", dict: "object"}
++    return names[type(value)]
++
++
+ def compare(old: Schema, new: Schema, place: Place, request: bool, out: list[str]) -> None:
+     """A request must still accept what it did; a response must still give what it did."""
+     was, now = types(old), types(new)
+@@ -156,10 +168,16 @@ def compare(old: Schema, new: Schema, place: Place, request: bool, out: list[str
+         out.append(f"changed type of {place}: {', '.join(sorted(was))} -> {', '.join(sorted(now))}")
+         return
+     old_values, new_values = values(old), values(new)
++    # An untyped request value took any type, unless it listed its values and the type fits them.
++    if request and was is None and now is not None:
++        if old_values is None or not covers(now, {kind_of(value) for value in old_values}):
++            out.append(f"added type {', '.join(sorted(now))} to {place}")
+     if old_values is not None and new_values is not None:
+         for value in old_values:
+             if value not in new_values:
+                 out.append(f"removed value {json.dumps(value)} from {place}")
++    elif request and new_values is not None:
++        out.append(f"restricted {place} to {json.dumps(new_values)}")
+     old, new = single(old), single(new)
+     if request:
+         for key in UPPER + LOWER:
+@@ -179,7 +197,8 @@ def compare(old: Schema, new: Schema, place: Place, request: bool, out: list[str
+     for key, schema in old_props.items():
+         if key in new_props:
+             compare(schema, new_props[key], place.child(key), request, out)
+-        elif not request:
++        elif not request or new.get("additionalProperties") is False:
++            # A request object that refuses unlisted properties now refuses this one.
+             out.append(f"removed {place.child(key)}")
+             continue
+         if not request and key in old_required and key not in new_required:
+diff --git a/bin/live-check b/bin/live-check
+index 1a8cca5..be649e7 100755
+--- a/bin/live-check
++++ b/bin/live-check
+@@ -5,12 +5,14 @@ cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+ # shellcheck source=bin/addresses.sh
+ . bin/addresses.sh
+ 
++# Healthy means exactly 200: a redirect or an empty 204 is not (REQ-16 AC9).
+ failed=0
+ for address in "$app_url/healthz" "$api_url/healthz" "$api_url/healthz/worker"; do
+-    if curl -fsS --max-time 10 --output /dev/null "$address"; then
++    code=$(curl -sS --max-time 10 --output /dev/null --write-out '%{http_code}' "$address") || true
++    if [[ $code == 200 ]]; then
+         printf "Healthy: %s\n" "$address"
+     else
+-        printf "Not healthy: %s\n" "$address" >&2
++        printf "Not healthy: %s (answered %s)\n" "$address" "${code:-nothing}" >&2
+         failed=1
+     fi
+ done
+diff --git a/docs/deploy.md b/docs/deploy.md
+index 3739533..363e675 100644
+--- a/docs/deploy.md
++++ b/docs/deploy.md
+@@ -154,7 +154,7 @@ Undo a migration only if it did harm itself: `(cd api && uv run --no-dev alembic
+ 
+ ## Endpoints stay compatible
+ 
+-`checks/types` runs `bin/api-compat` on every pull request (REQ-31). It needs the network: it fetches the `release-*` tags from GitHub (`origin`), takes the newest by version order (`release-2027-01-05-10` is newer than `release-2027-01-05-9`) and compares `api/openapi.json` with the same file at that tag. It fails on a removed path, method or success status, a response field removed or no longer always present, a changed field type, a value removed from a response's list or a request's accepted values, a newly required request field or query value, and a tightened request limit.
++`checks/types` runs `bin/api-compat` on every pull request (REQ-31). It needs the network: it fetches the `release-*` tags from GitHub (`origin`), takes the newest by version order (`release-2027-01-05-10` is newer than `release-2027-01-05-9`) and compares `api/openapi.json` with the same file at that tag. It fails on a removed path, method or success status, a response field removed or no longer always present, a changed field type, a value removed from a response's list or a request's accepted values, a newly required request field or query value, a tightened request limit, and a request that stops accepting what it took: a property removed from a request object that refuses unlisted ones (`additionalProperties: false`), a request field or query value that gains an `enum` or `const`, and a request value with no type that gains one.
+ 
+ - No `release-*` tag yet: it says so and passes.
+ - The tags cannot be fetched: it fails with "cannot reach GitHub to fetch release tags". Run it again once online.
+diff --git a/stories/BUG-128.md b/stories/BUG-128.md
+index 611f35e..89b7220 100644
+--- a/stories/BUG-128.md
++++ b/stories/BUG-128.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: reload the page.
+ 
+ Found by: .pod/reports/STR-29-review-20261221T200638Z.md, finding 2 (set aside; the reviewer asks the orchestrator to act on it); .pod/reports/STR-29-build-20261221T192351Z.md, notes; .pod/reports/live-batch-review-20261221T211031Z.md, finding 5
+@@ -15,3 +16,5 @@ Fix: send the same NOTIFY when an auction opens, and from `scheduling.schedule`
+ Partly fixed by STR-63 (.pod/reports/STR-63-review-20261226T220224Z.md, finding 3): `api/app/auctions/opening.py:49-51` sends the auction NOTIFY when an auction opens. The other half is still open: `scheduling.schedule` does not send it when an edit changes an existing auction, so open pages keep a Scheduled listing's old price and times until a reload. No `Status: fixed` until that half is done.
+ 
+ To be fixed in STR-82 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #186 (STR-82), merged into batch/final-check as 218e3d9: the other half is done. An edit to a Scheduled listing sends one live message with the new start, end and price; QA saw the open lot and its card change within 172 ms with no reload, a length-only edit send one message, and refused edits send none.
+diff --git a/stories/BUG-137.md b/stories/BUG-137.md
+index a37e4cd..032cd12 100644
+--- a/stories/BUG-137.md
++++ b/stories/BUG-137.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: confirm anyway, or close the review and read the lot's countdown.
+ 
+ Found by: .pod/reports/live-batch-review-20261222T010904Z.md, finding 2
+@@ -12,3 +13,5 @@ Found by: .pod/reports/live-batch-review-20261222T010904Z.md, finding 2
+ Fix: give the review the live end (`useLive`) while the rest of the form keeps the loaded lot. Add a browser test that extends the lot during a review.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: after a refusal, reviewing again never brings back an older price. QA saw the refusal move to "Current bid $135,500" in 219 ms, and the $160,000 review say $135,500, never $131,500.
+diff --git a/stories/BUG-143.md b/stories/BUG-143.md
+index 3e53e48..63f0602 100644
+--- a/stories/BUG-143.md
++++ b/stories/BUG-143.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: reload the lot, select View lot on the notice, or confirm and use the corrected range.
+ 
+ Found by: .pod/reports/STR-30-qa-20261222T152454Z.md, defect 1
+@@ -12,3 +13,5 @@ Found by: .pod/reports/STR-30-qa-20261222T152454Z.md, defect 1
+ Fix: when the live standing changes to outbid on the open lot, refresh the bid form's state and minimum, and add a check that Review bid after an outbid shows the outbid form and new minimum.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: a bidder outbid on the open lot gets b-outbid's form. QA saw "You've been outbid", "Enter $132,000 or more." and the "Your maximum" label in 227 ms when Theo bid $140,000 on lot 1308.
+diff --git a/stories/BUG-152.md b/stories/BUG-152.md
+index 4d766ec..830e3a0 100644
+--- a/stories/BUG-152.md
++++ b/stories/BUG-152.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: select Confirm, then use the new range, or reload the lot.
+ 
+ Found by: .pod/reports/closing-qa-20261222T194241Z.md, defect 3 (.pod/screenshots/closing/stale-minimum-1309-review-1280.png, .pod/screenshots/closing/stale-minimum-1309-confirm-390.png)
+@@ -13,3 +14,5 @@ Fix: when a live price arrives for the open lot, update the field's minimum and
+ Seen again in the orders batch QA (.pod/reports/orders-qa-20261223T121656Z.md, defect 3).
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: while a lot is open, another bidder's bid moves the field, its minimum and "Enter $X or more.", and an open review's current bid and end. QA saw the field go from $295 to $410 with "Enter $410 or more." in 219 ms on lot 1309, and an open review's current bid follow the API's price in 191 ms.
+diff --git a/stories/BUG-168.md b/stories/BUG-168.md
+index 2bcf7d7..c24070e 100644
+--- a/stories/BUG-168.md
++++ b/stories/BUG-168.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: core-flow
++Status: fixed
+ Workaround: reload the lot, which says "This auction was cancelled." with no form.
+ 
+ Found by: .pod/reports/results-batch-review-20261223T051237Z.md, finding 1; .pod/reports/STR-23-review-20261223T035817Z.md, finding 7 (set aside); .pod/reports/STR-73-review-20261226T011714Z.md, finding 5 (set aside), and .pod/reports/STR-73-review-20261226T032329Z.md, finding 4 (the test race)
+@@ -30,3 +31,5 @@ Cause found (2026-12-26, .pod/reports/STR-73-build-20261226T023353Z.md): `cancel
+ Batch 14 (2026-12-26): `cancel-listing.spec.ts:112` failed again: once in STR-75's round 3 build (.pod/reports/STR-75-build-20261226T075800Z.md; then 5 of 5 alone), once in BUG-292's round 2 fix (.pod/reports/BUG-292-fix-20261226T103400Z.md; then 7 of 7 alone), and 4 of 5 alone in BUG-300's fix (.pod/reports/BUG-300-fix-20261226T114637Z.md, also on base 916d3e1). It has not failed CI. The test's race is now its own bug, BUG-301, fixed in this batch (Opus 5.6 for the founder, msg_3c76a4e5c7b4). BUG-168 stays open for the lot page.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: a cancelled or removed lot shows b-cancelled's message with no form, and an open review then ends in Back to lot. QA saw "This auction was cancelled." in 134 ms and the ended step with no Confirm bid, and the removal message in 167 ms.
+diff --git a/stories/BUG-174.md b/stories/BUG-174.md
+index 130bb13..d18a18c 100644
+--- a/stories/BUG-174.md
++++ b/stories/BUG-174.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ Workaround: none needed; **Confirm bid** stays disabled and the warning says the connection is down.
+ 
+ Found by: .pod/reports/STR-31-review-20261223T074203Z.md, finding 3 (set aside); .pod/reports/STR-31-qa-20261223T075217Z.md, defect 2
+@@ -11,3 +12,5 @@ Found by: .pod/reports/STR-31-review-20261223T074203Z.md, finding 3 (set aside);
+ Fix: while the connection is down, label the review's price and time "Last known", as the lot cards do.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: an open review counts down to the current end after an extension, and shows "Last known bid" and "Last known end" with Confirm bid disabled while the connection is down. QA saw Time left go from 19s to 1m 5xs in 222 ms, and Confirm bid stay enabled past the old end.
+diff --git a/stories/BUG-177.md b/stories/BUG-177.md
+index 48b7809..e10f995 100644
+--- a/stories/BUG-177.md
++++ b/stories/BUG-177.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ Workaround: choose the email's button again after signing in, or open My bids and choose **Pay**.
+ 
+ Found by: .pod/reports/orders-batch-review-20261223T120803Z.md, finding 1; .pod/reports/orders-qa-20261223T121656Z.md, defect 1
+@@ -13,3 +14,5 @@ Found by: .pod/reports/orders-batch-review-20261223T120803Z.md, finding 1; .pod/
+ Fix: carry the page asked for through sign-in (a `next` address limited to this site's own paths) and return to it. Add a browser test: signed out, open an order link, sign in, and the order opens.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: a signed-out person sent to sign in from an order returns there. QA followed `/orders/1` to `/sign-in?next=%2Forders%2F1` and landed on the order after signing in. Six other-site addresses all landed on `/` (review round 1's open redirect, fixed in round 2).
+diff --git a/stories/BUG-187.md b/stories/BUG-187.md
+index e1e97ed..d83216c 100644
+--- a/stories/BUG-187.md
++++ b/stories/BUG-187.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: prd
++Status: fixed
+ 
+ Found by: `idea/phase-2/prd.md`, "Defects to file", G-1 (checked in the code by the orchestrator)
+ 
+@@ -12,3 +13,5 @@ Found by: `idea/phase-2/prd.md`, "Defects to file", G-1 (checked in the code by
+ Fix: show "Your maximum is $X." whenever the viewer has a maximum on a live lot, leading or outbid; add a test for the outbid case.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: an outbid bidder sees "Your maximum is $X." above the form. QA saw "Your maximum is $131,000." live on lot 1308 and again after a reload.
+diff --git a/stories/BUG-188.md b/stories/BUG-188.md
+index 0d83a9b..1104825 100644
+--- a/stories/BUG-188.md
++++ b/stories/BUG-188.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: `idea/phase-2/prd.md`, "Defects to file", G-2 (checked in the code by the orchestrator)
+ 
+@@ -12,3 +13,5 @@ Found by: `idea/phase-2/prd.md`, "Defects to file", G-2 (checked in the code by
+ Fix: name the range the check accepts, from `minimum_cents` (capped as BUG-106 says); add a test with a leader.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: an amount out of range shows the range the check accepts. QA saw "Enter $500.01 to $1,000,000." for a leader with a $500 maximum at $300, and $500.01 accepted.
+diff --git a/stories/BUG-189.md b/stories/BUG-189.md
+index 0c04f54..cceb4c0 100644
+--- a/stories/BUG-189.md
++++ b/stories/BUG-189.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: `idea/phase-2/prd.md`, "Defects to file", G-3 (checked in the code by the orchestrator)
+ 
+@@ -12,3 +13,5 @@ Found by: `idea/phase-2/prd.md`, "Defects to file", G-3 (checked in the code by
+ Fix: "Raising your maximum may move the price up by as much as $Y." The founder confirms the words first.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: the leader's warning reads only "Raising your maximum may move the price up by as much as $X.". QA saw it with $5 and $10, with no "holding the price down", and no warning for a leader not at their maximum or a bidder not leading.
+diff --git a/stories/BUG-190.md b/stories/BUG-190.md
+index 7cdfe93..3f4a0b4 100644
+--- a/stories/BUG-190.md
++++ b/stories/BUG-190.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: prd
++Status: fixed
+ 
+ Found by: `idea/phase-2/prd.md`, "Defects to file", G-4 (checked in the code by the orchestrator; its example corrected, as the founder said)
+ 
+@@ -11,3 +12,5 @@ Found by: `idea/phase-2/prd.md`, "Defects to file", G-4 (checked in the code by
+ Fix: send the increment in the live message and show it; a test that a bid from $995 to $1,000 changes "Bids rise by $10." to "$25." within 1 second.
+ 
+ To be fixed in STR-82 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #186 (STR-82), merged into batch/final-check as 218e3d9: the live message carries the increment and start, and open pages show the new band. QA saw "Bids rise by $10." become "$25." within 171 ms (1280) and 351 ms (390) when a leader's raise moved the bicycle from $995 to $1,000, the founder's case (Opus 5.6 for the founder, msg_3a4a99336013, under the final check card), with no reload.
+diff --git a/stories/BUG-192.md b/stories/BUG-192.md
+index 2f20875..41ad8c0 100644
+--- a/stories/BUG-192.md
++++ b/stories/BUG-192.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: `idea/phase-2/prd.md`, "Defects to file", G-6 (checked in the code by the orchestrator)
+ 
+@@ -11,3 +12,5 @@ Found by: `idea/phase-2/prd.md`, "Defects to file", G-6 (checked in the code by
+ Fix: watching or bidding on a lot that ends within the hour adds the row at once; a test that a watch 30 seconds before the end sends one email. Fix with BUG-140.
+ 
+ To be fixed in STR-82 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #186 (STR-82), merged into batch/final-check as 218e3d9: a first watch or bid on a lot ending within the hour adds the ending-soon row at once. QA saw a watch 30 seconds before the end send one email, a bid in the last minute send one, no second email after the next sweep, and no row for an ended lot or one ending in more than an hour.
+diff --git a/stories/BUG-213.md b/stories/BUG-213.md
+index cc6b4c2..1cc3b79 100644
+--- a/stories/BUG-213.md
++++ b/stories/BUG-213.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: .pod/reports/STR-62-review-20261224T084323Z.md, finding 1, and .pod/reports/restyle-batch-review-20261224T113347Z.md, finding 3. Founder (2026-12-24, msg_c0575f768ee2): "the PRD wins, file BUG-213, fixed with BUG-207 by the next story that touches the report."
+ 
+@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-62-review-20261224T084323Z.md, finding 1, and .pod/re
+ Fix with BUG-207: keep the message on screen; write "Your maximum is already the highest allowed." in the report; change line 179 through `Test-change:`, with `Why:` and `To pass as written:`.
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: the cap refusal's report body says "Your maximum is already the highest allowed.", and the screen still shows "Your maximum is already $1,000,000, the highest allowed.". QA decoded the mailto body and found no "$1,000,000" in it.
+diff --git a/stories/BUG-28.md b/stories/BUG-28.md
+index 8521075..345890e 100644
+--- a/stories/BUG-28.md
++++ b/stories/BUG-28.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: .pod/reports/foundation-batch-review-20261219T211628Z.md, finding 7
+ 
+@@ -16,3 +17,5 @@ Also, from .pod/reports/members-batch-review-20261220T000604Z.md, finding 6: the
+ Settled for bids by the founder on 2026-12-20: 20 bids in any 60 seconds (REQ-16 AC2). STR-24 gives bids a counter of their own. Still open: the shared limiter, which confirmation links and password resets use. Changing it needs BUG-72's timing checked again.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: at most 5 confirmation links and 5 reset links in any 60 minutes. QA built the six-in-60-minutes case across the old window's end: the sixth was refused with "You've asked for 5 links in an hour. Try again later." and no email, and one 60 minutes after the first was sent. Six reset requests sent exactly 5 emails.
+diff --git a/stories/BUG-31.md b/stories/BUG-31.md
+index 4db0734..48d1569 100644
+--- a/stories/BUG-31.md
++++ b/stories/BUG-31.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ 
+ Found by: .pod/reports/STR-6-review-20261219T220945Z.md, finding 2
+ 
+@@ -25,3 +26,5 @@ Also, from .pod/reports/selling-batch-review-20261220T115427Z.md, finding 8: BUG
+ Seen again: .pod/reports/break-1-final-qa-20261231T002459Z.md, F1, at b18156a, rated there critical, security: on Admin invites, retry@example.com was submitted and the 201 answer dropped in Chromium after the server had saved the invite. The page said "That didn't go through. Try again.", and submitting again unchanged showed one success, but the admin log read "Invited retry@example.com" twice, two emails went out, and both links made accounts (retry0@example.com and retry1@example.com). So a lost answer, not only a failed queueing, lets one intended invite admit two accounts, with no way to take the second back.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: sending the same address again while its earlier invite is unused leaves only one working link. QA lost the first 201 on purpose and retried: of the two emailed links, the first showed "This invite link has been used or has expired.", the second made the one account, and both were refused afterwards.
+diff --git a/stories/BUG-34.md b/stories/BUG-34.md
+index c856dc1..7a30897 100644
+--- a/stories/BUG-34.md
++++ b/stories/BUG-34.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ Workaround: correct the malformed fields and submit again.
+ 
+ Found by: .pod/reports/STR-7-review-20261219T224818Z.md, finding 1
+@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-7-review-20261219T224818Z.md, finding 1
+ Fix: run the taken checks on each well-formed field, and answer with all the messages together.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: Create your account shows every message at once. QA saw "That name is taken. Try another." with "Enter an email like name@example.com.", and "That email already has an account. Sign in instead." with "Use 12 to 128 characters.", each pair together as v-join-errors draws them.
+diff --git a/stories/BUG-37.md b/stories/BUG-37.md
+index 4b200ac..296c27e 100644
+--- a/stories/BUG-37.md
++++ b/stories/BUG-37.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: prd
++Status: fixed
+ Workaround: open **Settings** from the profile menu.
+ 
+ Found by: .pod/reports/STR-40-review-20261219T224820Z.md, finding 1
+@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-40-review-20261219T224820Z.md, finding 1
+ Fix: decide whether sign-in returns a person to the page they asked for. If so, allow only the app's own pages.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: a signed-out person sent to sign in from Settings returns there. QA followed the real email's Turn off link to `/sign-in?next=%2Fsettings` and landed on Settings after signing in.
+diff --git a/stories/BUG-386.md b/stories/BUG-386.md
+index 61c373d..157ed78 100644
+--- a/stories/BUG-386.md
++++ b/stories/BUG-386.md
+@@ -4,6 +4,7 @@ In plain words: someone who types a password longer than 128 characters is told
+ 
+ Severity: high
+ Category: prd
++Status: fixed
+ When: now
+ Flow: works. A password of 12 to 128 characters still makes the account or resets it; the message misstates the rule for a longer one.
+ Chance: normal. Anyone who submits a password of the wrong length at sign-up or on a reset (REQ-1 AC2 and its field table).
+@@ -21,3 +22,5 @@ Files this fix changes: `api/app/schemas/fields.py`, and the tests that hold the
+ Rated high, prd: it breaks D-20, a founder decision, which `guides/defects.md` puts at least high; the flow still works, so not critical.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: a password of the wrong length gets "Use 12 to 128 characters." at sign-up and on a reset. QA saw it for empty, 11 and 129 characters at sign-up and 129 on a reset, with no account made, and 12 and 128 characters accepted.
+diff --git a/stories/BUG-389.md b/stories/BUG-389.md
+index c61ca3e..27e4a43 100644
+--- a/stories/BUG-389.md
++++ b/stories/BUG-389.md
+@@ -4,6 +4,7 @@ In plain words: a bidder waiting on a Scheduled lot sees it turn Live with a run
+ 
+ Severity: high
+ Category: core-flow
++Status: fixed
+ Workaround: reload the lot. Tried
+ When: now
+ Flow: broken. The dialog says Live and counts down but offers no bid form; reloading the lot shows it (tried in R1 F5).
+@@ -22,3 +23,5 @@ Files this fix changes: `web/components/lot-dialog/lot-dialog.tsx`, `web/compone
+ Rated high, core-flow: a broken bidding flow with a simple way around, reloading the lot, which R1 F5 tried (`guides/defects.md`).
+ 
+ To be fixed in STR-81 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #188 (STR-81), merged into batch/final-check as d85d13f: when the open lot turns Live, the panel shows what a reload shows. QA saw the bidder get the "Your maximum" field and Review bid in 136 ms when scheduled lot 1312 opened, and the visitor get "Sign in to bid or watch. Lotline is invite-only."
+diff --git a/stories/BUG-392.md b/stories/BUG-392.md
+index 315971a..b356a50 100644
+--- a/stories/BUG-392.md
++++ b/stories/BUG-392.md
+@@ -4,6 +4,7 @@ In plain words: after signing up with a long address, the address runs off the r
+ 
+ Severity: medium
+ Category: visual
++Status: fixed
+ When: release
+ Flow: works, looks different. Send again still works.
+ Chance: occasional. An invitee signs up with a long address; R1 used 254 characters, the longest allowed.
+@@ -22,3 +23,5 @@ Files this fix changes: `web/components/empty-state/**` or `web/app/(account)/ch
+ Rated medium, visual: visual point 2 of `guides/defects.md` (the page scrolls sideways) makes it high, but its chance is occasional, a long address (seen at the 254-character maximum), so the guide lowers it to medium.
+ 
+ To be fixed in STR-84 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #189 (STR-84), merged into batch/final-check as f6ecc5a: Check your email breaks a long address. QA sent an invite to a 254-character address and saw the whole sentence with `scrollWidth` equal to the viewport at 390 and 1280.
+diff --git a/stories/BUG-405.md b/stories/BUG-405.md
+new file mode 100644
+index 0000000..d3fec84
+--- /dev/null
++++ b/stories/BUG-405.md
+@@ -0,0 +1,23 @@
++# BUG-405: Sign-in and join show the word "Lotline" without the red Lotline mark
++
++In plain words: above "Sign in" and on the join screens the app shows only the word "Lotline", where the approved mockup draws the red Lotline mark before it.
++
++Severity: medium
++Category: visual
++When: release
++Flow: works, looks different. Sign-in and join finish as before.
++Chance: normal. Every signed-out visitor who opens sign-in (JRN-8 step 1) or joins by invite (REQ-1 AC1) sees it.
++Workaround: none needed; nothing is lost. seen
++Picture: stories/BUG-405.png
++
++Found by: .pod/reports/STR-84-qa-20261231T181023Z.md, defect 1 (on story/STR-84; predates STR-84)
++
++- Seen by QA at 390 and 1280: `/sign-in` and `/join?token=â€¦` show the word only. Picture `.pod/screenshots/STR-84/defect-1-logo-mark-vs-mockup.png` (copied as the picture), beside `docs/mockup.html` #v-signin. Checked by the orchestrator.
++- Read by QA: `web/app/(account)/sign-in/page.tsx` renders `<Link href="/" className={styles.logo}>Lotline</Link>`, not the `Logo` component that has `LogoMark`; the line is the same on `main`. The site and admin headers do show the mark.
++- Breaks `docs/mockup.html` #v-signin and #v-join-errors, which draw the mark before the name above the heading.
++
++Fix: render the `Logo` component (with `LogoMark`) in place of the plain link on the sign-in and join screens; a screenshot of both beside #v-signin and #v-join-errors at 390 and 1280.
++
++Files this fix changes: `web/app/(account)/sign-in/page.tsx`, the join page's header, and their screenshots.
++
++On the backlog (medium; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/BUG-405.png b/stories/BUG-405.png
+new file mode 100644
+index 0000000..6a66e28
+--- /dev/null
++++ b/stories/BUG-405.png
+@@ -0,0 +1,243 @@
++‰PNG
++
++   IHDR  (  ­   ^   IDATxœìx9…S£-R¬Hq÷âîZÜeq[Üwaqwww_Üİİİµx)Ğ"…¶PıÏ½Yæ®õV.8ïÃSæf2™L&“Éù¾$cûöí[A!„B!„Ë`-!„B!„b1(¼	!„B!„BáM!„B!„X
++oB!„B!Ä‚PxB!„B!„Â›B!„B± Ş„B!„Bˆ¡ğ&„B!„B,…7!„B!„bA(¼	!„B!„BáM!„B!„X
++oB!„B!Ä‚PxB!„B!äçŞÁÁÁ"ª±Dš„òc‰|ËÆ¶‘B!$ÂD#áıêÕ«±cÇÎ=[şÀÏñãÇ‹¿nİºD‰­\¹RDQ’fhhèãÇ_¼xı½¿}û6®NWPPĞÍ›7¿|ù¢„øøø ¦N"!Ñ€Õ«Wã©¼víš°J»a°‰wîÜI—.]·nİDDéÕ«RïUŸ?eµk×.%Mßİ»wß½{§­Üıû÷İİİ6wúÍ#~"ñM›6	B~Kz.|ûö­ˆà‘_¾|¹°$7n¼|ù²øA9räÀâ{áïïûûòåKp4’6*uï3f uÑs*3^ÊáÍ0ºâK–,Y¶l™°ß¡Ú“Ÿ‘ğ	ïİ»w'Ğ2`À Õ42ÛŞŞ^ş„:ÅÏ}ûö‹Êß¨"òi.]º4Mš4yóæuuuÅ^Ê®“'OæÈ‘áÅŠKš4)š¥c¶²_¿~éÓ§/Q¢„‹‹K—.]dÿÒÉÉ	îğáÃ£Ö¾@Èï C4Vx¦ÔOŸ>•Ø°aÃD„€yM¤¬° +V¬H˜0á™3gîİ»‡–ÇpáááññãGÈ`Q®\¹‚ù‡øùùµoß—:ujüD›Ö³gO4}EŠA[W°`AµŒŸ;wnÚ´i*”?ş¬Y³?~\Ùe¬yD|ôœÚ´iµoB~ °:-Z´H¶Q£G6MPCà(ooïŞ½{{zzŠè$1:xÂ’Lœ8ñèÑ£â;ÍöğáC¹½aÃ†U«V‰ï…¯¯/îï³gÏtÂ+T¨0räHa6{÷îE¿Tn+uBwÈ!;vìÑs*3ŞægÏfûoÙ²e'Mš¤_†‘D]¤ß¡Ú“Ÿ‘ğ	ïõë×Ëè@˜ÖDÔ
++Š–+Nœ87–!—.]Â_ôÃŒÒ·oß;wFmµdšÛ·oÿûï¿±Ñµk×V­Z¡ŸÚ¶mÛ«W¯"äÆÕ«WG·µfÍš;vÄ•¢)QŒa£Fš7oƒƒÃŸş™,Y2Xïşùç¹K:©¥ÏŸ?BˆÙÈq%0„«d³ÜˆBr}‹¿Ù²e“íLu"*(S¦Œ˜h DDA¹¡KQ±bEóAÇôñãÇnnnÙ³gÇÏ¡C‡B'gÈÎs>xğ M¢¼GˆÙ¿Ù`6hĞàÍ›7h'oİº%Ó1Ö<ÆŒ³{÷îØ1b„ äççİ»wµjÕRŞş¦GºÁµWË={„¶÷"¢ï!ˆ…Á­ùë¯¿dsıó2ş|t¼uãÆ‹¶FRñë‹	Ş2kÖ¬8p ˆR)!jÂ!¼aÛ²e6J–,‰Ò‰'”ğZ8P¾|ùÌ™3C+¾xñÂô.¶mÛ†¿uêÔqtt”!.\À_x?„Ö†T¹re¼fà$ÁÛåÓ§ODÚ~cıÂ5jà}úô™={6N:eÊ„·nİÛ›6mjØ°!R@6¤¤7ˆ:M™ÈŒ3ğD²ğ¡Ã'L‚Ö
++ÎœÀü[Z•*UÄ×´46mÚ§@?R¨<x0ì(¥©S§â'œ0aÂÚµk…Ö´>+6òäÉÏ9
++üØ±c‚~ä3%´½¥¥K—êì…^S<ãxxÑ¼¼ÿ^†ÃÔ…’ízÃG"e´U«V…U~Ü¸qØV§À1‹ŸG1³Üºu+Ìòİ¡C‡1cÆ`cÖ¬YÓ¦MCÛ…ÃAÆD&ñn1C×*îß¿t2kiŞ¼ù£Go º‰J‡—Ü²eKD@ÌÍ›7#54MÂd£‡“Âª[¾r9PòĞÏ(ûúõkıœHGıúõåOä%ŒÓAcÿûï¿A³æîît€ğwÎœ9(C¸¾ašÄÏ±cÇ
++íKÄDó}¿ÑgT-!ş7ô¬`NBg&ÌÈè,Ğ"»IéÓ§—?S¤H!#ÀŸ!;Nh@”aÉèr mÁ“ˆ§{À€~~~:Éâ‘¯[·.ôC-pE<x]/¤ƒŞ|­2Ú¹sçĞ¼ ­ßŠ+”Ãq"´o8‡@Õ¨ç†HĞ“Á.ôˆ°§OŸ–á÷îİC–d>‘=<ã2}´½èê_>rÎÌ¤zH ÌÿôéÓ.G:t/’Bc.44&Š~rœW6D(œ-Ş“'O–WÒ“­Â“'Od™£)CK.l‹h6¢nœ•‚‚I9Ñ¿œ¥bL .ÊØBÃò—W.ï®0r³P7>Œ¾1N¤3‡¨Q£FÒš#)ÌšÊë@}£Ñ#5„ãm%KOÿºĞİÅíÃyñºËïDl#•JÆÁ²gÄáf—ş<ı;¨€÷&nåğáÃõO£U»ví®K=ÿH¿üñb’o%œ¯~¡½ï#GÄKgD&•·³™·FÁ`‘ât8…ÂT–¨ç=zô@ .µQÿrŒ•<^ˆØ…|"&6///óK;Ìü“ïC8„÷şıûñ÷µvíÚØPjvppğM-¨ÖĞ´0#¡D…€+ÃÄ.ÄåC/_>%DÊ;7ª/Z44*T@½Ác »¯^½BÊrü	J<üxcá¨Ähî•]h­°§qĞÏC6 {]£:M<ØF[€6É¢åE=ö÷÷ÆÁk U¼T©Rè…£Ã-GK-ZŸ?¿‰%’1'N,´ıNœ9”°hà/¼CPÚØ€GH†K·ÿwFEÈ¯Aœ8qĞìÈ#§Nòğğ@ˆ²Ïx½zõdkv÷î]4/hmğBBÇò¢gÄGgØ™3gÔ)ã8H¡_¿~	&ÄÛÛÊ‹6uü„Œ7³D²mN‡g_võnÜ¸F/cÆŒ8\¾>ñª?sæÌ©±x‘£9uuuM—.z·•*UÂ!0VâÙ¤ -Â%ÃÖ‰œ &ÜÈØ…^¯0ÙèÉ†ÙS.½˜G²k×.}£$ÊA:í•|B]ãâÅ‹‡FOš?ĞĞÁ.´İ/üuvv–1“&M*¾z2İ<&O\6ªJ÷Ÿôï·oßPñ@DÈB´9è/áé€İMBÂ¶	y†Hß±ùáÃˆ<Ô"èß7kÖ¬S§NˆŒ:\/h!…ö©„tA÷:ñØ+‡C¢åD|ôÄ`§kÒ¤	Ôò N&?ô!!z«U«†6O±ÒûGjhpĞ‚	mSõ¶éÇm2ZB|ÂG‚Îò†~D2QçùÁ¥U¬XÍ2š;4†rhÑ ¡]B‹Š¦ñaÅy¥'é®–¬Y³âp\>ò€S )“òL­½eƒ”•)KhQ‘„M¦L™Pæ²ùB
++
++WŠÁå ¾2GgDq¡¯ËcŒ1Ş Ø;P(¤ÄU³1v³ ß Ş`AÀ•¦J•J}déßÂëGaqP†8V†£zàİ+Âqñ.À‹@ÿºy¼€pE(ôc‘Xu“$I‚J‚72Š¢xq
++„`—tzéÜA%AÄ„ú@çw\ÿ2Ñ±—åŒ—î—|#,XFÚ·o/´Öd¼ş°º*„j†êzñâEäJ˜Ì¹5jô‹Å‚ca³F6/^,\{‹- j`A€ñ—£ÿ5Vò¨x(‚¬âi‚z7³´…Ï>ù>ØšU>«¸¯RIâ¶Á;¡~= £ê£oŠv2f˜`í’öB9uÕKş„ÿDöÑÇ‚Gh{]¨1èÅ¢ëæàà “7Ùƒ‡5ıÅ²eËâ¯z˜7»)/<ÒH!N¡7EšhLõ¯€„ÆC(GK¢ã^®\9aô/åKùGnÑÄ­xÆ£…	M²dÉ”·,ÜOŸ>ÅW%…´iÓ¢½Àƒ„>4~Ê¾©şB„0ÄE—v78‘¤£ö`¼ä^ô«ğjD/pÙ²e°»á9Åë9Ú"éa†ùÏşèÑ£'NœáÂ…åxB¥}…âÅ‹›“ÓÍ ¼è%ã‘‡ÚG4yòä‘®`¼_áúFóÑ+çZ£™obôQ” A¡ŸeÊíGGVqRIĞ³—)À‘åää5šDõÔ!3½I“&Á“€n2…¯ô $håZ3u8^ùÒÌ. ÊÜÖVó‚nLcÆŒ‰ÆE-´/äJ
++lÍ#zÉ8—A—;!?)´ˆ(Ï&úÜBÛûGÿ½¨ÜÙ³g£ÑƒGQh èAË¡;¤s,úT„²B†EDC Ô©ôã¡7ˆşúfèÖ©S­’…´@ãÁ‰#K–,BÛ£“‰´r¢ó£ÓVD¶„VVVğ7Â‰¦[í2ÁÑ¡By¹rå*]º´úp42Ò$G(ZN´¥hjàD«¶KhG#¢c	ávm Z3´´hıR¦L	‰‹?şøÃÎÎ{•¹ÜØ”Ğ6brCh›_¼päÇ¢°Ù†òA¿²­fÍšĞÀx‰è//+¯­®Á#/ZB¼›dÅA(ÌÃØÍB«èC96Óà‚—BÛöâícmm×Ş°A#şÔ©S!!ä%8¸éú‘ĞÚÃ%&´ä6@‚ÚØØ pp´=,HW$«/.PÆWßA9hÙîÜ¹3j
++SY
++JnÓ¼yó>^ôxA,_¾®]cå_¬X1‚pqqÁkN‚ö…£ğn…’Øœ[£~vtŠT±kDŸÓ£	TB€PÓ„Ö‰’Q†`˜.y{×®]¥ª‡M\Œ3§´áı6óÙ'–Æ\áS“\ç÷ûË—/¸—¨ÙhªÔÕ«]»v¨ÜhÈğ  V¡c¤oı]ê'3²³¨Ô 9<®c4»hR…vxRƒ¢Æ³]½zuìá‰Å_´›8Ì]°ŠIÃ’:Ö¨¾²£&´mœK=»”ÉŸjğì9iAæ‘ƒãäu@Gæ4´àhyÑÅG«ŸêúÆ‘¬MB«¥Ñ-ÆUÇW6"êYìíl´   IDATÒ:¥4.ñãÇ—y„p‚®Ş©è¥¡=Ákï0iÉ’È1{x)¢©£ÍŞX—/_–~˜ìZ°®§•]„FÏéó0ÑBa¢¹#*Ñ«Cƒ1‰6
++ïiôŞĞ€N†EÏUzfa4h¸u®px¶lÙdÃuZFZ42êlÈÕ_‘z$ØÀ‹-¹:‚™¼×Qbèş*~iooo¡5>Ji­P¡B=z×‹L“ÛèD"(t²…ÖL‰û"5³yTt>!D¢6ËmlprB<tIB+È…v5YˆõhmdgL6rŒ‰ĞjKé @©âwAÏ<¤èñ#Tİ º¹s¡©„ †WP˜
++´ÉBû¤£Ó™M-ıÛrŒ¼Rõ8&ä_]ˆö²vWˆ7drmÒDë
++E„¤`7„G#E$…4Ú@h4DPkhâL,6¤ #…lëĞrâ­!'¿àU‚dñúq9H4òrÃØ¸(©ºÕnÆn–Aùjğºğ®Á4*J¯\Ş_hüÕ.SÜz}á­ô±qğnÂ!B;^@h»ı(.¼‹ñÚÂ±ıÈ'âÈøê;(iÛ¶-Jv}Ç›}x™>’… –ÓWÍ)YæÊ"¬xu¢Â_¿~]
++ï0oÎ³£Òß€§].¼/‡oÈ)Tâëh2ı;¢_òØÆÃ-†;[3¼÷ê¦K;Âù'Q¹Â[ùŒZi£‡ªş©<rC½˜‰]@Ö-¡í}Ê9JÕNhÇŸoÙ²¦DôÕ¶jAZ>T
++±bÅBÇKéœÉô•d•óÂx©>
++£â’ƒõQr–Z„^l0*#ÛrÚŒOóÈ9úı8ÙF§"<Ò²‰OzİaÈÀåË†[:y`”ÉÊïCèdbxcÁC.¬ ±§Vqòõ£¼ğ”JÆQÂÑ”¯1`>ÿë¯¿”GU¨19fR‰f¿J•*Émø½åÆ:-x¿¢)ƒÂŸ2e
++Üïr–šœŠÒ'–¹EKˆ0uÃ­}X|ûÊzJ4õÙå•ªå±™LÇX7H¶WJ· ­
++Åø‡l£—€>ò‰Ÿ¸
++dnvx–Ğ,ã*à“&WÙ×³yÔ‘÷„¥Ï ´]rÚ,nRQ£mìİ»w‚	t„}ĞtÊè8©G;Ê¦ 5<¼ÆBo†<¹6„¨Œ:ÔYIN-B¹âò§:Ÿê†H!œ‡pÛH‡‡‡ğFóˆ,AÄÊqLĞZQheô	º¸*ü–C/M î¡)Í
++
++¢hH´íÊ„5ÒÄ Œß \¯±‹c7ËLá­¾.¹-'IAÑ)×…LÊæÚØuäıû÷PÈÈn\zÛÊ.ıˆ.:LÏ“'O–nv}t*Œ|õ˜Sşúu	I)õ-Ì[#L‚ú¦¤ ”$ÌúWr…¢E‹êN¿ä…vÕ*Ø‰P!ñfD:r1,¬$bù'–ÀÜÎŠ\Ò-—ôÿÀ:‹ô°b³Ú).;w~òä‰ìç©šØ%´”ôÒ(c]ä\J9åûŞ½{x$F…Ç½4T;$¢,€$Q
++=3<“°={öL®æ·¯Õ_¬‰`E6-Z$§ÁËú-GÑÃr±iÓ&<*ÒC5sæL¡-4 ÊPL\Ä›Izo”¥4Êiá„ğÒ¸qc4A&LZÓáæÍ›•]xá¡w…şú‚xIY‹>„Ô{° ÂÃK^øLĞ *ƒ$‡vğàA<­íÛ·‡Ím””©Òhèãã£ï6ÑÂ¿„6†y´„ıû÷_µjÕéÓ§áTGoCöáğ¢…ğFÎ‘>ZB¸°„ÖßÔ§ğôôDëÑªU«‰'Â˜1Ÿ0ö©­Ò; œQxï¢Ù*{AT¡¼Ññ¾G·Í ««+~*ãëy“j 0ŞÃİ-ÇO6lØeü0›GùSÇ=BÈ¯úÏŸ?Gc¥~#@Ö¬Yñ:GÌF_A)h´?Ğ¥ĞÌ²¯š6vìØxfÇŒóêÕ+9š5to‹-„V ÔVœ(°µI-;šŠ(×ÁQkbÉí³gÏê|ßA>şhLĞ8m/ËØ˜tSÑ`<yE5¥ŒW‡xğàÁèVáìØ…ÆıF$"€hÀ!jsÀ€òE “¸şÒqú…[«é¯i»AèÙ¢x{{Kf¸¾XnìfÉ½úâ0Á›//ÜåºIc W¸(äG~owÜDd˜?P—şşûox¶äÀ(ÔËÄ¶MfNùË2¿víš¼¿rj·Áhæ<;a)dô:Ò„W$ê›9¾=///¨î¹sçJë<\zæ¯ UÏ>‰<f5â/^¼Œ1b˜èmÙÑQ¯69hĞ å´têµLì’Èn®>„. \Á[v¼äÄ9áG­†Î´9Ù­0¤/\%jË™%@‡¸nİºğÏè„ËyPşù'^ˆ ×*”C­ğ¤¡ï>nÜ8„£[‰_h»›BÛŠÉÏuâ@˜äœ¥^½z)Nx94TgõBˆ™ ñ‘o8¸»•‡D¾ÀæÍ›‡]x'¡‡Ö£X±bh‘¤	ïø6Z –ÕcÔÑ³œ5k’E³#ç$K£ä={p:t‘õ›1Ñ&O¼V­Z89×)·k×NYÜ‘å¼A¡mgŒÙ¶ñbFk‰Dà@SæA§½E)_üÕªU3˜Ï(Aö¼Å×ÕÑpòÂÑßÅua[¶ö*TÚ#¡yDØ¡Cùå3¼_¤Ãtóëª\¬ÈÒm>!?
++¨»R¥J¡)0¸¸w¸@?ÖC¨xğ`â9Ê–-›z3AfĞî¡+xçÎõë×£'#-€pãI„-j
++&UX'•£ĞjÁzˆ––Aˆ˜ÑÆÂÈ†–Mç£€°Â‡ôñøÃ­§3Á‰ %AşÑ?Ä±ÊÄ`}­:¢ázÕC£Ñ½D—’l—P,Ë–-CRúKrÁ‚q'îîîˆ©#Q Õñ:€-UvÏŒlÃj0räHœE¦XY^Ä ÆnÌÈCÇ‘%X‡MLğ†çé”
++x³Œİ,¡íK£ÅkzÙ`}Ğ‰?~üºuëP8‹/†Àò–RDìÜ¹ò{öìÙ—|W@åiÙ²%rŞ©S'ƒ‹¨Ã¬€×
++şÊ%]„yå[ôêìAßH_º u¢™ùì˜S¤xLp
++<&8İ•+W`U—Ú!Ld7~” ZƒI“&	³‰ªgŸD³„·göTšL„¶ÑA§jßzŸ¨èÆ¡1…?ÜÉÉÉœ]9ÌR:ºe‡]C¥¯Œ'Í´’°c©?!ÁccÑ¯EƒV@6+‡†JLÉP®Q?¦ü¹uëVT}õ O	zŠh‘m¥0¯J«-z–h£ñ°!Åó¯L®À(?î-ûÊ¸äŞ½{Ë]°KÉõÌÑ„³QÁµ"×VP¯_"Ÿe¼qa?ÆË­ºPx$ñtãMŒN!ú(pƒ£O Mˆgílô &å7Ñ¾ÁÄ/Û1ôrĞi“sÃÔˆéfP®+'OˆItbôg^)½%ıE.à…@Ã‚ÜÂ?í5kÖèÌ£kí6º_hš`C”«³H¿º‰FOÿ§éVW'×œS>ßˆ~­4.ÀHFm š;9ã¦N:ò³1èÉ¡ôPtè+NlÍ£²˜œ²è!¿òyDó%ÍX¦İSúÏ£¢ö“CÍ¢•@_"]<S:ËÊšHGI
++Ç"´™Ğ'èÁwëÖz¡¹ƒ§–‚råÊAù ]•ãŒğÃ±Œg\ú ^¿~ví°œ\­œ	.\¸é£İ€öÖ_ß{ÑñC“‚cáÅ¶<V'ÿ0Õ¡ï„yÆÙ‘%ıC¹Ş„ô¥ËÕ¶”^²‡˜ø‰d!ØĞéÏõÃ…£ıQæl'Ñ.Á#W™®_¿>²æwƒ7!z¿ÕÈz¹J¨ŞVÕTàÅdìf	­o¼¶”Eãu®B„…Œ€Dºwï:äôx„¹ê°~:hçÑ°80XãV|©Ï‹w(^j-Z´Ğÿ4²„²Â{¯¶~ıúÉµWŒ•¿Î)P—p!µk×†7Æk¼ú¡
++óÙ†ŠT2ïzãÆ8N1ìàà Ù¢Ó`ÉÛÛÛÃI€[‰ÜÂR K„0y½æäŸ|¬"ÿùSXÔä"jÒ.øéÓ'e-»t€×BöÒ<y‚Ú€GºmÛ¶ğ+Ğ}õê78õ	æÕÜ¹s£‹†hx~Ğ]3gÎ8Ì(JÏ$eccÕçÏŸãC¿\/šÎÀÀ@eıv5põÃ…]êÉ*¸.¼Àä†8Í›–ĞQ‹N8Vooot|Í±Ö	íE<Èê©Sæ7ƒQ.onƒ–<yıä=üÄûM.Ô,´ºˆRĞ™@/GıQ¡ˆFM¨~Şäæê©ƒ:{õ›GÈuôùÌ™IÈÏ*¿¯¯o¶xıüü"¿ ñû÷ï‘+ı¶¹EÈÌ©Èh¬`§S/Ó€Ö	mdÚŞøñã›`æ'
++óëk0Ï!š9£yÕÀi‰ö_ßQ¤%æ”x¡-(X<ÍïÂ»AH'vìØ[ÒÂØÍÂ5F¬oŠ{gú…	Ì4(ç¨Z[×ˆ—¬¾×ÍœòG9 ØÃ3oÎ³cf‘ÊE¦Â;J
++<#föItˆªgŸD˜(Ş:÷ÒÄ.}`¯‚n¥;wî`vù{s¸xñ¢²¨€ŞŞêÕ«-ÑÁ}ñâ…««+œÛÒdkià£ƒ-P™ÔAù¹W3ø€i †vùp	„.ü$r¨|‚ÜAĞÒPÖ†BĞ™†áÿÍ›7ğê(_Ğ „üì(Â[BÈ¯E¬[£ü,¡¾ÑÑÄ.}†’1cF˜$áúÆ†2€ÇòåËwıúõİ»w?zôæÉ¬Y³V®\ÙBşa˜² †¿Ï+]dXÊ–-k¾‚­W3ø@yâÄ	x¹á@†Ë"K–,åË—·Ä"+pMË¯QDŞ¼kçÏŸwéÒ%C†Tİ„üJLœ8Q.ñC!¿fy¼å‡R	!$: |şÀööáøà
++!„X”/_>B!¿7‘ú4!„B!„BLCáM!„B!„X
++oB!„hÊİ»w—/_.¾AAAÁÁÁ!!!êpÿk×®½xñB		1c†éY›’={¶ˆP®Ô?~üäÉ“"ÒlÜ¸ñòåËæÄôññY¸p¡…Ö°ĞÁD	øùù¡å‡É7nn“Î./ó¹Ä3   IDAT/¯‰'š3?N'A¹‘rx[¶lÙ³g‰Ë‰*(¼	!„B¢)Ğƒß…‚N<÷$I’|úôIh5À€’'O^ºtiWW×¼yóBæ	­ì2dÈ;DäØ´iÓÀå§•ÌÏ•oŞ¼iÚ´iìØ±E¤&9zô¨91½½½{÷îíéé),ÁxüøqƒR¤H[“:uêzõê½~ıZDË–-{øğ¡ FP—ÏË—/qSN:5xğàJ•*éÄ¼téÒèÑ£¯^½*ÌæşıûH0XKúôé¯_¿.ÂÃ¤I“¦M›f"B²D¢
++oB!„¢ùª°£££ü·ü;}úô•+WBiÜ¹s.å\¹rU¯^ª;nÜ¸·nİêÙ³§ˆPõ·oß6ı5cı\é0uêÔ%J oâE¿?^­Zµ€€€5kÖÜ¼y~N/Ê–-¸ˆğ«ÿõ×_W®\Ä:å#o‡½½=nş·âİÜÜ œafƒøeÊ”±±±¹wïŞÇ3gÎ,ÂÃÎ;×­[g"B²D¢
++oB!„»»{Ã†á½„cşdõÈUô§áöD/¼[·nğµÊ@D9r$4g9ºté"‡‚cjV9.\¤)#3¦H‘"H*48µ`ÛÖVóÅÙÓ§OãˆíÄ‰gÍšuÖ¬YK–,öÀ®F)ƒZgÌ˜l çHyüøñÈ$¡Õq®Í›7—/_»¸uÎ¸mÛ¶Ö­[›¬Ÿ+5ğÉÃ4P·n]ùF^½z¡@PV­Zµòòò’á¸ŠåË—ÃEŒÄ!lÎ;'ÃQ}úôÉ¡éCKÀjPµjU¤	—»Z¬®^½ºF2îP„ Üpi²èÀ¡C‡pCåHõµk×"$Ş¡CÔaÆ}Yµj.grqq)Y²$B’%KväÈìEn‡Ö±cGdàØ±cÆN¡_ß<y’?~ìêß¿?²'£¡¬š7oh(=d['oòºà•?=Šeé˜?>ÊP9…¬ŒŒ›CÊUÈœò—UO†+¨ˆœ8ğË—/ÆnJ˜ùÁÕÉçáË’[h?jPxÃ1gG>˜Æj ÂÙ³gñ,L˜0áÑ£GØèŞ½;qQæ8vÓ¦MJL$Ï¶02;”øöÆáÖ¯X±"Y"Q…7!„BÈ’*¢bÊ”)Íš5ƒ”]¸p¡ÜÇ×ßÿİ®]»Ş½{ïİ»}q©ß r'OpñâE·g¾|ù  ¥Ø]ºt)d¶‡:wî\Ù¡GƒÎj›2eÊ„	BÎÉ¢E‹îÛ·òæñãÇø	i·j¼xñ„V¶ÉaÏ‹-‚lC8r~÷îİ±cÇÊnıçÏŸqÔ AƒZ¶l	!¯ôş>|øğàÁÓ‘õs¥î;”OöìÙåÏ#F¬_¿2	erşüù=zÈpdÛ…
++B”t©G‘.X° S§N8…‰hú§0–&hÛ¶-„Ä’§§çüñæÍ¡gó‡««+
++w
++®i˜
++.|éÒ%e9â$J”(A‚»víÂ-P  l((
++ÜDı	Ûú%põêUÜµÒCR¸SUªTÁ¶‡‡Ç´iÓn\†Â`}Ã)p±H¡^½z²ˆpSê×¯Èˆ†ûğ[·n©ó&¯ÕOş„%‰8;;,¡ı è³gÏ”Ã!’åp}Ô„Ã‡£œQ3+V¬hNùCT£äQìØ€Û¿fÍš8,)¸œ'NôíÛ·I“&¨E8ÊØM	3?ÿşû/Î¹J‚:©_>ğx/^%“.]º<yòèÜ8<†(À€€ 5P&•œ9sÂƒ±áïïaŒ´iÓÂæ¥ø±!ş8€t„!yY	ïß¿‡SãzÑà©G†7K$Ê±„B!ä‡1 rÆŒ¥¬…’şI¹»àWÄôÜVğsBÀC÷Ğ:¯ ÏN<	Eé‘PºtiˆRh°Úµk£W={ölÄ—a¸¯¡I Êä¹ ÌäÆš5käF×®]ÑMŸ UHã$I’¨‚`kÑ¢…ìµW®\¹X±bê½8<lB+	àĞ†ĞÆ1Y?Wj¤ÿ3EŠò'r‚<§J•Jh×„C‚JÌöíÛKsƒ““Ğ'1bÄ€c×…ğ\¹r‚k"Mè<lÀçœ-[6˜Ep;PÔPƒ£FB8œPæp8Ã6ë ´1n|§[·n•×ÿ$Ò‡YÛ8;œ«pÆê(Oı@õ#ŒsÁ™im­q°á–éŸ¢\¹rëî ~BªÉ(OÜîÅ‹£¬ l!çp-j…MˆsíŞ½`\×†ä‰Œ‚0	üº°G3ÊF8«¡*±Wh§ÁÃ	üüùsX`ÀfÉ’áĞÃû÷ïp~ Ûqùxj<¸gÏ¥S>(aØ°§L„…~T_,*jàğáÃ!õ“'O¾cÇø«‘gì‚„ÆÏ?DÂQxŞMŸ2fxìáŠ¯S§ì(¤®,‘(‡Â›B!äœ“Pn7nÜ€îÊ•+rÊ^EÍÊ¸ªŞ¿(·Xš4i ´İ´@AbA* +quáÂ¡¯.GØJŸêíÛ·Ãì¾ÛÙÙAÛÃµá%0nÜ8ÈlÇ_F€ƒ™T?ÑË‡¿N½ş9|Œrş@øÆMŸ.\‘%r´¶âû…Ü‚2Kÿõë×ğÍª½Ç¹sç–ğ"
++­onv¡ÕÌJxœ8qôOa"Í2eÊÈ¤I“æÏŸE
++ñ‰ÒnÓ¦···Ç=’îF-]º´_¿~gÎœA"2²z *€ğÖşmYŒÌHÕmâ&ê›rgùúM].X‚æÌ™‹áº`ú1Q&€eÇ ê3Xş(jü-Uª”Œkt¸ø:”@ªnP]KÄòƒtSÑ¢EÕñˆ¡_Õ×›%Ô@<\ĞØ0àÁAÜ¢š!üĞ¡CµjÕÂ6nÜ7ôøñãr8ºdĞ AjñŠ'QNOZƒ‹2Æt–p:µù©J•*Šİ‡D
++oB!„tœpMCÁ¹¢Ş¬Şø¢ğC*qĞc–4€R=z4œÆrş*úôø7n\¡Up&C¼	óÀµìÚµ]ôøkÔ¨!wÉ¨×)­ä\z¶>áŠ¬Î@hh¨••6àµƒ ¾Y˜`c‰ë—¡ÁÅÛL¤)§øJ ş±W~J'M9£…6pà@ˆ+˜E gPş2IE€á¾˜³J¼£úßrS
++Ah=±rC*Ö?…éú¦€±bÅREÕrvvÖ‰ƒ’êC~p]0ú ²¬oÁêøj–¿¼.ıCpOõ×ê3qSL NG)ÏÈ`¢z#3Ê¨e£B…
++åË—_·nr[¯^=<}°»>}ZúüS¦L©ŒˆZÓƒ:AÜ8Eu‹¯UÿstúYBLu²éÒ¥$ê ğ&„BùÁÀıøñcxáR§N-´#©÷BÕH=ÿ¤Ğú ábÚï`»¸¸­n‡¢“Ã!~àÜ[¿~=BäÈí¬Y³â/$–ôe¿yóF_Aé‚Ã›4iÉ-C
++.,Ã•8è¯Ë%šê×¯.ûıû÷·nİªø¿Ò| µïäääåå…6wî\èC¡]’}Ã†&Í”)“ĞÎ—–eèáá!çÇª1&Ü’r‘-'Ü;8{¡v °ç¤ĞŠáóçÏËÙ¿TpBîÙ³)ÈõÃ Õ9GòÆ	í§ÑL¯ñ.£rõêÕ¨$ÊhO<ÁYày–ƒ“ŒâÈ‘#&ê›âÅ‰pÊ±ğxëYZ^dáÆå(t… ‰J´TzØ.P €0±ò—şù‹/J“ÁÛ·oá
++Fuuuu….}õê•tVÃCS·hÑ"ªò£S>QdiÜ¸qpw·k×ÊsŞ¼yÊGòêÔ©ƒ«Ã7¸ôN§I“1%ˆ‡&E±ÅàÚq 9ŸÜCNL$K"	W#„BùÁH§âÎ;!‡fÏ­³|t—.]ÎiéŞ½;$\ğaÂÖ³gÏ£GB~wêÔ	)-ZThÁ†úêÓ§°””ĞØeË–ıûï¿á¬†´èÕ«tD”é,ÁË—>}z8Ï7mÚôâÅˆ¹\¹Î u¸Öá„„Îpd	ı{ñ‘\şÊâ‡vwwß»w¯±•Ÿ Í QÇƒ¼T;úL§Ù¿Ü2”L= şQÈ„bÆŒkÖ¬ácäÈ‘(e€ ÔãäÉ“!}áÌ”!6„‡Wé/^¼7.MÍš5+T¨\Á8’*é ('RcğÆên:îà¶mÛ¤GbïìÙ³¸
++”ğÁƒ!ùpiú§€ÙeæÌ™°\(Ë¿+Ø€PPÓ¦M{øğ!T´ÁÕìÌ)ÔJ•*áŞáÚQÿñ€@ó#2¤)¤xûöí!5Oœ8:‰lGa~tÊ'ª°±±Á³†k,Q¢6¼½½áÜÆ†2Ö×…[†klÔ¨‘9	âê`QBü;wîÀ‡Z§c‘!?
++oB!„LŞ¼y;vì8pà@lÀ)
++×œ2ºr½íJZàK\µj•4»páÂüùó×®]~l8Ñ½V†×­[rB½–Ò¢E‹àö¬Y³&´:ÜƒîaæJ®vÿ9‰W®\#Ngq5¸â¡Í ü¡èà”â(ÃşÔ	4'²ApR\µœxgœ„È!Š&‰–-[<D&.‹eˆPÚ0ÀÕ‰mS›Næ”„\Ğr\.Dà_ı5dÈX(¶oßo­2E¿jÕª¸/Ê¤tØ2`LùçŸ>dÒØ±cË•+'Â¹Z¶lª
++ŒğÜÂŠB8pà€]¬3.Úà)LÔ7¨Ù{÷îÉå ÷,X ‰jƒê„a¯~~àêÇuÕ«WO™$o¬pêæÍ›5
++¥zÛ<¯±;n¢üK²„úÿàÁƒÍ›7Ã}/^<TBx¤q"ˆOˆä	&D>?ê"U—iŒ]”º*ÀëëR¡I¡3ã ÊÕ…,öa‚û…Gå†"B†QPQÃ›%åXÉE)L£,¡A!?œwïŞ…ÇŞŞAD¯^½^´hIÉ’%Š/j0BppğÌ™s&LĞ´icñ]ğñùˆÖ;iÒ$ÊŒÄ03i>[¶l»wï~·nNwŒ$&òùşıûãÇO&O<oŞÜ‚ü8Ş¿ÿpüø	xòåË£¿÷ñã'×¯ßÈ“'—2ñ»áíıÖÚT ¶   IDATÚêgì“|ùòÙì˜_üııu—|şüÙÉÉI'<00»ÌŸ,ñóó3˜¾é\Á/Š’Oœ8±ş^à ëÚµ+úîÈ|îÜ¹¡Ğ¾ç‚Lƒ‚ğ–‹KíHx¼&$H`¾zÿôé„zN¬&ÒÄ®>èWËĞĞP„›YÔˆŒ&‰„Wùà†ÂMŠ‡1ÌQÄOaº¾©'E£}FS¦ë 8”Úì¢œÔ`! &ãÔrÅs0Qş¨ÿ¸ıçÂ××÷Tç-UùzåM¨\¹rÁ‚ÕËÎãÆáºÌˆEáoB{÷îß¿ÿ`Ú´i:wşÿPÃ#FøàÓ°a}Û·oßİ¹s×˜¦õ÷ÿüìÙó—/=å|ª‹/áÕGAÌ˜"ªñğğX°`‰²|ÔQ›6-Ñçğğxi:“æY…GjÉ’¹ˆ¨FO×áÃG`%)VL3ráG‡Ç‰ÂûÇ‚nD¦Lô…7|2K—®@'µB…òêğ'OÎ˜1;EŠä=ztÅá#GUvÙÚÚ¦N²nİ:‰kœ±+V¬¾zõZÅŠ*TøÏ­çåå=v¬æSUÿİÍX–Ÿ;wË©Å5kV—u&\èÔ·è‰½ƒ»bhÑ·Ó"ÌÃX"aæJgé&5p€CuÃß6mZø!uä×¹¾ğæÁzíÚ59÷5Äg¾š0U«‰4±Ë 1ïóˆŞ<Kp7•¼#p
++ÓõMıÓÄµLš4	Æoı¹ıÆ
++ÁA‹0åo¬ş4EEU~„ñ¥à~ p†Ÿ={vğàÁêÀğZÙˆE¡ğ&„áıèÑcùé¡ŸBóy›x¿ÆOÎ$4HìØ±zõúJ£òÁƒ‡_¿~“#G(ŞÈŞÔ©3!?
++ÈŸ(QÂGÜ¾}göìy}ûş“;wNÓ™4Ÿîİ»~üèc	Õ-4+¾ü?ŸÁÁ!»víµ·…Qsüø)øË—/ëàğMg]½Ş’ÜDG¹pá‚¸ÅO<yøğÑäÉÓê+ÖÃkaêÊœ9SªT)å:)èpùòÕíÛwâØråÊ…††àQİ¼y+jQ¶lYEx`}³åË—?sæÌ‘#G^½zU¥Jø<:Æ-G¢D‰V¬Xáãã#È@®ƒİ°aCºU,ÕªU3fŒ\I‘DO(¼£’ü¶nı´iSà;A±MÜ.K–ØuêÄ¬QÃ:<#X!ßg	!¶¡csçÖL¬’33eÊˆ.dÃŠ« Î«W¯
++y ÏÛÅ‹—}}}ãÅ‹ëæV>ş|ÁÁÁsç.€èŞ½Ë¸qß¼ñÂ±³fÍ´hÜ¸!önÛ¶ãæÍÛP,)S¦(W®´tP@?œ<yºT©âHB}ÈŠ,1Æıû¡ºS§NõÇõdÈ=û` ğóó‡¿]É$ÂÏ=wüøI\QÆŒào<qâtµj•‘ÕùóÁç\½z(Ÿ÷ï?$O¬E‹f¸õYÖ­Ûğüù‹=»Á78zôø„	dÏ.Ç/_ræÌÑ°acƒ!‘ñã'!~×®ğsÙ²•°e4kÖ8}út÷ï?Xµj25k™Ï‚Ì™£ùì*’:t$üŸ..5eµví†Ë—¯ÀÿPªT‰2eJéœE;—uã“'šOªâFş®Tóó9sFlÀ€bğàaóæMräÈ~âÄ©³gÏC9 5Ä)]º¤¶À5‡ ·(«›7oÁy‹;^²dq¡YEÙgãÆ­÷ïßÃ¾V­ê¸Å°¿¨³*K{wíÚããó1C†ô5jT“¹5vˆò÷ô|ecc.]:ÜhøâÖº9sæ½zõg„İçØ±‡)Q¢h¹reQp 'H%`¬îÉŒ¡Ì8äèèĞ»wÏÇŸàÏ=O”È¹hQ£ºT.}Œ³‹°€»©Nÿæ"Ê‡âÎ»jú¢EKú÷ïcÌÛ¦ÒË–-S²¤fN&ÌOûöxüø©	á­_Œ¾¾~:õò;(å³w{Ó§O_½ze˜„dµÏ•+'N$´Ö·:ujšïUşÉ¤Eü8”oq“ïO—.]‰(*'ÑÎ¡‚_½òîŞıIÒ¤¯[´€ö¼{7ôãGüƒ÷Û²åuóæØåİ£¢	BH´¤`Áüø{åÊUùóÊ•kÚ@ÍgE>C·@z	ÍÚªğëƒÓÚRjÍšõP,ĞEˆ —Ì€‚—º4nÜxNNA»té
++ìÏŸ?C_A.\¸…öû78jçÎ=qâÄ6ÇUàì¬ùpÎ“'O·oß%G¶WªäQ×º:“·nİ^¿~TD¤ã=û±ŠTh¿¹‚m([hHhx­ãÇOèœÅÛÛqà”×…Ó!¨JíÒ/W<x`,{È<ˆi„Ä¡gpø­[w„Öd€í$I)ùD`ìBì)F‡{÷î_»v§ÓÎn¯úÈÒŒ³a
++É ‡#ÿÓ§Ï
++o ½°¥s999A›ámÙ²ªê·cÇ]¸ÑB+ÒF‡»wïÁ€›+S7oÑ7QJ¨+V¬†ùf‘¥½rå¿Aø	å9oŞè:cWd§N«$Ÿ‹‹Ì@‹/3VëâÆ/ïĞØ‰®a[VÚgÏ¡jÁd¢îÉŒÁo7n\`9Â.Ü¸7nÜlğş¢
++A?«oœ™ØØØ(%É’%ƒÖ]»v½9‡çË—Qºß»÷àäÉSB³™Ñù‹Ñ`}[¹rÕ©Sg¬¬¬Ó¦Ms÷îİ™3ç¢(”j{ê„Ò;şÊ\B!‘€ï(ÀoÇWMš„šãúùó‡iÓ|–,I²|yÌš5!$š‘7oŞ]»öB¡¡×¿"d-ôsÙt¢=xà.4ë—TDŸş7è‰^şÙWˆ·¦MÁ‡ùşı{ôû!™àÜC'IôæáœD4?EŠä]ºt²µµÑ9d3œÛê@¸ã`8wîüÑ£ÇğZ"OÜ•+»é¬+_7şV©RNÂÏŸ¿Œ3"G~×âÅ‹BhÍš5¶é$7ÁßwOš4	ä÷/_¾fÂµ•%Kf¨8rcÄ°CI¢ïİ»‡¼¸»kÊ-sæL/^¼1áQìĞ¡]ß¾P8rj½»û#¡<`@ß˜1c.\¸JõÑ£GiÒ¤VÒG™T¨P>Nœ8¹r¹Š¯óğß½{§cf>}.OÔ·ï?ÒÛ?dÈpüE6Pà“'Oß»÷@™2¥e‚iıû÷E>!Ÿ>}†Š;‹)Ş¿odºİX™à–5hPz{Ì˜	ÈíÃ‡Ó¦Mkğ*üı?#ÃpVÃ˜‚l_¸pQÀ6Xë²eË|éÒ%”OÖ¬™!İ•BúñãÇ²Â¬{¥J•·ù‡UU±{÷.0[À—£€ş…È•¤¤“€€/p‡Â„²Úñ#ÊŞJ•*ÀºqíÚ‹/©+9®¥ü„“×kH£FşıwtYƒ-š¢B;5N§_ŒúõÖŸ7nÅ‹¯_¿`Ø³gß‡P½úï+¾Íš5F¿zõzÂ„É0m µh8«“BÈÏ=Ş‘#4ôİĞ¡5j„š7³Ñ<k×~7r¤0>™òC€ ƒsıuxtÑGH¶lY¡Ít¢AÏíQP×À©S§6=Z:$!öä|oé¦{úô©¡P¡‚úªòrâÄ)pŠê;Q!áºuëŒ£  – 0'MšªÖ*BãóÔËüù5>|{9x^£+-üîÂ$—RädÎ¬Noßz›ˆ,ËçÉ“Çğ´Í÷~I5÷#t¦şÂ³ú¤NR~hGÊûOŸ|u2ãêšÛåËWBJƒŒÈC–,™¤êF"ø‡”¥„3ÑP¶r’?H—.Ôš’%œ]–p¶lÙdV05ôºX±ÂB»Oš;òâ…‡±«Hœ81Nôöí»şıÃî ¹(ïÁZ—1£ævÀz‚Ì Ş–(Q\ûó‰»ûc™Õ0ë^‘"…åJ‹-$§hÊoAë?°ĞŒ)cB„äË—€uë6ÁyñçZW½äµµUëÖ-¡Š×®İ şºÊıû¢üÛ·Oó^Ø† º™ĞÎ ¸yó¶±S+FdùøûûÍœ9gÚ´™—.]Vµ9´†êš•Ã£J­¿;vì¸víZ˜Ñğ8ê@¡‰päÀ"zóc3y÷îİåË—‹hƒ¿¿ÿÂ…_¾|)"GdJXT¼ÏŸÍ]íÿ‡ƒ,
++'Nœ›¦‰˜Û¶mÛµk—?h©t®H²qãÆË—/ ğŸV­z7lXøT4´ú A—.„h†ôtÁå%»à…
++å×S²dq8ß Ğ ‰;	Ñ¯¬‰4åëÓÖö?G™­­(WVÿ(ˆ4èjˆƒ"'Uª”õë×8°o]  Û?~ª '£âå-ê¤`g§‘úPYæ|ºF±>è›!ôÉ˜1ƒĞø®ß½{rò?/\¸„K–êÑŒÓÅøšI§CgÌ˜ñ;wîöğxigÃÆÆ:ÂyP¼—òv¨gğÊSÃü¡“YnÚÍ±pêÊŸr$¹ñ+²S§dì*`‚éÕëï¢E;::¢^A”NŸ>[©uğÃËaê÷îİGœ
++4_ño>ù¸qa^ˆfİ³··ûšM±±±ûZ2†'3Ë±âriñ0q¡K—Ô‘‡È	üjùš5«c×òå«•ÀØ±c&S!çVlß¾[µjŸsãÆäGûvìØiìÔÆŠQ‡ÀÀ íÅÚÇÕ‚ÓåÈ‘n¹Wıh|½qâ—·¾M›6a^Zúôé“èQ©R%ìÚ°aÃªU«DôæûgrïŞ½'O”Û?ƒÑ__ßŞ½{?{öLDˆ•*J#G®®®¥K—ÆC7tèĞ(™–f÷îİS§N½zõêèÑ£MÛª¦L™‚˜"üìß¿_y¸`=tssÛ³gˆ°=zÔD\Ä¹ ß58ş‡½nÕJDˆ7íÛÛ¦HáX¡‚ „DrçÎ¹eË6¼Sá¬ƒÈ4øù¼%JE²uë¶Ó§ÏB¥gÈ^?¦”mò[Ç>cïß¿¯Ln:'Äô‘êğÃ‡ÁÃPºt)ù)&$õòúõƒààÿ«k8á´ßµk„Ê›7o.^¼$¾ğj&Jä·*´hÙ²¥Ó¤Iƒ@¹BU¶l†¿yƒ˜ò3lf$/nß¾‹^<Ÿ¸45lØ(Ü¬Hæ2·ûãÇïŞ½?ŞÇšO©áf!”­ÁlÈå¸oİº•I)•¡1®_¿‘$IYäöúõ›ø™<¹‹±«€tÔ˜   IDATKÙ@ëÔ©…SOœ8^)äçãÇOúµFü;qâÔ©SgR¦L¡‹zuñâe8‘P“Exê^ŠÉ®^½†|ÊÅÏ®]»ağBä'—Ğk—?áL~ğàa‡mÓ¤Irß~·†„ãß‰gğÔìß¨zõ*:	+V›zX»ÁŠI·˜b„’şşF}eÆŠÑÑQóy!¥¾¥L©¹‰¸û-[j¾}åçç÷â…‡27…ıé“¯ààâb‘uş,5kÖ3fäS+“ı™­[·Jë[òäÉ»wï.Ìø×ïÌüùóS¥JU¬X1ATàÁ,W®\½zõşşûï	À6Ñ£G˜½şúë/½AVË–-[¹råë×¯ã0‹ˆ8O–§§çÎ;7nŒ¿EŠXê+‡Z´hQİºuù^DÇûÓŠ¯êÖ}’<¹»•Õ/üˆËü´r¥¼êÓ§‹[é?Ìš%!Ñ	¼íàT”(gÎœ½Á›7o›>}ÖâÅË®\¹"—¤N:µNœ)4úU«ş=sælâÄPLÎ>øÌ˜1ª~Õª5BãK/ff¬´èfÍšÙÛ»wÿÒ¥+öìÙ‡œ@Wh¿“üÍTğ*U*#óRıû2e†%&¦^¾|uÎœyjú»²fÍ‚LBìeÎœ	¾GH97X:¢Õ`oœ8qsÁ‚ÅpÂ_h¥ìçÎ/?G&9Øå		=uêL¡˜Ç„- öÈf¤Cúõ„¢ÆÁZ²dnô'nVúôéŒ]?;v"ÜÚèŞ!}{û±cÇ1Vë¤—&7pÕò2åÒåæ×½lÙ4kÜ¸q÷tşü…çÏ_0x!ğ¢ËLJ§7,P§¸´•+WïØ¡ZiĞ·¶Ğ¬;pBùø¼š&M‡9’"W.Í@qdìĞ¡ÃZ¼x©ĞÜ Mà»‘gÆŠQ§¾ÉòyşüÅ¢EK‘ò¤ISçÍ[øğ¡»’ÎìÙópiĞí80?:yPÁègçÍ›wÀ€°Íš|wğsåÊ•%J”¨Q£Bzõê5lØ°;¢;v!«W¯Æ.ülÚ´),125h>>>]ºt=şÆşùGÖ:4õë×Óo™;wîZ –Pjr[ùjğ["å‚¢¯µvíÚªU«"¼C‡r…Ø°aCd8dÈéùÄµ@	¬_¿8YUjJåĞ¼ysR«V-x•õÓ¼wït" 3sçÎU>Sg,“úEwşüyœZ'Æ_Äß´i“ŒÜ­[·qãÆac×®]åË—ÇQø{äÈ<@>|G!Å;ºnİ:äÀ}Q|¼0	Ay"é,X°@'sr‚°{ŠÄq»åàı:»[ëÖ­‘á2eÊœ={V¹9r$Aj¨*ÊzÈğˆ#p#O$»bÅ
++õQ01ãÔ¸:%rqüøñOŒáoûöíÑFÁ©[»vm”d©RšOWà)›={6’B&Qm.]º¤œ}øğá¸FYÚwïŞ1c†¬Æê³„YÙ”ĞVªåË—7hĞ@üpƒÈÛÁƒ.Œb¬^½ºR2Ÿ;Üéñ–5yÉ’%¸qÈXŸ>}Ìñí£¹Ë“'ªA³#=Ò:Ï²Á†Bh­‡8K-+¿ªce‹'§À[I¹§Æj£éÚNÂEd…w°§çËrå^7oî»iS°öZ¿0¸@\æëfÍ^º¹Ü¸á·ÍèR:¥J¥y÷.]h(şÁib0ôBHÔ"×6×n¨gíj˜Ta6À»ğöí;kÖ¬Ç«pá‚ø'#(”.]q ÎŸ¿ñG%„1œfpNBcT¯^ÕÄ‚Ì¦Iš4I«V- " ‘ @à‘K şßw×ÚşŸI(Š={”/_.W®œÔ)R¤ræğUpšŠûöm8*¥€ÔAª>dIš …vi¸d•dI[­Ze¸Iïİ»ÿèÑcy^e××o²ÓCÎœ9àİ³g¿Ÿßg9€Y_ ‡•Éÿß€µjÕ€ö÷÷?zô8ÜË¸AÔÕ©–âõë×iÔèÄ„Û¶W¯Â8•*U€‹µÅõçŸ-aß1v0T­Z¤mÛ¶ïŞ½ÎØvíÚà¤Fj€†ÿz½™•¿Bc_H/skfİK’$qÓ¦ ,qOİİ—.]J¿ä…vp¾t˜Ã3,4ƒÛË¥M›Æ××ïÊ•kÈ³,
++¡w;Ò§O‹ëB9èà+ÿE‚˜oÒ¤¡ĞÜ¡¦nİZE‹†§z×®½°b ©’%‹W«¦YîÂ…‹=ÑYïÍX1
++½úÖ¹sGDFÁ"eÜ÷òåË*TP&‚Û”'On\*|İmÛ¶–ÊZ	.eô›{öì)´ÿÇ£{…å ´ãn¦M›9ŠÎw†¶lÙ™äêê:eŠÆFP­Z5)ot¢8Ú ¢nÈ¤É“'Ë“ÂÈˆ¸éi«¦Ù¶mrˆ³dÊ”	òLvëÑY‡N€>‡–{ğà¶åYE ——²İ¬Y3dláÂ…ÿğáT+d
++2 Y•å ´“¥Q¸ƒ87¨Q£F7n|cûƒº®S§|	ìíß¿?ô’‰L,:´ˆ)#œ9s™—#~ƒƒƒáL—.İ£G ´Š/Á–1cFœQ½NĞÊ$¨—üùóãÚá÷ZëØœ9sàæÅM\¼x1üáòÎ¶hÑ2ÂÒÍÍ’	RMN˜9Ğ‚ÊÅ®~ıú¡‘rïŞ½õëŒ¯¯o“&MPV¸|,:uêdğ>">j…,·‹/âîÈá-¨H(<¸œ÷Emñ´··‡	FŞ¥È$¤¦ÁSHcÊüÀr$KöìÙåÂ¸A¨¢â8~bCÊTœúgÁ_”3
++
++Öˆ[È±cÇJ#B˜•ÍXAÉJ…j‹$Œ¸^T<ılCo#AoÈu¬ıaâ¹{ıúµøZ“ÿı÷_ÜYèsHÙÓ§O‹ğ€I»¤Î³l°¡Ú)8î/Îˆ[‰K“áË+V¬ˆ·
++­hÑ¢Æjc˜µ„+sŠO½Z¬/ŠûòÕÆó[a›9sĞ]Ã;gÏvêØQùù$iRc_s3Ç©CA	ïŞ½3½½ƒ°$xâ7n\jAzZ”è*A¢HŸaäóêıûÎÎÎê«NŸ>{ãÆ­<yræÏŸùœ<yÜĞ`êåÁ#ÉäÉÓÑ·3f„™CÄM#ÇB›½ôÌ\åË|pËĞ³AG$Ì‹òóó_½zMŒvÔCğÔ©3›7o…Ä•W;vì/C†ô+6‰;–0ï*>~ô±³‹ñ­™À¬ZgóëŞ§O¾ß&Ò‡j¶xñ¢0UÈ6Ÿîæ|‘;2àî¼{÷YSú$¨6½{÷Ï˜1Cûö†¿^k°…^}
++
++†€>—Ş€C ë†ˆ{êàÙKûò%ìE¤psS¦L‰~³ù¹{÷nˆ%øîĞÑ/[¶,”$”†Œ		ñìÙ³£GÊ«@/9}úôĞu2óğX"&ÔµN4ø» L¦OŸm¤‰~¶´Oİºu½jt¸år}¦AŞ $e÷]í±ÿş›7oÊoÑ¥I“~È6mÚ WĞT2æ›7o D¡@ĞÑWDå¿|ù2N*g( sogg÷ .
++ŞläVhÅğaBBÀÓ;|nğmâNÉ+­P¡Â¨Q£”4½½½‘ 4	˜B3iâI­LdÒ`ÑA&+VÚ9ÛgÇ€ú‚>A"È6r‹¿ğ¢†\½zW§³r¤º Ö¬Y-¤”0NŠ,-]ºÎCÈ.g=@áf?~\éœÀ 
++÷¾’²,+ı:³oß>hQ%dß¾}uä1dÕ—&´r+_¾|È9r‹Š„Ÿ'OÔ~:á%n+Ä^•*UPª¨´¸eJ]Å­„¦…v}øğ¡±‘,ŸmÛ¶õĞúêd°¬O<A¸ĞÎ=†óEŸ8;Ş5r7HnÜ5ØPuñãæNœ8ú3ÌÊvèĞ!ƒ…£RÁA+´Z©ÉÊ¦Î3Jêá(sT˜BP…ŒUV­ZÅŠkæÌ™²&ã%I¢Yöø±ÕÕUy›pïP—PÎº°/,[¶>võ³l¬¡ÀC‘6mZès©¬ü¥K—<x0Ì
++ÆÊ%¶hÑ"i½2VaÔ³¶ó‰ÔïJÕm“4iÂqãİÜ°!~]àŞ÷ß·Ï»OlSİ VíÚèù,Y»é}·l¡ğ&ägDõtVƒè¨›¨RİBã't2ñæƒ[:½„6K§Ä‰ÎpôHâíí…4£Du‹o²2‡ZDTƒË1³?!¿~íÚüCæ¥«TÉÍX|ìÕQİÂäUÄ‰c æÔ:ƒ˜_÷ô3©C±b…>ræÌ97·
++ÒèO‹°<(ğ	¾q¼}«±ÁåÈ‘İØ!‹QèÕ7[[¹¾½>ßóûaè ãïÎ;å˜Ué²C ££¦œåx{xSåUà¿páÔˆ‡ù@YÊX‰ <Ğé‡S½xç¤êšYîškŒÇ
++Yª,<>èÍÃ£#s…Š§øâ„f.ÃµÂ!ğİA`#æÔ+W®È)JÎå.Gh‡(K-¥-›\)ôRç$aÂ„%K–„¦Ú±cG¹rå X «LgÒ`Ñ!eø*…v½+H2ˆ1(.)9\\\p]ÈNŸ!Î‚,éwôÁÅÊÈ]y)x”…¸ §qH8µËtN6lØ ¯XLä”rı:ƒu4ä\?{²úÉÒpĞ–×¯_‡¼”¥'+NŠkWÆZ+™„½9„ƒÎU?óG` ‚&„ó¢*ºNA ëÎ;)ˆÄ===…võuy¼ÊrC65ròƒ¢¸Ì©l(4ƒ%§OçÎıß8 œ95«c@ôêo<’¸FuˆéçNéHÕ-´_‹0gA;¹(‰n|Ôa¹­<ËÆ
++¹ø¥rsq-Ê4e«`¬6â¼¨íÄ‘ŞŸ¾.…ç<mZ,­qñ×f…ØÍ›[98¼úãÑ>®Xñ~Âû<yÂŞ_Îœ„Õ¤L™¢_¿Ş°Ê¿~í)G·\Ù;
++É=›ü8ÖoËŸ¶¼zõÚ£Gğ~qqIŠÖ‘…Bó¡ì’ïßˆã×é¦ o×ªUsxÚŞ¿gp´Å÷öÜ¹sººfQ
++4C¹reãÄùŞ+‡É®0ºéR	£³Û»woèF®cäRä´õª6 [¬ÌùT›şşûoÈ§­[·Â!<bÄé*TRP¯ê^ÔÇJÅ%'ĞB+×¢c;€ÔG?î;$H)ùÍ6‰zÔ‰ìå+|[Q   IDATŸP‹R\µ® W'´dÉ_Zà)•#™õ3i¢è ¢PDğ">xğ ÚbãÄ‰·nİ‚¿]h¿W‡Ÿ½H¼E‹Ò|`bp¨Î)9Á¹®6 Í‚ƒƒÕšÎ	ê†zÈŒ,Já­œ¥¤s™ú9”%©†ÔT_vPôA·ª A˜uPæ¸¡Çs	wTË¢Zºwï—><ğP°páÂ±_¼xqxÚñ¨¿ÈeÚ2kNe3VP:WdÌ^ ‡9|×êÓÏ\ßf^…ÂìÙ³‘U¤ŒKP/è¨n¬¡ãÛŞhe«`¬6F ¶DJxş:ÈÜ±JñÛàXN³˜p¨ñéo¿Î	“Ÿç†„Ÿ‹øñãA<‹Ñ¸qCñÛ“+WNù©gc|]ÿK‘*UJ¹¨û'qâDòÓbQŒ•+»‰ïœş
++Zºti¡ ğæÍgggiÌ:@bÁù	W[­Zµ„v@şùóçóäÉ£B=ix®à8mß¾½œ#*¾úºÏp” å —¿êÛ·¯Áµ¨EˆĞz?~,‡°â§zQ+8ñ=z§«Ğ~}Jh>GÿßúˆÖ¼ys¹}öìYœB&üĞŠuêÔ©[·î¤I“ Z×®]+…·>&Š.Pˆ3f@ßâZÊ–-»eËÈ]é„Drë¨‡Cm=zT&¢Fù £1àxÇ•vîÜYz&!¨|||tæ˜Î	.ìØ±ğŞËÛ'rË–-›ôj*È¹âŞŞŞP§J‘ê «Rbµâîİ»Êí”9|³¨]pØ+p¡+ˆKÒÊ°`Á‚RÂûİ´iS97B=Á4æT6ceNú°z AYëæ?wá¥J•*¦^k(äp€«W¯Ê;èáápyˆ‰²Uj©±Úhfm'f©ÅÕB}|şKå»RâÅ‹îZÌü hb­m¶¢&)Ö „Bˆf©|gÈ*ø¥?~ÿşı^½zA|øğ!Ì7na¶fÍ(¥‘#G^¸pA.d­Š´páÂ¬`/´dÊ”Iî’ß™ÃÙe4t©ás‘¦aÃ†ãÇ_·nºjè÷C¥è¬,%}kp“"K8#œŠê½:uºxñâÉ“'Qùóç—ßÆÚ•¢-ZtçÎÑ£GãJ•¸œ+]ºt&Lxõê\ÄéÓ§7‘IcEÏg™2e–-[VAûÙ×R¥JÁİ%#?
++°qãFÈKäRVûÅIuR†cğÈ‘#0èéUÀA!ÀxåÊ•š5k6iÒD'éœÈ:tè ¹…jƒ²‚ôMª7ë®r¨)'DC9”ÓĞäĞö={ö„¬B~PşÒç)ÌCædØ°a¸ïÒÓ>|øğ–-[êDƒÇæ¨;˜“P	Q=pë+W®,4ßYLM(§Ğ÷6Ûƒ%	³²™YPÁMDé)Ï‹‚9ÏA>|ˆ{
++7²ˆÆ
++øÀáÓÆÏcÇ]ºt©ƒj*«±²E½…8ß¾}û»wïŒÕFsj;1K}Ç»L™r¸=08=|x?œ‡jxğğĞ,÷<y2ÅdõçŸmvîÔ˜Ä^¼xkt§N]äJ†H_Ç¬õ}ˆ’y¿ö”xB!„˜$e×®]ÑåÚ©pB=ş\'šÎ˜Õ.]ºÀ?9dÈô¡¡÷àÊ–SXÕÑ ß–,Y‚˜Ò	Õá*w¡~¼t´ ó¦ÌF6ˆşˆYağòg·nİ+ù10èøËi* '‚µ@0@ğ+#uqíP˜Rjb®H9ôÆÂ…‘,D.A'M¨#¨nH>œ?[µj%—
++3–IcE'´ó–·mÛ&ç<C·`/Î(õêÕƒ2‘KX!dÜ¸qrn°ˆ*Uªdğ›gr:.n.T®Hº.q¥3gÎÔl"'ğßÂ‡ü×_ÉÈp–Êt.ñáù—ÑpààÁƒQ€ú'BÁâ®Õ®][hg¯_¿^GLÜqeW!:mÚ4Å
++Ãì#ğÇÊ‹•¤N†ºS¾‹cš\A¨ËËÄ6²LÜt}3³²+(ƒ)ëœñÔ©Sx@ô³a¬òèDIGáêäÈp3Ñ9»Á†Bhï )yp±È˜Ìƒ±²Åu¹¹¹µhÑbèĞ¡(CƒµÑœÚNÌ'R«š»­Ré¾~&Q¡dÉR÷îİ˜ğ^¾|EïŞ}„fÈÕòöÍr—ÍĞ|B
++ïš5kKáíîş Ê¶w3ÖrtssÑ¶¶&V5Y³fÒ-[!$<D‡UÍ	!Ä|ÌYÕ\ê4¼KÖ…††ÂëæQ>>>vvvr°ĞS…»lÀ€Êøm¥I+ô3Ñ46ÁõË—/ğ	«³=gÎœÀğùóg…zØ-ä¤E:uà|3‘¦Ğ,¼÷†ù‰x%“æAAA(LÓCôÍ™</¿Ú7RÀ‰Â\’/vìØ¦‹yF±G 3|ğåîÛ·OşÕbì½zõ
++™I›6­Nñ~G#¶â@˜•M˜]PjräÈÑ£G¹ÚÑ£Ga˜€MA¹ï®<fVNk(à¿Ä#¬<ã
++ÆÊ™±Ö"¬æÔvb–òx›	êkÄÅ]ºt±œ–`Pu›H6Âg´1+U„B!_‰Ø¢ıèÛ˜Óû×™>º}ûö¸qã6løÿ%¢PuË\%49AÏ^‹Á]ZîJÖ¤¿p)3‹N§0Ïb¦€ŒüÈM3S0ç2í´ˆğpíÚµéÓ§Ã¥¼aÃ%ĞJ‹±C’hÑÌª]aV6ş¢~şü¹‡‡GáÂ……ökáp#—,YR}ß#\yD¤1ÖPÄ62ÿ×XÙêdÆ`™SÛ‰9üá²zõêƒïŞ½;S¦ŒeË–mÔ¨QæÌšé-Z´’S@ÿşñ•*U²W¯:)Ìš5ûìÙsvv¶ë×¯ÃKbøğçÏ_puÍQ¦L™Ñ£Ç …²eËà(eØÀ–.]vøğ‘óçÏã™)S¦tëÖ­,ûÑÑ¯“ÏCÏB§ğ&„BÈıiø¿çWÓÂ¤X±bÆºø'NT¾,E¢p–fÌ˜Fe ş¯Äøñãåzf‰%š<y²Á±b&?f¨ùĞ¡ÃæÎ§AÌıû÷¦K—.GW//oõ®ªU«,Z´Pg¨yóæ-öíÛ/4¶¨§xmÈ½HDPÒ<yòxÒ¤IıüüêÕkpéÒ%u²ÔŸ6mjÄ¼ßîQá3ç8sB"‡šB~.Â5ÔœBÈ/I¤V5[¶l•ªÂ¸ÿ~åËkÖ?€`nØPóQ#†×ªUSÆ„SzÂ„ñÍš553e$âìœiJÓ~?®Y3:_ªn¤ïæ¦Y®cİºõÿş»FD’ûÌííZ×}¸qãæöí;?|ğ„B!„D‚0Ô\Ša°bÅò¢E‹ÍŠyõOœ8ùTÃ³Úµküø	âáPÈÊâjf2mÚ´råÊæÉ“»~ı?ğSZß¿ÿ€Ğ¬¿ŸpÆŒévvv…Î=‡ÌIãÆD$H4gÎíg0Ã}à¼y6_¿A‰„††9r\~=¡Y³&¹r¹ÆoéÒã¯Û¶m%!„B‰(?Àã­|[/wîÜrCùNàÕ«WEäÈ›Wóñú”)SÊŸ~~~¯_¿~ùRóq2//ï‚çÉ“¯|ù
++rïÅ‹EäˆÓªUü!CD8Á!qZ´„hÃ§O¾“'O“ª[‹fúLòäÉÓ¦Ms÷îİÇŸBù.¼ÿşÊ•+ø«„Bh-†ÊOD3ó=’)è‚]ÁÁÁ"<9räÀ"B¬^½úæÍ›B»LWä¿"%‰˜ÆÇÇgáÂ…&fknß¾ıÜ¹s"JñğğÀI•»&?[-¢1è~/_¾<Do©#…µ÷ÎËËkâÄ‰aNOCUGÁ>{öLüTàÙŸ1c†|pÈÏÂŞ>>„vœ¹½ı‹y(ë~üøQD¹\§z™OŸ>)Û/¿"ÂÃŞ÷Š>ñ‡Mºe‹Õ·Ë„Ñ’nßC!$:şÓ«W¯kÕª‘={Vux¡Bğ÷Ü¹‚B,Ì›7ojÕª•.]º²eËâoƒ¼½5«Ş´k×.‰!ĞkÚ¿¿ò3qâÄ%J”Xµj•‰SÀ!Ñ­[·¤I“æË—‡ôéÓ"\'"`WÏ=ÃÌğ²eË>|(·7lØ`úÔ&6l˜üFì¦M›¨^¯'DI"¦Á}éİ»·§§§Á½š]ºtyüø±ˆRvïŞ=uêT¹ä8ÌƒÂÑ¸Ğ6nÜ(·%J4gÎõRç"¬Â‰Ú{wéÒ¥Ñ£G‡éÕ»sçîfˆñµ-º "¬?C†Ù±c‡ ??@x*THh'`Ã$CÎœ9#7råúæ›ì°ŞŠH“&M¹2>ŞaòßÕ«—ïß¿ëáñ<J>›³fÍ”7nÄ¬V-ŒhÕª™òıù¯wïÅ‹ÕYp1MšÔø{ëÖmA!¦mÛ¶>|Ø³gÏıû÷ÑŸ†’áØ«¥U«V3{¿¢|QuëÖ­„h)_¾|×®]áQ4vŠQ£Fá@ÄDl–)S¦¨#`Ï!ƒ•¿şúÎyuàJoß¾ÉÏkEI"‘e›HÁ‚E”ròäIXdäv¿~ıPøÆ>õ9tèĞ¯CAmmmÿùçÔc+LNÔŞ;77·ë×¯‡9kîw<V©S§ßuAEŒ¸qãŞºuË‰>XVxC]¯ZµZı@şüùåŞ‘#G¡ÆÀ>ºmÛoˆL™4_S¿HÜİİåh+›ÿ¦£Ÿ:uÊÏÏ_˜µµu¡BšÇI-]º¯4X˜råÊ“1cæÎ»Š(Â6eJ¸²“=
++o¶cåÊv™3[Åv™2ágü!C°l¿'„D+œœâ8;øş§ü((|D‚B,IPPĞ±cÇêÕ«M‚–§hÑ¢pvîÜ9444}úô´¤H‘Ï_Qœ¹Ğ­É“]ù’%KnŞ¼ÙØYà †8GL(È’bÅŠAä+{ïİ»×¦M›iÓ¦Éş˜äóçÏk×®Õ¯ûäÉÙëß¿¿"¢Õ¡C‡fÎœ!‹-R"CØ4oŞÂ>|èaœmÛ¶µÖ.'dŞ¼yq!È-lØ°¡2\=zôÀY°kÁ‚KD¹4dõèÑ£ògãÆ!üäöŠ+êÖ­+´÷eÌ˜1EŠARØ«~@"V­Z)7mÚTm€€÷ÅÇ|’½zõÊ‘#r£‰———Œ€ÔV®\)Ë¤V­Z0…ÈpD†‡V–a‰%fÌ˜¡¤	3l+òƒÒ×®]ƒ|­Q£†Ü…ş-.I!‡¨ ÊŒ{Ë–-^¦L™åË—+IÁÚ‚cå©å@y™#GÄI‘[ú”‘   IDATx¤_¼x!4«ñAù(SDQ=p
++Y†¸¤‰*Ó—CÇqvøä=<<ˆÊ•+¿yóæøñã'Â•âŒĞçr€ªrï„V¢c[¦¿oß>¤‰—¥4bÄ‚c•µ½zõêòZfX‚ìU¨PÁDù£ğgÏp,î¸ò™$äÙÈ¡eõêÕ¸Ë–-S
++ßD×/¨]»vÉZŠ¿GAÈÎ;Qør$ypp0ïÓ§N:5‚Nh½ßú…I¢!÷x÷ìÙKıïğá#-Z4ÇÛBhŒ=‡Ë–-ß³ç?2æÂ…äø™¬Y³È6-ZüŸzc;}út2°~ı?L·Úú6LÏúöí—9sV©·2bÄp¥8”,	í²kWÊ;wÒ~üˆ)ïŞÅO¨q~÷Ÿ8Àa¼ÃK7òÓR!ÄpB3?	érH<9<œáúî)”äåË—3fÌh,ºïÿşû/„44	tzíQöBE£ß=¦>æ€;â(u L?B³>n=ô²d TÓãÇ!S¡ÛÑû—ú!õë×G+
++×z¼xñNcÙƒwäÁƒòBp œ¥İºuƒö“úá-Z´€x>|8"<áMDÁÁÁ"eáÛ·oQĞÃrÈ1T®\02lîÜ¹P€İ»wÇ^µƒ±mÛ¶g&Lğôôüã? 0e8\D(F¡ùRÏˆõë×#“(ØóçÏÃ^ #@R"?(”	¼ÖO7nÜÚYÜ'NDLh`ÜzÈ3E0Ã>G±Ş'Nœˆ'N²dÉ„VâBÒ#©fÍšA+.\¸Ph5'ŠlòäÉ8
++§Ş´i“Ğú´:uê”5kV„ãò!ŒaCZW3BdõâÅ‹HÎ3$’Tl(Oé¾Æ% ÍB…
++áSÖÚµkW¬XyCşåúMÙ³gWLêÂ8p ¶‘a\æºuëpvõ½Ã2ÓÆ¸qãêÔ©ƒ¢Æ©qCe)ábqi8Kºtép_ŒéLp”œLa0ÃBk-Â½–¹5Vş¨ØÈ-®NÁ†´ntíÚ9‡âíÛ·/„4¬Ò>f×)¨GÁvS¼xqœ/®µ±R¥J¨œ° ØJ8C„ÍE^»ÁÂ$ÑK­j®8¨u@í•+—4úY~²;wî\hªU«*ãà9s(s¡mSğ·C‡ö¨[7nÂÓbcc®½ §ÃßŒ3lÙ²iÔ¨1Ò†ÉÆºM›Ö\„¢lL!ÄrÌ™3¯«¸Âš4i¬½.İ±c:Wè¬CæAAM‹Y­Z5¸^•<äŸ2z>7tÌ :t0€<€TPB.Ê³ ŸÊéàÉ„êƒÊ
++.Moì…bO’$ÉâÅ‹cÄˆQ³fMHÈ~Eö˜Kl@ÙÂqİ»wï3gÎ\¸páêÕ«RÃÑ‡BC)…+õ^\¾tç@·Àay?9téáÃ‡áùGŸ®NøÕ¥÷;qâÄ¸)HP!Å…XL²eËÇ5ä„t&Ô>Âa#À­L•*¶ııı•ŠéÃª*Ô;JiÔ¨Q‡ƒ)!nÜ¸PnPq¸:8NÅ×áĞĞ™B» N'ÓA'yÖ¬YPkr½$hfX%:tè€BFRr¨È<$œœ‘ÈĞuP³BëFş!t±×8}útä_hÃùòå;yò$2f¢`Û·o/ÍNNN¨·ÈUîÜ¹Qt(É*Uª(Ñ2dÈğúõk¹­.Ô4HMtÈ±‡œÕ
++°†@¾^¹rE–®[Ù‹;…Á{)@5À6¤>£ùF‘J‹†ô+ÿ<yò ?8‘Ğ8ÓÃaz‚Ê +†R7
++i‘‰„Yçu
++
++şâÁ„Ç…¼á!²±±ÁAš¸R˜pËğL»4Ó…I¢–Ş‡4±zúôixü??~<ı9*õêÕÅ?uê÷øñãğOşÔy©¬\ù	V@OOuˆ««ëš5«a¥{ùÒ3yòdQ2µ›òËG7º5x†ËéD!ÀÅÅe÷îİ~ğÍB$@ş©	>7e‡äÊ•èµ/]ºT	ß¸qcÚ´iáØ\²dÉèÑ£¡" jàCûwzêP¤ıõt…Nâè¤Á;"Ì =~¤&´ÂéËE¿á‡{°_¿~2<™æÂ7¹å#Ç®KÏ0¼‹2’ææÍ›plš0Oè'¢šzªÊ
++	IN;;;ˆ1XäWiwîÜ	$¾®ŒÀ¤I“bL&‚Ÿùóç—‘¡c¡è¤Ë’%•ğ“Cy"eõÂ*T¯äé(#ÕK•*…N²Ü†Q Ç"oğ#Êé~üøñå6
++Êš%¡ˆt¤&‡Õ‡+“7á8šµ“a¶øóÏ?e ö¢’­lÃ_Ef£@ã]¿~İ´ğV>N”3§f…¦—/_BÇêGK tªëüÀ°5 ¶£K{ÊJ}n+ò U·,õ^Ô4iÇ#ƒ“ÊÁä°(eœT}ƒ–eQƒå=Œhp_ãDÒ~@y»•3Áö!Ç ˆğ×yTäUæ­råÊ¡n888È4‡>xğ`”Xk“_/6]˜$úğ¾ã­€'eÊïú-k´¤©Rq–5!Ä\äd6'§8‚B¾Y´´mÛA¸[_½zï™éCà„Öİ´iS›6mgÄ‰ì¾K Õà†ƒÖfÍš	­Ğ‚zÁY ¹á£óğğpvv–#·¡”¼½½W­ZÕ°aCó}rÂ D*p¡]î'V¬XŠ$kĞ ÎŞ•Ôüüüà“TRÃ”é©@ú‰¨Ç_ˆÌıû÷Ãµ!‹Ãp —\å/ÅN‡²‚¨“ÇªÕ>D¬’…†J!±´cÇèy((ì…èUâ«…_¶¹­¾e2Ô2„7ÜòÊüs„+¹ß¿©†B®X±"dª¢ıÔŸø‘È‚Ò—gW‡ãJ–à'“:ë~›.Xä_IY]8ÿı7ª(œÆsçÎ1bœºjm‰hêµÍu“«kš²O~É¯ó:ÕÅh:Ã°³@l+¶uƒåùİ§O¸”óåË‡š ÔÒk¨d¥¤VÂ[çQÓNœ8±aÃZ´h!-)Ò¶’"E
++Y¦‡İ™.L}ø‘Â›B¢+ÿ½ƒİİ5vú9²B±$pŞ¶k×næÌ™rD+”@±bÅ ¼Í_`oÂ„	C‡…0ÀáE´¨#Hgz˜!:ôB;<èÅ“,§+»»»Ã“fZx+òÌp3Âû*‡d­÷Or …yÓ¹sg™sdÖÅ¯ 	+Uª»ŒòkpûC\ÉÕ¶²fÕ|`šV®Œ{’ˆ’ß|ÆuÉ…å ªáä¬¦ılÍéÓ§¥7ÛËËªBºKh ¨?¬%ß’ÛgÏÍ‘#‡Ü†8‡¨–ÊiBHÃ¤‚ó*‹Ø!Êú^ğ„#çˆ)åVÖË•+T2,oßÁƒ±íææ†D9q 7vWWWy™×®]ƒİAhÅ<,¸eR©ÂM-ge?ş\˜Î÷áQŠìT
++GF9â }ûör"½rr…KŞ³gî~êUĞÂ[„X4ú÷ï¯ü4Xş‹/†;] gzK¯òòåËåb›7oV„·™u^)(ÔˆüZpRXR=Z«V-¿ºwïìeëÖ­ûã?„L&‰>pÖ"!„üŸ–-›Oœ86W®ÿ†&^¸pQh\"¹!„X’ôéÓ£ƒŞ¡Cø¾^¾|yüøñ!C†dÎœYña†	$ÖàÁƒ¡â”U²u#¢¡ É ¡Ïáî.[¶,¤E§Nîª€Ú,ÄôÀÃ‡Ë”)ƒ\é¤\sÛ¶m“/£zõêÈÒÈ‘#aY€üË™3§z±îğR¸pa - ¯\¹[C“&MDä@	,[¶²"<]ºtiÒ¤Y»v­ôB1b/Ü‰¸È¯^½²eË†Û$„`Û¹s'.¿G]r¶<<ç°˜ˆ¯FÃ‡C6ãLš4I}R(^ˆÉ;wîŒ=bOÎBÚÁp®Ş¾}{Ó¦Mğ[J­%ÅÊRó¨W¯^•NoéVE6p Ì4ÊòÃ5jÔÀíC}À)6nÜX¿~}9Ş»qãÆóæÍ[±bö5ªkWÍzÃ	&„´îÙ³'ô
++•A%€ş„€_µjä=”¤T˜¦AB0oß¾]Y	J·­ºpyÜJÔ1dû…õBú îeiäf‹%JÈ¡şQÎ£GÔa¤ü“'O½U¬¬ sîé¬Y³PtuëÖí×¯Ÿââ6VçaˆAd9ã]]P¸A¨u¸‰PÚr»œÌ4S¥J…Û„,™øn|˜…I¢Ş„b˜gÏ{xxdÍšå;OŠ!„ü†@Ç¢¯w4$Ü’”Cj©ĞºÁõÇ	«`Î›7ï°aÃŒy•áÚ-T¨Äœxğå†éK„32OYK„è½{÷”™À:kaÈŸğ×AŸã¼PSr¾±2²’‚Á¤„V"B¥À‰
++4„®ƒƒ¼‘“2‘ˆĞxB+¿åO”	ş*båw4nò]ºeËù™I¡ù,îHhr\>”3„4ÄÄ­2‡6H\X7`ì€¦mÙ²¥ú¤8páÂ…·ĞüĞŞprÊğzõêÁìuÚ¦MÜ 9O²ÙSËGÉíâvp“8ğÃM*£(P`É’%º8\¦ˆÓ¢E„cãŸşAÎ‹)‚û2sæL9á™A>á	GÁ¢x×¯_/e$´%n=¬PŒr}%ıb”!ò¼È'üê8—\@Çâ5*Ç¨’Ù“ß{Ë—/D,
++AçŞ!o+W®Ä³€Ô ş•Óéº6vgM‡#ÈiX4`ŞRv,Ø/¾|ù‚bÇmBMPRhÕªÔ2|ø(Ller¸±:¢€ıBNWNŠ¤š5k–1cFœqÜ¸q¸)ûöíÃã?yòd”ì#È§Ú3¯ÆXa’hˆ•\úÂ4Ê:¸­Ğé"1jègä·½pB¢:Ÿ“5ˆ½½ƒˆ47oŞ~úôYñâ…ãÄq„Q¾|	Ç"Ã>>>ğYÁI(]¦– .2(¢$I’˜9[|kƒÓ‰õ€+–zvnd€åÇb¿¸F???¹r¸š8À•~òºuë káâV
++ğÎJ Zâ'„.ô<œ8VQ’pğº¸¸@ë¢Øk‘áPşpªC
++*)@Â@ƒsÉŸ…şşşúÙÚbGEÒ¹Ñ°Ë \¿{ˆ+Õ/Uˆ'''Ós¹Õ ÂXkª„È‡¯ÇêĞÖvTB¤„   IDAT	GGGğÌŸ?dÅ. —/ÈŠÕ#JèÖ­2 ¬Ah¬ü%¸°‹)e_4²'?¨kÄM@½ü³~×y””‚’Û8¯²‚@0V˜$úÀ9Ş„b˜ìÙ³âŸ „ïˆ“aIĞõ7»kõ,sT·Ğ~JDßMrKbhÑ‡dRË×Ó§O—*UJ-,Á„V4¶K]?×Œ½’_ğV1bDûöíá¾–3öõU¢‚Áb‡À SÍN‹~xxÕ ¬0P’³gÏFVåOıÂß^©àsçÎACÍB„_½zµª[h'x+W3W:%†2Äµ´lÙ²xñâ¨H
++şmeu7‰~áë<JêŸØŒêÆ“DèñôxòùnoB‰Âåñ&?/[¶lI<¹òQhc,^¼z2cÆŒ:á{÷î…»RG¼AxïÙ³§U«V:’uíÚµ8‘œ=yùòåşıû›6m*=ºftû;îŞ½‹2É“'éo›E ¤a5r%C–¿iNœ8qáÂ…/_¾dË–ÍÍÍÍÄgíŞƒÂ›…7!äç‚Â›BW#„B!„B,…7!„B!„bA(¼	!„B~|||.\hÎDB‹âïïl¼|ùR×¾}û¦Nzÿş}ıØ¶mÛ®]»!„X 
++oB!„_ooïŞ½{{zzŠŠ¯¯/²ñìÙ3ğåË—7lØğÌ™3òkÆÑ)S¦À( !Äğsb„B!ä{pøğájÕªA~‹hÉÖ­[!„X†Hy¼m’&•!ŞŞâ·A¹XA!„i¾|ùR°`ÁÓ§OËŸ÷îİË›7¯ª]¤H(Õ¤NºL™2çÎ“q‚‚‚ÆŒS¢D‰Ì™3·jÕJ=®ûòåË•+WF|¸—•ğC‡•/_^&²zõjˆºuë.Y²gG:}úôA²r×Ş½{±ñ7nŒhˆªı˜ìÑ£"#µ('½ÿ~ëÖ­eúgÏÕ¿F„CÙ=z—†«¸sç6V®\‰K¨Q£†L¹[·n9räÀ%6,  @ˆŸÈa­ZµxË–-áÏïÒ¥¶¾sçN³Èd×­[‡dEäîî.E™(CÜ–Æ¸qã¤ÇÛD±BHÄˆ”ğ‘'Üğ?tHü6ø<(7ìóç„B!‘&$$äÁƒ~~~ò'4çãÇ±}÷î]İB…
++1Â××ŠTÆ8pà„	şøãlÜ¼y³fÍšHDîêß¿?„ú?ÿü%ÿ×_!äÅ‹õêÕK—.İôéÓ]]]!\¯^½Šğ>Àıï¿ÿB[BıBHKñåÊ•F9::Bˆ¦L™ñ‘=„şü¹E‹ĞÕÃ‡wssÃQRµ"cMš4¹qã„.Tn§Nô¯±_¿~¹rå*P ÀÈ‘#‘$…k0`@ıúõ¡·qíPøgÎœA´fÍš-^¼¸wïŞò@”@Ï=+Uª4tèĞmÛ¶¡(P>3fÌH’$	b"õYd²cÇíÚµ+ì("Hë¢E‹N™2
++¼oß¾&JÃÃÃãõë×&Š…B"L¤†šÇmßŞ÷nlxuëàX¡‚MâÄâ×%øåKÿıû½¿¾œ:t„h‰·÷{A!ÑƒØ±Dähß¾=”'6œœœàU~óæ$ñüùó!&!ƒÇì¤I“?.ãCÙB‘bããÇsçÎ…§:fÌ˜ğ`çÉ“ÇÖÖ_x/\¸ ,ã¯X±">ŞƒîÙ³¾âõë×gÈê7FŒµk×öññY»v-bBã@ÈT¨q¡]ËmÎœ9Ì'O„2‡ Ï˜1#Â‘=)qÕ@¨#AX¥Jü”¹={vÕªU…Öd•œ;tè ¥/^<üìŞ½{m¿Ú~Ã†8©Mš4iJ—.9-[6s?m¡]/-wîÜRÃ{yy5
++¦KCA¿X!„D”H	ï˜5k:”-ûùĞ¡`OÏ×M›Šß	\{LíkƒI™’3A!Ñ…wïŞ‰Èé(7ræÌ)´C²¿|ù‚R¥JÉğÌ™3C‡cãÑ£GJ4y ´7<çñãÇO˜0áÒ¥K!áÎE ¿¿¿Œ“(Q"ÈK¹Ï°\íÒ¥KHª[†Ãi,…7t/ş*+İ¿ÎvdæöíÛÉ’%“š”,YR˜‡"w‘:…bÅŠá/’-R¤6räÈ!Ãq!ÙPİØÆ	íè ıd³dÉ"7$H)S&¹1—‰+ƒÅB!&²‹«%Yµêu³fşˆß	øöi_o„B!Q…œD-´#ÏÕávvvrZ¹!Õ¦"ŒuPâK
++ÎŸ?_±bEèó²eËÂ•'N%r¬X±”mkëÿ&!ÆW½ğ¸²íçç‡c!JåOl@”C{«3ãà`®“ßÊÊJn@úÂ­„ÛÛÛË@háMÖ &JCÁ`±BH„‰¬ğ¶IšÔeÿşO+WúnÚôùìÙ`ñëb“<¹CáÂ±jÕŠı›¹÷	!„bQ¤T†VVC®¾xñ"¼ÄØxûöí–-[ªW¯n,>ö"æÉ“'¡!!’åˆkäÍ›wÖ¬YOŸ>M•*Äö’%KdxöìÙáîÜ¹³«Æ>>>Ìğ0?~üØÛÛ[z¡/_¾,Â	|ÚcÇÅ…ÀGŸ×®]S.3Ê	oiBHä‰šÏ‰AˆR‹B!„D¸²såÊµjÕªœ9sÂ]<bÄÓñãÇ_©R¥^½zA C©B²BF6nÜØØ÷±“$IâááqìØ±äÉ“O›6M„E»ví6lØP¢D‰R¥J={VŠaP¸pax¹Û·oß·o_¸å{÷î¿(R¤rÒ±cÇ@~ëOğ™r‡Ä<.­dÉ’I¿~@'j	oi(Õ«WÏÍÍÍàêq„bœ!„BùñLš4éõë×ÕªUƒÓ»råÊÂĞxi"G>Ï›7¯hÑ¢uêÔ)]º4\å›7oVx+*c¤›5kV¦LD.T¨r†dS(ñãÅ‹·sçÎ1cÆ¤M›vÜ¸q}úô‘áphoÜ¸ÑËË'-[¶,Î¸xñb¡s¾víÚgÏá,­ZµR$×A=f[çÔĞö›6mzÿş=R¨Y³&|İK—.f “±BSfi+–€€€Û·o»»»B	'Voß¾3¬ª‚B¢æ,SÄV‹}×âjè˜999)s¹Ã$00Ğßß‡˜ùãÇ666ê©ÔÆ8uêÔşıû»wï.‡–†¶?~ü¸Á××W|;Zå;vlóó¯R¶³³36}=
++1¿4Ô+3ç	!Ä|¾“ğ
++
++:şÂ½{÷`"ığáLœ8Q¦L™òåËgl½ŠmÛ¶+/*´¿ÔL#µ|ùòeÍšµÊO—¤nnn‚ò] ğ&„ü\D~UóïÏ‹/àĞÚ½ÏŸ?ïááÏv­Zµ!„aqáíçç?cÆŒùóHË¨ÎÎ	;tèĞ¾};eùM…
++*^¿~]ùyæÌ©4iÒˆèl™3gU~â*nÜ¸.!ß
++oBÈÏÅÏ(¼…Ö÷¾sçÎÇ'K–¬X±bÊº!„D ËúŸ?Q§Nİ§OŸ‹àåå=rä¨;v,]ºÄBëgB!„ğ’ A‚fÍš	B!QWóóókĞàª[áÊ•«Íšµ@|A!„B!„üZXĞã½ví:ıU]\\
++.|óæ{÷î«Ã¯_¿>yò”(!åÊ•Í”)“òSõˆ]Œºuë*?ãÅ‹+!„B!„CXp·Î$íÒ¥K1<cÆòç‹/5j¬#¿oİº¡|(’BÂ9Ş„Ÿ‹Ÿt7!„(ÄRÂ;44ÔÅ%¹:äúõ«‰%R‡h?ÕXîåË—JÈœ9³k×şoÁÌ-[¶zxx(»Ú´ùSçÃ§NŞ¸qÓƒŞ¼y“,™KîÜ¹›4iœ6mÚƒİ½{W‰Öºu+ùYËó.ÈÀ8qâ4kÖôóçÏ7n¼|ù*@`š4©«T©Rµj•0¿`«›3g®ò3qâÄõêÕÕÏvæÌ™á·÷ôôDà•+W®]»0aB˜ê×¯_¤HaA‰Ş„Ÿ
++oB!–ŞĞ´iÒ¤S‡¸»?ĞÿRâ˜1c§M›®ül×®íğáÃävƒ;¦ìzğà^ìØ±å6^`mÛ¶;qâ¤şy·lÙ¼víÚÿ]£„Ü½{;n\ÍPpœ§“ÎÎ	9ÜªÕŸĞâ:)T¬XqÑ¢¦?]’,Y
++ågîÜ¹öìÙ­Ÿíê·nİºiÓ¦^^Ş:):¤C‡ö‚~(¼"B>|ğÛºõÓ¦Mwîi’¶É“ÛeÉ»N˜5jXÇå<ò[@áM!ÄRs¼ádvuuU5_¾|…¾Ô¬W¯¿¿?üÏĞäĞÕéÓ§3eøÉ«V­®?{\Ò¤ISe4»	 „kÔ¨e0‘½{÷6bÄˆa"Ò\¿~£R¥Êw:,eÊ”ğ®Bù	~õêıèÑ>óç‡~ş¬‡Ç?¿-[¬œÚ·×¯ŸM’$‚B!ä—Æ‚‹«•*UR-¼!5O:Õ¾}ûB…
++*şdˆdÅÅm&#G6¦º¯¯ï•+W…˜HdÁ‚ÕªU)T¨ˆ·oß6±÷Ï?Û<zôĞÑÑQBÈ¯…ß¯š4	õñ1‚üÃ´i>K–$Y¾<fÍš‚B!ä×Å‚ŸƒğÖ	Ù·oİºõR¤HÕ´i³ùó@–‹ğğàÁƒ•+WªCJ–,yîÜYOO'µk×V„‡T©R­ZµòøñcãÇÓÙe¦z7‡òåËíÜ¹}ÿş½]ºtÖÙu÷î=A!¿¡¡ï†õ¬QÃ´êştÏÚµß‰!„BÈ/Š=Ş%J”èÕ«çÄ‰“ôw8pÿ„ö#aPËMš4I‘"¹9iîÜ¹Kı3S¦Œ«V­°³³Ãv††úâÅ8&Øµk‡³³³Ğ:Şß¿?zôeWT	ï¼yó.[¶ÔÆÆÛ®®®7nÜ<räˆ²÷æÍ¹sç„ò«ğiÕªwÃÂ9UZ}Ğ ÛäÉã´j%!„B~E,èñŞëÖ­<6Á××wÊ”©ùó˜1cfPP‹£GªvïŞMªn‰••Õ!C„y´mÛVªn‰²,¹D®syàå–ª[òÇÔ{oŞ¼%!äWÁÿĞ¡×ÏoÚ·÷ß¿_B!„üŠXĞã-)Y²ä±cG/^¼¸yó–}ûö?}úÔ`´Q£Fß½{wÆŒéÏ&R{şü…ú'üÉ:R¦L!ãı r   IDATÌ#kÖ,êŸ:Ÿ:óñù ¢£ƒ‹‹‹ú§¿¿¿ „ü>­Xá»eËç3g‚UŸ-$áÅ&Y2‡Â…cÕ®»iSüü0}º0Ã„j˜ÀÀ³f9V¨ !„B~9,ëñVÈ—/ßÈ‘#Î;ƒS§N©]»¶~œ6îÚµÛt::º=I’¤: ÛÍ¼­£´á9+–ˆjtÎ’0aBAù¡{z¾,Wîuóæ¾›6QuG Šñu³f/İÜnÜğÛ¶ÍXL‡R¥Ò¼{—.4ÿ¬¿mpxğË—‚B!ä—ã{ï -r;UªTş1gÎ¬‡ï÷ë×W'¦ÎHr}œ¿®>¼×óö­Y_ËT —8::ˆ¨Fç,66ßÉÒA1Æ«zõü$Jñß¿kl4çÙ³“9b/üiem¤%õİºUB!„ürXj¨ùúõ¦L™êãóÁËË?[·n5zô(u¸—»wï–1cÆÖ­ÿT	Cx§H‘B&(¹ÿ¾ÎàíOŸ>ÍN!.ü|ò$6l’&M8nœ£›6‰(Áşûöy÷éƒÀ»wE‹U»¶ôY²Ä©];Ó	únÙâÔ¡ƒ „Bùµ°”6^¼xîîîŠH^»vÁµÓÜÜ¾™ÎÍüáƒ©ÉÕ9r¸ªÎŸ¿@'Âòå+!„áÓÆrÃyÚ´ØÍ›SuG Š…i:ÚÇ+'OîûµğMğåÌA!„òËa)á5kVõO__ß¥K—éG{ñâ…NHœ8q„qjÔ¨¦şyàÀÁiÓ¦‡~ÜxèĞááÃGB1Â—Ó§åFÌ*U‰"Ë•Ã_Ÿá~Û»wÈ›7ÂB>„B!¿–j"EòÒ¥K«¿Y=pà ·oßvêÔ1vìØ2äñãÇ]»vWåêêjmmÊP´hÑL™2Ş»w_	3f,Üé
++äwwtşüyA!Æ	ù:¦ÆêkCD"uÔ-iíõkmB!„üp,ø9±¿ÿî¡Ş`òä)ø—.]º4iR?~üÄİİ]çV­ZšNÓÖÖvæÌnn•ÔîZ!„DóÇ®ıf2‹mÅºö½ÇÉíÏƒ:Ÿ: Ş£M/»F¿õäd+pğ?!„B~I,¸ÈvÁ‚‡¬‘|èĞa}©œ7oŞºuëˆ°È™3çºukŒ}ú«C‡ö…
++„9‚Ïé®õh[¨ô[ÁWu§"Û()H¤±Ë’EB!„ürXöëV;v6l¨91¡ºW¯^ioooNä’%K=z[-¿İÜ*L˜0RßÇÇGÙÎÎNBHxõòytï› kk›¯Â;øòiáûI½ÓÊ9‰uú¬‚Dš˜•*	B!„_5—´oß’xÆŒ™[·nóõõÕ5kVÄ©_¿Î'¯¾ároPP–|Ê–-ƒ£’%Köşıû”)SÚÚj®ÅÏÏÿöíÛÊQPæ1cÆ”Ûß¦ñ™„VVßŒ©TNa,Û„Ÿ‹à³GtBlrÿµ!Áçéî-\FXEÉPëÈrêÔ)4wùòåÑùè×}(¼	!„òKbõöíÛ0#Å_Dš€€€«W¯¾|ééåå
++İëìœ0GÉ“'7?‘İ»w·jõ§:äÌ™SiÒ¤‘ÛÁÁÁC†]¸p‘²·xñb6¬„_ˆwïŞ…ÇX«åşU§5±·ø<¤cğ‰ıêíûØ5h+·ıZT}şH½×aØ›â„Ù¼~ıZÍIŸ>½U¤{·nİ¯_¿‘-[¶Y³fìÙ³§eËÖBÓZîÊ“'·ø^¸G…İ!fÍšI·l„ür˜ÓjBùµ±¸Ç[!FŒ
++‘£bÅŠ®®®×¯_WBªU«^¯^½)R@ÏïÚµK½à9hÛ¶ „p|ş¸N˜m¡2r#Ôó¹ê¶v6y
++‹ğ0vì¸Õ«ÿÅÆÃ‡÷­XaŒ™3gfÉ’¹råÊ2äÁƒ‡·oß–£~‚ƒÿs&‡„‹‚½½øòED {ûD3g
++B!„_‘ï'¼£kkëAƒ4hĞP	ñòò;wÁÈÕ«W+_¾¼ „ğ|í¼øòÍ×¤­œ“X¥Îğß^½qæÖÙòˆXqÄ÷bäÈQø[»vmEx«©\¹Òš5«~ØPóDsæ¼iİZ„ŸDóæÙ¤H!!„B~E,»¸š%(Y²ä–-›S¥Je:ZãÆfÎœÁ)Ö„ğ|Vo=óbÿFôítÍŞ‚Q¼ùÇ§OŸÑ¸q“9\6l<uê´÷ïß#üØ±cÕ«×”qöíÛ‡íeË–ë{òäÉI“¦Œ5úÎ;B3ê§¢>âàÁC0Y¦OŸ?ÿ¿?)O›6½^½ú8W«V"Áã°Í!N«Vñ‡á‡ÄiÑBB!„ü¢üdoIáÂ…9¼`Á‚‹/Ş¹s÷éÓ§2ÜÅÅ%gÎœ9rd¯P¡BîÜ¹!„„ŸàsGtBlÔ»¢û!1µ,<şÙ[ş<¢åğá#ğc{{¿=ş¼÷õõÅ6CÃß½{/ã@½ãï…_¾|ùêÕ«Ù³çÈØ[¿ş»;88à\mÚ´=qâ¤Üµ[ZÔAƒŠHèPû<y^5oúí7&båä”dÕª˜Õª	B!„_—ŸRxÍBâİ»w“ÛşşşèY:;;;99	B‰š‰=şf©Íî¼Eå¦æCbAêVI’Y¥J/¢3fJÕ]µj•?şh°yóÖÍ›7Ÿ={vÒ¤ÉşÙzÉ’ErÉ
++têÔ!mÚtæ¤	-]¾|¹²eË®X±R~÷áÜ¹s%K–Ä¹¤êşçŸ^åÊ•[¾|ùêÕÿÎš5»téR%J”‘ fÍš)oÜğêÔÉoÇSÑªUs=Û6eJA!„òKó³
++o5éÒ™Õû$„ÓøX¾bÂ.†Ü¶NÑaÒJõ^+§x"J9vL3ÜÙ9áŒ3`a,UªÔÅ‹¡œOœ81pà -EŠçx$V¬X.€‹;oŞ¼•*i:zô„·<WñâÅzöü9rŒÛ·oŸ——÷ùó")¼ätÒíÛ?;æøğç³gƒÜİƒ^¼Ğ„'Kf›>½CÁ‚eË:”ŒâQú„B!Ñ“_AxBHTtNw‚÷ÿÇ™kıÛ6I’	Ë=(Îml)Rª[h–ú¶/X° „÷•+W¿|ù‚Ÿ"üäË—ª[h¤uvòñãGå\pz'MúÍE]¹rEDÖT×„B!Ş„òƒ+öı>ğß8ö˜1c*Êv„…wŒvrC~rLç\ğ‡'I’D_}vB!„y(¼	!ä?|H,u+ç¤â{/wÖ¬Yoß¾}íÚu%ğÆ›ø›*U*õ2ÁÁA"rà\™2e¼wï¾››Ûœ9³!„B±?ßçÄ!ÄBøX¡2Â’9rôàÁCÊ?OOÏ¼yó"Ú{É’¥~~ş«V­¾té’Ğ®¦&ƒO:uçÎ]D‘ @‚ø+oÚ5ØªT©V´hñI“&B!„uĞãM!ÿ¡ÿ!±ĞW/–Mf`“-MpOfşóÏ6êŸ³fÍèÑ£ûŞ½{¼¼¼ûõë2ÜÙ9a¯^Ëí9r@'#BéÒeºví2`@Qşú«‡<WÍšµq
++lÈp7·¨ü@!„B¡ğ&„>$&DĞÑ]Â<¬L‘ÆÚÚ&eÊpA2äĞ¡Ã2°téÒƒL›6­ü9nÜ˜şıœ:uZ|;gÛÆÆúÛ¤4?íìì”m}R¤H¾iÓ¦¡C‡â\Ru»ºº9!„B‰:¬Ş¾}f¤øñãB‰¼{÷.Ì8ÆZ-w++¹‘.4TgWĞ5_¦%ÖÖK"¶“ˆ:‚‚‚<<<’%K¦V×:ŒíŠÀ¹?îìì;vl!L,!ÄœV‹BÈ¯=Ş„¢AÿCbæc1GÔªn¡õf§J•ÊtuçJ“& „B!–Â›B´»p\D›üÅ!„B!F ğ&„¶JB!„BŒ@áM!"øìa­sä„B!„Â›B|ÁÛ|lr6lK	!„BˆQØY$„á¸x· „B!Ä2XB!„B!„X
++oB!„B!Ä‚PxB!„B!„Â›òa“4©Üñö$ŠP
++ÓÆÅEB!„=(¼	!¿1òä‘ş‡	Eø<(7ìóç„B!D
++oBÈoDÜöíå†W·nŸV­
++~ıZHüòå§åËQ˜ò§S‡‚B!„èaõöíÛ0#Å_BHôàİ»waÆ1Ñj½,_^ñĞ’($fÍšI·l„=Ìiµ!„üÚĞãMù½H¼r¥cùò‚D)*$š?_B!„CØ
++Ëàååª±¶¶I˜0ˆ·nİÃ.[¶l~~ş¾¾ŸâÄ‰ãàà !Äll’&uÙ¿ÿÓÊ•¾›6}>{6ØÃCˆb“<¹CáÂ±jÕŠİ´© „B!F°ÔPó¤I“é„¸¸¸\¾|QD‚/^äËW@¦3xğùó,\¸ Zµª‚ò;É¡æ„òáPsB!–òxK:thocc#·œœDäˆ/ŞĞ¡CbÇ%!„B!„ŸË
++ïØÚ~sŠ¹sç­]»®}ûv³gÏşøñSÓ¦MZ´hŞ­[÷³gÏåÉ“{Ò¤‰©S§F´G­\¹j÷î=¯^½*R¤ğàÁƒ3eÊ€cÓ¤IÓ”c	!„B!„ü$XVxûøø(ÂÛÖÖ.fLGÛ·o÷èñWîİ»?aÂÄ;v!Â‰'»té¶}ûÖÎ»^ºt©P¡BNNq8xóæ­S§NãØ/_¾B!„B!ä'Á²«šgË–#S¦,ò_Õ÷]›7o=eÊdlûúú8°ÿäÉãØ>ş|``à;wâÅ‹‹8[·nŞ³gwÖ¬Y_¾|yçÎ]A!„B!„ülXÖã]¹ree;wî\Êv¡Bñ7gNWüÍ—/_Œ1’&MêìœĞËËûãÇÙ²e[½zDø¸qã/_¾/7¢½yó:eÊ‚B!„Bù©°¬ğ^°`Îo‰½½ƒö¯=ş:8ØËÀ˜1c	áÏŸ?×©SïÒ¥K±bÅ*Y²d¦Lïİ»¯óq2B!„B!ä§À²CÍ#Æşı ºá-¿}ûæ’%‹bÆŒi,&Õ8!„B!„he=Ş6úÿ™líÖ¬YmÎQ¶¶RûX   IDATš/=|ø`ûöíÇ¿rå*~nØ°1_¾|Jü?A²d.êpB‰*>|øàéùÊÛÛ6¾„	$Nœ8A‚Æbşûïš}ûö•/_¾qãFñâÅÑ€G­X±òÖ­Ûõë×­Y³¦ÁñG„B!ä;`Ù~Ø‰'Õ?µ••şZ[[+Ûš¬h;…tss«Q£ú¶mÛ;wî
++=ş¼!C†nß¾cÌ˜1â«,¯Y³ÆşıûO:}ùò
++oBHòåË—Õ«ÿİ´ióùóçuv¹ºº¢ujİºU¬X±Ôá“&M†h”?>zô(hİº\#ãÈ‘#vv1sA!„B~Voß¾3RüøñÅwÇßßßÇÇ.&©ÌıüücÆt„ßwïŞ…'Â­Ö¥K—;tèøôéSqœÎ™3»D‰JHúô}}}•ŸâGóâÅ‹|ù
++(?+W®¼dÉ"Aù˜ÓjBùµ‰s¼%I’$QüáTİ„Ksõêµúõ˜VİÀËË»~ı?àÜVBJ—.¥l»¹UÑ gggµ[¾H‘Â‚B!„ü ¢¯ğ&„ïIppp×®]ÕkIîÜ¹Ô_CTèÑã¯ÀÀ@¹ıÏ?ÿ”.]%K–ìÛ·ˆØÛÛÏ=3S¦ŒØşãÔ„B!ä}‡šBˆA,4Ô|ÿşÍš5W‡Lš4¡Q£Fr5
++Èò5kÖôìù:Â‚ó«W¯¦üüüù³ƒƒƒˆN„††Èo7B~jN!„‹ÜBˆ†ë×¯«1¬I“&ÊOüŒÇ©]»öJàÕ«W¥ğ†ëÊ\hµ7bÚÙÙé$şáÃ‡‡İ_¾|	‹@æÌ™&üoutÄWâÄˆCŠ|u ’B‚Øğğğpw„î{Š)2dH'N_¾|‘KZ"A% -2N‡“bâüöí;/_zØÙÅÈ˜1N!sB!„B¢
++oBÑğüùsõÏÜ¹sëÇ©\¹RŞ¼yß¿/†„„È:uê)K çÎkÏİÊ!^^Ş“'O^¼x‰:7·
++cÆŒÆ®Š+)sæÌ®]»ÖÓ§Ï
++,¤5²nİ:İ»ÿµwï^u
++uëÖ5j„‰ï–ùùù§K—^ùÙ­[×şıûa£wï>«Wÿ«„{zzlŞ¼yĞ ÁÈŒèìœpòäInnn‚B!„DŞ„¢!]ºtêŸë×oÈ—/Ÿã~ã]»vè+İİ_·C”m¨èzõêë¯Ö¶oßş“'OMœ8^?‘`u ¯¯oëÖªr“lÜ¸ñèÑ#Ç3>¨>TıC±¨³*´ì;vì¬s$Dxóæ-‡Ü±cA!„B"Bˆu¿—/_Ñ¸qÓƒÁu,"´®‰/“AQ÷êÕ;ÌDF£¯º%ÇS¦L‘CgZ»šaÃ†{xüøï¢B!„üPxBˆWWWõ÷·À‘#Gš4iš.]ú3vÏ=æ¬F©°iÓæK—.é*THùŞ˜ş
++êÆpvNX·n]õBn’ùó|úôIDš¼yó6iÒ$kÖ¬:á+W®„B!$Òp¨9!„hˆ#Æúõëê×o ¯‡i‘ÛĞ¨şÙªZµja.¾iÓ&õÏT©Rmß¾5I’$B+¹áj6æÊÖ¡víÚ3gN—K£=xğ xñ’ê½ğ¨gË–MD‚={vËï¥÷ë×®~e×İ»w!„B‰4ôxBÈäÍ›ÚîeqàÄîÜ¹k£F?~üh"šŸŸß¡C‡Õ!K–,’ªÀµ>wîÓ'’¸¸¸L›6Eªn!C†Ê•+«#<yòDD‚I“&*_)ÇYš5kªŞ{ÿş}A!„B"…7!„üx/^¼°|ùÒZµjšˆg5|ãŞŞFG¿zõJı³xñbÙ³gW‡$Nœ¸ví:",J”(.¿ø¥P±â7‹údîxuƒ-ZDı3Gjs@¸†ÖB!„cPxBÈ7ØÛÛ»¹¹Á#}ÿşİU«VöíÛ§|ùrúÑ®\¹:wî\c‰èHVƒ£Á³eË*ÂBŞu–,YDÔ‘&MõO++«¼yó
++B!„¥p7!„&Nœ8åÊ•Å?lşüùĞ¡Ã#GrwwW"œ<yÊØ±~~~êŸÉ“'×ãâ’T„…­­N´±ˆ:¢65B!„b‹ïÀÀÀS§Î½|éùêÕk__?Aù]‰+f’$‰“%KZ´h![ÛŸÌêçààP¥Jå‚–.]ÚËË[^ºt	;fÌ˜úñãÅ‹§şùğáCı8=„B!ä7À²}ß7níÚµ¿téâ
++äE‡;vìX‚ò»òé“/pŞŞo'MšY­ZÅìÙÃhıİxÿş}ëÖ‡ÈŸşÑ¨QCıhÎÎ	sçÎ}àÀA%—cPx'LøÍÂi7nÜÔsóæ-A!„B~,(¼¯^½ñà{ïŞİ!„Ó[ìØiÓ§O[°`¾õë·@åæÌ™]D Õ÷ºqãFÕu>ë-4ÈıÕª$MšÄ`‚...Péjßø¾}û•/xƒÛ·o¯\¹RB!„ß K-®_÷ıûëÖ­!!Dúõkİ½{ÿÖ­;"z#FŒ
++(?}}}«U«qñâEuœÇÿñÇ7npWWW;;;ƒ	ZYYÕ¨ñMØ±c§'N…††^¿~½E‹V‚B!„üXÄã¸k×~úº	!&€ö;vJæÌ•TÿX:uêĞªÕyå'<ÒU«V‡ã:kÖ,p}ß¼yK½¬Ú×C:šH°mÛ6‹/Q~BÌ×«WI9::(pB!„ò;`÷©SçÊ”).!Ä$eÊ”8uê¬ˆTªT©Fê:/_¾<tèğöí;ôUwåÊ•«W¯f"Á´iÓ4P'ò[Qİ¹sç„B!ä7À"ÂûåKÏ	B1IÂ„	<<<EôÀÊÊjöìYÍ›73'ò4˜3gV˜k³wîÜiøğawÕ«WwèĞ¡‚B!„üXd¨ù«W¯“$I,!Ä$I“&ñô|%¢ÒãÇkÖ¬é’%K¯_¿qıúu±bÅªP¡üŸ¶VOêÑò66ß4ÛµkGú¿ÿ®¹uëÖ³gÏœ³dÉR¹r¥|ùò<xH?Ûomõ2icâ§
+++ƒ9´µµ&QŸÑÎ.† „B!‘Æ"ÂÛ××_#„„	
++4"šáêê:yò$lA*»»?
++ˆ;üó2d0¸šÚöí[õOœ8¡˜²eËú×_=t"?~\ı3EŠäø›2e
++OOaœìÙ³› ‰ÓÑ`´I“&àŸ‰—,Y$!„BH”bÙïxBÈÏàiµˆ±oßşùó(?áúîÛ·üèwHHÈºuëçÎ§Ÿ)S&A!„B~E(¼	!Ä"têÔQ-¼±™2eL–,ù×u6ïÖ­kÜ¸q!„Bù±Ôw¼	!ä7'iÒ¤£GÒ	¼wïş‘#GtTwÙ²ezõê)!„BÈ/
++…7!„XŠÖ­[>|0oŞ¼&âôë×wñâE1bp3B!„_5'„’5kÖíÛ·^ºtéáC÷Ü»w/$$$mÚtÙ²aOÖL™2ÅŒé(!„BÈ/…7!„X›Z!„Bù-áPsB!„B!Ä‚PxB!„B!„Â›B!„B± Ş„B!„Bˆ¡ğ&„B!„B,…7!„B!„bA(¼	!„B!„BáM!„B!„X
++oB!„B!Ä‚PxB!„B!„Â›B!„B± Ş„B!„Bˆ¡ğ&„B!„B,…7!„B!„bA(¼	!„B!„BáM!„B!„X[A!DMP`ègÿĞà ¡¡‚òÛbe%ll­lm­ì…­ „B"
++…7!„üŸP¿O¡ş¾‚B Lo°ÄiqV±¬bÆ„BH„ ğ&„-ÁA!ß‹à`A!zÀ$ğÅ:N\øÀ!„N8Ç›B4„~ùLÕM1Ep¦¡ „BÂ…7!„hçus„9!$,4Ep „BÂ‰E„w¬X1?}b–Ÿ>}Š+–ˆ„~ñ„b¡Ÿı!„N,"¼“$IüêÕkA!&ñô|4ib¢‹bl.!„D ‹ïdÉ\Ş¾}+!Ä$ŞŞo“'wÑ%„˜	ƒ „~,"¼‹-xèĞqA!&9tèXÑ¢…Dt€ßë&„˜Ihˆ „BÂ‰E„·­­mµj7lØ*!ÄëÖm®U«ªµ5—x$„B!¿8–êòfÏ5S¦ë×o„¢TwöìY²fÍ,!„BùÕ±#gÎì¶¶6cÇN)]º¸³sÂ¤I“Ä-–/&„ü>}úäéùÚÛûí¡CÇàë¦ê&„B!¿	Væ¬‚?~|Q‚ƒƒO:ëááééùÊ×—_à ä÷%V¬XI“&NÜ¥hÑB‘aşîİ»0ã„·Õ
++ñ~%!Ä<¬&	W|sZ-B!¿6ôxKlllJ”(*!„B!„ß.kD!Q‰ßãû~î÷!„B!_±¸Ç›B~‚ı|oıÕ
++yWï³vŒ)!„B¡Ç›B¢gKf¾õÂ¿gKf
++B!„B´PxBHÔàÿäáËËW«—¨rmõKñ3\‡‹Ğ @ı"44øÓGÏÍ«‚>DÇõ™|ïİz¹v	6,‘ÉÏşH3Àëç^úÎçÊ¹·'šóùÅS\©ˆ¡¡šz"~(ovoö}pGB!ÄŞ„5<œ0ÈÆŞ1U›¿R·ï…ü×á¯v¬;SÎUÿß»sÇ?¼{4uD€×ëp¤¶míçg…åñ:´óñìq!ş~Èd˜ûû!Í//_ˆŸ™·'¾
++KTû¹ßÃ•BB‹ğóéîMÔŸk°òµmM°Ÿ¯ˆRÌ©NOæMøtã’ „Bˆ!(¼	!$
++ğ:°ıãõK©Úö€ëÿR¶î†ŸŞw™ŸB‚âåsÌ^ƒézÅÏÌ#gÊŸNÙr‹ğâ>iÈ§»7„åIÕ¦GşMÇ9¡ıòùùcü“]SO>¿|æ>ihĞÇ÷"
++ùÕ‰BùUáâj„Y‚ı>=5>fºLIk5¾Õ³5B²MZöãYcã-m¦(µKàŒØ	ÆßX™²Ú'I.wúht”ïİ›îS†ù=¸ë”;º^Ãc8k¾$üşÜ‰g‹¦ú?yä\ş   IDAT2µKf‰*×şâñüfÏ–ØõxæègKfæYµG}–Ğ  çËg{Ùø%Añr©Zw—Ù»Ò¼ªKİ¦Ş‡÷|ºs#^Ábiº|º`ÊÛ£ûb$Nšªí_	J”÷iú\¹`?~Â’n©Úşmek‹¤^m]“}ÆJc×eğ¨7»7ÃT‘ duË‚}}–®œ¦K?„#¾ÿS÷g‹§¿?sW”¢y'ƒi"·ÉşhıîôáNÇÎ’#iı–	Š•ÑÜßOæM~wêphP@œ\Òõl?!Âß8øbÅ”’cê´)Ûş/¿æ#—şO>9æãõËv	áÆ¹ÔkvÄ?1ÓeLŞ´=ö¾X9ïíñı®s×++ßwîêâ:ó_ÄDÎßìÙ'sÜ¼…]´pÊ]PhGYãrâæ+úrÓÊ$Õê¥hÙååº¥¯÷lÆ½H\­^H`€Á«xwæ¨çúeo^›§`ÜÅÔ÷èÙ’ïN	òù7_‘”vµOœáî“‡ÙÆäûñíÑ½¸k)·O\½¾,±„e*YÙÅğ>²çÑÔá¹Ñ¹	nbúŞ£t
++-·8àµ§~uB	à’Q(üvsrÍ÷_EığşîÀ.¸)1ÓfHÕ¾§,B!„z¼	!$ò<[<#ğí›´66¡Z°‘®×° ï×OÏQÄ£é£U¨¢e'è"÷‰ƒòåµÇíÚ8$O“¾ï¨X³>ÛâÜ6^ü4úb¯s…ê©;ı£“È“y_®[–´V£äÚ¾Ş¾ááäa2*º.~±r©;öò>ºïJÓÊ¡éû‘ÀR*äËg¸=o÷iøÎ;}¯áIªÖ÷X³Øsój¡™ÚíãÿÌİh¦ôÑçı…SoölIÙªK‚R=7¯ò¹~QİßïN¿N¾÷ï¤í>0a™ÊFõ1˜*rûpü [§¸HÖ&fì»ı;ÊÙÅOæOöÚ·-eË.)[wÿtóªûM)}~ñôî€ÎNy
++e5Ó!UúÛ=[k&¢‡†Şêù§••uæÑ³W®Uùîì1‡©!¶å)¼í‚@õª™¨ÿñúÅĞÀ ¨n¯Ã»QÈ13fÅya ¹Ù½¹ßãûÿ¿œÛS4k¿HˆRØ\ ÌQüÜyµå_ıKğ{tÿNŸöV6¶HÊÎ9É£i#•]0@ö'®X+ÕŸİ?İ¾v§oGÂßx¾X5?ØÏ/Mç¾)Ò<œ8H)·²¶v®P±³¸ºÔk”-:'®\W¿Ğ"p‹õ«äıƒ1ıÓfÄÕY;8ÜìÒöy
++XLS§OÛm@ğ—ÏÈvhÀA!„-ôxBH¤Ğ¬©¶q\N9ó«Ãñ3a)·—–Á
++5""|ÂpŸ
++íGË !mbæ˜½&væğ'(VÖûĞ·®ÄÊœÛˆ;³k‚båÔ)@¿Á›qĞDçòÕğÓ.¡óİşÓvëo'.~&kÜÆ¥~slø>¸ëµ{Æã`>ppIy­m8Bq	úuL•VFştëšÏ‹2¾	BCBL•yäL¨Ydæı¹ãïNŠ›§Ğ‡Ëç>?œ{Å.ÇTéÁÆŞæƒ)Ç/T2ı?#áNP²ü•V5áƒÕ¥_’ê$oØÆŞE3R äË—g‹¦	­ÄÅß¤5Ù'Ká”3Œ(.hï€7©ÛıyŒñ
++–°‹ŸÀÆŞñù²Y(¥`?¿‡wáÎõ¹|Î1uŸ«çãk=êë–:»ÕÄÀöçİ»5uû^2KÙ&.¶K q°C;W¨!£Å/Zúrc7ıü¿Ù·ùÉ4l*|×	ËW|çõöøysa†€³:qUr“3G± üÄ]ÈØoŒ°¶†ábİR.IP¼ì2Mû¤ÉãäÒTÂ¸‹*Ã%ÔDìëT§—k—$,W%mÍØå>}¤ß3w\‹ĞˆópkªVâ¤0pø=}+CA!„
++oB‰$'²#M—şú»RwîóöÔDÈ1sµˆ4ğiÿ·‘9{°¿ohP ­S<»¸ñ_m_ëÿôQĞ§Ôø-ã«• oOğ¹ªYˆ+Ø÷“Ğ.ëå”«€&Ùôÿi$x’cfÈI†m»xññ7$0bÕ1ešw§C³ù¼ÿtïf¬t™DX˜8
++Bª[n;å, WPƒ9F¢¤RukÂó6–r¼Â%¡º5§ˆa¯@1¸ú±3M†wg¾Şµ!à—ÿÃ{(ÆÉ–çºÚºfÂòUâ(¿pIk{„CçßÕÇûØ~¨n˜HlãÆGy
++ÍZe7ŞyÇqÍë\¶
++üØIj5ö¹r.íßÃBƒ‚>Şºš´vãÿ.-†=»ïíëò'²-U7î‹ï½[Éê·ápÈ;å-üAwÒ5<áÈ€2yÂ[š	°K†;$OMëûà¶Ş±³ç‚êÖœÎ9	.*àõK"‹qu(„µÉŸÈ†>£•½°ı·¡­«A}!„B´p¨9!„D¯}[?^¿”¢i‡Î‰eˆs¹ªø'·áuLÑ´f•µ;E¤‘S 5V6rããÍ+—›TôÜ¼ÚÊÆ’ÉÆ1–é¤,·KÈ.~BüsH‘:E‹ÎRwi’V&úøáZûzOæŒöõqpInŸ(‰0G©§¾[Ùü÷2
++øbe÷‹°µƒ±”­íbüÿp»!šK»7´ÇİıºÇˆïlï’RîµKàœkñö”­»¼|qop·«­kiçÌg;Î”ªû¤!çkùtç9é(UŸKg¡„ò‚öò ğİÛ¸¹òk>Ù¥Iîÿçµv°W,J¶¡Ïu£Ù¸ŠÏŸ­c8¨âØÿ ™nÃNu¥ö¡_g‰[Ûª®Zµm&‘¿Å¡ÁÁ:ÙPcıµ¬¬m!„BTĞãM!D³¦ÚœñpH&kô§ó['aòÆm_ïÚühÖØxEKÛÄŒ%¢ï#»áhÍ½t;¼ ¬rdµBh` N|8„…fğs¹º˜†k×.^ap’ñx÷ßrP1Ô©%rL›ñƒŞ¿µÕæÊ÷Îu£)ß¸œ¸z¹ıéÆ¥˜³¾ó†NÎ8`œ³›fÂ³Çê…^wí {kû.Zàß§;×¯·¯ÿşâé„%*„h¬$å«ııjüÍ­±³äŒ›¿Ø‡'}İïe>-fêğ*{¬[;KøÃ…v¤7²ä\¦²æ¬¡¡Ÿn\‰õÕÇ«`íàè"Í§[×ş‹üñÚ%‡¤Ét¢ÅÌåãKšï‡iıöo^•á±ÒjîÑ§»·hÏƒöò0fúÌ"<„‰ğcúfÉê#2ãsórÂrU´¡¡ovoÆµÄÊ”MB!Ä8ôxBHÑ®©æ¦Ë +Ûÿû'½ìÀ?å§Uû4]û¾}ó|é,ÕÄˆŸ(àçûKgüŸº?œ4ôÿ;¬­¡ı¼î‘K)ÀË¯`q÷Iƒ?\>«9dò°‹uK2k<ğËƒßÿùÅ³—ë–¾?wÂG9¹æ‡ßşÁè¾¾wo"ò£#Å|³g³çæU~ïÃÜğñÖÕ%*ØÆŠğwçO}~şäíÉÃÏ—Ï‘1½ì<W¥ 49ô¼ÿ£qLúó‹'ç«z¾lV ÷ÿgƒ?}tL™F“¼…Ş=†Ÿ±3e×L /áözÇºx…JÉ¤W®í±f1N7øÓSpŞ„¥*êç-‘[õ—ë– šß£ûf‘ŸûÒ!AÉ
++¾÷n=™7—ğzûºW[ÿ[€xİMöáâiDx8º/Ä¿SÎÂ<\4šùõîM_^{ˆpbôf}[Wªã¹qÅë4…°pêƒqıM'ë}lÿõöõßz	B!ä7†oB‰ĞK/7,·‰íä{ï&ş)áÒ5úlÉLudk‡˜ë–$®VO™½l‚ÿÆ[é
++VB¬ÿÛ@‚.º­ı€YÒºÍ Ä×±Ä)[t|ºdÆµ?k9úöÎ4x2”Ò­šÈplf›²ÔÖ·•••fÅì-Ï‡qsLX¦RÈgùüög3²şÏ
++l— a–ñóÜ'¹Ö®.xªö?š:Â`–’7mï¹y5öB—¦éÒbwŸ4ÌkßÖ‰’&©ùD²Ğ¬øUíÓ½›wjV Cši»”îÙ´==7YŞ©$5&®¢YÌ,VºLˆ¯p	9°?nş¢¯¶­qú:ã:YÃ?ƒ>ú<™;!ğİ[”6¼ëNy
++ê_NŠ¦¼Ş<£]\­PÉD•jÃò¢“ÿ¸y
++¥û{È³%3<ş]„¤R¶ê¢Ô™Œƒ'=?àÖß­„v‚zÖñåìqae­ctb8'qiĞÊsãJÔÉ¬
++³1u‹¿­NˆôéÃÓ…“Q(«}Çüßİ­äGN¿×n¾ñütçF°Ÿ¯üZ!„ò{bõöíÛ0#Å_BHôàİ»waÆ	o«âıJ„“w§ÜéÛ!ØØd›°0n¾""ª	öûdeemğká¡Vv1†ö—‹W‡‹Ğ€/Á_>‡÷ÀôñD2­]‡Ó¥²d4)aùªšAéNñİ®!$$Èç½Æüñ­(
++
++öı(Í"ßœèÃ;›XqŒÈ0¡¡AŸ|Â¼rHÀ$FR?ÈEİt÷†šùxıdCƒƒÃwQÊ¡ÆoÖ7ÕÉxÎ±ÌD[¬šµÆ‚9­!„_z¼	!$"Ä/RZÇ™ü£°‰ÛØ.ƒª[†ÛÚ…{i.¡9oÃş;e¦J7à®·¶6èÃ‡ğÓWİâë…ğaeeNöPÈ6a2’2¢]­líÔSÂü×º&nÖ7ÕÉxÎøk©nB!$ğ]H!ä'#İ_ƒcfÊ*!„B~(¼	!„üd$©ÕXB!„ü<pUsB!„B!Ä‚XÊãíåå*·cÅŠ3¦£øğ÷÷ÿôéSÌ˜1cÅŠâÏíB!„Bù=±”Ç;Gœ®®¹ä¿téÒ,XxÃ†"Ú³eËVdxöì9‚B!„B‰
++,;Ç»C‡öÖÖÖ÷îİ;pà`—.]áI®R¥² „B!„B~,;Ç{àÀƒZ¹rEß¾}ğsûöøûèÑ£#F-Z<}úŒM›6»wï¾Œ|ùò•Aƒ†À7#‡kÛ¶í^¼xÀÏŸ?/Z´¸qã&ˆ\©Rå%K–"päÈQeÊ”;sæ,¶½½ßbñe"óæÍÇÏÍ›·`{ÕªÕõêÕÇ6VüísçÎ“`èÕ«7BNœ8‰ˆ†³<ş\B!„B!QÇwZÕ\Î÷vp°		éÜ¹ë¥K—
++*ääğ›7o:uâË—/•+WAœŠ+bıÂ…‹.œ›9sÖœŒh   IDATÄ‰“\\\jÔ¨¾ÿş~ıúÇ;eÊ”·oß>|øpáÂ…Îœ9s[xÂ„	6oŞŒí¬Y³.^¼¤ÿHĞÕÕõˆœºAƒúˆĞ«×?¾¾¾Õ«W{üøq‹-±S<~üäĞ¡Ã‚òbe-BC!„„‰¦%„n,ûòX¾|p÷î=ÆŸ%K–¸sçN¼xq›7o¶uëæ={vC!¿|ùòÎ»>D„téÒ-[¶dÍšÕÙ)R¤xúô)$:ÂGŒ>eÊäùóççÎóÒ¥K!ğèÑ£ø{ìØ1y®Ó§O¿ÿşÊ•«Ğ™2e5j4q–ıû÷®ZµÛcÆŒU2V¬XÑG.X0ëÖmPİåËÃ~êØ±#H_B~ClùmEBˆy°¹ „~,ûò>gÉßÿU«V-++«Õ«W?Rüòå+p>c×›7¯á +–»»{ÍšµË–-Ó¾}»<yòX[[(P ^hH÷#GB-¯X±<Q¢DB+Ñ¡±¡´÷íÛŸöõë×¡ÀcÄˆ]ÕªUC:ÓÎÎ	‘,BJ•*‰Ä¡ğ_½z%3S£FGGÍBë7oŞ”‡ØÛÛc£råÊHVB~3¬líB!„„šA!„„Ë
++ïùóçÙÚÚB Ã³'N¡³]§N=ø±¡„K–,	×ô½{÷CCCãÆ»wïn¸ÇwïŞ#]Ónn–.…·¼[¢DÎÛ¶íX©á›6m,Z´HµjU§OŸñï¿k §¡Ò&L¸ÿD(W®Œ¿¿?6œœâşw‘¶¶â2\h½;ÈÀÀ ¡ùàÙ“Òò»aåàêï+!$¬Ğ\B!$œXv¨y•*•ñ¯`Á‚RuÈc¨n8–oß¾¹dÉ¢˜1cÊğ“'O-[¶"oŞ¼—/_<qâ´:\ÙwïŞƒ¿qãæüùsİİöìù7b.]ºË–-‹¿'NÂßÒ¥KA¥C¯Zµ?,”%KlÀïíááh{//o¨ëÔ©Sëä0sæLøwºüyúôiAù±¶±Š[BˆI¬bÅFs!!„pò½ç)ÙÚj^W>Ø¾}û±cÇå¸î6vìØqÁ‚B»æ9Ô8t2¶ãÆuº}ûö<xPµjÕ³g5Ë˜ÇóåË!-Ç“gÎœÙV;á
++?+V¬3¦Æİºu+øÏK”(õÇÖ®]‡6mş´²²ÒÉO…
++å§N¶jÕª7o^ÇŠj_B~K¬c…~ù,‚ƒ!„ÄÆÖÊ!¦ „BÂÏ÷^™ÓÍÍ­FêpAwîÜÂ{şüy...Û·ïÈ›7ÏÔ©S ¢'Mš<bÄÈÜ¹ság²dÉ&OT¶l™'Nöë×ÿòå+µjÕìÕ«'Ò±³³CRB;=r:C†©R¥Ò¦_^høğaĞŞØ€üÆßÎ;õéÓ[É†¢ÀóåË7aÂxé`?~üX‡íhmÍK	ù±—ò[BˆhĞDB!$BX½}û6ÌHÒÉ…øûûûøø$NœX
++`??é¦ÚïrÛÙÙ:99©ã¾yó&iÒ¤á•Ä!!!8P9‘‰h^^^ˆ&!ÑwïŞ…'R­VP`èÿĞ  ÷[û)DBÈo
++:ğrkİ"kª™ÓjBùµù1Â›B"ŒÅ…7!„D)Ş„B8¦šB!„B± Ş„B!„Bˆ¡ğ&„B!„B,…7!„B!„bA(¼	!ÿcï>à¤(ï>€?W8î8@zUP”fÁ`A¤ˆŠ(¶Xc1øÚKÄc‰-{,ÄK,±*Ô¨  €((Cà®½Ï±ÉéÂñı~6“ÙgŸ™]pØßüg  $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Ì°¢¢¢#>˜:uÚôé3
++
++`s•›[£qãFÍš5éÒe÷ÌÌÄw>  °‘Hö·ïèÑ_4¤G®;wŠ?¸kÖÌÀæ*?¿ €›=;ïæ›ïìÛ·wûöm  lÒòòòVÛ©nİº¡ò>ıtôøñ_qÄ!àÇ~úùí·o½ãíCåÍ™3gµ}Ön¯„5ÙkPµ%uw¬u7AêVè¨£ûòËq_|16  @U—Hğ.**4hÈ‘G V"fï_|¥¤¤$  @•–Hğ1âƒ=»€UêÙsï#Ş  P¥%¼§NV¯^½ °Jõë×›2eZ  €*-‘QÍ§OŸÑ¸q£ °JMš46mz  €*-‘ŠwAÁwV+î(âî"T]ÅÅÅ'tò¥—^ÊHN¿í¶Û  ØÌ$5ª9À¦¥K—®Mš4[úÑ¿ÿoÂºÉÏÏ<xÈ/¼PVV6uê´ë®»şå—ÿ  ØÌ$rª9À&ê¤“NÌÎÎNÍ·k×.¬›:uê¼ûî;999iii €Í•àğ?_|Qİºu—nyàzè¡3Ï<óÙgÿ1räÈ=÷Üãæ›oºã;ŸxâÉÆŸuÖ™Ç{Lì6yòwW_}õˆ#â|§N®¹æê-ZŸ|ò/·ŞzëGy8  °¹¼şgñ©ùÌÌÌôôôY³f}õÕ¸3Ï<k÷İwÏÉÉ~ıõ7zõÚ7¾ºË.;¿ıö;çœsn—.]¶Ü²ù1Çûõ×_÷éÓgşüyƒ;öË>x¯´´4¾·¸Ø½Ê 6k‚7Àÿì´Ó.ó7ŞxÃI'˜šÿõ¯OEì§{ôè9kÖìÑ£?kĞ Áé§Ç2ø³_|ñyıúõÎ=÷œúõëï³OÏØy¿ız5jÚ47V  œàğ?Ç|,k§æ·ß¾MEû{ì§[oİ2N[µjSwœiİz»8]¸°077·Gî¯½öÚE]œ——7uê”Ø¾`ÁÁ € x,í²Ë.Yæï”ÌÌŒ8]fŒ´Š§Ó§OïÕkßX	ïÜ¹s«VÛT«–  à¿ÜN`]1"¦î3Î8ı¥—^¸õÖ[jÕª  à¿T¼şç¼ó.¨¸Ø®»vúõ¯O]“wÕ¯_?N_|ñ¥fÍš½÷Ş{_}5.  À	Ş ÿóÊ+¯TÌ—”¯IğNKKëÒ¥Ë/yòC=|É%—öèÑ£[·nÃ‡O[béna¹“Õ Ø¤ååå­¶Ó
++¯x\…k¯½ù’KÎ «³»‹9sæ¬¶Oe÷ZëEaaaQQQ­ZµÀRÖd¯@Õ¦â°~d/  àÇ®   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $(3 °”¢¢¢#>˜:uÚôé3
++
++`s•›[£qãFÍš5éÒe÷ÌL?™ X{şøŸÑ£¿4hH];wîp×¬™€ÍU~~A< 7{vŞÍ7ßÙ·oïöíÛ X+‚7À|úéèñã¿¾ğÂ³@ñĞ[ÍšÛl»í6»í¶ëÓO?_RRºãí Tk¼ÊÅZ÷¸q8â °œ£:ìË/Ç}ñÅØ  •—HğÎÍ­‘Ÿ_ V)???7w£8—»¨¨hĞ !Gyh X‰˜½_|ñ•’’’  •”HğnÜ¸Ñôé3À*M›6£I“Fa#0bÄ={v «Ô³çŞ#F¼  ’	ŞÍš5ÍËË «4{v^óæMÃF`êÔiõêÕ «T¿~½)S¦ ¨¤D‚w—.»úV X¥¡C‡wé²{ØLŸ>£qã¢ölÌš4i<mÚô  •”HğÎÌÌìÛ·÷3Ï¼ Vâ©§;ì°ƒÒÓ7Š!
++¸s°ZqGw *)©Ÿ¼íÛ·mÓf»§Ÿ~> ,'¦îöíwhÛvû   U]‚÷ñŞqÇö™™×_K]4¨ß¤Ic%ØœåççO›6cöì¼¡C‡ÇZ·Ô Àf"Áàµk·ÃöÛ·1âı>údÚ´éÎÎ‚ÍYnnn“&š7o:`À9Éæ  °$¼£ŒŒŒ½÷î   `³¤è   	¼   A‚7   $Hğ  €	Ş ëß¨Q£î¹çŞPE=ùäß¿øâ‹  Àš¼Ö¿çŸá¸rÁ‚µ¼‡âÈ‘#Ï=÷¼={m»mëã;ş¶Ûn;öË°Ñ¸æšk>ø`d  `ÍŞ ëßEøì³OjÔ¨*©´´tÀ€‹N?ıÌwÜñ¶Ûnyë­õïß¯¬¬ì¿8îÁŠ3 €MàP	İºuüñ'N9åÔX‹>òÈ£’jòÉ¿}ô±wŞy×.»ìzóÍ~ùå—ûõûMløáG8 OIIIªÛ[o½Õ¥K×Y³fOœ8ñ„NŒÙm·=®ºêêâââT‡{î¹÷ÓO?1âíN8~şüüo¿Ô¶mÛı÷ßoğàWo¾ùæÁƒ§º=ıô3‡zx‡cD‹Š-¯¼òJ\rêğ¸º¸ğK.¹4Î¯pE±~Ÿ>óÌ³©¢ú7Ü»Åç>øĞñãÇWô‰0nlï×¯ÿ—_~µü‹ó©o#Væß|óÍå;Ä5ÆåÇÅ­™6mZª=ÎœwŞùñëŠ_é5×üqñâÅßpüÒRsê©¿>}úÙgŸçc{üŒ `$xTÂW_‹q±nİ:7İô§ÜÜš'tòçŸÛçÍ›7|øğgŸıÇ9çœ½ß~ûÎ;oÂ„òøºûî»}òÉ§üqêí/½ôrıúõëÕ«{üñ'Îš5+.äøãûË_î~ğÁã«EEE1_}õUqşÄO>âˆ#cfIxÀ€‹6lxì±Ç¾óÎˆøÒ«¯¾zæ™gıìg»^yåâZâ¢òóó÷ßÿ¸äØ3ÖÌŸzêé×_ã7¿éçW¸¢E‹Mš4éÆÿtúéÿ÷Ë_|Ë-·î»ïş{î¹gì6qâ×—\rYEŸÓNû¿>}úüñ×|ùå—'xÒüùó—ş6¾ıöÛc=.®%¾q‹-êÄù1cÆ,ó]qÅâò:êÈ‹/¾èóÏ¿øùÏŒı,X?à{ï½á…¿;şøãc1ÿâ‹/­ø†cÍ¿wïıÿûËÿùÏAñhÂâÅE·İvk£FbÂ/,,  ›šÌ @eì³OÏ›o¾)--íÀûÄBî“O>uõÕW¦^zúé¿7hĞ Î|üñ¿S-;ì°C,Y¿öÚàÎ;ÇÚoLæ1OÆäyÇ·m»í¶uêÔIuşàƒ‘ıúõûæ›oãÓN:½ûî»±züÑG#ëÖ­ûóŸ‘ZTÆW^Y¾¢Ûo¿ó„N¸üòd©6“   IDATòxÜ½{÷v1âİX¿å–›»vív÷İ÷üùÏ·Ä¨Ü²eË¸Æ®(µÀë®»¶W¯}Â’Ã;ï¼ÓùçŸçgÏ}İu×W|ØsÏ=çŒ3N_²ö=vß}Ï·Şz;~êŠWc¿qãÆŞ›••uÈ!ÇRy,ÅÇXÑ¡  àşûøÓŸn<ñÄâÓÎw‹!ü»ï¾ÿúë	£FzûíáÛm·]l‡Î8ãÌË/¿4µq©Œ5â7vç·gdd´lÙb¿ızÇÊ|ü> À&Eğ¨œ^½zÅÔgªW¯Ş£G÷Ï>û,ÕŞ´iÓTê^ÆÑGuß}/»ìÒ>ú(Ñƒ:033³U«VC†¼ƒåœ9sâÚ¶İ!öüæ›obªŒ!3V};vìØ¼yóØKÙÃ†½gjÖÌ-..‰Y:ÖÏcŸ/P±Š/¾ø"ïbcè5óòc;¶¯lE)Ûo¿}j&VàS8,ÉÀq#+útïŞ-5c|\T,h/¼?ıôÓ¸=—]öŸ¤=wîÜŠo#eìØ±¡üìñ½SOÛ´i}÷İw…ò¨ÿRüº*VÚ¥ËK:¹Ç»Ç™öíÛ¥Úãq‡víÚÅ›Ú°8Õï  °©¼*§zõ¬ŠùXé]´è?'?W«Vm…ı>øà+¯¼*fãX÷Şwß^1œÿğÃ½{÷Y°  †ê-ZÄšê_ŠÉ¶¤¤¤Q£FS§N‰™6&çqãÆ§^3flŒÊ©äY¯^½ŠŞyçÆ”šßrË-ã´V­šééåW­lE)ééiaõ6{©ùêËœé]P° 77·bK<òˆe=,Z´8õ--³Ø¸œœœœŠ§YYÕ—4.üoÃê7 `"xTÎÈ‘pÂ	©ù>Ù¾}‡U÷ßrËæ±¢ûê«¯=÷Üó¿ÿ}ùùáï½÷Ş¤I“>øà½†SLõÜvÛVq:nÜ¸İvë¼paá™gkÑ©Õâ{o»íön¸®FœX75á/ü]ê]³fÍªQ#7”Ÿ%wî¹çıêW§<ğÀƒÏ<óìQG¹²­¹O>ù$®.,©fÇƒgœñK¿ºÓN;şûßŸTlIì³Ì¸ë©ûÇÿû ƒÊ3^^Ş‹/¾Ô·ïAqûÿô§›âÓx!¶=jIgç U“ÁÕ *çïêÁúòË¯®¿ş†?şø ƒ\í[8âˆ»îúËÔ©S÷Ûo¿ø´aÃ†q:hĞ+ß~ûí½÷ŞW1xíÚµ»vİëÑGÿ+ŞO=õdYYé?Ì}ıõÁÇstÌÒç{N,\ÇnGuÔŸÿ|KŒÖ'N|è¡‡;tØ1ìØ~Ùe—Ç€}ÕUWşy]tñôéÓW¶¢5wñÅ—¼ñÆĞQ£FyæY±¸½×^{-ıjüì#G¼îºëÇ?tè°N~ö—¿ÜZãô™9sfİºu÷ß¿><.äœsÎ½úêkjÖ¬¹Ûn»5hP~]÷gŸ}ööÛï\xáEñƒ7nÜ8  TE*Ş •söÙg=øàƒ1‘ÆèxõÕWî³OÏØ˜öã“£Ó~üüÀûœş‡~xÌœñéÎ;ïÜ¿¿?üáÊøˆÅğC9xÁ‚©×_]×®İrrr.»ìÒ]wİ5Õxíµ\zigœqz¬-pQAAAÃ×\suÜ†!C^î¹çşùÏ—233O?ıôÇâòË÷İYáŠÒ–;•;-mÅgwpaÿş¿‰+Šuï‡~°I“&K÷ß}÷İï¾û®?ıéæXOO8á„xt ÎL™2å“O>ÍÏÏÉÿ/¹+Öá>úØØŞªU«gy:{‰§úû\¸ÿşÄöŞ½{ßvÛ-a¤9	 Ø¥ååå­¶S,Y€Ãœ9sVÛ§²{­k¯½ù’KÎ_“Mš4‹iöğÃ›=;¯nİ:©K©W+„cœ~òÉÇ{ôèQÑ¸hÑ¢…¦Æñ^ÚG}“jÜ9wíÚu—]vY¼xñìÙ³ÿğ‡+–éVVV–—7gM¶ae+ZµO?ı¬wï>şøÃXˆ9?uNøÊüğÃñÀÒW¹§.P¯xZTTTXXX«V­eŞÄnË_­5ß]TX“½ U›Š7ÀÚ¨_¿Şö¼õÖÛbı¹sçÎİ»w_º½úË÷…î×_òÁ#c\ÿî»ïbõ{™¼SbÍy·ae+ZC«NİÑò©~éÔ–Œ<·ÂÁçjÔ¨  ª:Á ®¿şº;Tê-±œÛ¿¿c9:mÏ“oéÚu¯ø?æÍ›]{í·Øb‹  Àº¼*!uìJù¿ÿ;-l‚4hğ«_  XgEğ.ùjtÉGï”~şqÙŒ)esf•Íû!`“Y-­v´zÓ6MïĞ)c×®­Û  à¿~Êà]2êÃâÁÿ(~ëµ/
++`“S\T–73>Âø/J>}¯è©¿†ÒÒÌ½{gpdFûN  6{?Mğ.ıfÜ¢»®.:9Ìœ¦¸UÇ‚‚â#~®äãé[nuúåé-¶  °û	‚wáµç•Œä‡ââ TI±>í»’YÓuLÆ=³ü)  Àæjî@»¾”N™Tp@»’·‡ò«¸¥n¨êâæó(şZÁAK§6b¹¹5òóÀ*åçççææ ¨¤¼‹ß}ca¿¾¡hqXT€ÍGá‚P¸pá¯(yÿÍ°±jÜ¸Ñôé3À*M›6£I“F *iï’ß^ôÇóÊ›§Â……WUòéa£Ô¬YÓ¼¼¼ °J³gç5oŞ4 @%mˆà]üÎë…Wœ:6o…
++/ëWòŞ°°ñéÒe·¡Cß
++ «4tèğ.]v PI‰ïÒ™S]sv,v€…WQš73ld233ûöíıÌ3/€•xê©ç;ì ôô:> UCâÿx,<±Wù=ºR/ZxBÏ°ñiß¾m›6Û=ıôó`91u·o¿CÛ¶Û ¨¼Œ¬¶SNNNX+ZÙ7ãÀÒJŠK'Ùí€°V
++W?@ãÚíµ7n”–î¿ÿÑX /,\”µD 6Wùùù“&}7nÜ„G}²{÷½ÚµÛ!¬•5ÙkPµ¥­ÉxBuëÖ•WúÍ¸…géÒn`rrsî~>}«mBåÍ™3gµ}Ön¯•RRR2bÄûS¦L›6mzA!!aó•››Û¤I£æÍ›vé²ûºœa¾&{- ª¶ƒ÷Â³.ıüã °"é;ïsóc¡ò’Ş ë—à@R×x—Œş°ô»oÀJ”~3¾ä‹  ¨ê’
++ŞÅ/=æº).°r?Ì.ßQ  @U—XğñF X¥â¯  ¨ê	Ş%_TEeee“•È/şnqéÒí±ñ³%³‹ÊÂºY_Ëa“QRR2aL  €*-™àıîĞ°ĞPÀUÍ7‹J÷_Øc|á‰ß.î>®°ÇW&–¤^ºovÑá½UPÖÍúZ›ŒÂ%ïÿ+  @•–Hğ.52”•ª–ßL.œ¸¸¬Oíô+›T;ºNÆä¢pø×…%åÕéjg\Ò¸Z»êëú×i}-‡MFYYégï  ¨Ò2CJçÌ
++T-³‹ÊÆ/*ŸùsóêYéiqfaé¢—æ•_|pj£–¾0·d‡ì´6!½¨´ì–Eƒæg¦¥\/óíü’ÉEe/´Ê^XVvÂ7‹~V##+-<WÔ4+­_ıjGÖ­¶ôZ–^Îı³Šı¡ø´†™gÇbû^53ÿØ¬Z½L™¼ª)›5#  @•–Hğ6yÕS/3ÔÏ³KÂÅSW¯ÚNÙé76Ïº©yÈ\Âg‡/•Í_r†ø§/~4¯|®W­´?L+J½½4„Å¥iŸ–}^XŸîš“ñÑÂÒSŠvÌIo“Q±–¥—3µ¨4ÎŸó]Ñ6YiÙéiƒç—dM·mU=Pµ”ı0;  @•–Hı°lş¼@Õ’––v×VY¹ieÏÏ-=zâ¢._-¼qúâ)ÅË‚¶°¤4•º_ß®ú}-²i™µü¢ß&û©VÙGÔ)ÏÛÿ^¸šKö­™>d»ì§¶ÉóÃæªœ²ùs  TiNÜeMuÎÍ¹C[eÅÌ\XZö`^Ißñ+ÆWKùfqy5êmª—çê=r3–YH,›wÈ)/’·Ë.Ÿ®v ó}jeÄÌ¿õ’«¾ÊÒJËx  lb	Şiµ¶T-“—şefÑós‹÷©ycóêïoŸs@­ô˜„_œû£à“:ó¼¨´dIBº\®®]£ËûT[2]­Ø?5‹íª(­v   UZ2ïºõUKNZÚÍ3Š.™Rôı’;xçd¤§ªÙù?>U¼EVZLÈ1?4»xzQé½³Š¬RZİ  ª´DWK¯ß¸äë/UHƒji}j§¿2¯ôğ¯Ü"£´,<6§¼Öİ­æN&OOK»iËê§M^|íô¢øXR¦^£Ê6›­´M  TiÉï»–|ò^(Z¨BşÜ¼zƒÌÅÿ˜Sœ>-†êË›du¯U¼ÓBùyàKN3{åfüe«¬q‹ÊÒÊ¯ñN?zbù]È2×,}/½œÿ¶P¥UËJßñg  ª´´¼¼Õßú«nİº¡2JÆ}^xÁ‰!ßØæUPiYÙäÅeYi¡iÖ
++®S()+ë=¾pââ²şõ3w­‘şòÜ’—æ•ì_+ãînÆŠäÖÊ¹õ‰ôV;TêMsæÌYmŸÊîµ ’³&{- ª¶D*Ş­Û£OWQéii-«¯´‘–vÇ–Yg~·ø¾ÙÅaÉí™;ç¤_Ù´Z€JÏ¨lê €MN"Á»|¹{îSüúÍOÛœŒÁÛeO-*›]\¶eVZ½L·¬c¥2»ô
++  PÕ%Š29>äÖl–bU¼yVú52¤nV¥fíÌƒ  PÕ%•‹2ÚwJß®} X‰ô63Úî   ªK° Yıœ«BÜ °¼œå»  Ø$¼Ó[l›±[ °œŒ=÷MoŞ2°ÎşıïOn»íöQ£F  6VÉ^‚›}ùm¡zv XZvìKÿ62]ºtmÒ¤Yê±í¶­O9åÔ±c¿½>úèºë®ÿì3Á `ã•øØW9YîáüWVõ«şıûqÆé»ì²ó+¯¼rĞA}'Oş.  ÀºI<x§×o”ıû;BvN ˆµîkîM«S?l¬Î=÷œË.»ô™g>úè£
++
++
++^ıõØøŞ{ïÿüçGÄ2øn»í1`ÀE,Lu<xÈÁÛ»uë~ë­·ÇÆyóæ]pÁ…±gl?î¸ãÇ›ŸŸ;Äzê]q	ñéÇÿ;,©WÇù;ï¼+ÎOŸ>ıÂ¨aå   IDATÄ7ÆÇyçÿİwßÇÆÂÂÂÔ{cŸ]vÙõ¦›n/½ôrÜ:{îyqu €[R÷ñ^ZÆûd_}_á€_†Ò’ l¶2«eßøpFû]Â¦`›m¶‰Ó3fÄ¢÷a‡››Û§ÏŸ}öÙÃ?’––vıõ×ÅD}ÒI'7hP?É‡vıõ7Ô¬Yó×¿>õ‚~÷â‹/~øáõêÕ½ÿşŞÿƒ/¾‘‘Kè1±geU{æ™gc¤ûí·;uÚ%¾úÕWã¶ŞzëÎ=ö¸1cÆtêÔ©Zµj?şDLûƒ½œ•U=vˆøö¶mÛÆUŒ9²_¿şqÛ:vìW  Ø¸mˆàetÚ3ûª»¯:3,^€ÍPµ¬ì«îÙ$Rwiié‡~øÈ#Æùƒ‹‹‹î¸ãövíÚ¶oß>//¯]»C‡–Ÿ*ÿÉ'ŸÆé/~ñ‹.<í´ß¾ñÆĞfÍšÆ–#FÄéu×ı±N:‡vh,\/\¸°W¯}b¨şüóÑÙÙÙ1*ÇÿöÛïœuÖ™±â;ï±ÇîÃ†½;|pßï‹-guöSO==dÈëtPj«^|ñùİvÛ-Îœ}ö9qzùå—~úÿÍŸ?¿W¯ı&Mš  Øˆ%~ªy…X÷ÎyìMc­Áæ(§F'ßÊØ­[ØèµmÛ¾Y³-9ä°©S§î¿ÿ~İ»w‹¥ïX[>ü­óÎ;ÿüóû,XP^dŞe—òƒwÜqg·nİoºéæ˜ºwß}÷Ø²Ï>ûÄé;´;å”S¿øbL\BLà]ºt‰Ÿ}6jäÈãLêÃ‡_´hÑûï¿ëØ4ˆµôØ~ğÁ§6£oß¾qúé§Ÿ¦6mÚ4•ºS‰Ó#øyœÖªU+fû  ÀÆmÃïò•Õk˜;htz·ŞñWx ª¼´´ø{F÷s_şlc¾®{i½{÷>äƒùË“ï¾û®ûî»7++ë­·ŞêÑ£ç•W^5mÚ´zõêUôÜ~û6C†¼vÒI'ÎŸŸß}=ôğÔ¥Ú7Üpıu×]Û¥Ë¯¼òJêrîY³fï¶[çøÒ‡~ôÎ;ïì³OÏ={Ä§ƒ½_ŠÅğ8«âqZ½zVjáÙÙåcR.X° õ´V­šëq}IÏêÿíéh& ÀÆnƒï”œ+îÊ¹û…ŒN]Ò7™ÕPõÄÿ´7ÏøY×œ{_ÊşıíaÓqë­yûúë¯;üğÃS™ö¹çÓÇûÛã?vñÅ*z~ÿı÷¿ÿıåÿş÷G>úHlyê©§ŠŠŠ&NœØ£G÷üãÙ/¿Ó£G­?üpdÍš5c=ü½÷Ş{óÍuïŞ}ÇwŒıo¿ı8íÚu¯8İi§âôwF¤>bÄ»ËØqÇq—§ÅÅÅ¯¿şF  `ã¶®ñ^FúVÛdÿé‘’/>)~íÙâ·^ee¡¸(,0DlârrCffHÏÈìv@fï#2Úî6}Mš4‰Ó{ï½oòäÉ=öxEûàÁC.¾ø’§O=õW©Kµö³Ÿ•••}ô11l_~ùeÍ›7ÿúë¯c{»víã4V¹¯¿ş†8³ç{T«V-–Ö_{íµø´sçòbøŞ{wmĞ ~¬œ—––Æ<W—››+ãËoOß¾}Ÿş…ÓNû¿ãÇ÷ñÇ  6n?MğNÉh·s|T?÷ê’	cJ>z»tôÇe3¦”ÍQ6ï‡òl2«¥Õ®“V¿QZãæéí;eş¬kz«Â&+--m™–_ıê”q‡/qæ™gŒ5*Õ~ì±Ç|ıõÄ¾ÿşûñiŸ>}.½ôÒ¬¬¬|àì³Ï½úêkbcÌÒ÷Üsw‹[Åù½ö*¿Ì;ÆévíÚÅ™îİ»Åàs{l	Kâıßÿşäï~7à¯½?>İyç®½öÚøÆŠ[—UèÛ÷ ‹/¾(VË~ø‘;öïß/Æõå7 €GZ^^Şj;Õ­[7 læÌ™³Ú>ë}¯•ŸŸÑ999Ë´ÇõÌ™3ëÕ«‹ØK·ÏŸ?¿¨¨hékÂ×Ğ‚bÙ<•ÆW!®wŞ¼yuêÔ	ÀFoMöZ Tm?eÅ`SQ³fÍ¶§§§7nÜxùöZµj…µR£Æ=×+u l*~‚ÁÕ   `ó!x  @‚o   Hà   	¼   A‚7   $h£¸ØÔ©Ó'NüvÚ´éùùå¢¢¢ l
++ªU«V³fn|DM›6Úf›­›4i  €ÿú)ƒ÷äÉß=æ«¯&Ôª•Û¾}Û¶mÛÄî©_ğYYYØ,^¼8u¼,š;wŞ?ÿ98Î´n½mÇí¶Ü²y  €Í^Z^^Şj;Õ­[7¬W3gÎ6lx,”µl¹U›6ÛÖ¬Y3 UÅüùùãÆMøæ›I%%%={vkĞ ^X¯æÌ™³Ú>ë}¯°ÖÖd¯@Õöï—_~uÊ”©ñçx¬‰ êúê«ññ[¬{tPï°şŞÀ¦Eğ`ƒïyóæøPïŞûvèĞ6 ›‡Ñ£¿2dX¿~'¯¯s[o`Ó"x°á®ñ0aâ AƒO?½vvõ l6:th×ªÕ6>|È!}¶Ù¦eØèñÁÔ©Ó¦OŸQP°  ›«ÜÜ7jÖ¬I—.»gfnãÑ°‰Ú@ï™3g¾öÚĞN8& ›«Gy¢OŸı6lÖM¢ïXŸ4hH]ë×¯p×¬™€ÍU~~A< 7{vŞ°aoõíÛ»}ûµ<_OÅ€¼c­ûİw?ºGyrï½÷\ÇºwrÁûÓOGÿõG ~ìé§Ÿß~ûÖ;îØ>Tà@zHØ¼yó,uÑI'ûâ‹ƒb)l|b­{Ü¸	R7°BGuØ—_ûâ‹± */ñà=pàCıúı2 ,wq·62EEEƒ9òÈCÀJÄìıâ‹¯””” ¨¤dƒ÷Ë/¿Ú»÷¾FS*Ô¨‘Ó«W÷Aƒ‡ÉˆôìÙ5 ¬RÏ{ñ~ €JJ0xÏœ9{Ê”©î,cÇ;LšôİìÙ«`bƒ™:uZ½zõÀ*Õ¯_oÊ”i *)Áà=lØğ=»€åÄCÜE„Æôé37n V©I“ÆÓ¦M PIIïÉ“¿¯V­ZëÖÛ€ål¿ıviiéß}75l
++
++¸s°ZqGw *)©à=zô-[n Vbë­·Š;Š   U]RÁû«¯&´i£Ü¬TëÖÛ7!  @U—0uêôZµrkÖ¬HLqqñœ9s–iÌÉÉñµWÊ¼yó-Z´Å[deeÅ§%%%ãÇO˜={vÛ¶;Ô­[7¤Úµkçäd»¸ €*/‘Š÷Ä‰ß´oo0ód3¦cÇ–y\ı!IcÇ}æ™gÇªŠK.¹4~oï¿_~o˜8mÓf‡îİ{üüçG´mÛşÒK/s³Ö¤µo¿Ã×_   JK¤â=mÚŒ¶mÛ’× Aıc9¦âéÏ~¶kHÒ A¯ÜxãŸn¾ùOÛm·]¨Z¦OŸ~è¡‡Ç™şıûm¹å–ıëı÷ßÿÀ.»ìrä‘G‹ŞãÆUã8  °B‰ï‚‚‚Ü\ãomÚ´¹üòË–iœ<ù»[o½mèĞ¡ÕªUëÙ³ÇyçÛ¸qãyóæqÄQ»ì²ó;ì«Ö×_mÛ¶mo¸áÆ_|)33ó×¿>õ_ÿ>iÒ¤Áƒ_ïZáşøÇkŸxâ‰¸üë®»ş¯}àâ‹ì¿ÿş©5¦Ş®]ÛÖ­[?òÈ£ÙÙÕ9äsÎ9;.9¾:bÄ»Ï<óÌàÁƒ«UËÚo¿}/¹äâ:uêÄö—_şç«¯¾úÊ+¯Æ…÷êÕëÒK/ÎÎÎ.,,|ì±Çßxã÷ßÿ uëíâa…SNùe,AÏŸŸÿÜsÏÖ¬YsøğáW\qåQGùÿwZ\Èo{Ú—_~5pà½1-ßrË­C‡ûúë¯{õÚç7¿é¿ë®å‡!î¹çŞ¿ÿı©³Î:3.3;;ç¦›n|øáGşö·Ç¦Nrà.Z´(õâêZ´h±ç{\uÕ•ñiVVÖE]<räHÁ;Q5kææç  ¨Ò	Şñ—´óüTfÏÎ;æ˜ccøŒÅğ¢¢Å1d~ğÁÈ^xnñâ¢Q£FÅöÔa‘¢¢¢+®øÃ<ß²ÿşû]rÉ¥©·—––®l	1ÇäûÔ¨‘[¿~½ÔEÑ)©…Gq¾sçÎ1¯ŞtÓÍ1´Ÿ}öY3fÌˆ±9¶÷îİû³Ï>‹±¼ `Á]wİñöÛoÿú×ıb{L¶ŸşÅÀóóçßrËŸï¼ó®øŞ¦M›rÈÁC†¹øâKbØnĞ ALï~øa=2fÌ˜§Ÿ~&ï¹sç>ÿüñãÄÌ|úég¼ôÒËq­ZµŠGŞxcèK/½Ğ®]»)S¦Äş\ğ»øÁ>¸ï?ÿ9hÀ€‹b·xÜáÙgÿS!®.>RóÓ¦M{òÉ'Cù-¯¶$Iğ `sÈ5Ş‚÷ãè¶Û¶®xÄ´ùÂ/ÄÌ³ôG}øÁté²gŒ1¬¦úÇœ#ô„	ãb"M¥î#Ş~ä‘‡ŸzêÉŠe®l	çŸŞ‰';œ}ö™Ï<ótÌÀËoÏÓOÿ=Æİ'Ÿ|<,)Œ—••½õÖ[İºuûÓŸbùÁ!CÇögŸ}6ÆûÑ£?ó§ú«;ï¼ãùçÿÑ±cÇéÓ§Çşüql¿úê«b¿ï¾ûvŞy§‰'î·ß~±ñwFÄiê³ÄMŠ‘>ˆó‡zÈøñãcêG
++FõöÛÃc};~Ò¿şõşŠÛk¯.'N8ğ¾,ÿÔ_|Ñ°ao¼õÖ¿–ÿcÇİk¯½?ùäÓ˜ÒO8áø@’jÕª9~~  €*-©Û‰±Á´XJµj™©àzàV¯^½Fœ8Ÿ¦£XIŞ}÷İãLŒÖaIq8
++å¹t¯Š®z	«Öµk×Ô4u­Á÷ßO9âˆ#üoõë×¿üò+N:éäT·X©ŞqÇãÌı÷?Ğ¯_ÿXµ¾ûî»ü±´´´X0åÙşœ.¸0FñG}äÂ×½{·Øøæ›ÿš<ù»I“&¥úÄşî»ïÆ™}÷İ7æä8³Ï>ûÄì3s|úŞ{ïWlØ!‡’““gşıïO–<-/n7kÖ¬k×½–ù×\óÇÚÏ;ïÜ˜Ò—®ê  ¬DN5O>Z¯Ğ’¸XşÇ?]ºåÁÓŠkìS3'T§Âg(?]¼FX2¢XIIIFFÆ”)S+–PP°`KX…Ø3&ç8“™™™““ßRX¸0ñ‹ã§Nì±Çî_~ùel•í¸å±ÌşÄ<xpêñ+®øıi§ıöì³ÏjØ°Á‹/¾ü·%b{ü€±h’£:   IDATs,}Çtıâ‹/Æ–K/½ä°Ãµô?ü0,©f?óLù—Pq+µÔ6Ï›7·bÛ²³³Ã’éS¤â{Hµ/múô1½ÿö·¿	$/–»cÑ;  @•–HÅÛu›?¡Nv‰ÓJSO‡kIc§eºµlÙ2¦Ó˜Büë´iÓî¸ã5YB*W/X°`…«KKP§³fÍ3[o½õ#<SwÕ|ğŞÕW_Uà{ìñW_}­_¿_ùå˜Ç+Ø7İtsä×]wıèÑŸßwß=_=áüóÏ‹í=ôPœpÀqúç?ß7»sçŸõéÓç…^üê«q±d½Å[ì¸cÇ°¤$£u(?¾ü¤ô.]º,³…±ú ï¼óNjƒß}÷½¥;ßÿÀAƒÕ®];<—¥  °9H¤âJtŸBŸ>Üzëm1îÆ8½xqÑ›o¾ÿ8öİ·×2İb½óÎÛO9åÔ?üáÊøXzúU,!u~ø_şrÏÔ©Ó=ôĞvÚq™Åü	ØçÑGËƒôqÇı"–¾SgkÇÒt,J?üğ#©n1ÙÆRç<øúëoœzê¯&L˜ë×¯ƒı˜1cbãøñã:è ÔíµëÖ­§={ö¼şúâß«c9:–è÷ÛoßW^y%”ÙV>²zÇ%FÕ£GÏ]vÙåï*6.}£µ
++Ü÷ã?>ıô3ßÿƒ1cÆ.óuÖ¬Y»í¶GœùüóÑõë×$,??¿â<  ¨ª©x7iÒhîÜy$Åğ–äçeÚ·Ûn»§z2¦ĞÁƒ‡ÄÌ¼óÎ;½øâóÍ›7_~	İºu{àû¸ğ¢‹¤†CKÎ_ÅöÚ«KŒÓóæÍûË_î7nÜ2lÚ´i›6­ï¹çŞ˜fcEúšk®åÃ§Ú¹sçşsĞgœ·ööÛoKîóvÿşı&MštÅˆ!¿Gwß}W(¯iß¼Ï>=ß~û‹/¾äßÿşä°Ã½à‚óCy´îĞ Aı8Ó«Wù!€ÔUßQLÚaÉãO<ñX|c¬ÇÔİ¢E‹»îº£W¯}*¶-U«~ó›ş'tbœ‰+-*Z—¿äUƒü4æÎß¤Iã   UZZ^^Şj;¥JknÚ´éÿüçàSO=1ğÓ™?~(5ºÖ
++_-))Ù{ïî_ıõé§ÿßn»u~şùŸ{î¹˜–|ğş5\ÂÒfÍšİ¡CÇV­Zñvœ¯Q#'uy…~ø!NS·ï«...®^½zœ/++›>}zü–zZ¡¨¨hæÌ™Mš4YşÈÂª,Xm±:v[¸paeÿb³Şøğ¡‡Ø¨QÃJ½kÎœ9«íSÙ?Ük¯½ù’KÎ «³»‹5ÙkPµ%rªy,aÅš§a“~Z«Ì±`>pà½ıúıæ®»şrWy¥9ì¾ûî×_íš/aeRuée¤"wÅªSåú°¤Óõòı«U«Ö¬Y³PyÙK¬¯n$jîÜy‹-ªlê €MN"Á;jİzÛqã&tê´S`cÕ¾}û·ß>eÊÔY³fµh±U½zkIs½zuGş,33©¿NTIqw  ªº¤.míØ±ı7ßL
++lÜÒÓÓ·Ü²ùÎ;ï´.©;µœ,]Ö†ÕúöÛÉ:´  PÕ%¼·Ü²YIIÉW_ Ë;ö«8mŞ¼i  €ª.ÁÁœ{öì6lØğ °œaÃŞêÙsï   ›ƒwƒõ¶ÚjËQ£¾ KùôÓÑ[oİ¢^=£Ê °YHööÅ¸ÿë¯[°`a X¢   –»ûôÙ/  Àæ!ÙàõëwòÀ€%â!î  l6Ş5kÖ<ä>>úd 6{=ôøá‡÷ÍÍ­  `³‘xğ¶Ù¦åì÷È#O`3öğÃ|ğ-[¶  °9ÙÁ;jØ°şŞ{w¹í¶»]ï›¡‚‚‚[oıK]ë×_§;Æ À¦hï°¤î}ê©'İ{ïŸ}öy 6Ÿ}6zàÀGúõû¥Z7  ›§¼CùõŞ¹ç{úwß}Ï=|ùåø TicÇ~u÷İ÷ÿı´sÎ9Íuİ  l¶2ÃwàûÏ7lØğÏ?ÿ¢eË­Z·Ş¶víÚ¨*æÎ7nÜ„o¾™œ–9æç›Äıºãqüü‚xp0 ¬\~~~n® •öï¨~ızGyØ÷ßO5jÌˆ#sr²;th[«V­ø«7>âÿgee`S°xñâùóãoÑ‚ø¿yóæ=vÑ¢Eñ€Z—.›5k67š>}FÍšÛ€•›6mF“& TÒO¼Sš7oĞ+şŞ8ñÛqãÆ/ùí^Ä`SP­ZµòƒfåGÍjÆß£‡z`£FÃ¦&#ÈËËÛv[ÁX•Ù³óš7ßd)°ñø)ƒw…XkŠ ğéÒe·›o¾³sç]ÀÊ:|À€s TÒ\`ã”™™Ù·oïgy! ¬ÄSO=wØa¥§ûí@¥ùÇ \ûömÛ´Ùîé§Ÿ Ë‰©»}ûÚ¶İ> @åm§šlvÜ±}ffÆõ×ßÒ£G×ê7iÒØ8ç°9ËÏÏŸ6mÆìÙyC‡µn©€µ––——·ÚNuënw6sæÌYmŸuÙk•””Œñş”)Ó¦M›^P°  ›«ÜÜÜ&M5oŞ´K—İ×åó5ÙkPµ©xüHFFÆŞ{w	  °¸Æ   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   HPf  ’J¾]òÑ;¥Ÿ\6cJÙœYeó~ÅEØ$dVK«]'­^Ã´†MÓ;tÊØµkFëö ’”–——·ÚNuëÖ ‡9sæ¬¶OB{­’QşGñ[¯…ôô°xQX¸  ›´¹¡ZV(-ÍÜ»wæGf´ï°&{- ª6o€Õ+ıfÜ¢»®.:9Ìœ¦¸UÇ‚‚â#~®äãé[nuúåé-¶ °^©x›˜_ñ.¼ö¼’‘ÃÃ‚üP\€*,33äÔÌØ³gö€?…õGÅ ƒ«¬Té”I´+y{p(¿Š[ê†ª.şg>ÿ‡’á¯Ô±tú÷ ÖÁ`ÅŠß}ca¿¾¡hqXT€ÍGá‚P¸pá¯(yÿÍ  ëƒà°%¾½èç•ÿş6O…¯:«äÓ ¬3Á`YÅï¼^xÅiaaA 6g…
++/ëWòŞ°  ëFğø‘Ò™S]sv,v€…WQš73 À:¼~dá‰½ÊïÑ²xÑÂz X‚7Àÿ,üıiå£©,mQaá5ç X[‚7À”~3®ôã`9%ï+<1 ÀZ¼şcÑŸ/5 °bİzY €µ"x”+ıaéwß€•(ıf|Éÿ Py‚7@¹â—sóÀÊü0»|G •'x”+ñF X¥â¯ ¨<Á ”|5: ¬VIIÉ„1 *Iğ%ïª¢âÒ²q…¥“—–••U4Ş1cñq””…uóí¢Ò#&,|î‡âÀf¢pAÉûÿ
++ PI‚7@(52”•ª–’²²Ûf,Ş~ÌÂ&öW¸Ó˜/Í-J½4d~ÉûÊ¦­ëú„E¥Ÿ–½[PØL”••~ö~ €JÊ ›½Ò9³UÎƒ³‹oŸY¼svÚ¡u2––=1§øœïŠêe¤íU3ó¡–Õg‡m³×õèsÏZ/¶ª¾MuG±7#e³f ¨$Á Ï¼J<¯¼}U³¬ö9q¦gÍÌçæ,)r_?½èÓ…%·Ì©_-mvQÙ­3_²EFÚ…³ş<cqíŒ´¿mıï%MYtèÕf—š[R#=œÑ°Ú‘u«-½ŠÏ–^¸¤Ïÿ5¬öèì¢¿Í):­AÖËs‹?((Ù¶zúM³v®‘¨ZÊ~˜  ’¤eóçªœ–YiqzåÔ¢Í/É/)k““> IÖşµË8OZT6~Q(	e%eeg¿èñ9%Ee¡fzÚ©“}^XöUay:_PZŞçæEoÎ/©›&…SŠüø²ğ…¥!ö‰É<ÎÏ..ïş÷‹ãLvzÚg…e7Í(
++T9eóç ¨$Á€ª)¨ëg„–şjÒ¢Æ.üå7…Cæ-;
++Ú×‹ÊŞ-(İªZx£uÎS­²ÿÔ,k™Ûd¥½²mökÛÕØ·fù¿˜ï­îrî£êd<·mÎ[mrrÓÊ—<§ØØ €àBZ­-UNËêéÃZçÜÜ<ëÀÚé1¿UPúÛÉ‹Ÿÿñä_-*ÆûÕÊ¨•Q^? ö²g†wÉMÏÉ(ÿ·ršå/M-^Í@è]sË»UOOKõŸY¼®§³±I«]' @%	Ş !Ô­¨Šr3Ò«“yÇVÙïm_ã7õËO2_&xg—ÇíPøßt¼¸lÙœ¼ätõrÕÂ©g­âT1iu ¨$Á ¤×o¨ZŠKËö·0>”–géiİk-©Eÿ8ï°d`ó~([X²¨´ì/3]•Íj¤5h  ’ŒjÒ;ìZòÉ{¡hq ªÈLOûYô§(9üë…‡m‘YTş:+†ê´}jıèdòæYé±~ïìâƒ&,ŠOëƒœU«–•¾ãÏ T’à2vïQôôı‚wóû¦YiañS?”Ü4#uzyÚÅ«]·ü¾ô´ò2xªø}~ãjj¤¿WPR+#íˆ:™İÇ.½ŠyZÚş¸OÚŠ—(sÆyÕ’U=s·î *)-/oõw¯­[·n Ø8Ì™3gµ}Öb¯UpÈ.¡`~ ÊY\Zöíâ²êéaËjiéiËÆàü’²«¦-ÎNgÕH/Ì-9ÿûÅû×Ê¸»Eõ Ë«U'÷ùC%­É^€ªMÅ \æû¿şB ÊÉJOk½Ò²sÍŒ´Œ›SòØœ…¹ieeiqÚ¿Y±Ì.½ Tß å29¾øİ7BA~`3s]óê½k—ŒZXRPZe¥u«•Ñ¤š‘GY‘šµ3>. @å	Ş å2ÚwJß®}é§ï6?=jeô¨e\5V#½MÇŒ¶; ¨<õş£ú9W…¹`y95Êw °Vo€ÿHo±mÆn=Àr2öÜ7½yË  kEğøŸìËoÕ³ÀÒ²kd_úç  kKğø‘œG‡†,·’ş+«zÇ† X‚7À¤×§?ÂX   IDATo”ıû;BvN ˆµîkîM«S? À:¼–•±ç>ÙWßÒs›·ÌjÙ7>œ±k×  ëFğXŒN{f_u·sÎaóU-+ûê{3Úï `	Ş +ëŞ9½i¬5ØåÔ¨ñä[»u °>Ş +•^¯aî ÑéİzÇ_á¨òÒÒâìİÌ}ù3×u°e V)çŠ»J'O\|û¥ß[6{F(.
++@“Y-Ôo”Ñ¢UÖ™p¿n Ö»´¼¼¼Õvª[·n Ø8Ì™3gµ}Úk•|ñIñkÏ¿õj(++ß
++°IËÉ™™!=#³Û™½Èh»SHÀšìµ ¨Úo`óï
++%Æ”|ôvéèËfL‰5ğ²y?(ƒÃ&#³ZZí:iõ¥5nŞ¾SæÏº¦·Ú!$IğÀ©æ •–±mÛøG  X-ƒ«  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    ÷ñ¨´©S§Oœøí´iÓ
++
++òóËEEEØT«V­fÍÜøˆš6m´Í6[7iÒ8 @’o€55yòw£Gùê«	µjå¶oß¶mÛ6ñ‡{ê|VVV 6‹/N/‹æÎ÷Ï3­[oÛ±c»-·l  iyyy«íT·nİ °q˜3gÎjû¬÷½ÖÌ™³‡e-[nÕ¦Í¶5kÖ@U1~ş¸q¾ùfRIIIÏİ4¨Ö«5ÙkPµ	ŞÀ&fÃï—_~uÊ”©ñçx¬‰ êúê«ññ[¬{tPï°şŞ ŞÀ&fCïyóæøPïŞûvèĞ6 ›‡Ñ£¿2dX¿~'¯¯s[o \ã°b&L4hğé§÷ÏÎ®€ÍF‡íZµÚfàÀ‡9¤Ï6Û´ °ÎÜN`fÎœùî»œyæo¤nØÕ¨‘söÙ¿}ë­3gÎ
++ °Îo€eÅZ÷k¯=á„c°;é¤_¼òÊë'~ `İŞ ?2oŞüAƒKİ@(ÏŞÇ¾øâ üü‚  ë@ğø‘ê×ï—`‰¸Cˆ»…  ë@ğøŸ—_~µwï}]×T¨Q#§W¯îƒ °¶o€ÿ˜9sö”)Sİ9XÆ;v˜4é»Ù³WV X!Áà?†Ş³g· °œ¸sˆ»ˆ  kEğ(7yò÷ÕªUkİzÛ °œí·ß.--ı»ï¦ ¨<Á ÜèÑ_´l¹U X‰­·Ş*î( TàPî«¯&´i£Ü¬TëÖÛ7! @å	Ş aêÔéµjåÖ¬Y3 ¬DíÚµsr²§OŸ  ’o€0qâ7íÛÌœMÃK/½|Ûm·Ï™3§¢eáÂ…eeeäµo¿Ã×_  ’o€0mÚŒÚµk’4}úô&Mš-ó4è•°W_}õá‡ÉÏÏUÅ3Ï<{İu×Ï=;Î<¤gÏ^Ûl³ívÛµ9ûìs
++
++
++IŠEïø79 @%e€Í^Œ+¹¹¹$¥J²ñ{>şøã*·ŞºeHØ}÷1âİ={V½K	¾øâ‹“N:¹E‹]4àÃ?üûßŸ*..¹ë®;‰©Y37?ßÑ *MÅ Ä_Òñ÷t y1%^uÕ•víÚ…%Åğ/°Ûn{ÄÇyçÿİwßÇÆÂÂÂnİºŸrÊ©wŞy×.»ìzÓM7ÇÆ_|éÈ#êĞ¡ã¹ç÷ÀÆ¯¼òŸšy¬{ìqÛnÛ:vxì±ÇS‡zxLİqæØcqùåW,½%}ôQ|û­·Şöûß_xÀ}}ôo©—â1‚8¿ß~½ãÒâôŞ{ïKµÏ›7ï‚.ŒÛ;îø±cÇ¦ÚcÙùàƒ©¿÷Şûq>ny|5>uéø‰âÓÔf¿ıöÛ+ÛæT‡¸±1¾WZZZzË-·ÆÆø=ÜqÇaêÔiÇsôÀ÷sÎÙwÜq{lù×¿Ş$Iğ`í¨xŞ?¥üüü>ÇŒÓ©S§jÕª=şø1µôrVVõ¯¾1Z·mÛ6Ö«ß~ûşıßÒ¹sç!C†<ñÄ“q~îÜyaI‚=ãŒ3c9½[·nÃ‡=cX=ñÄZµÚfôèÑ±´Ş¸q£¥×ãÂ¯¿ş†ø®í·ßşã?şä“OëÔ©sğÁ}Ÿş…ßıîÂ¦M›öésÀ›o¾yÅˆó‡rğü.&ÿÃ?¼^½º÷ßÿÀûïğÅ£'NœËÎÔïß¿ß°aÃâã¦Æ>qá¯½6øŒ3N-.9®qÔ¨QqË_ıõøRëÖ­W¶Í³fÍŠâÄ—Zµj•––v÷İ÷ÜpÃq	ñ+úã¯­ø½zíaI¶¿í¶òà½ç{’T«VÍùó«Îe l0‚7 NL¡?ÿù©ùìììÇlØ°7ccŒ»±rÏ:ëì§zzÈ×:è T·_|~·İv‹3§vzœŞpÃõ'Ÿ|Ò‚öİwÿ¯¿ş:ÕçÏ¾%Õ³}ûöãÆß{ïn7ÜpC±·Üòço¿ı6½¯¿şú-VpŸönßzë_Íš5‹‰:¦ú¿şõş¸%[nÙ<»wïÖ¨Q£¸%'xÒˆ#bğÓø–ë®ûcÌç‡vh¬Ì/\¸0ªñ‹_pái§ıö7†6kÖ´~ız;v9rdQQÑŒL­ëİwßÛu×]c\oÓ¦uãÆW¶Í©ÎûîÛëÁˆG"âüİwßÊÇT{!æöÏ?ÿ¼W¯ı–ş1uŸpÂIñ ÁÎ;ïtÍ5W `ããTs §nP'~“z|óMùèĞŸ}öYœ|ğÁ©Wûöí§Ÿ~úiêi,5§RwXrrø’åjÔ¨ñóŸjŸ7o^Là-Z´ˆ	6”ßly»X!Ÿ5köÌ™3W»1ûí·oLİqæÀûÄi,—••Å|Û¤Iã‡~$H…ŞÔØlûìS^^Şa‡v§œrê_Œ‰É<&ğ]vÙ%6ŞqÇİºu¿é¦›cêŞ}÷İcKÏ=âtìØ±±”İ£GXÖù?~æXiËYí6qÄÏS©û‡~ˆí±ô·*”ªİ>ì¥?ÂĞ¡Ccêîİ»÷/<ó| I±Ü‹Ş *Iğ¼7œ/ÿıïR#Ê¯sEã8­^=+Õ!;»zœÆ‚vêéÒ!'5 ^êJéŠ7F‹-ªx5%''gI‡Â°:Õ«WOÍddd„%çŸ—––ŞzëmGuÌ=÷ÜWQ·nİŠÎ±Ø~İu×vé²ç+¯¼2`ÀE1iÇH¼ıöm†yí¤“NŒ‘ì¾ûzèá©K»»vİ+NÿıïO†Ş­ÛŞ1¥Çxœª~ï½÷Ş«İæÔÓŠOW±aÉA‡¥?Â¢E‹c,?á„ã—îCB\–ÀÚ¼Êóû0ıTvÚ©¼~ûÎ;#ROSc¡¥—±ë®»ÆiŒµ1{ùåW=ôpª½aÃ†Ô3fÌ´iÓâÓÙ³ó>şøãøgºÕV[V¼wÁ‚ÿùşVê>¾%Nc19&ğXëåö‘Şwä‘ÿ91¾¨¨hâÄ‰=ztÿÇ?ıòË1±ˆS÷‡üşûïã[~ÿûËã¡„G-ãSO=§?ûYyúÁŠËï²D|š§m·İ:¯É6§Ä"vl='Mš–D—úŠ*|pßüã™Xº$/??¿êÀ x„&M¥ÆèbÃÛ{ï®1‚ÆZñe—]~ÅˆÕæ˜3{öì¹|Ï³Î*ŠìÜzëVİ»÷¨_¿~ÅK¿üå/Cù…ÖÇßvÛíÇû‹8òÉ'¥¥¥Å™;Æéï~7àùç_X~™S§NíÛ÷K/½ìè£ÿ=ã}Ë-ËÓïu×]sògœ•êYVVvôÑÇì¹ç^wİõ—aÃŞL]^Ş®]ûÁƒ‡ì³Ï¾Çâ‹/¾”«üg?ûY(¯KçÄ¢wÌq›;thß±c‡T~îÜ¹s­ZµV½ÍË8öØcÂ’ÚãWtğÁ‡.óê_şr÷Î;wúıï¯$oîÜùMš8Ÿ€J¼B«V[şùØ@’V)CùQ&ÿû“:uúë_ïA7ÖœŸ~ú©„‡}ıª«®üÕ¯N¹ï¾{cL­xéüóÏ;ãŒÓgÎœÓrŒÄıúõ»ôÒKR/pÂ	ûìÓsäÈ‘/¼ğâòË<æ˜£cIùşûˆóq±§öÛ8WÑ´iÓX÷¾ñÆ?ÅÆØ’••õàƒ´jÕêê«¯ùíoO‹%ô{î¹;nRLÅquï¿ÿ~ÿş¿‰Ûß§OŸK/½4µğîİ»Çi·nİ2—ˆ3ñi¬™¯v›—qùå—~øáñAüŠbÙß}{-ıjêélŸ>¦U«Äo>@Õ“–——·ÚNK_áğÓš3gÎjû¬Å^ëöÛï9å”›ôZ°`AÌK_ö¼Œç{.–šûô9 †Û¹sçyäÑ£F2äµTM;,‰ ³gÏ•ğåC~iiiÚ-Ã‡UîşıûÅ˜=oŞ¼œœœÔ`f~øá‡š5kÆÀ¼Ì¢æÏŸ_TTT¯^½e–?sæÌØ¸ÌBVkÛ¼ŒE‹•””,swJ\uÃ†	›;wŞ£>yÆıC%­É^€ªÍíÄ Êµn½í¸q:uÚ)ğYa¤\Ú;ìpÁ>õÔÓÔŸ5kvl‰uà:TtˆÙµAƒ+|o,Y¯bÉµk×^¾±N:+ìœ:Q|ùå¯İˆâ«Øæe¬bì4©{Ãˆ»ˆ¸£ Py‚7@¹ÛğÁG‚÷Æ¬mÛ¶ï¼óÖ«¯¾öÍ7ßÔ­[w§vìÑ£GX[ÛlÓê¸béÜ«öí·“÷Ø£s €Êsª9°‰IèTóèé§Ÿßi§mÚl ~lìØ¯>ÿ|ìG*Ï©æ \à?zöì6lØğ °œaÃŞêÙsï  kEğøêmµÕ–£F} –òé§£·ŞºE½zN `-	Ş ÿsàû¿şú°€%
++
++
++b¹»OŸı ¬-ÁàGúõ;yàÀ‡Àq‡w Öàğ#5kÖ<ä>>úd 6{=ôøá‡÷ÍÍ­ `Ş ËÚf›–°ß#<€ÍØÃ?~ğÁ´lÙ" Àº¼V aÃú{ïİå¶Ûîv½7l†
++
++
++n½õ/=zt­_¿^ €uæ>ŞÀ&&¹ûx//?¿`àÀ‡zõê±ãí°yøì³ÑC‡¾Õ¯ßÉëës÷ñ@ğ612x§4xÒ¤ïzöì¶ıöÛ ê;ö«aÃŞÚzë–}úìÖÁ ÁØÄløàÍ7lØğôôô–-·jİzÛÚµk ª˜;wŞ¸q¾ùfrZZèÙsïõ~¿nÁ Ï¾ë"   IDATÁØÄü$Á;åûï§Œ5&ş@ÏÉÉîĞ¡m­ZµjÖÌøÿYYYØ,^¼xşüüüü‚ø¿yóæ=vÑ¢Eñ€ZÇíš5k x x›˜Ÿ0xW˜>}ÆÄ‰ßN›6}Éo÷‚ø#¾¨¨( ›‚jÕª•4+?jV³I“F­Zmİ¨QÃ$Á€Ì @%5nÜ(>  ¬·  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A™ Ê™<yj Ø8Ô¬™ Ø¼	Ş@T¿~ °qX´¨0 °y¼*ÈÏ\  6®ñ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   HPfØø”••ÅiZZZ   €MÜO¼Sézí:Èä   l*6hğ^Y–<yò/¼ğæ›oÎš5kÎœ9sçÎ[l±Eİºu4hĞ³gÏÃ?¼Y³f+\  ÀÆ,-//oµb ë`ey;®úÿøÇsÏ=gZ·n]­Zµâââ’’’Å‹ÇW³²²222233‹ŠŠÆß¨Q£Ÿÿüç}ûö­W¯Ş
++—&Ãf"  °éH6x¯âtñÁƒ_wİuM›6ÑzŞ¼y—ˆ©»´´4Nc‡˜ºÓÓÓã4g‰ÚµkÇ>mÚ´K/½tß}÷]ÙbÅo¨òo  6-IïUDî#F\qÅ± ]¿~ıÙ³gÇÔ]XXV';;;fïø–ø›;¦ëË/¿¼sçÎ+ë,~C&x °iIävb«Hİï¾ûîé§ŸŞ²eË˜'Nœ8cÆŒ5IİQì;Ç·ÄùFõïßÿwŞY‹   €i=ï²%VöêwÜñë_ÿzçwşşûï§OŸ¾†‘{iñ-Ó¦M‹oïÔ©SÌŞwß}wX«-  €c}ïUİ7ß|ó‰'Øe—]¾ûî»Y³f…uß>iÒ¤¸¨G}tèĞ¡am7	   ’¶Ş‚÷ª#î„	~ûÛßn¿ıö±ĞıÃ?„uÕ¶mÛÓO?}üøñam7   µ~W[E¸M½Ô·oß¦M›N:uÆŒaıiØ°a³fÍfÎœùüóÏ‡U©f¸5¨2® À¦e=T¼W›ºc*NOOêu<Ã|y³gÏI¾´´ôÕW_k°%   °­kğ^Y ­Û,¦âë®»®^½z±Hç—ïY½zõ5j„µ~ã7¦¾Š1Õdo   6¼u
++Şkqÿö·¿m³Í6±Ö½hÑ¢ví,k«°°0Ö½ë×¯W´ÂXÙ†  À°şïã½L¸}ê©§bA{şüù+ë¿óÎ;_rÉ%^xaÃ†—õ¸ã;ùä“Ã*Í›7¯V­ZqE«Ø   øI¬}ğ^a²]¦qÆŒ“'Oşá‡.\¸²å´lÙòç?ÿùÑG}ß}÷-Îù¾ûî»ÿşû‡UŠ«øî»ï¦OŸ¾ŠYE#   $d-ƒ÷fÚW_}µC‡………aåRãÇ>[mµÕUW]µÌ«Ó—«ßŞ¾}û×^{mµ›do   6 õªy…˜o?úè£ÜÜÜU”»Ãcğ£>kã=zô8é¤“–~5ÖÌ§M›V'®"VËG-T  °QY›à½&eäÔÓ™3g–––.^¼8¬N,YŸwŞyqzÖYgíºë®íkXñ.**J­ne[²ê­  €„¬ŸŠ÷Ê²n¬W—””¬ğ.bË›8qâW\gn¼ñÆFU,aM*ŞqÅÅÅ±f¾êí  €¬ÒÁ{µ!vé1	Ç"vÌŞaÍ¼ñÆO?ıô[lqóÍ7§Zbğ^“Šw\E\QEğ•ÜN   HÈz¨x¯:ÁÆZtjø´5tÃ7Œ3¦mÛ¶\pAXrªùšT¼WKÌ  à'±W[:ßÆùFeeeedd„Ê8ÿüóçÏŸì±ÇöêÕk+ŞqÕ«W«[f   ü¤*¼—²+·©ö†V«V­²Á;†í‹/¾8Î\yå•[mµÕšäç¸ŠÌÌÌ¸ºÕnÒª[   `ıZŸïåsl,AÇH³w¨¤÷Ş{ï¯ıë¼yóN;í´X3_mÿ¸ŠôôôŠ!ÙV±I   °!e0`µrrrVØ¾ÚÚòÄ‰¿ÿşûE‹-X° ¬DZZÚ¬Y³>şøãe®åşğÃ4h¹Ä„	Â*m±Å±Û{ìÑ©S§ŠÅ.3³&O_aaa  €MGZ^^Şj;Õ­[75³ŠÛt­p~üøñ¿üå/›6mºôxãk.şC9dşüù1„Ï˜1c=·Új«¸®×^{­¢è½t¢^Ù|¼a4gÎœ   ›Jœj¾†§mWt‹3Ûn»mí±½²šùª-\¸ğÕW_ıöÛo‹‹‹WÑ-.<®bË-·lØ°áÒk•ÙZ   HÂzÕ|y½{÷^°`AÆa­Ì;wÜ¸q«.ËÇ…Ï›7/®(   ÀFfíƒ÷ªoÜUÑrÚi§Å’u½zõjÔ¨ÖÊâÅ‹Wñjnnn\øäÉ“ãŠV»1A‰  €+Áûx§¤¥¥ıîw¿‹…ë:uêTö¾b«;{öì,µ¶Œ  ÀO.ñSÍ£C9ä‡~hĞ AıúõÃzÕ`‰üüü¸7VôÆ  HIDATŠ    Ÿ¼£[o½õwŞiÔ¨Q,P‡õ¤nİº1u¿ıöÛ·ß~{   €R"Á{ùs¼ÛµkwÇw|ğÁM›6]/Ù;.¤qãÆqwİu×;ì°Ú   €ŸÄšïu²İ»w?óÌ3cTnÑ¢E,}§§¯eæoŒo9räYgµ÷Ş{‡u#¥  œÌ°ÎV\—yé”SNiÓ¦Íi§Öµk×ÌÌÌ¹sç„Ê¨Y³fíÚµSg˜ß{ï½{î¹ç2«[~ˆµÕ¾   ÉÙ@×xWØk¯½{î¹/¿ü²¤¤$V­›4i’½&oŒİbçø–¢¢¢±cÇ>ÿüóË¤n   Ø¥ååå­¶SİºuWqsìåï’½üKË´>ùä“±d½ıöÛW«VmŞ¼y—ˆi¼´´´¸¸8V§322ÒÓÓã´F1uÇB÷âÅ‹cbïß¿ÿqÇW×SuìŠjö23KW¹—ï³üKÀÆoÎœ9  6?Mğ®˜yâ‰'^yå•I“&µnİ:+++Fî˜½cÀ/Å§1ugffÆ§ãÆ‹µîƒ>ø¨£úÏv¯$`ŞPå	Ş  lZÖCğ+Øa%‘{™‹-ú`‰‰'NZ"¶·Xb›m¶Ùm‰êÕ«/Ÿ¢W³W¶oØ¤	Ş  lZÖ4x‡åFJ[—àVR0_µ••µÃºo©6-‚7  ›–DW«T”]ÃÎI,   ’¶F5_u^mN^Ç·  ÀOeCßNle#œ­"<¯¬§¼  ÀÆ/3¬W1/sÍöò-+{iM‚ôšçó ™  °XûŠweÇ	_ÃÆ+»ÆJ­:Hã   lXâTóUŒFÖjpµU/   6•Ş•MÈk>"ZÚ­°Û2/­áb×"Ï  Àz·Ş®ñ^ÅµÜK¿ºt·^V·–åç×<á  À¶N§š¯,Ó®ú”òåkİaÍÖµ&K[¾q…   ÆúÕ|ÕEïğãºwœ.]ú®è³ÚqÎ+u}¸¤  ÀO«rï5¿e×šÜ¯{ÕuW6u¯E¹[,   iëyTó59ñ{‡U[æ-«bmÕg  ÀOe=œj¾Ú3Ì—ï³Ì©æ¡2!yí
++×B8   ?‰JW¼×nàñ°’À\©<¼Âşk¾ºU¼   ²~W[¾ ½Â{†-_è+YmùWWıÒšœˆ   ØÚï[¾êì–Ã|…g§¯ù­ÅÖúé*  `½[Ÿƒ«U6¯Eú]ş]k‘º  `ƒYËSÍ×d@µPÉ1ÕV¶Àõ~{0i  €f‚÷œ9s   Pyëù>Ş   ÀÒo   Hà   	¼   A‚7   $Hğ  €	Ş    Á   $x  @‚o   Hà   	ú   ÿÿ„$Ş	   IDAT !ãrxFŸ/¶    IEND®B`‚
+\ No newline at end of file
+diff --git a/stories/BUG-406.md b/stories/BUG-406.md
+new file mode 100644
+index 0000000..efb8bcb
+--- /dev/null
++++ b/stories/BUG-406.md
+@@ -0,0 +1,22 @@
++# BUG-406: The new email mask is quadratic on a long path, so one signed-out request can stall an API copy
++
++In plain words: since STR-87, the API masks email-shaped text in every log line with a pattern whose work grows with the square of a long run of letters; one request for "/" plus tens of thousands of letters could hold an API copy, with its bids, live prices and health check, while the line is formatted.
++
++Severity: medium
++Category: core-flow
++When: release
++Flow: broken. Bidding and live prices on that API copy stall while the line is formatted, and users have no way around it.
++Chance: occasional. Anyone, signed out, sends one request with a path thousands of characters long; nothing else has to go wrong.
++Workaround: none. read
++
++Found by: .pod/reports/STR-87-review-20261231T204926Z.md, finding 2 (read, not timed; on story/STR-87, before it merged)
++
++- Read by the review: `_EMAIL` at `api/app/observability.py:32` starts with an unanchored `[\w.%+-]+@`, so on a run of word characters with no `@` each start position scans to the end of the run. `RequestLog` (`observability.py:172-178`) logs every request's `scope["path"]` synchronously in the request's `finally`, and uvicorn's httptools protocol sets no cap on the address. Before STR-87 the path went only through `json.dumps`, which is linear.
++- The web copy (`web/lib/log.ts:8`) has the same shape but matters less: Node caps the request line at 16 KiB, and a path reaches a web log line only when a page errors.
++- Breaks what worked before, and `docs/prd.md:867` "The uptime target is 99.5% a month during the pilot" (REQ-16). New in this batch: STR-87 adds the pattern.
++
++Fix: anchor the start so each run is tried once, `(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}`, in both files; time one request whose path is 100,000 letters before and after.
++
++Files this fix changes: `api/app/observability.py`, `web/lib/log.ts`, and a test for each.
++
++To be fixed in STR-87 before it merges: asked "Should I tell opus-orchestrator to have Claude fix BUG-406 before merging STR-87?", the founder replied "yes" (2026-12-31 about 16:05 EST; Opus 5.6 for the founder, msg_2e96f8b2b8f3, under the backlog rule). Not carried into main.
+diff --git a/stories/BUG-407.md b/stories/BUG-407.md
+new file mode 100644
+index 0000000..55d5394
+--- /dev/null
++++ b/stories/BUG-407.md
+@@ -0,0 +1,21 @@
++# BUG-407: The web server's email mask misses addresses with non-ASCII letters, which the API masks
++
++In plain words: the web server writes an address such as "josÃ©@example.com" whole in its logs, where the API writes "[email]", because JavaScript's `\w` matches only ASCII.
++
++Severity: low
++Category: prd
++When: release
++Flow: works.
++Chance: rare. It needs an account with a non-ASCII address and a web-server error whose message or path holds it; no route puts an address in a path.
++Workaround: none needed by users. read
++
++Found by: .pod/reports/STR-87-review-20261231T204926Z.md, finding 3 (read; on story/STR-87, before it merged)
++
++- Read by the review: `web/lib/log.ts:8` uses `\w` without Unicode classes; `api/app/observability.py:32`'s `\w` matches any letter. The app accepts such addresses (`api/app/schemas/fields.py:34`).
++- Breaks REQ-16 AC9, "logged text shaped like an email address is replaced with "[email]"", and STR-87's "every line both servers log replaces text shaped like an email address". A privacy finding, so never `later`.
++
++Fix: use `[\p{L}\p{N}_.%+-]` and `[\p{L}\p{N}_-]` with the `u` flag in `log.ts`, with BUG-406's anchor; a test with such an address for each server.
++
++Files this fix changes: `web/lib/log.ts`, and a test for each server.
++
++On the backlog (low; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/BUG-408.md b/stories/BUG-408.md
+new file mode 100644
+index 0000000..9ca2602
+--- /dev/null
++++ b/stories/BUG-408.md
+@@ -0,0 +1,21 @@
++# BUG-408: Next.js's own "â¨¯ Error" line for a signed-in request carries no user ID
++
++In plain words: when a page errors for a signed-in user, the web server writes two lines; the one from `onRequestError` has the request and user IDs, but the "â¨¯ Error" line Next.js prints itself has neither.
++
++Severity: low
++Category: prd
++When: later
++Flow: works. The operator finds the same error, with its request and user IDs, on `onRequestError`'s line.
++Chance: normal. Every error in a signed-in user's page.
++Workaround: read the `onRequestError` line. read
++
++Found by: .pod/reports/STR-87-review-20261231T204926Z.md, finding 4 (read; raised by STR-87's build report as a gap for review)
++
++- Read by the review: `logConsoleAsJson` (`web/lib/log.ts:55-61`) passes no fields to Next's `console.error` line; `web/instrumentation.ts:15-25` adds the IDs only on `onRequestError`'s line. The build report says closing it would need Next's private APIs.
++- Breaks STR-87's What (BUG-195), "the web server's lines for a signed-in request carry that user's ID". REQ-16 AC9 is met by `onRequestError`'s line. Live with it: yes.
++
++Fix: attach the request's IDs to Next's own error line, if a public hook allows it; otherwise drop the duplicate line.
++
++Files this fix changes: `web/lib/log.ts`, `web/instrumentation.ts`.
++
++On the backlog (low; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/STR-87.md b/stories/STR-87.md
+index 2b8e0fc..49a12b9 100644
+--- a/stories/STR-87.md
++++ b/stories/STR-87.md
+@@ -33,3 +33,5 @@ Needs none.
+ Closes BUG-202, BUG-196, BUG-387 and BUG-195: each bug gets its own `Status: fixed` when this story merges (the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card)).
+ No locked test is expected to change. `api/tests/test_scripts.py` (STR-58, STR-35) holds the scripts' present tests, which must keep passing; the new cases go in the new files above, which may import its helpers.
+ BUG-195 names D-20g as a question; D-20g in `docs/prd.md` REQ-16 AC9 now settles it, and BUG-387 holds the masking for both servers.
++
++BUG-406 is fixed in this story before it merges: asked "Should I tell opus-orchestrator to have Claude fix BUG-406 before merging STR-87?", the founder replied "yes" (2026-12-31 about 16:05 EST; Opus 5.6 for the founder, msg_2e96f8b2b8f3, under the backlog rule). Build round 3 does BUG-406's fix only: anchor the start of the email pattern so each run is tried once, `(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}` or an equivalent, in `api/app/observability.py` and `web/lib/log.ts`, with a test for each server first, and give in the build report the time for one request whose path is 100,000 letters before and after. Also closes BUG-406 when this story merges. BUG-407 and BUG-408 stay on the backlog.
+diff --git a/web/e2e/log-user.spec.ts b/web/e2e/log-user.spec.ts
+new file mode 100644
+index 0000000..af83ece
+--- /dev/null
++++ b/web/e2e/log-user.spec.ts
+@@ -0,0 +1,95 @@
++import { createServer, type Server } from 'node:http'
++import type { AddressInfo } from 'node:net'
++import { expect, test } from '@playwright/test'
++import { FrontEnd, port } from './support/front-end.ts'
++
++// STR-87 (BUG-195): the front end's server logs the signed-in user's ID, the one the API names in
++// its session answer (REQ-16 AC9). These go through getSession in the built app.
++
++const GARAGE = 5
++
++/** Stands in for the API: it names Garage for her cookie, nobody for any other, and fails the rest. */
++class FakeApi {
++  private server: Server
++
++  constructor() {
++    this.server = createServer((request, response) => {
++      if (request.url === '/api/session') {
++        if (request.headers.cookie?.includes('lotline_session=garage')) {
++          response.writeHead(200, { 'content-type': 'application/json' })
++          response.end(
++            JSON.stringify({
++              account_id: GARAGE,
++              display_name: 'Garage',
++              is_admin: false,
++              email_confirmed: true,
++              is_suspended: false,
++              csrf_token: 'csrf-made-up',
++            }),
++          )
++          return
++        }
++        response.writeHead(401, { 'content-type': 'application/json' })
++        response.end('{"detail":"Sign in first."}')
++        return
++      }
++      response.writeHead(500, { 'content-type': 'application/json' })
++      response.end('{"detail":"failed on purpose"}')
++    })
++  }
++
++  async start() {
++    await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve))
++    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`
++  }
++
++  stop() {
++    this.server.closeAllConnections()
++    this.server.close()
++  }
++}
++
++/** The web server's error lines for lot 1308, opened with this cookie. */
++async function openLot1308(cookie: string) {
++  const api = new FakeApi()
++  const frontEnd = new FrontEnd(port(9), { API_INTERNAL_URL: await api.start() })
++  try {
++    await frontEnd.ready()
++    const answer = await fetch(`${frontEnd.url}/lots/1308?token=lt-3f9c1e`, {
++      headers: { cookie: `lotline_session=${cookie}` },
++    })
++    expect(answer.status).toBe(500)
++    await answer.text()
++    // onRequestError writes its line once the page has failed; wait for that line itself.
++    const lines = () =>
++      frontEnd.output
++        .split('\n')
++        .filter((line) => line.startsWith('{'))
++        .map((line) => ({ line, entry: JSON.parse(line) }))
++        .filter(({ entry }) => entry.level === 'error' && entry.path === '/lots/1308')
++    await expect.poll(() => lines().length).toBeGreaterThan(0)
++    return lines()
++  } finally {
++    await frontEnd.stop()
++    api.stop()
++  }
++}
++
++test('Garage, signed in, opens lot 1308: the error line carries her user ID', async () => {
++  const lines = await openLot1308('garage')
++  for (const { line, entry } of lines) {
++    expect(entry.request_id).toMatch(/^[0-9a-f-]{36}$/)
++    expect(entry.user_id).toBe(GARAGE)
++    expect(line).not.toContain('lt-3f9c1e')
++    expect(line).not.toContain('lotline_session')
++  }
++})
++
++test('a signed-out visitor opens lot 1308: the error line has no user ID', async () => {
++  // The API answers 401 for a stale cookie, so getSession names nobody.
++  const lines = await openLot1308('expired')
++  for (const { entry } of lines) {
++    expect(entry.request_id).toMatch(/^[0-9a-f-]{36}$/)
++    expect('user_id' in entry).toBe(false)
++  }
++})
+diff --git a/web/instrumentation.ts b/web/instrumentation.ts
+index e953dfe..43c4ff4 100644
+--- a/web/instrumentation.ts
++++ b/web/instrumentation.ts
+@@ -10,11 +10,14 @@ export async function register() {
+   await import('./sentry.server.config')
+ }
+ 
+-/** Reports an error in a page to the log and to Sentry, with no query or cookie. */
++/** Reports an error in a page to the log and to Sentry, with no query or cookie. The line
++ * carries the signed-in user's ID once getSession has read it for this request. */
+ export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
+-  const { log } = await import('./lib/log')
++  const { log, userOf } = await import('./lib/log.ts')
++  const requestId = request.headers['x-request-id']
+   log('error', [error], {
+-    request_id: request.headers['x-request-id'],
++    request_id: requestId,
++    user_id: await userOf(requestId),
+     method: request.method,
+     path: request.path.split('?')[0],
+   })
+diff --git a/web/lib/api/session.ts b/web/lib/api/session.ts
+index 19896b3..bb9439c 100644
+--- a/web/lib/api/session.ts
++++ b/web/lib/api/session.ts
+@@ -1,4 +1,6 @@
++import { headers } from 'next/headers'
+ import { cache } from 'react'
++import { rememberUser } from '../log.ts'
+ import { createClient } from './generated/client/index.ts'
+ import { readSession } from './generated/sdk.gen.ts'
+ import type { SessionOut } from './generated/types.gen.ts'
+@@ -7,18 +9,28 @@ import type { SessionOut } from './generated/types.gen.ts'
+  * Who is signed in, for the menus, or null when nobody is. For server components, which pass on
+  * the cookies of the person asking. Asking again during one request makes no second call.
+  */
+-export const getSession = cache(
+-  async (apiUrl: string, cookie: string): Promise<SessionOut | null> => {
+-    const { data, response, error } = await readSession({
+-      client: createClient({ baseUrl: apiUrl }),
+-      headers: { cookie },
+-      cache: 'no-store',
+-      signal: AbortSignal.timeout(10_000),
+-    })
+-    if (data) return data
+-    if (response?.status === 401) return null
+-    throw new Error(`The API did not give the session: ${response?.status ?? 'no answer'}`, {
+-      cause: error,
+-    })
+-  },
+-)
++export const getSession = cache(async (apiUrl: string, cookie: string) => {
++  const session = readTheSession(apiUrl, cookie)
++  // So this request's log lines carry the user's ID (REQ-16 AC9), even an error's that comes first.
++  const requestId = (await headers()).get('x-request-id')
++  const userId = session.then(
++    (found) => found?.account_id,
++    () => undefined,
++  )
++  if (requestId) rememberUser(requestId, userId)
++  return session
++})
++
++async function readTheSession(apiUrl: string, cookie: string): Promise<SessionOut | null> {
++  const { data, response, error } = await readSession({
++    client: createClient({ baseUrl: apiUrl }),
++    headers: { cookie },
++    cache: 'no-store',
++    signal: AbortSignal.timeout(10_000),
++  })
++  if (data) return data
++  if (response?.status === 401) return null
++  throw new Error(`The API did not give the session: ${response?.status ?? 'no answer'}`, {
++    cause: error,
++  })
++}
+diff --git a/web/lib/log.ts b/web/lib/log.ts
+index 13a3209..de106eb 100644
+--- a/web/lib/log.ts
++++ b/web/lib/log.ts
+@@ -4,12 +4,50 @@ type Level = 'debug' | 'info' | 'warn' | 'error'
+ 
+ // The query of an address, which can hold a link's token. A question mark in a sentence is kept.
+ const query = /(\/[^\s?"'`]*)\?[^\s"'`]+/g
++// Text shaped like an email address, which a line holds as "[email]" (REQ-16 AC9). It starts only
++// where a run of address characters starts, so a long run is tried once (BUG-406).
++const email = /(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g
++const mask = (value: unknown) =>
++  typeof value === 'string' ? value.replace(email, '[email]') : value
+ 
+-/** One JSON object on one line, with the query removed from every address. */
++// Who is signed in for each recent request, by the request ID proxy.ts gives it, or the session
++// call that will say. Next.js loads this file once for instrumentation.ts and again for pages, so
++// both share one map on globalThis.
++type UserId = number | undefined
++const shared = globalThis as { lotlineLogUsers?: Map<string, UserId | Promise<UserId>> }
++const users = (shared.lotlineLogUsers ??= new Map())
++const remembered = 1000
++
++/** Notes the signed-in user of a request, so its lines carry their ID as the API's do. */
++export function rememberUser(requestId: string, userId: UserId | Promise<UserId>) {
++  users.set(requestId, userId)
++  if (users.size > remembered) users.delete(users.keys().next().value!)
++  // Once answered, the ID itself, so lines written without waiting can carry it too.
++  if (userId instanceof Promise)
++    void userId.then((found) => {
++      if (users.get(requestId) === userId) users.set(requestId, found)
++    })
++}
++
++/** The user of a request, once its session call has answered. */
++export async function userOf(requestId: unknown): Promise<UserId> {
++  return typeof requestId === 'string' ? users.get(requestId) : undefined
++}
++
++/**
++ * One JSON object on one line, with the query removed from every address, email-shaped text
++ * replaced and, for a request whose user is known, that user's ID.
++ */
+ export function logLine(level: Level, parts: unknown[], fields: Record<string, unknown> = {}) {
+   const text = parts.map((part) => (typeof part === 'string' ? part : inspect(part))).join(' ')
+-  const message = stripVTControlCharacters(text).replace(query, '$1')
+-  return JSON.stringify({ time: new Date().toISOString(), level, message, ...fields })
++  const message = mask(stripVTControlCharacters(text).replace(query, '$1'))
++  const known = typeof fields.request_id === 'string' ? users.get(fields.request_id) : undefined
++  const userId = typeof known === 'number' ? known : undefined
++  const masked = Object.fromEntries(
++    Object.entries(fields).map(([key, value]) => [key, mask(value)]),
++  )
++  const user = userId === undefined ? {} : { user_id: userId }
++  return JSON.stringify({ time: new Date().toISOString(), level, message, ...masked, ...user })
+ }
+ 
+ // Kept from before logConsoleAsJson replaces it.
+diff --git a/web/tests/log-email-speed.test.ts b/web/tests/log-email-speed.test.ts
+new file mode 100644
+index 0000000..30eeb31
+--- /dev/null
++++ b/web/tests/log-email-speed.test.ts
+@@ -0,0 +1,28 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { logLine } from "../lib/log.ts";
++
++// BUG-406 (STR-87): masking email-shaped text takes time in line with the text's length, so a
++// long path in a line cannot hold the web server (REQ-16 AC9).
++
++const letters = "a".repeat(100_000);
++
++test('a line holding 100,000 letters with no "@" is written at once', () => {
++  // Real time is what this checks. The pattern that retries each position takes minutes on this
++  // text; once each run is tried once, a few milliseconds.
++  const started = performance.now();
++  const entry = JSON.parse(
++    logLine("error", ["failed"], { path: `/${letters}` }),
++  );
++  const elapsed = performance.now() - started;
++  assert.equal(entry.path, `/${letters}`);
++  assert.ok(elapsed < 1000, `logLine took ${Math.round(elapsed)}ms`);
++});
++
++test("an email after a long run of letters is still masked", () => {
++  const entry = JSON.parse(logLine("error", [`/${letters}/qa16@example.com`]));
++  assert.equal(entry.message, `/${letters}/[email]`);
++  const joined = JSON.parse(logLine("error", [`/${letters}qa16@example.com`]));
++  assert.equal(joined.message, "/[email]");
++});
+diff --git a/web/tests/log-identity.test.ts b/web/tests/log-identity.test.ts
+new file mode 100644
+index 0000000..328192a
+--- /dev/null
++++ b/web/tests/log-identity.test.ts
+@@ -0,0 +1,101 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++
++// STR-87: the front end's server logs the signed-in user's ID and replaces email-shaped text
++// with "[email]" (REQ-16 AC9, D-20g).
++
++// `log` keeps the console.log it finds when first loaded, so this capture is installed first.
++const written: string[] = []
++const original = console.log
++console.log = (line: string) => written.push(line)
++const { logLine, rememberUser } = await import('../lib/log.ts')
++const { onRequestError } = await import('../instrumentation.ts')
++console.log = original
++
++const GARAGE = 5
++
++type ErrorRequest = Parameters<typeof onRequestError>[1]
++type ErrorContext = Parameters<typeof onRequestError>[2]
++const context: ErrorContext = {
++  routerKind: 'App Router',
++  routePath: '/lots/[lot]',
++  routeType: 'render',
++  renderSource: 'react-server-components',
++  revalidateReason: undefined,
++}
++
++/** The line onRequestError writes for an error in a page asked for with these headers. */
++async function errorLine(path: string, headers: ErrorRequest['headers']) {
++  const before = written.length
++  await onRequestError(
++    new Error('The lot failed to render'),
++    { path, method: 'GET', headers },
++    context,
++  )
++  const lines = written.slice(before)
++  assert.equal(lines.length, 1)
++  return { line: lines[0], entry: JSON.parse(lines[0]) }
++}
++
++test('Garage, signed in, opens lot 1308: the line carries their user ID', () => {
++  // What getSession does once the API names who is signed in for this request.
++  rememberUser('3a27166f-1308-4421-bafc-000000000001', GARAGE)
++  const entry = JSON.parse(
++    logLine('info', ['Opened the lot'], {
++      request_id: '3a27166f-1308-4421-bafc-000000000001',
++    }),
++  )
++  assert.equal(entry.user_id, GARAGE)
++})
++
++test('a signed-out visitor opens lot 1308: no user ID, and no error', async () => {
++  const { entry } = await errorLine('/lots/1308', {
++    'x-request-id': '3a27166f-1308-4421-bafc-000000000002',
++  })
++  assert.equal(entry.request_id, '3a27166f-1308-4421-bafc-000000000002')
++  assert.equal('user_id' in entry, false)
++})
++
++test('an error in a page for a signed-in user carries the request and user IDs only', async () => {
++  const requestId = '3a27166f-1308-4421-bafc-000000000003'
++  rememberUser(requestId, GARAGE)
++  const { line, entry } = await errorLine('/lots/1308?token=lt-3f9c1e', {
++    'x-request-id': requestId,
++    cookie: 'lotline_session=ck-7d21f0',
++  })
++  assert.equal(entry.request_id, requestId)
++  assert.equal(entry.user_id, GARAGE)
++  assert.equal(entry.path, '/lots/1308')
++  assert.ok(!line.includes('lt-3f9c1e'))
++  assert.ok(!line.includes('ck-7d21f0'))
++})
++
++test('another request by nobody signed in does not take a user ID', () => {
++  rememberUser('3a27166f-1308-4421-bafc-000000000004', GARAGE)
++  const entry = JSON.parse(
++    logLine('info', ['Opened the lot'], {
++      request_id: '3a27166f-1308-4421-bafc-000000000005',
++    }),
++  )
++  assert.equal('user_id' in entry, false)
++})
++
++test('an email address in a message becomes [email]', () => {
++  const entry = JSON.parse(logLine('error', ['Delivery to qa16@example.com failed']))
++  assert.equal(entry.message, 'Delivery to [email] failed')
++})
++
++test('an address with a query and an email in its path', () => {
++  const line = logLine('error', ['Failed to render /profiles/qa16@example.com?token=lt-3f9c1e now'])
++  assert.ok(!line.includes('qa16@example.com'))
++  assert.ok(!line.includes('lt-3f9c1e'))
++  assert.equal(JSON.parse(line).message, 'Failed to render /profiles/[email] now')
++})
++
++test('an email address in an error page path becomes [email]', async () => {
++  const { line, entry } = await errorLine('/qa16@example.com', {
++    'x-request-id': '3a27166f-1308-4421-bafc-000000000006',
++  })
++  assert.ok(!line.includes('qa16@example.com'))
++  assert.equal(entry.path, '/[email]')
++})
+diff --git a/web/tests/log-user.test.ts b/web/tests/log-user.test.ts
+new file mode 100644
+index 0000000..5924879
+--- /dev/null
++++ b/web/tests/log-user.test.ts
+@@ -0,0 +1,30 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++
++// STR-87 (BUG-195): getSession hands the log a promise of the user's ID. Once it has answered,
++// every later line for that request carries the ID, not only onRequestError's (REQ-16 AC9).
++
++const { logLine, rememberUser } = await import('../lib/log.ts')
++
++const GARAGE = 5
++
++test("a line written after the session call answers carries the user's ID", async () => {
++  const requestId = '3a27166f-1308-4421-bafc-000000000011'
++  const userId = Promise.resolve(GARAGE)
++  rememberUser(requestId, userId)
++  await userId
++  // rememberUser's own handler runs after this await's, so wait one more turn for it.
++  await new Promise((resolve) => setImmediate(resolve))
++  const entry = JSON.parse(logLine('info', ['Opened the lot'], { request_id: requestId }))
++  assert.equal(entry.user_id, GARAGE)
++})
++
++test('a session call that names nobody leaves the line without a user ID', async () => {
++  const requestId = '3a27166f-1308-4421-bafc-000000000012'
++  const userId = Promise.resolve(undefined)
++  rememberUser(requestId, userId)
++  await userId
++  await new Promise((resolve) => setImmediate(resolve))
++  const entry = JSON.parse(logLine('info', ['Opened the lot'], { request_id: requestId }))
++  assert.equal('user_id' in entry, false)
++})

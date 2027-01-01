@@ -1,0 +1,1635 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.2qrER239NJ/policy/AGENTS.md", Rules for all work)
+
+### 4d9e729 Test STR-85: skip the centre check for a photo button scrolled out of view
+Test-change: STR-85 the end-of-scroll check asked a button out of view what is under it
+
+Why: at() checked, for each photo button, that elementFromPoint at its centre returns the button
+itself. At 390 by 844 scrolled to the end, lot 1268's photo and its Zoom button have scrolled out
+of the content's view (above the dialog's top), so the point is outside the viewport and
+elementFromPoint returns null, whatever the app does. The change loosens one check: the centre
+check is skipped for a button whose centre lies above or below the scrolling content's visible
+box. That is safe because a button out of view cannot be tapped at all, and the overlap check
+(meets) still runs for every button at every position, the sweep still checks every 4 pixels, and
+the centre check still runs wherever the button is in view, as at 197 pixels and at 390 by 1000.
+Other changed lines: a new const `shown` (the content's box, or the dialog's), a comment, and the
+centre's x and y moved into named consts; nothing else in the file changed.
+To pass as written: the app would have to keep Zoom in view, under its own centre, with the lot
+scrolled to its end at 390 by 844, which means a photo that does not scroll with the lot's content.
+That breaks REQ-14 AC5 ("scrolls inside") and the mockup's s-lot and b-suspended, where the photo is
+the top of the scrolling lot, and web/e2e/lot.spec.ts's scrolled-lot tests (BUG-360).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/lot-close-zoom-scroll.spec.ts b/web/e2e/lot-close-zoom-scroll.spec.ts
+index 274f363..855b368 100644
+--- a/web/e2e/lot-close-zoom-scroll.spec.ts
++++ b/web/e2e/lot-close-zoom-scroll.spec.ts
+@@ -50,11 +50,15 @@ function at(page: Page, top: number | 'end') {
+     )
+     const meets: string[] = []
+     const covered: string[] = []
++    const shown = (content ?? dialog).getBoundingClientRect()
+     for (const button of buttons) {
+       const own = button.getBoundingClientRect()
+       const name = button.getAttribute('aria-label')!
+       if (own.left < box.right && box.left < own.right && own.top < box.bottom && box.top < own.bottom) meets.push(name)
+-      const centre = document.elementFromPoint(own.left + own.width / 2, own.top + own.height / 2)
++      // A button scrolled out of the content's view has nothing of its own under its centre.
++      const [x, y] = [own.left + own.width / 2, own.top + own.height / 2]
++      if (y < shown.top || y > shown.bottom) continue
++      const centre = document.elementFromPoint(x, y)
+       if (!centre || !button.contains(centre)) covered.push(name)
+     }
+     return { scrolled: content?.scrollTop ?? 0, meets, covered }
+
+## All commits and the whole change
+
+a6e1bc9 Test STR-85: photo shapes, Close and Back, and five screen fixes
+Browser tests for BUG-146 (portrait and wide photos on the lot and in Zoom),
+BUG-91 (a lot opened in its own tab closes after Back), BUG-393 (Close clear of
+Zoom as the phone lot scrolls), BUG-141 (the phone notice leaves the header's
+controls reachable), BUG-230 (Clear filters empties what was typed), BUG-331
+(the rating removal dialog's title) and BUG-391 (the featured photo's whole
+subject at desktop widths).
+
+Tests: STR-85
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4d9e729 Test STR-85: skip the centre check for a photo button scrolled out of view
+Test-change: STR-85 the end-of-scroll check asked a button out of view what is under it
+
+Why: at() checked, for each photo button, that elementFromPoint at its centre returns the button
+itself. At 390 by 844 scrolled to the end, lot 1268's photo and its Zoom button have scrolled out
+of the content's view (above the dialog's top), so the point is outside the viewport and
+elementFromPoint returns null, whatever the app does. The change loosens one check: the centre
+check is skipped for a button whose centre lies above or below the scrolling content's visible
+box. That is safe because a button out of view cannot be tapped at all, and the overlap check
+(meets) still runs for every button at every position, the sweep still checks every 4 pixels, and
+the centre check still runs wherever the button is in view, as at 197 pixels and at 390 by 1000.
+Other changed lines: a new const `shown` (the content's box, or the dialog's), a comment, and the
+centre's x and y moved into named consts; nothing else in the file changed.
+To pass as written: the app would have to keep Zoom in view, under its own centre, with the lot
+scrolled to its end at 390 by 844, which means a photo that does not scroll with the lot's content.
+That breaks REQ-14 AC5 ("scrolls inside") and the mockup's s-lot and b-suspended, where the photo is
+the top of the scrolling lot, and web/e2e/lot.spec.ts's scrolled-lot tests (BUG-360).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7348e1b Fix STR-85: photo shapes, Close and Back, and five screen fixes
+- BUG-146: a photo of another shape than 4:3 shows whole on the lot; Zoom keeps each photo's own
+  shape (4:3 only until it loads) and centres it once loaded.
+- BUG-91: Close goes back only when the tab has an earlier page of this site (navigation.canGoBack
+  where the browser has it), and otherwise opens the start page.
+- BUG-393: the photo's buttons keep out of Close's column while level with it as the lot scrolls.
+- BUG-141: on a phone the page's outbid notices sit at the foot of the screen; over a lot they stay
+  above the dialog.
+- BUG-230: Clear filters empties the prices, the message and an unapplied Show value, and closes
+  the panel.
+- BUG-331: the profile's captions use a class, so a dialog's title keeps its own style.
+- BUG-391: from 671 up the featured photo shows whole on the right of the banner, clear of the
+  copy, over a blurred copy of itself that fills the rest.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b6ec09e Fix STR-85: the featured photo fades into its blurred fill
+The whole photo's left edge, and its top and bottom where the banner is narrow, fade into the
+blurred copy behind it, so the banner reads as one photo (BUG-391).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ba6dc03 Fix STR-85: the banner's mask uses a colour token, as rules/nextjs.md rule 13 asks
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2445402 Record the founder's yes to STR-83's refused-rating words
+Asked whether "This seller deleted their account, so they can't be
+rated." is right for the refused rating (BUG-254), the founder said
+"yes" (2026-12-31 00:44 EST, relayed by Opus 5.6, msg_871fea278a67).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+4713923 File BUG-394 to BUG-396 from STR-83's review, on the backlog
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9393b48 Add the STR-85 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+29e2594 Merge planning/final-check into story/STR-85
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/stories/BUG-394.md b/stories/BUG-394.md
+new file mode 100644
+index 0000000..ce43dcb
+--- /dev/null
++++ b/stories/BUG-394.md
+@@ -0,0 +1,21 @@
++# BUG-394: Admin · Listings never says "Reconnecting" now that its rows are live
++
++In plain words: when the live connection drops, the admin's listings page marks each live row "Last known" but never shows the page's "Reconnecting" message that other live lists show.
++
++Severity: medium
++Category: prd
++When: release
++Flow: works. The admin still finds and removes listings. Live rows say "Last known", so no price reads as current, and the rows catch up when the connection returns.
++Chance: occasional. An admin has Admin · Listings open (REQ-11 AC5) and the live connection drops, which is one piece of bad luck.
++
++Found by: .pod/reports/STR-83-review-20261231T071532Z.md, finding 1 (on story/STR-83; the same finding as round 1, .pod/reports/STR-83-review-20261231T070151Z.md, finding 1)
++
++- REQ-5 AC2: "If the connection drops, the page says "Reconnecting" and catches up when it returns." STR-83's What line for BUG-223 says the rows update "as My listings does".
++- Read: `web/components/admin-listings/admin-listings.tsx:25-80` never renders `<Reconnecting />`; it reads `useReconnecting` only to add "Last known" to each row (:86, :153). My listings (my-listings.tsx:40, :52), My bids (my-bids.tsx:68, :72), Watchlist (watched-lots.tsx:24, :28) and profile listings (profile-listings.tsx:27, :31) show it.
++- Related: during a drop, the Remove dialog shows the last known bid count with no sign that it may be out of date.
++
++Fix: the two lines My listings uses: `const reconnecting = useReconnecting() && found.listings.some((l) => l.status === 'live')` and `{reconnecting && <Reconnecting />}`.
++
++Files this fix changes: `web/components/admin-listings/admin-listings.tsx`, and a browser test.
++
++On the backlog (medium; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/BUG-395.md b/stories/BUG-395.md
+new file mode 100644
+index 0000000..f83e5fd
+--- /dev/null
++++ b/stories/BUG-395.md
+@@ -0,0 +1,22 @@
++# BUG-395: A rating posted while the seller's deletion runs can deadlock, and one of the two fails with a 500
++
++In plain words: if a buyer posts a rating at the same instant the seller's account deletion is running, the database may stop one of them, and that person sees "That didn't go through. Try again."
++
++Severity: medium
++Category: prd
++When: later
++Flow: broken. The rating or the deletion fails once. The way around is to try again, as the message says (read): a retried rating gets the new 409, and a retried deletion goes through.
++Chance: occasional. Split-second timing: the buyer posts from a page opened before the deletion (the case BUG-254 names) while the seller's deletion is between its user lock and its order update.
++Workaround: Try again. read
++
++Found by: .pod/reports/STR-83-review-20261231T071532Z.md, finding 2 (on story/STR-83; the same finding as round 1, .pod/reports/STR-83-review-20261231T070151Z.md, finding 2)
++
++- Read, not run: `api/app/accounts/ratings.py:24` now takes FOR UPDATE on the order row; its rating insert then needs FOR KEY SHARE on the seller's users row through the `rated_id` foreign key (db/models.py:388). `api/app/accounts/deletion.py:56-61` takes FOR UPDATE on that users row and holds it to its commit at :98; its `_unlink` (:168-170) then updates the order row that `rate()` holds. PostgreSQL aborts one, and `unexpected` (main.py:194-200) answers 500 and reports to Sentry.
++- Before STR-83, `rate()` took no order lock, so both went through (REQ-9 AC1; REQ-15 AC2). The comment at ratings.py:31-32, that the deletion "waits until this rating is in", is not true in this interleaving.
++- Live with it, the review says: yes. The aborted transaction rolls back completely, so nothing is saved wrongly or lost.
++
++Fix: take the locks in the deletion's order. Read the order without a lock, then lock the seller's row with `select(User).where(User.id == order.seller_id).with_for_update(key_share=True).execution_options(populate_existing=True)`, and check `deleted_at` on that row before inserting.
++
++Files this fix changes: `api/app/accounts/ratings.py`, and a test.
++
++On the backlog (medium; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/BUG-396.md b/stories/BUG-396.md
+new file mode 100644
+index 0000000..0821edb
+--- /dev/null
++++ b/stories/BUG-396.md
+@@ -0,0 +1,17 @@
++# BUG-396: A test's name promises an unsold lot it never makes
++
++Severity: low
++Category: test
++When: later
++Flow: works. This is a test gap, not part of any user task.
++Chance: normal. Anyone reading or relying on the test file.
++
++Found by: .pod/reports/STR-83-review-20261231T071532Z.md, finding 3 (on story/STR-83; the same finding as round 1, .pod/reports/STR-83-review-20261231T070151Z.md, finding 3)
++
++- Read: `api/tests/payments/test_order_status_links.py:100-106`, `test_live_and_unsold_lots_have_no_order_status`, publishes lot 3103, bids on it and reads it while it is live. It never closes a lot with no bids.
++
++Fix: close a lot with no bids and check it, or rename the test.
++
++Files this fix changes: `api/tests/payments/test_order_status_links.py`.
++
++On the backlog (low; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/STR-83.md b/stories/STR-83.md
+index 6977a91..bc135e7 100644
+--- a/stories/STR-83.md
++++ b/stories/STR-83.md
+@@ -34,5 +34,5 @@ Closes BUG-223, BUG-171, BUG-390 and BUG-254: each bug gets its own `Status: fix
+ This story holds every change to `api/openapi.json` and `web/lib/api/generated/**` in the batch, so the four items are together. Regenerate both from the API; no other story may change them.
+ `api/tests/admin/test_remove_listing.py` is locked by STR-48 and BUG-104; change the row at lines 455-464 to hold `ends_at` with `Test-change: STR-48` and a `Why:` line.
+ `api/tests/listings/test_lot_view.py` is locked by STR-16; change the `nobody` viewer at lines 159-168 with `Test-change: STR-16` and a `Why:` line, if the order's status goes in the viewer beside `order_id`.
+-The PRD gives no words for the refused rating; it is reached only from a page opened before the deletion. Use "This seller deleted their account, so they can't be rated." unless the orchestrator gives other words, and keep it in `api/app/accounts/errors.py`. STR-84 must not change that file.
++The PRD gives no words for the refused rating; it is reached only from a page opened before the deletion. Use "This seller deleted their account, so they can't be rated." unless the orchestrator gives other words, and keep it in `api/app/accounts/errors.py`. The founder approved these words: asked whether "This seller deleted their account, so they can't be rated." is right for the refused rating, he said "yes" (2026-12-31 00:44 EST, relayed by Opus 5.6, msg_871fea278a67). STR-84 must not change that file.
+ QA: capture Admin Listings and the Remove dialog, the won lot and My bids for each order status, the Sell form's location message and the Paid order of a deleted seller, at 1280 and 390, beside a-listings, a-remove, b-won, b-mybids, s-errors and b-paid, and cite the paths.
+diff --git a/web/components/catalog-controls/catalog-controls.tsx b/web/components/catalog-controls/catalog-controls.tsx
+index b9ef801..63590f2 100644
+--- a/web/components/catalog-controls/catalog-controls.tsx
++++ b/web/components/catalog-controls/catalog-controls.tsx
+@@ -89,9 +89,18 @@ export function CatalogControls({ view, heading, after }: Props) {
+   }
+ 
+   function clear() {
+-    // What was typed goes too.
+-    setSent([show, isShowChosen, lowest, highest])
+-    go({ ...view, show: firstView.show, showChosen: false, lowest: null, highest: null })
++    const cleared: View = { ...view, show: firstView.show, showChosen: false, lowest: null, highest: null }
++    // What was typed and its message go too, and the panel closes, even when the address stays the
++    // same (BUG-230). The cleared fields count as sent, so the new address fills them in.
++    const fields = fieldsOf(cleared)
++    setShow(fields[0])
++    setIsShowChosen(fields[1])
++    setLowest(fields[2])
++    setHighest(fields[3])
++    setSent(fields)
++    setError(undefined)
++    close()
++    go(cleared)
+   }
+ 
+   function close() {
+diff --git a/web/components/featured-banner/featured-banner.module.css b/web/components/featured-banner/featured-banner.module.css
+index d6def49..088fdbd 100644
+--- a/web/components/featured-banner/featured-banner.module.css
++++ b/web/components/featured-banner/featured-banner.module.css
+@@ -19,14 +19,53 @@
+   visibility: hidden;
+ }
+ 
+-/* The subject sits on the right, clear of the copy. */
+-.photo {
++/* The photo fills the banner, and its whole subject sits on the right, clear of the copy, as
++   v-browse draws the whole car (REQ-27 AC1, BUG-391). The photo is shown whole in the part the copy
++   leaves, its box still the whole banner; behind it, the same photo, blurred, fills the rest. The
++   copy is half the banner. Both lie in a layer the banner's size, so the edges of a 4:3 photo,
++   where it fades into the blur, can be placed: its left edge, and where the banner is narrow, so
++   the photo is lower than the banner, its top and bottom. */
++.art {
++  position: absolute;
++  inset: 0;
++  container-type: size;
++  --copy: 50cqw;
++  --edge: max(var(--copy), 100cqw - 133.33cqh);
++  /* Half the photo's height, and how far its top and bottom fade: none when it is the banner's. */
++  --half: min(50cqh, (100cqw - var(--copy)) * 0.375);
++  --fade: clamp(0px, (100cqh - 2 * var(--half)) * 10, 32px);
++}
++
++.photo,
++.fill {
+   position: absolute;
+   inset: 0;
+   width: 100%;
+   height: 100%;
+-  object-fit: cover;
++}
++
++.photo {
++  box-sizing: border-box;
++  padding-left: var(--copy);
++  object-fit: contain;
+   object-position: right center;
++  /* A mask counts only the opacity of its colours, so any opaque token serves. */
++  mask-image:
++    linear-gradient(90deg, transparent var(--edge), var(--night) calc(var(--edge) + 96px)),
++    linear-gradient(
++      transparent calc(50cqh - var(--half)),
++      var(--night) calc(50cqh - var(--half) + var(--fade)),
++      var(--night) calc(50cqh + var(--half) - var(--fade)),
++      transparent calc(50cqh + var(--half))
++    );
++  mask-composite: intersect;
++}
++
++/* Larger than the banner, so the blur's soft edge falls outside it. */
++.fill {
++  object-fit: cover;
++  filter: blur(32px) brightness(0.85);
++  transform: scale(1.15);
+ }
+ 
+ /* Darkens the photo's left side, under the copy. */
+@@ -190,6 +229,11 @@
+     padding-inline: 32px;
+   }
+ 
++  /* The copy is wider, so the photo's part is narrower. */
++  .art {
++    --copy: 58cqw;
++  }
++
+   .numbers {
+     gap: 20px;
+   }
+@@ -213,11 +257,22 @@
+     display: none;
+   }
+ 
++  .art {
++    position: static;
++    container-type: normal;
++  }
++
+   .photo {
+     position: static;
+     display: block;
+     height: auto;
++    padding-left: 0;
+     aspect-ratio: 4 / 3;
++    mask-image: none;
++  }
++
++  .fill {
++    display: none;
+   }
+ 
+   .copy {
+diff --git a/web/components/featured-banner/featured-banner.tsx b/web/components/featured-banner/featured-banner.tsx
+index 072b7a5..ba730e6 100644
+--- a/web/components/featured-banner/featured-banner.tsx
++++ b/web/components/featured-banner/featured-banner.tsx
+@@ -20,14 +20,25 @@ export function FeaturedBanner({ featured }: { featured: FeaturedOut }) {
+   const move = (by: number) => setShown((was) => (was + by + lots.length) % lots.length)
+   return (
+     <section className={styles.banner} aria-label="Featured auctions">
+-      {/* The banner's width: the page less its side margins, and the whole screen at 670 pixels and below. */}
+-      <img
+-        className={styles.photo}
+-        src={lot.photo.medium_url}
+-        srcSet={`${lot.photo.medium_url} 800w, ${lot.photo.large_url} 1600w`}
+-        sizes="(max-width: 670px) 100vw, 90vw"
+-        alt={lot.title}
+-      />
++      <div className={styles.art}>
++        {/* The banner's width: the page less its side margins, and the whole screen at 670 pixels and
++            below. The same files for both, so each is fetched once. */}
++        <img
++          className={styles.fill}
++          src={lot.photo.medium_url}
++          srcSet={`${lot.photo.medium_url} 800w, ${lot.photo.large_url} 1600w`}
++          sizes="(max-width: 670px) 100vw, 90vw"
++          alt=""
++          aria-hidden="true"
++        />
++        <img
++          className={styles.photo}
++          src={lot.photo.medium_url}
++          srcSet={`${lot.photo.medium_url} 800w, ${lot.photo.large_url} 1600w`}
++          sizes="(max-width: 670px) 100vw, 90vw"
++          alt={lot.title}
++        />
++      </div>
+       <div className={styles.copy}>
+         <p className={styles.label}>Featured auction</p>
+         <h2 className={styles.title}>{lot.title}</h2>
+diff --git a/web/components/lot-dialog/use-close.ts b/web/components/lot-dialog/use-close.ts
+index d3fcf0a..11ceef1 100644
+--- a/web/components/lot-dialog/use-close.ts
++++ b/web/components/lot-dialog/use-close.ts
+@@ -19,6 +19,19 @@ export function useClose(closeTo?: string) {
+   }
+ }
+ 
+-/** Whether a link of this site led here. In a tab of its own there is still nothing to go back to. */
+-const cameFromThisSite = () =>
+-  history.length > 1 && document.referrer.startsWith(`${location.origin}/`)
++/** The Navigation API, where the browser has it. */
++interface Navigation {
++  canGoBack: boolean
++}
++
++/**
++ * Whether a page of this site comes before this one in this tab, for Back to return to. The
++ * browser's own list says so where it has one: it holds only this site's pages, and none of those
++ * ahead, as after Back (BUG-91). Elsewhere a link of this site must have led here, in a tab with
++ * more than this page.
++ */
++function cameFromThisSite() {
++  const navigation = (window as { navigation?: Navigation }).navigation
++  if (navigation) return navigation.canGoBack
++  return history.length > 1 && document.referrer.startsWith(`${location.origin}/`)
++}
+diff --git a/web/components/lot-photos/clear-of-close.ts b/web/components/lot-photos/clear-of-close.ts
+new file mode 100644
+index 0000000..ff996f6
+--- /dev/null
++++ b/web/components/lot-photos/clear-of-close.ts
+@@ -0,0 +1,59 @@
++import { type RefObject, useLayoutEffect } from 'react'
++
++/**
++ * Keeps the row of photo buttons out of the column of its dialog's Close while its buttons are
++ * level with it. On a phone Close stays in the lot's top corner while the content scrolls, so the
++ * photo, and Zoom at its foot, pass under it (BUG-393). The row then ends left of Close and its
++ * 6 pixel focus ring, and is whole again once it has passed, as the bid history's rows do
++ * (BUG-360). Only the part of the row its scrolling content shows counts. Checked as the dialog
++ * scrolls and as anything from the row up to the dialog changes size; set in the scroll event
++ * itself, so it applies in the same frame.
++ */
++export function useClearOfClose(row: RefObject<HTMLElement | null>) {
++  useLayoutEffect(() => {
++    const element = row.current
++    const dialog = element?.closest('dialog')
++    const close = dialog?.querySelector(':scope > * > button[aria-label="Close"]')
++    if (!element || !dialog || !close) return
++    let content: Element = element
++    while (content !== dialog && !/auto|scroll/.test(getComputedStyle(content).overflowY)) {
++      content = content.parentElement ?? dialog
++    }
++    const measure = () => {
++      // Where its buttons are with no room kept, as the row may centre them.
++      const kept = element.style.getPropertyValue('margin-right')
++      keep(element, '')
++      const boxes = [...element.children].map((child) => child.getBoundingClientRect())
++      keep(element, kept)
++      if (boxes.length === 0) return
++      const button = close.getBoundingClientRect()
++      const shown = content.getBoundingClientRect()
++      const end = Math.max(...boxes.map((box) => box.right))
++      const [top, bottom] = [
++        Math.max(shown.top, Math.min(...boxes.map((box) => box.top))),
++        Math.min(shown.bottom, Math.max(...boxes.map((box) => box.bottom))),
++      ]
++      const isLevel = top < bottom && top < button.bottom && bottom > button.top
++      const room = isLevel ? Math.max(0, end - button.left + 6) : 0
++      keep(element, room > 0 ? `${room}px` : '')
++    }
++    measure()
++    // Scrolling does not bubble, so the dialog listens as it goes down to the content.
++    dialog.addEventListener('scroll', measure, { capture: true, passive: true })
++    const watcher = new ResizeObserver(measure)
++    for (let box: Element | null = element; box && box !== dialog.parentElement; box = box.parentElement) {
++      watcher.observe(box)
++    }
++    return () => {
++      dialog.removeEventListener('scroll', measure, { capture: true })
++      watcher.disconnect()
++      keep(element, '')
++    }
++  }, [row])
++}
++
++/** Sets the room the row keeps at its right, or none. */
++function keep(element: HTMLElement, room: string) {
++  if (room) element.style.setProperty('margin-right', room)
++  else element.style.removeProperty('margin-right')
++}
+diff --git a/web/components/lot-photos/lot-photos.module.css b/web/components/lot-photos/lot-photos.module.css
+index b065b75..e2ac59d 100644
+--- a/web/components/lot-photos/lot-photos.module.css
++++ b/web/components/lot-photos/lot-photos.module.css
+@@ -8,13 +8,19 @@
+   object-fit: cover;
+ }
+ 
+-/* Twice the width of its view, so there is more to see either way. */
++/* A photo of another shape than 4:3, such as a portrait or a wide one, shows whole and centred in
++   its place, so no part of it is cut off (REQ-14 AC4, BUG-146). A 4:3 photo still fills it. */
++.image[data-shape='other'] {
++  object-fit: contain;
++}
++
++/* Twice the width of its view, so there is more to see either way, in the photo's own shape, so
++   every part of it can be reached. 4:3 holds its place only until the file loads (BUG-146). */
+ .large {
+   display: block;
+   width: 200%;
+   max-width: none;
+-  aspect-ratio: 4 / 3;
+-  object-fit: cover;
++  aspect-ratio: auto 4 / 3;
+   user-select: none;
+ }
+ 
+diff --git a/web/components/lot-photos/photo-nav.tsx b/web/components/lot-photos/photo-nav.tsx
+index bc7b062..51d546e 100644
+--- a/web/components/lot-photos/photo-nav.tsx
++++ b/web/components/lot-photos/photo-nav.tsx
+@@ -1,5 +1,6 @@
+-import type { ReactNode } from 'react'
++import { type ReactNode, useRef } from 'react'
+ import { IconButton } from '@/components/button/icon-button'
++import { useClearOfClose } from './clear-of-close'
+ import styles from './lot-photos.module.css'
+ 
+ interface Props {
+@@ -11,10 +12,15 @@ interface Props {
+   children?: ReactNode
+ }
+ 
+-/** The row along a photo's foot: its place and the previous and next buttons, for several photos. */
++/**
++ * The row along a photo's foot: its place and the previous and next buttons, for several photos.
++ * It keeps clear of its dialog's Close as the dialog scrolls (BUG-393).
++ */
+ export function PhotoNav({ index, count, onMove, children }: Props) {
++  const row = useRef<HTMLDivElement>(null)
++  useClearOfClose(row)
+   return (
+-    <div className={styles.bar}>
++    <div ref={row} className={styles.bar}>
+       {count > 1 && (
+         <>
+           <span className={styles.place}>{`${index + 1} of ${count}`}</span>
+diff --git a/web/components/lot-photos/photo.tsx b/web/components/lot-photos/photo.tsx
+index 7995b45..75c4884 100644
+--- a/web/components/lot-photos/photo.tsx
++++ b/web/components/lot-photos/photo.tsx
+@@ -29,14 +29,26 @@ export function Photo({ src, alt, failed, onFail, className }: Props) {
+       className={className}
+       draggable={false}
+       onError={() => onFail(src)}
+-      // It may have failed before the page came to life, when no error event is heard.
++      onLoad={(event) => markShape(event.currentTarget)}
++      // It may have loaded or failed before the page came to life, when no event is heard.
+       ref={(image) => {
+-        if (image?.complete && image.naturalWidth === 0) onFail(src)
++        if (!image?.complete) return
++        if (image.naturalWidth === 0) onFail(src)
++        else markShape(image)
+       }}
+     />
+   )
+ }
+ 
++/**
++ * Marks a loaded photo whose own shape is not the 4:3 of the places it fills, so the stylesheet can
++ * show the whole of it (BUG-146). Each file has its own element, keyed by its address.
++ */
++function markShape(image: HTMLImageElement) {
++  const isFourByThree = Math.abs(image.naturalWidth / image.naturalHeight - 4 / 3) < 0.01
++  image.dataset.shape = isFourByThree ? 'four-by-three' : 'other'
++}
++
+ /** What a photo shows, for those who cannot see it. */
+ export function describe(title: string, index: number, count: number) {
+   return count > 1 ? `${title}, photo ${index + 1} of ${count}` : title
+diff --git a/web/components/outbid-notice/outbid-notice.module.css b/web/components/outbid-notice/outbid-notice.module.css
+index 5e4309d..ea57369 100644
+--- a/web/components/outbid-notice/outbid-notice.module.css
++++ b/web/components/outbid-notice/outbid-notice.module.css
+@@ -1,4 +1,4 @@
+-/* Over the page's top right corner, and across the top on a phone. */
++/* Over the page's top right corner, and across the foot of the screen on a phone. */
+ .notices {
+   position: fixed;
+   top: 16px;
+@@ -74,3 +74,18 @@
+   top: var(--notices, 0px);
+   max-height: min(90dvh, 100dvh - var(--notices, 0px) - 16px);
+ }
++
++/* On a phone the page's notices sit at the foot of the screen, so the header's account button, bell
++   and menu stay reachable, scrolled or not, with one notice or several (REQ-5 AC5, REQ-29 AC8,
++   BUG-141). Over a lot they stay at its top, above the dialog moved down below them (#b-outbid). */
++@media (max-width: 670px) {
++  .notices {
++    top: auto;
++    bottom: 16px;
++  }
++
++  :global(dialog) > .notices {
++    top: 16px;
++    bottom: auto;
++  }
++}
+diff --git a/web/components/photo-zoom/photo-zoom.tsx b/web/components/photo-zoom/photo-zoom.tsx
+index b68c5ff..fed0447 100644
+--- a/web/components/photo-zoom/photo-zoom.tsx
++++ b/web/components/photo-zoom/photo-zoom.tsx
+@@ -35,12 +35,19 @@ export function PhotoZoom({ title, index, count, photo, onMove, onClose }: Props
+     view.current?.focus()
+   }, [])
+ 
+-  // Each photo starts in the middle.
++  // Each photo starts in the middle, and is centred again once its file loads, as its own shape
++  // may differ from the 4:3 it held until then (BUG-146).
+   useEffect(() => {
+     const element = view.current
+     if (!element) return
+-    element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2
+-    element.scrollTop = (element.scrollHeight - element.clientHeight) / 2
++    const centre = () => {
++      element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2
++      element.scrollTop = (element.scrollHeight - element.clientHeight) / 2
++    }
++    centre()
++    const image = element.querySelector('img')
++    image?.addEventListener('load', centre)
++    return () => image?.removeEventListener('load', centre)
+   }, [index])
+ 
+   function press(event: KeyboardEvent) {
+diff --git a/web/components/profile/profile-listings.tsx b/web/components/profile/profile-listings.tsx
+index 5e66007..c061b02 100644
+--- a/web/components/profile/profile-listings.tsx
++++ b/web/components/profile/profile-listings.tsx
+@@ -27,7 +27,9 @@ export function ProfileListings({ listings, now, page, pages, total, path }: Pro
+   const reconnecting = useReconnecting() && listings.some((listing) => listing.status === 'live')
+   return (
+     <section aria-labelledby="listings">
+-      <h2 id="listings">Listings</h2>
++      <h2 id="listings" className={styles.caption}>
++        Listings
++      </h2>
+       {reconnecting && <Reconnecting />}
+       {total === 0 ? (
+         <p className={styles.none}>No listings yet.</p>
+diff --git a/web/components/profile/profile.module.css b/web/components/profile/profile.module.css
+index 8dd3adc..b7f5bd2 100644
+--- a/web/components/profile/profile.module.css
++++ b/web/components/profile/profile.module.css
+@@ -58,8 +58,9 @@
+   white-space: nowrap;
+ }
+ 
+-/* The captions, 14 pixels and grey. */
+-.middle h2 {
++/* The profile's own captions, 14 pixels and grey. A class, so a dialog opened on the profile keeps
++   its own title (BUG-331). */
++.caption {
+   margin-top: 32px;
+   color: var(--muted);
+   font-size: var(--size-body);
+diff --git a/web/components/profile/profile.tsx b/web/components/profile/profile.tsx
+index 6090931..f811d4a 100644
+--- a/web/components/profile/profile.tsx
++++ b/web/components/profile/profile.tsx
+@@ -59,7 +59,9 @@ export function Profile({ profile, now, page, pages, total, ratings }: Props) {
+       </div>
+       {ratings ?? (profile.comments.length > 0 && (
+         <>
+-          <h2 id="comments">Latest comments</h2>
++          <h2 id="comments" className={styles.caption}>
++            Latest comments
++          </h2>
+           <ul aria-labelledby="comments">
+             {profile.comments.map((comment, place) => (
+               <li key={place} className={styles.comment}>
+diff --git a/web/e2e/featured-photo-subject.spec.ts b/web/e2e/featured-photo-subject.spec.ts
+new file mode 100644
+index 0000000..94bf1ae
+--- /dev/null
++++ b/web/e2e/featured-photo-subject.spec.ts
+@@ -0,0 +1,156 @@
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++// STR-85, BUG-391: from 671 pixels up, the featured photo fills the whole banner, its left side
++// darkens under the copy, and the whole subject stays clear on the right (REQ-27 AC1), as v-browse
++// and b-browse draw the whole car. The banner stays about 350 pixels tall at 1,200 (REQ-27 AC6),
++// and at 670 and below keeps the whole 4:3 photo above the copy (REQ-27 AC7).
++
++// The three featured lots, most bids first.
++const featured = ['1989 Porsche 911 Turbo', '1971 Rolex Submariner 1680', 'Eames lounge chair and ottoman']
++
++const banner = (page: Page) => page.getByRole('region', { name: 'Featured auctions' })
++const next = (page: Page) => banner(page).getByRole('button', { name: 'Next featured auction' })
++const cards = (page: Page) => page.getByRole('main').getByRole('article')
++
++/** Where each of the banner's images paints its picture, from its box, object-fit and object-position. */
++const paintings = (where: Locator) =>
++  where.evaluate((section) =>
++    [...section.querySelectorAll('img')].map((element) => {
++      const box = element.getBoundingClientRect()
++      const style = getComputedStyle(element)
++      const [naturalWidth, naturalHeight] = [element.naturalWidth, element.naturalHeight]
++      const [across, down] = [box.width / naturalWidth, box.height / naturalHeight]
++      let [width, height] = [box.width, box.height]
++      if (style.objectFit !== 'fill') {
++        const scale =
++          style.objectFit === 'cover'
++            ? Math.max(across, down)
++            : style.objectFit === 'contain'
++              ? Math.min(across, down)
++              : style.objectFit === 'scale-down'
++                ? Math.min(1, across, down)
++                : 1
++        ;[width, height] = [naturalWidth * scale, naturalHeight * scale]
++      }
++      const [x, y] = style.objectPosition.split(' ')
++      const place = (value: string, room: number) =>
++        value.endsWith('%') ? (room * parseFloat(value)) / 100 : parseFloat(value)
++      const left = box.left + place(x, box.width - width)
++      const top = box.top + place(y, box.height - height)
++      return {
++        alt: element.alt,
++        loaded: element.complete && naturalWidth > 0,
++        box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
++        picture: { left, top, right: left + width, bottom: top + height },
++      }
++    }),
++  )
++
++/** The banner's box and the right edge of its copy: the title, figures and buttons. */
++const frame = (page: Page) =>
++  banner(page).evaluate((section) => {
++    const box = section.getBoundingClientRect()
++    const copy = [...section.querySelectorAll('h2, dl, a, button[aria-label^="Watch"], p')]
++      .filter((element) => element.checkVisibility() && element.getBoundingClientRect().width > 1)
++      .map((element) => element.getBoundingClientRect().right)
++    return {
++      banner: { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
++      copyRight: Math.max(...copy),
++    }
++  })
++
++/** Waits until every image in the banner has loaded, so each one's own shape is known. */
++async function loaded(page: Page) {
++  await expect.poll(async () => (await paintings(banner(page))).every((image) => image.loaded)).toBe(true)
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('at 1280, each featured photo fills the banner and shows its whole subject on the right, clear of the copy', async ({
++  page,
++}) => {
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await page.goto('/')
++  for (const title of featured) {
++    await expect(banner(page).getByRole('heading')).toHaveText(title)
++    await expect(banner(page).getByRole('img', { name: title })).toBeVisible()
++    await loaded(page)
++    const images = await paintings(banner(page))
++    const { banner: box, copyRight } = await frame(page)
++
++    // The lot's photo, as named: its box fills the banner, and the whole picture shows inside it,
++    // at the right, clear of the copy.
++    const photo = images.find((image) => image.alt === title)!
++    for (const side of ['left', 'top', 'right', 'bottom'] as const) {
++      expect(photo.box[side], `${title}: the photo's box, ${side}`).toBeCloseTo(box[side], 0)
++    }
++    expect(photo.picture.left, `${title}: whole, left`).toBeGreaterThanOrEqual(box.left - 0.5)
++    expect(photo.picture.top, `${title}: whole, top`).toBeGreaterThanOrEqual(box.top - 0.5)
++    expect(photo.picture.bottom, `${title}: whole, bottom`).toBeLessThanOrEqual(box.bottom + 0.5)
++    expect(photo.picture.right, `${title}: on the right`).toBeCloseTo(box.right, 0)
++    expect(photo.picture.left, `${title}: clear of the copy`).toBeGreaterThan(copyRight)
++
++    // The photo fills the whole banner: some picture of it is painted over every part.
++    const filled = images.some(
++      (image) =>
++        image.picture.left <= box.left + 0.5 &&
++        image.picture.top <= box.top + 0.5 &&
++        image.picture.right >= box.right - 0.5 &&
++        image.picture.bottom >= box.bottom - 0.5 &&
++        image.box.left <= box.left + 0.5 &&
++        image.box.right >= box.right - 0.5,
++    )
++    expect(filled, `${title}: the banner is filled`).toBe(true)
++    // Only the lot's photo has a name; any other picture of it is decoration.
++    await expect(banner(page).getByRole('img')).toHaveCount(1)
++
++    // The left side darkens under the copy.
++    const shade = await banner(page).evaluate((section) => getComputedStyle(section, '::before').backgroundImage)
++    expect(shade).toMatch(/^linear-gradient\(90deg/)
++
++    await next(page).click()
++  }
++})
++
++test('at 1,200 the banner is about 350 pixels tall and the first row of cards shows in a 750 pixel window', async ({
++  page,
++}) => {
++  await page.setViewportSize({ width: 1200, height: 750 })
++  await page.goto('/')
++  await expect(banner(page).getByRole('heading')).toHaveText(featured[0])
++  await loaded(page)
++  const { banner: box } = await frame(page)
++  expect(box.bottom - box.top).toBeGreaterThanOrEqual(340)
++  expect(box.bottom - box.top).toBeLessThanOrEqual(360)
++  await expect(cards(page).first()).toBeInViewport()
++})
++
++for (const width of [670, 390]) {
++  test(`at ${width} the whole 4:3 photo sits above the copy`, async ({ page }) => {
++    await page.setViewportSize({ width, height: 800 })
++    await page.goto('/')
++    await expect(banner(page).getByRole('heading')).toHaveText(featured[0])
++    await loaded(page)
++    const photo = (await paintings(banner(page))).find((image) => image.alt === featured[0])!
++    const { banner: box } = await frame(page)
++    const [boxWidth, boxHeight] = [photo.box.right - photo.box.left, photo.box.bottom - photo.box.top]
++    expect(boxWidth / boxHeight).toBeCloseTo(4 / 3, 1)
++    expect(boxWidth).toBeCloseTo(box.right - box.left, 0)
++    // Within a pixel: the box's height is rounded, so a picture that covers it may pass it by less.
++    for (const side of ['left', 'top', 'right', 'bottom'] as const) {
++      expect(Math.abs(photo.picture[side] - photo.box[side]), side).toBeLessThanOrEqual(1)
++    }
++    const title = (await banner(page).getByRole('heading').boundingBox())!
++    expect(title.y).toBeGreaterThanOrEqual(photo.box.bottom)
++    // Nothing else is drawn over the banner's top beside the photo.
++    for (const image of await paintings(banner(page))) {
++      if (image.alt === featured[0]) continue
++      expect(image.box.right - image.box.left, 'decoration hidden').toBe(0)
++    }
++  })
++}
+diff --git a/web/e2e/filters-clear-typed.spec.ts b/web/e2e/filters-clear-typed.spec.ts
+new file mode 100644
+index 0000000..4781dd5
+--- /dev/null
++++ b/web/e2e/filters-clear-typed.spec.ts
+@@ -0,0 +1,75 @@
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++// STR-85, BUG-230: Clear filters in the Filters panel empties the lowest and highest prices, removes
++// "Enter a lowest price below the highest." and any Show value not yet applied, and closes the
++// panel, even when the address does not change (REQ-28 AC3, REQ-6 AC2).
++
++const wrongPrices = 'Enter a lowest price below the highest.'
++
++const main = (page: Page) => page.getByRole('main')
++const filters = (page: Page) => main(page).getByRole('button', { name: /^Filters/ })
++const panel = (page: Page) => page.getByRole('dialog', { name: 'Filters' })
++const show = (page: Page) => panel(page).getByLabel('Show')
++const lowest = (page: Page) => panel(page).getByLabel('Lowest price')
++const highest = (page: Page) => panel(page).getByLabel('Highest price')
++const clear = (page: Page) => panel(page).getByRole('button', { name: 'Clear filters' })
++
++async function openFilters(page: Page) {
++  await filters(page).click()
++  await expect(panel(page)).toBeVisible()
++}
++
++/** The panel is closed, and opens again with every field at its default and no message. */
++async function clearedAndClosed(page: Page) {
++  await expect(panel(page)).toHaveCount(0)
++  await expect(filters(page)).toHaveAttribute('aria-expanded', 'false')
++  await expect(filters(page)).toHaveText('Filters')
++  await openFilters(page)
++  await expect(show(page)).toHaveValue('live')
++  await expect(lowest(page)).toHaveValue('')
++  await expect(highest(page)).toHaveValue('')
++  await expect(page.getByText(wrongPrices)).toHaveCount(0)
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('on the start page, 500 and 100, Apply, then Clear filters empties both, drops the message and closes', async ({
++  page,
++}) => {
++  await page.goto('/')
++  await openFilters(page)
++  await lowest(page).fill('500')
++  await highest(page).fill('100')
++  await panel(page).getByRole('button', { name: 'Apply' }).click()
++  await expect(panel(page).getByText(wrongPrices)).toBeVisible()
++
++  await clear(page).click()
++  await expect(page).toHaveURL(/\/$/)
++  await clearedAndClosed(page)
++})
++
++test('a Show value picked but not applied goes back to its default on Clear filters', async ({ page }) => {
++  await page.goto('/')
++  await openFilters(page)
++  await show(page).selectOption({ label: 'Ending soon' })
++  await lowest(page).fill('200')
++  await expect(show(page)).toHaveValue('ending_soon')
++
++  await clear(page).click()
++  await expect(page).toHaveURL(/\/$/)
++  await clearedAndClosed(page)
++})
++
++test('Clear filters from an applied address clears the address, as before', async ({ page }) => {
++  await page.goto('/?show=ending_soon&lowest=100&highest=20000')
++  await expect(filters(page)).toHaveText('Filters · 3')
++  await openFilters(page)
++  await clear(page).click()
++  await expect(page).not.toHaveURL(/show=|lowest=|highest=/)
++  await clearedAndClosed(page)
++})
+diff --git a/web/e2e/lot-back-close.spec.ts b/web/e2e/lot-back-close.spec.ts
+new file mode 100644
+index 0000000..3e9cd0b
+--- /dev/null
++++ b/web/e2e/lot-back-close.spec.ts
+@@ -0,0 +1,94 @@
++import { expect, type BrowserContext, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++// STR-85, BUG-91: Close and Escape on a lot opened in its own tab, or reached again with the
++// browser's Back, always close it. They go back only when there is an earlier page in this tab,
++// and otherwise open the start page (REQ-14 AC4, AC5).
++
++const leica = 'Leica M6 Classic'
++
++const lot = (page: Page) => page.getByRole('dialog', { name: leica })
++const card = (page: Page) => page.getByRole('main').getByRole('link', { name: leica, exact: true })
++const catalogHeading = (page: Page) => page.getByRole('heading', { level: 1 })
++
++/** Opens the Leica's card in a new tab, as a middle or Ctrl click does, and returns that tab. */
++async function openInNewTab(context: BrowserContext, page: Page) {
++  await page.goto('/')
++  await expect(card(page)).toBeVisible()
++  const [tab] = await Promise.all([context.waitForEvent('page'), card(page).click({ modifiers: ['ControlOrMeta'] })])
++  await tab.waitForLoadState()
++  await expect(tab).toHaveURL(/\/lots\/1268$/)
++  await expect(lot(tab)).toBeVisible()
++  return tab
++}
++
++/** The lot is gone and the start page shows, at its own address. */
++async function onStartPage(tab: Page) {
++  await expect(lot(tab)).toHaveCount(0)
++  await expect(tab).toHaveURL(/\/$/)
++  await expect(catalogHeading(tab)).toBeVisible()
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('a lot opened in a new tab closes, and closes again after Back', async ({ context, page }) => {
++  const tab = await openInNewTab(context, page)
++  // Nothing earlier in this tab: Close opens the start page.
++  await lot(tab).getByRole('button', { name: 'Close' }).click()
++  await onStartPage(tab)
++
++  // Back shows the lot again, and Close still closes it.
++  await tab.goBack()
++  await expect(tab).toHaveURL(/\/lots\/1268$/)
++  await expect(lot(tab)).toBeVisible()
++  await lot(tab).getByRole('button', { name: 'Close' }).click()
++  await onStartPage(tab)
++})
++
++test('a lot opened in a new tab and reached again with Back closes with Escape', async ({ context, page }) => {
++  const tab = await openInNewTab(context, page)
++  await lot(tab).getByRole('button', { name: 'Close' }).click()
++  await onStartPage(tab)
++
++  await tab.goBack()
++  await expect(lot(tab)).toBeVisible()
++  await lot(tab).getByRole('heading', { name: leica }).click()
++  await tab.keyboard.press('Escape')
++  await onStartPage(tab)
++})
++
++test('Sign in on a lot opened in a new tab, then Back, then Close closes the lot', async ({ context, page }) => {
++  const tab = await openInNewTab(context, page)
++  await lot(tab).getByRole('link', { name: 'Sign in', exact: true }).click()
++  await expect(tab).toHaveURL(/\/sign-in/)
++  await expect(tab.getByRole('textbox', { name: 'Email' })).toBeVisible()
++
++  await tab.goBack()
++  await expect(tab).toHaveURL(/\/lots\/1268$/)
++  await expect(lot(tab)).toBeVisible()
++  await lot(tab).getByRole('button', { name: 'Close' }).click()
++  await onStartPage(tab)
++})
++
++test('a lot opened from the catalog closes back to the catalog where it was', async ({ page }) => {
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await page.goto('/')
++  await card(page).scrollIntoViewIfNeeded()
++  const scrolled = await page.evaluate(() => scrollY)
++  expect(scrolled).toBeGreaterThan(0)
++  const before = await page.evaluate(() => history.length)
++
++  await card(page).click()
++  await expect(lot(page)).toBeVisible()
++  await expect(page).toHaveURL(/\/lots\/1268$/)
++  await lot(page).getByRole('button', { name: 'Close' }).click()
++  await expect(lot(page)).toHaveCount(0)
++  await expect(page).toHaveURL(/\/$/)
++  // Back, not a new page: the catalog is where it was, and no entry was added.
++  expect(await page.evaluate(() => scrollY)).toBe(scrolled)
++  expect(await page.evaluate(() => history.length)).toBe(before + 1)
++})
+diff --git a/web/e2e/lot-close-zoom-scroll.spec.ts b/web/e2e/lot-close-zoom-scroll.spec.ts
+new file mode 100644
+index 0000000..855b368
+--- /dev/null
++++ b/web/e2e/lot-close-zoom-scroll.spec.ts
+@@ -0,0 +1,151 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-85, BUG-393: on a phone, the lot's Close stays clear of Zoom and the photo's other buttons at
++// every scroll position, as at the top (b-suspended, s-lot; REQ-14 AC4, "Watch, close, zoom and
++// the photo buttons never overlap"). Lot 1268 is Theo's, with one photo.
++
++const leica = 'Leica M6 Classic'
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', 'python', '-c', code, statement], { cwd: '../api' })
++}
++
++const lot = (page: Page) => page.getByRole('dialog', { name: leica })
++
++/** Signs in as the lot's seller, or as a suspended bidder. */
++async function signInAs(page: Page, baseURL: string, who: 'seller' | 'suspended bidder') {
++  if (who === 'suspended bidder') sql("UPDATE users SET suspended_at = now() WHERE email = 'priya@example.com'")
++  await signIn(page.context(), baseURL, who === 'seller' ? 'theo@example.com' : 'priya@example.com')
++}
++
++async function open(page: Page) {
++  await page.goto('/lots/1268')
++  await page.waitForLoadState('networkidle')
++  await expect(lot(page).getByRole('button', { name: 'Zoom photo' })).toBeVisible()
++}
++
++/**
++ * Scrolls the lot's content to `top` (or its end), waits two frames, and says where Close and each
++ * of the photo's buttons are, whether any meets Close, and what is under each button's centre.
++ */
++function at(page: Page, top: number | 'end') {
++  return lot(page).evaluate(async (dialog, top) => {
++    const content = [...dialog.querySelectorAll('*')].find(
++      (element) => /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight,
++    )
++    if (content) content.scrollTo(0, top === 'end' ? content.scrollHeight : top)
++    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
++    const close = dialog.querySelector(':scope > * > button[aria-label="Close"]')!
++    const box = close.getBoundingClientRect()
++    const names = ['Zoom photo', 'Previous photo', 'Next photo']
++    const buttons = [...dialog.querySelectorAll('button')].filter((button) =>
++      names.includes(button.getAttribute('aria-label') ?? ''),
++    )
++    const meets: string[] = []
++    const covered: string[] = []
++    const shown = (content ?? dialog).getBoundingClientRect()
++    for (const button of buttons) {
++      const own = button.getBoundingClientRect()
++      const name = button.getAttribute('aria-label')!
++      if (own.left < box.right && box.left < own.right && own.top < box.bottom && box.top < own.bottom) meets.push(name)
++      // A button scrolled out of the content's view has nothing of its own under its centre.
++      const [x, y] = [own.left + own.width / 2, own.top + own.height / 2]
++      if (y < shown.top || y > shown.bottom) continue
++      const centre = document.elementFromPoint(x, y)
++      if (!centre || !button.contains(centre)) covered.push(name)
++    }
++    return { scrolled: content?.scrollTop ?? 0, meets, covered }
++  }, top)
++}
++
++/** Every 4 pixels from the top to the end, the positions where a photo button meets Close. */
++function sweep(page: Page) {
++  return lot(page).evaluate(async (dialog) => {
++    const content = [...dialog.querySelectorAll('*')].find(
++      (element) => /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight,
++    )!
++    const close = dialog.querySelector(':scope > * > button[aria-label="Close"]')!
++    const zoom = dialog.querySelector('button[aria-label="Zoom photo"]')!
++    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
++    const overlaps: number[] = []
++    for (let top = 0; top <= content.scrollHeight - content.clientHeight + 4; top += 4) {
++      content.scrollTo(0, top)
++      await frame()
++      const [one, other] = [close.getBoundingClientRect(), zoom.getBoundingClientRect()]
++      if (one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom) {
++        overlaps.push(content.scrollTop)
++      }
++    }
++    content.scrollTo(0, 0)
++    return overlaps
++  })
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++for (const [width, height] of [
++  [390, 844],
++  [390, 1000],
++]) {
++  for (const who of ['suspended bidder', 'seller'] as const) {
++    test(`at ${width} by ${height}, as a ${who}, Close never meets Zoom as the lot scrolls`, async ({
++      page,
++      baseURL,
++    }) => {
++      await page.setViewportSize({ width, height })
++      await signInAs(page, baseURL!, who)
++      await open(page)
++
++      const scrolled = await at(page, 197)
++      expect(scrolled.scrolled, 'the lot scrolls').toBeGreaterThan(0)
++      expect(scrolled.meets, `scrolled ${scrolled.scrolled}`).toEqual([])
++      expect(scrolled.covered, `scrolled ${scrolled.scrolled}`).toEqual([])
++
++      const end = await at(page, 'end')
++      expect(end.meets, `at the end, ${end.scrolled}`).toEqual([])
++      expect(end.covered, `at the end, ${end.scrolled}`).toEqual([])
++
++      expect(await sweep(page), 'scroll positions where Close meets Zoom').toEqual([])
++
++      // Zoom's centre selects Zoom.
++      await at(page, 197)
++      await lot(page).getByRole('button', { name: 'Zoom photo' }).click()
++      await expect(page.getByRole('dialog', { name: /zoomed$/ })).toBeVisible()
++      await expect(lot(page)).toBeVisible()
++    })
++  }
++}
++
++for (const [width, height] of [
++  [390, 844],
++  [1280, 800],
++]) {
++  test(`at ${width} by ${height}, at the top, Close and Zoom are apart as before`, async ({ page, baseURL }) => {
++    await page.setViewportSize({ width, height })
++    await signInAs(page, baseURL!, 'seller')
++    await open(page)
++    const top = await at(page, 0)
++    expect(top.scrolled).toBe(0)
++    expect(top.meets).toEqual([])
++    expect(top.covered).toEqual([])
++    // As drawn: Close at the photo's top right corner on a phone, Zoom at its foot.
++    const close = (await lot(page).getByRole('button', { name: 'Close' }).first().boundingBox())!
++    const zoom = (await lot(page).getByRole('button', { name: 'Zoom photo' }).boundingBox())!
++    const photo = (await lot(page).getByRole('img', { name: leica }).boundingBox())!
++    expect(zoom.x + zoom.width).toBeCloseTo(photo.x + photo.width - 8, 0)
++    if (width === 390) {
++      expect(close.x + close.width).toBeCloseTo(photo.x + photo.width - 8, 0)
++      expect(close.y).toBeCloseTo(photo.y + 8, 0)
++    }
++  })
++}
+diff --git a/web/e2e/outbid-notice-header.spec.ts b/web/e2e/outbid-notice-header.spec.ts
+new file mode 100644
+index 0000000..c0e91ba
+--- /dev/null
++++ b/web/e2e/outbid-notice-header.spec.ts
+@@ -0,0 +1,130 @@
++import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
++import { expect, type Locator, type Page, request, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-85, BUG-141: at 390 the outbid notice leaves the header's account button, the bell and the
++// menu reachable, on every page, with one notice or two (REQ-5 AC5, REQ-29 AC8). With a lot open
++// it still sits above the dialog, clear of it and its Close, which web/e2e/outbid.spec.ts checks.
++
++// Lot 1308 is at $128,500 with a hidden leader at $129,000; lot 1291 at $5,800 or so. Priya leads
++// both, then Theo outbids her on each.
++const porsche = '1989 Porsche 911 Turbo'
++const eames = 'Eames lounge chair and ottoman'
++const root = new URL('../../', import.meta.url).pathname
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** A bid through the API, as `email`'s own browser would send it. */
++async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  await api.dispose()
++}
++
++/** Every live message the page receives, from now on. */
++function heard(page: Page) {
++  const frames: string[] = []
++  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))))
++  return frames
++}
++
++/** Waits until the page's live connection has said Priya leads `lot`. */
++async function leads(frames: string[], lot: number) {
++  await expect
++    .poll(() =>
++      frames.some((frame) => {
++        const message = JSON.parse(frame)
++        return message.lot_number === lot && message.standing === 'leading'
++      }),
++    )
++    .toBe(true)
++}
++
++const header = (page: Page) => page.getByRole('banner')
++const account = (page: Page) => header(page).getByRole('button', { name: /^Profile menu/ })
++const bell = (page: Page) => header(page).getByRole('button', { name: /^Notifications/ })
++const menu = (page: Page) => header(page).getByRole('button', { name: 'Menu', exact: true })
++const notice = (page: Page, title: string) =>
++  page
++    .getByRole('region', { name: 'Notices' })
++    .getByRole('listitem')
++    .filter({ hasText: `You've been outbid on the ${title}.` })
++
++/** Whether what is under the control's centre is the control itself, so a tap there reaches it. */
++const reachable = (control: Locator) =>
++  control.evaluate((element) => {
++    const box = element.getBoundingClientRect()
++    const under = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
++    return under !== null && element.contains(under)
++  })
++
++/** Priya on Settings at 390, outbid on the Porsche, and on the Eames too when `both`. */
++async function outbidOnSettings(page: Page, baseURL: string, both: boolean) {
++  await bid(baseURL, 'priya@example.com', 1308, 131_000)
++  if (both) await bid(baseURL, 'priya@example.com', 1291, 6_000)
++  await signIn(page.context(), baseURL, 'priya@example.com')
++  await page.setViewportSize({ width: 390, height: 844 })
++  const frames = heard(page)
++  await page.goto('/settings')
++  await leads(frames, 1308)
++  if (both) await leads(frames, 1291)
++  await bid(baseURL, 'theo@example.com', 1308, 140_000)
++  await expect(notice(page, porsche)).toBeVisible()
++  if (both) {
++    await bid(baseURL, 'theo@example.com', 1291, 7_000)
++    await expect(notice(page, eames)).toBeVisible()
++  }
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('at 390, with an outbid notice on Settings, the account button opens its menu', async ({ page, baseURL }) => {
++  await outbidOnSettings(page, baseURL!, false)
++  expect(await reachable(account(page))).toBe(true)
++  await account(page).click()
++  await expect(account(page)).toHaveAttribute('aria-expanded', 'true')
++  await expect(header(page).getByRole('navigation', { name: 'Menu' })).toBeVisible()
++  await expect(notice(page, porsche)).toBeVisible()
++})
++
++test('at 390, with two notices, the account button, the bell and the menu can still be selected', async ({
++  page,
++  baseURL,
++}) => {
++  await outbidOnSettings(page, baseURL!, true)
++  for (const [name, control] of [
++    ['account', account(page)],
++    ['bell', bell(page)],
++    ['menu', menu(page)],
++  ] as const) {
++    expect(await reachable(control), name).toBe(true)
++  }
++  // Each opens what it opens, one after another, with both notices still showing.
++  await menu(page).click()
++  await expect(menu(page)).toHaveAttribute('aria-expanded', 'true')
++  await page.keyboard.press('Escape')
++  await expect(menu(page)).toHaveAttribute('aria-expanded', 'false')
++  await bell(page).click()
++  await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible()
++  await page.keyboard.press('Escape')
++  await expect(page.getByRole('dialog', { name: 'Notifications' })).toHaveCount(0)
++  await account(page).click()
++  await expect(account(page)).toHaveAttribute('aria-expanded', 'true')
++  await expect(notice(page, porsche)).toBeVisible()
++  await expect(notice(page, eames)).toBeVisible()
++})
+diff --git a/web/e2e/rating-remove-title.spec.ts b/web/e2e/rating-remove-title.spec.ts
+new file mode 100644
+index 0000000..b6f950a
+--- /dev/null
++++ b/web/e2e/rating-remove-title.spec.ts
+@@ -0,0 +1,105 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-85, BUG-331: on a profile, the Remove this rating? dialog's title is the dialog's 32 pixel
++// bold title (docs/mockup.html#a-rating-remove), not the profile's 14 pixel grey caption. The
++// profile's own captions, Listings included, keep their style (REQ-11 AC1).
++
++const root = new URL('../../', import.meta.url).pathname
++const INSULT = 'Comment containing a personal insult.'
++
++/** Runs a statement on the tests' own database. */
++function sql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
++}
++
++/** Sells Theo's lot 1309 to Owen, paid, and Owen rates Theo 2 stars with a comment. */
++function owenRatesTheo() {
++  sql(
++    `INSERT INTO users (email, display_name, email_confirmed_at)
++     VALUES ('owen@example.com', 'Owen Castellano', now())`,
++  )
++  sql(
++    `WITH sold AS (UPDATE auctions SET status = 'sold', current_price_cents = 78000, bid_count = 9
++       FROM listings WHERE listings.id = listing_id AND lot_number = 1309
++       RETURNING auctions.id, listings.seller_id),
++     sale AS (INSERT INTO orders (auction_id, buyer_id, seller_id, final_price_cents, fee_cents,
++         seller_amount_cents, status, pay_by_at, paid_at)
++       SELECT sold.id, (SELECT id FROM users WHERE email = 'owen@example.com'), seller_id, 78000,
++         3900, 74100, 'paid', timestamptz '2026-12-11T17:00Z', timestamptz '2026-12-10T17:00Z'
++       FROM sold RETURNING id, buyer_id, seller_id)
++     INSERT INTO ratings (order_id, rater_id, rated_id, stars, comment, created_at)
++       SELECT id, buyer_id, seller_id, 2, '${INSULT}', timestamptz '2026-12-10T17:00Z' FROM sale`,
++  )
++}
++
++const main = (page: Page) => page.getByRole('main')
++const dialog = (page: Page) => page.getByRole('dialog', { name: 'Remove this rating?' })
++
++async function openTheo(page: Page) {
++  await page.goto('/lots/1268')
++  await page.getByRole('dialog').getByRole('link', { name: 'Theo Lindqvist' }).click()
++  await page.waitForURL(/\/profiles\/\d+$/)
++  await page.waitForLoadState('networkidle')
++}
++
++/** A text's size, weight and colour, with the colour as the browser writes it. */
++const styleOf = (text: Locator) =>
++  text.evaluate((element) => {
++    const style = getComputedStyle(element)
++    return { size: style.fontSize, weight: style.fontWeight, color: style.color }
++  })
++
++/** A colour token of the page, as the browser writes it in a computed style. */
++const token = (page: Page, name: string) =>
++  page.evaluate((name) => {
++    const probe = document.createElement('span')
++    probe.style.color = `var(${name})`
++    document.body.append(probe)
++    const color = getComputedStyle(probe).color
++    probe.remove()
++    return color
++  }, name)
++
++test.use({ timezoneId: 'America/New_York' })
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  execFileSync('bin/sample-admin', { cwd: root })
++  owenRatesTheo()
++})
++
++for (const width of [1280, 390]) {
++  test(`at ${width}, Remove this rating? has the dialog's 32 pixel bold title`, async ({ page, context, baseURL }) => {
++    await page.setViewportSize({ width, height: 800 })
++    await signIn(context, baseURL!, 'admin@example.com')
++    await openTheo(page)
++    await main(page)
++      .getByRole('list', { name: 'Ratings' })
++      .getByRole('listitem')
++      .filter({ hasText: INSULT })
++      .getByRole('button', { name: 'Remove' })
++      .click()
++    const title = dialog(page).getByRole('heading', { name: 'Remove this rating?' })
++    await expect(title).toBeVisible()
++    // Every dialog's title: 32 pixels, the page's bold heading weight (650) and the text colour.
++    expect(await styleOf(title)).toEqual({ size: '32px', weight: '650', color: await token(page, '--text') })
++    // Not pushed down by the caption's 32 pixel margin.
++    expect(await title.evaluate((element) => getComputedStyle(element).marginTop)).toBe('0px')
++  })
++}
++
++test("the profile's own captions and its Listings heading stay 14 pixels and grey", async ({ page }) => {
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await openTheo(page)
++  const caption = { size: '14px', weight: '600', color: await token(page, '--muted') }
++  await expect(main(page).getByRole('heading', { name: 'Latest comments' })).toBeVisible()
++  expect(await styleOf(main(page).getByRole('heading', { name: 'Latest comments' }))).toEqual(caption)
++  expect(await styleOf(main(page).getByRole('heading', { name: 'Listings' }))).toEqual(caption)
++})
+diff --git a/web/e2e/zoom-photo-shape.spec.ts b/web/e2e/zoom-photo-shape.spec.ts
+new file mode 100644
+index 0000000..4c5aec6
+--- /dev/null
++++ b/web/e2e/zoom-photo-shape.spec.ts
+@@ -0,0 +1,229 @@
++import { expect, type Locator, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-85, BUG-146: the lot's photo and Zoom keep each photo's own shape, so the whole of a portrait
++// or wide photo can be seen, and dragging or the arrow keys reach every part of it (REQ-14 AC4).
++// The sample photos are 4:3, so the Leica's (lot 1268) is answered here with a drawing of another
++// shape: the photo's file is test data, served in place of the sample one.
++
++const leica = 'Leica M6 Classic'
++const porsche = '1989 Porsche 911 Turbo'
++
++/** A drawing `width` by `height`, with a band at its top and bottom, as a lot photo. */
++const drawing = (width: number, height: number) =>
++  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
++  `<rect width="${width}" height="${height}" fill="#cfd8dc"/>` +
++  `<rect width="${width}" height="${height / 10}" fill="#d32f2f"/>` +
++  `<rect y="${height * 0.9}" width="${width}" height="${height / 10}" fill="#1976d2"/></svg>`
++
++/** Answers the Leica's photo, in every size, with a drawing of this shape. */
++async function leicaPhotoIs(page: Page, width: number, height: number) {
++  await page.route('**/sample-1268-1-*/**', (route) =>
++    route.fulfill({ contentType: 'image/svg+xml', body: drawing(width, height) }),
++  )
++}
++
++const lot = (page: Page, title: string) => page.getByRole('dialog', { name: title })
++const zoomed = (page: Page) => page.getByRole('dialog', { name: /zoomed$/ })
++const view = (page: Page) => zoomed(page).getByRole('region', { name: 'Enlarged photo' })
++
++async function open(page: Page, number: number) {
++  await page.goto(`/lots/${number}`)
++  await page.waitForLoadState('networkidle')
++}
++
++/** Waits until the photo has loaded, so its own shape is known. */
++async function loaded(image: Locator) {
++  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
++}
++
++/**
++ * Where the picture itself is painted, worked out from the image's box, its object-fit and
++ * object-position and the file's own size, beside the box.
++ */
++const painted = (image: Locator) =>
++  image.evaluate((element: HTMLImageElement) => {
++    const box = element.getBoundingClientRect()
++    const style = getComputedStyle(element)
++    const [naturalWidth, naturalHeight] = [element.naturalWidth, element.naturalHeight]
++    let scale = 1
++    const [across, down] = [box.width / naturalWidth, box.height / naturalHeight]
++    if (style.objectFit === 'cover') scale = Math.max(across, down)
++    else if (style.objectFit === 'contain') scale = Math.min(across, down)
++    else if (style.objectFit === 'scale-down') scale = Math.min(1, across, down)
++    const [width, height] =
++      style.objectFit === 'fill' ? [box.width, box.height] : [naturalWidth * scale, naturalHeight * scale]
++    const [x, y] = style.objectPosition.split(' ')
++    const place = (value: string, room: number) =>
++      value.endsWith('%') ? (room * parseFloat(value)) / 100 : parseFloat(value)
++    const left = box.left + place(x, box.width - width)
++    const top = box.top + place(y, box.height - height)
++    return {
++      box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
++      picture: { left, top, right: left + width, bottom: top + height },
++    }
++  })
++
++/** The share of the picture's width and height that lies inside its box, so can be seen, to 1%. */
++async function shownShare(image: Locator) {
++  const { box, picture } = await painted(image)
++  const width = picture.right - picture.left
++  const height = picture.bottom - picture.top
++  const share = (inside: number, whole: number) => Math.round((inside / whole) * 100) / 100
++  return {
++    width: share(Math.min(box.right, picture.right) - Math.max(box.left, picture.left), width),
++    height: share(Math.min(box.bottom, picture.bottom) - Math.max(box.top, picture.top), height),
++  }
++}
++
++const scroll = (page: Page) =>
++  view(page).evaluate((element) => ({
++    left: element.scrollLeft,
++    top: element.scrollTop,
++    right: element.scrollWidth - element.clientWidth,
++    bottom: element.scrollHeight - element.clientHeight,
++  }))
++
++/** Presses a key until the view stops moving. */
++async function pressToEdge(page: Page, key: string) {
++  for (let press = 0; press < 80; press++) {
++    const before = await scroll(page)
++    await page.keyboard.press(key)
++    const after = await scroll(page)
++    if (after.left === before.left && after.top === before.top) return
++  }
++  throw new Error(`${key} never reached an edge`)
++}
++
++/** The enlarged photo's box against its view's. */
++async function edges(page: Page) {
++  const image = (await view(page).getByRole('img').boundingBox())!
++  const frame = (await view(page).boundingBox())!
++  return {
++    top: image.y - frame.y,
++    bottom: frame.y + frame.height - (image.y + image.height),
++    left: image.x - frame.x,
++    right: frame.x + frame.width - (image.x + image.width),
++  }
++}
++
++/** Drags the photo from the view's centre by this much. */
++async function drag(page: Page, by: { x: number; y: number }) {
++  const box = (await view(page).boundingBox())!
++  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
++  await page.mouse.move(x, y)
++  await page.mouse.down()
++  await page.mouse.move(x + by.x, y + by.y, { steps: 5 })
++  await page.mouse.up()
++}
++
++test.beforeEach(() => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++})
++
++test('a 3:4 portrait photo shows whole on the lot, and in Zoom dragging and the keys reach its top and bottom', async ({
++  page,
++}) => {
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await leicaPhotoIs(page, 600, 800)
++  await open(page, 1268)
++
++  // On the lot: the whole photo, centred in its place.
++  const photo = lot(page, leica).getByRole('img', { name: leica })
++  await loaded(photo)
++  expect(await shownShare(photo)).toEqual({ width: 1, height: 1 })
++  const { box, picture } = await painted(photo)
++  expect(picture.left - box.left).toBeCloseTo(box.right - picture.right, 0)
++  expect(picture.top - box.top).toBeCloseTo(box.bottom - picture.bottom, 0)
++
++  // In Zoom: its own shape, enlarged past its view, and centred once loaded.
++  await lot(page, leica).getByRole('button', { name: 'Zoom photo' }).click()
++  const large = view(page).getByRole('img', { name: leica })
++  await loaded(large)
++  const size = (await large.boundingBox())!
++  expect(size.height / size.width).toBeCloseTo(4 / 3, 2)
++  expect(await shownShare(large)).toEqual({ width: 1, height: 1 })
++  await expect.poll(async () => {
++    const { top, bottom } = await scroll(page)
++    return bottom > 0 && Math.abs(top - bottom / 2) <= 1
++  }).toBe(true)
++
++  // The arrow keys reach the top and the bottom.
++  await pressToEdge(page, 'ArrowUp')
++  expect((await edges(page)).top).toBeCloseTo(0, 0)
++  await pressToEdge(page, 'ArrowDown')
++  expect((await edges(page)).bottom).toBeCloseTo(0, 0)
++
++  // Dragging does too: down shows the top, up shows the bottom.
++  const { bottom } = await scroll(page)
++  await drag(page, { x: 0, y: 200 })
++  expect((await scroll(page)).top).toBeCloseTo(bottom - 200, -1)
++  while ((await scroll(page)).top > 0) await drag(page, { x: 0, y: 300 })
++  expect((await edges(page)).top).toBeCloseTo(0, 0)
++  while ((await scroll(page)).top < bottom) await drag(page, { x: 0, y: -300 })
++  expect((await edges(page)).bottom).toBeCloseTo(0, 0)
++})
++
++test('a 16:9 wide photo in Zoom keeps its shape, and its whole width can be reached', async ({ page }) => {
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await leicaPhotoIs(page, 1600, 900)
++  await open(page, 1268)
++  const photo = lot(page, leica).getByRole('img', { name: leica })
++  await loaded(photo)
++  expect(await shownShare(photo)).toEqual({ width: 1, height: 1 })
++
++  await lot(page, leica).getByRole('button', { name: 'Zoom photo' }).click()
++  const large = view(page).getByRole('img', { name: leica })
++  await loaded(large)
++  const size = (await large.boundingBox())!
++  expect(size.height / size.width).toBeCloseTo(9 / 16, 2)
++  expect(await shownShare(large)).toEqual({ width: 1, height: 1 })
++
++  await pressToEdge(page, 'ArrowLeft')
++  expect((await edges(page)).left).toBeCloseTo(0, 0)
++  await pressToEdge(page, 'ArrowRight')
++  expect((await edges(page)).right).toBeCloseTo(0, 0)
++  await pressToEdge(page, 'ArrowUp')
++  expect((await edges(page)).top).toBeCloseTo(0, 0)
++  await pressToEdge(page, 'ArrowDown')
++  expect((await edges(page)).bottom).toBeLessThanOrEqual(0.5)
++})
++
++test('the 4:3 sample photos are unchanged: they fill their place on the lot, and Zoom doubles them', async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await page.setViewportSize({ width: 1280, height: 800 })
++  await open(page, 1308)
++  const photo = lot(page, porsche).getByRole('img', { name: `${porsche}, photo 1 of 4` })
++  await loaded(photo)
++  const { box, picture } = await painted(photo)
++  for (const side of ['left', 'top', 'right', 'bottom'] as const) {
++    expect(picture[side], side).toBeCloseTo(box[side], 0)
++  }
++  await lot(page, porsche).getByRole('button', { name: 'Zoom photo' }).click()
++  const large = view(page).getByRole('img')
++  await loaded(large)
++  const size = (await large.boundingBox())!
++  const frame = (await view(page).boundingBox())!
++  expect(size.height / size.width).toBeCloseTo(3 / 4, 2)
++  expect(size.width).toBeCloseTo(frame.width * 2, 0)
++
++  // On a phone with the bid form, where the place is lower than 4:3, the photo still fills it.
++  await page.goto('about:blank')
++  await signIn(context, baseURL!, 'priya@example.com')
++  await page.setViewportSize({ width: 390, height: 844 })
++  await open(page, 1308)
++  await expect(lot(page, porsche).getByRole('button', { name: 'Review bid' })).toBeVisible()
++  const small = lot(page, porsche).getByRole('img', { name: `${porsche}, photo 1 of 4` })
++  await loaded(small)
++  const phone = await painted(small)
++  expect(phone.box.bottom - phone.box.top).toBeLessThan(((phone.box.right - phone.box.left) * 3) / 4 - 1)
++  expect(phone.picture.left).toBeLessThanOrEqual(phone.box.left + 0.5)
++  expect(phone.picture.right).toBeGreaterThanOrEqual(phone.box.right - 0.5)
++  expect(phone.picture.top).toBeLessThanOrEqual(phone.box.top + 0.5)
++  expect(phone.picture.bottom).toBeGreaterThanOrEqual(phone.box.bottom - 0.5)
++})

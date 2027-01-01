@@ -6,6 +6,7 @@ import { Button } from '@/components/button/button'
 import { IconButton } from '@/components/button/icon-button'
 import { Dialog } from '@/components/dialog/dialog'
 import { Icon } from '@/components/icon/icon'
+import { useClearOfClose } from '@/components/lot-photos/clear-of-close'
 import { ListingPublished } from '@/components/listing-published/listing-published'
 import { Message } from '@/components/message/message'
 import { Tag } from '@/components/tag/tag'
@@ -32,6 +33,9 @@ export function ListingPreview({ draft, csrfToken, onEdit }: Props) {
   const [published, setPublished] = useState<PublishedOut>()
   /** The seller asked to leave before the answer came. */
   const leaving = useRef(false)
+  /** Previous and Next, kept clear of Close as the preview scrolls on a phone (BUG-393). */
+  const arrows = useRef<HTMLDivElement>(null)
+  useClearOfClose(arrows)
   const { title, photos, length_days: days, starts_at: start } = draft
   const move = (by: number) => setShown((shown + by + photos.length) % photos.length)
 
@@ -68,7 +72,7 @@ export function ListingPreview({ draft, csrfToken, onEdit }: Props) {
               <span className={styles.count}>
                 {shown + 1} of {photos.length}
               </span>
-              <div className={styles.arrows}>
+              <div ref={arrows} className={styles.arrows}>
                 <span>
                   <IconButton icon="left" label="Previous photo" onClick={() => move(-1)} />
                 </span>

@@ -1,0 +1,2425 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.k22klHnqK3/policy/AGENTS.md", Rules for all work)
+
+### a1d7b0c Let the admin listings row test hold the new ends_at field
+Test-change: STR-48 the row now carries ends_at
+
+Why: test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing compares the whole
+row with ==, so the new ends_at field that STR-83 (BUG-223) adds to AdminListingOut for withLive
+makes it fail. The only change is two added lines inside the row's dict: a comment and
+"ends_at": row["ends_at"]. No check is removed or loosened: every other key and value is compared
+exactly as before, and the key's presence is now required. Its value is checked against the
+auction's end in the new api/tests/admin/test_admin_listings_live.py. No import, helper or other
+line in the file changed.
+To pass as written: AdminListingOut would have to leave out ends_at, which STR-83's What line for
+BUG-223 requires ("AdminListingOut gains ends_at, which withLive needs"), and which
+test_each_found_row_has_its_auctions_end in test_admin_listings_live.py checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that every added line is in a whole new test or a new helper it brings, and that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/admin/test_remove_listing.py b/api/tests/admin/test_remove_listing.py
+index b99edf1..a0a2058 100644
+--- a/api/tests/admin/test_remove_listing.py
++++ b/api/tests/admin/test_remove_listing.py
+@@ -461,6 +461,8 @@ async def test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing(
+         "bid_count": 0,
+         "seller_name": "Theo Lind",
+         "photo": photo_of(1),
++        # Its value is checked in test_admin_listings_live.py (STR-83).
++        "ends_at": row["ends_at"],
+     }
+     for part in ("m6", "LEICA M", "Classic"):
+         found = await find(client, admin, part)
+
+### 2ba74d9 Let the lot viewer test hold the new order_status field
+Test-change: STR-16 the viewer now carries order_status
+
+Why: test_each_signed_in_person_reads_only_their_own_standing compares each person's whole viewer
+with ==, so the order_status field that STR-83 (BUG-171) adds beside order_id makes it fail. The
+only change is one added line in the nobody dict, "order_status": None, beside "order_id": None.
+None of these people won the live lot, so neither has an order, and both stay None for all four.
+No check is removed or loosened, and no import, helper or other line in the file changed.
+To pass as written: the viewer would have to leave out order_status, which STR-83's What line
+for BUG-171 requires ("the lot answer and MyBidOut return the order's status beside order_id"),
+and which test_order_status_links.py checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that every added line is in a whole new test or a new helper it brings, and that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/listings/test_lot_view.py b/api/tests/listings/test_lot_view.py
+index 1e16ac8..5200f97 100644
+--- a/api/tests/listings/test_lot_view.py
++++ b/api/tests/listings/test_lot_view.py
+@@ -165,6 +165,7 @@ async def test_each_signed_in_person_reads_only_their_own_standing(
+         "suggested_cents": 105_00,
+         "raise_may_add_cents": None,
+         "order_id": None,
++        "order_status": None,
+     }
+     expected = (
+         (seller, nobody | {"is_seller": True}),
+
+### 56d55ab Make the 60-character location in the form tests a city and state
+Test-change: STR-11 a 60-character location must now be a city and state
+
+Why: test_each_field_keeps_to_its_rule in api/tests/listings/test_drafts.py and "only text
+within its limit and prices from $1 to $10,000 pass" in web/e2e/sell-form.spec.ts take 60 copies
+of one letter as a right location. STR-83 (BUG-390) makes a location a city and state, so that
+value is now refused. Every changed line:
+- test_drafts.py: the location row's good value "L" * 60 becomes f"{'L' * 56}, OR", also 60
+  characters. Its wrong values ("L" * 61, "", " ") stay as they were.
+- sell-form.spec.ts: ['Location', 60] leaves the loop that checks 'a'.repeat(most) and
+  'a'.repeat(most + 1). Three lines after the loop check the same two lengths for Location with a
+  comment: `${'a'.repeat(56)}, OR` (60 characters) passes and `${'a'.repeat(57)}, OR`
+  (61 characters) shows the message. Title and Description are checked as before.
+No check is removed or loosened: the 60-character edge still passes, and 61 characters is still
+refused, now with a value that fails only for its length. Nothing else in either file changed.
+To pass as written: the API would have to accept 60 copies of "L" or "a" as a location, which
+breaks STR-83's What line for BUG-390 ("anything else gets 'Enter the item's city and state.'")
+and the PRD's REQ-2 table ("Required, up to 60 characters, city and state"), and fails
+api/tests/listings/test_city_and_state.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/listings/test_drafts.py b/api/tests/listings/test_drafts.py
+index 0ca3cb7..6bf6493 100644
+--- a/api/tests/listings/test_drafts.py
++++ b/api/tests/listings/test_drafts.py
+@@ -177,7 +177,7 @@ async def test_a_draft_is_saved_with_one_gap_and_names_it(
+     [
+         ("title", ["L", "é" * 80], ["L" * 81, "", "   "]),
+         ("description", ["L" * 2000], ["L" * 2001, "", "\n"]),
+-        ("location", ["L" * 60], ["L" * 61, "", " "]),
++        ("location", [f"{'L' * 56}, OR"], ["L" * 61, "", " "]),
+         ("starting_price_cents", [100, 1_000_000], [99, 1_000_001, "abc", 500.5, -100]),
+         ("category", ["Other"], ["Boats", "cameras", ""]),
+         ("length_days", [1, 3, 5, 7], [0, 2, 8, "week"]),
+diff --git a/web/e2e/sell-form.spec.ts b/web/e2e/sell-form.spec.ts
+index 0ecee1c..7352747 100644
+--- a/web/e2e/sell-form.spec.ts
++++ b/web/e2e/sell-form.spec.ts
+@@ -259,11 +259,13 @@ test('only text within its limit and prices from $1 to $10,000 pass', async ({ p
+   for (const [label, most] of [
+     ['Title', 80],
+     ['Description', 2000],
+-    ['Location', 60],
+   ] as const) {
+     await check(label, 'a'.repeat(most), true)
+     await check(label, 'a'.repeat(most + 1), false)
+   }
++  // A city and state: 60 characters, then 61.
++  await check('Location', `${'a'.repeat(56)}, OR`, true)
++  await check('Location', `${'a'.repeat(57)}, OR`, false)
+   for (const price of ['$1', '1', '$10,000', '10000.00', ' $19.99 ']) {
+     await check('Starting price', price, true)
+   }
+
+### b36bbc0 Stop the deleted-seller rating test from expiring its own order
+Test-change: STR-83 a helper's rollback broke its own test
+
+Why: every_rating in api/tests/accounts/test_rate_deleted_seller.py called db.rollback() before
+counting. The rollback expires every object the session holds, so the next read of paid.id in
+test_a_rating_posted_from_a_page_opened_before_the_deletion_is_refused tried a lazy load outside
+the async greenlet and raised MissingGreenlet, before the API was ever asked. The only change is
+that one removed line, `await db.rollback()`. No assertion changed: the count still reads every
+rating, and PostgreSQL's read committed default shows each statement what the API committed, as
+ratings_of in test_ratings.py already relies on. No import or other line in the file changed.
+To pass as written: no app code could; the test failed in its own setup, whatever the API did.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/accounts/test_rate_deleted_seller.py b/api/tests/accounts/test_rate_deleted_seller.py
+index 16c07d5..3e8c6fc 100644
+--- a/api/tests/accounts/test_rate_deleted_seller.py
++++ b/api/tests/accounts/test_rate_deleted_seller.py
+@@ -38,7 +38,6 @@ async def deleted(client: AsyncClient, db: AsyncSession, user: User) -> None:
+ 
+ 
+ async def every_rating(db: AsyncSession) -> int:
+-    await db.rollback()
+     return await db.scalar(select(func.count()).select_from(Rating)) or 0
+ 
+ 
+
+### 8168ba4 Fix two wrong expectations in STR-83's own browser tests
+Test-change: STR-83 an empty draft field is a gap, and the Paid page names no seller
+
+Why: two of this story's new browser tests expected what the app never did, apart from this
+story. Every changed line:
+- web/e2e/listing-city-and-state.spec.ts, "an empty location and one of 61 characters are
+  refused, and one of 60 is saved": the loop that typed '' and the 61-character value and
+  expected a 422 for both is replaced by the same two checks for the 61-character value alone.
+  The empty value is then typed last, its save expected to be 200, and Preview is chosen: Location
+  shows "Enter the item's city and state." and no preview dialog opens (four lines and a
+  comment). A draft keeps an empty field as a gap and refuses it at the preview, as
+  test_a_draft_is_saved_with_one_gap_and_names_it (STR-11) requires, so the empty location is
+  still refused with the same message, at the step where the app refuses gaps. The 60-character
+  checks are unchanged.
+- web/e2e/rate-deleted-seller.spec.ts, "once the seller has deleted their account, the Paid
+  order shows no rating form": the line expecting "Sold by Deleted user" is removed. The buyer's
+  Paid order shows no "Sold by" line for any seller (docs/mockup.html#b-paid), so it checked
+  nothing this story changes. The checks for no rating group, no Post rating and no "Rate " stay.
+No other line in either file changed.
+To pass as written: the draft API would have to refuse an empty location on save, which breaks
+test_a_draft_is_saved_with_one_gap_and_names_it and REQ-2 AC4's saved drafts; and the Paid order
+would have to add a "Sold by" line that docs/mockup.html#b-paid does not draw.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/listing-city-and-state.spec.ts b/web/e2e/listing-city-and-state.spec.ts
+index 7330d92..bc90413 100644
+--- a/web/e2e/listing-city-and-state.spec.ts
++++ b/web/e2e/listing-city-and-state.spec.ts
+@@ -119,14 +119,17 @@ test('"Salem, OR" is saved and shown on the lot', async ({ page }) => {
+ 
+ test('an empty location and one of 61 characters are refused, and one of 60 is saved', async ({ page }) => {
+   await openDraft(page, 'Minneapolis, MN')
+-  for (const wrong of ['', `${'S'.repeat(57)}, OR`]) {
+-    expect(await typeLocation(page, wrong)).toBe(422)
+-    await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
+-  }
++  expect(await typeLocation(page, `${'S'.repeat(57)}, OR`)).toBe(422)
++  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
+   expect(draftLocation()).toBe('Minneapolis, MN')
+   expect(await typeLocation(page, LONGEST)).toBe(200)
+   await expect(location(page)).not.toHaveAttribute('aria-invalid')
+   expect(draftLocation()).toBe(LONGEST)
++  // An empty field is a gap that a draft keeps, and the preview refuses it.
++  expect(await typeLocation(page, '')).toBe(200)
++  await main(page).getByRole('button', { name: 'Preview' }).click()
++  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
++  await expect(dialog(page)).toHaveCount(0)
+ })
+ 
+ test('"x" in an edit before the first bid shows the message and saves nothing', async ({ page }) => {
+diff --git a/web/e2e/rate-deleted-seller.spec.ts b/web/e2e/rate-deleted-seller.spec.ts
+index ebf6dfe..0363f59 100644
+--- a/web/e2e/rate-deleted-seller.spec.ts
++++ b/web/e2e/rate-deleted-seller.spec.ts
+@@ -141,7 +141,6 @@ test("once the seller has deleted their account, the Paid order shows no rating
+   handToAna()
+   anaDeletes()
+   await openOrder(page)
+-  await expect(main(page)).toContainText('Sold by Deleted user')
+   await expect(main(page).getByRole('group')).toHaveCount(0)
+   await expect(post(page)).toHaveCount(0)
+   await expect(main(page)).not.toContainText('Rate ')
+
+### 9f134f4 Let the own-bid viewer test hold the new order_status field
+Test-change: STR-25 the viewer now carries order_status
+
+Why: test_a_confirmed_bid_shows_on_the_lot_as_leading_with_its_maximum in
+api/tests/listings/test_own_bid.py compares the bidder's whole viewer with ==, so the
+order_status field that STR-83 (BUG-171) adds beside order_id makes it fail. The only change is
+one added line in the expected dict, "order_status": None, beside "order_id": None: the lot is
+live, so there is no order and both are None. No check is removed or loosened, and no import,
+helper or other line in the file changed.
+To pass as written: the viewer would have to leave out order_status, which STR-83's What line
+for BUG-171 requires ("the lot answer and MyBidOut return the order's status beside order_id"),
+and which api/tests/payments/test_order_status_links.py checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ADDITIONS ONLY: no line removed or changed. Check that every added line is in a whole new test or a new helper it brings, and that nothing added skips, returns early or deselects a test.
+diff --git a/api/tests/listings/test_own_bid.py b/api/tests/listings/test_own_bid.py
+index 224c80f..3019ac6 100644
+--- a/api/tests/listings/test_own_bid.py
++++ b/api/tests/listings/test_own_bid.py
+@@ -65,6 +65,7 @@ async def test_a_confirmed_bid_shows_on_the_lot_as_leading_with_its_maximum(
+         "suggested_cents": 136_00,
+         "raise_may_add_cents": None,
+         "order_id": None,
++        "order_status": None,
+     }
+ 
+ 
+
+## All commits and the whole change
+
+fc237bb Test live admin rows, the order's status, city and state, and no rating for a deleted seller
+The tests for STR-83 (BUG-223, BUG-171, BUG-390 and BUG-254): Admin · Listings rows carry
+ends_at and follow their lots live, and the Remove dialog uses the row's current bids; the lot and
+My bids carry the order's status, so Pay shows only while it awaits payment and View order after;
+a location must be a city and state in a draft, at publishing and in an edit; and a Paid order
+whose seller deleted their account offers no rating, which the API refuses.
+
+Tests: STR-83
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+a1d7b0c Let the admin listings row test hold the new ends_at field
+Test-change: STR-48 the row now carries ends_at
+
+Why: test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing compares the whole
+row with ==, so the new ends_at field that STR-83 (BUG-223) adds to AdminListingOut for withLive
+makes it fail. The only change is two added lines inside the row's dict: a comment and
+"ends_at": row["ends_at"]. No check is removed or loosened: every other key and value is compared
+exactly as before, and the key's presence is now required. Its value is checked against the
+auction's end in the new api/tests/admin/test_admin_listings_live.py. No import, helper or other
+line in the file changed.
+To pass as written: AdminListingOut would have to leave out ends_at, which STR-83's What line for
+BUG-223 requires ("AdminListingOut gains ends_at, which withLive needs"), and which
+test_each_found_row_has_its_auctions_end in test_admin_listings_live.py checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2ba74d9 Let the lot viewer test hold the new order_status field
+Test-change: STR-16 the viewer now carries order_status
+
+Why: test_each_signed_in_person_reads_only_their_own_standing compares each person's whole viewer
+with ==, so the order_status field that STR-83 (BUG-171) adds beside order_id makes it fail. The
+only change is one added line in the nobody dict, "order_status": None, beside "order_id": None.
+None of these people won the live lot, so neither has an order, and both stay None for all four.
+No check is removed or loosened, and no import, helper or other line in the file changed.
+To pass as written: the viewer would have to leave out order_status, which STR-83's What line
+for BUG-171 requires ("the lot answer and MyBidOut return the order's status beside order_id"),
+and which test_order_status_links.py checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+56d55ab Make the 60-character location in the form tests a city and state
+Test-change: STR-11 a 60-character location must now be a city and state
+
+Why: test_each_field_keeps_to_its_rule in api/tests/listings/test_drafts.py and "only text
+within its limit and prices from $1 to $10,000 pass" in web/e2e/sell-form.spec.ts take 60 copies
+of one letter as a right location. STR-83 (BUG-390) makes a location a city and state, so that
+value is now refused. Every changed line:
+- test_drafts.py: the location row's good value "L" * 60 becomes f"{'L' * 56}, OR", also 60
+  characters. Its wrong values ("L" * 61, "", " ") stay as they were.
+- sell-form.spec.ts: ['Location', 60] leaves the loop that checks 'a'.repeat(most) and
+  'a'.repeat(most + 1). Three lines after the loop check the same two lengths for Location with a
+  comment: `${'a'.repeat(56)}, OR` (60 characters) passes and `${'a'.repeat(57)}, OR`
+  (61 characters) shows the message. Title and Description are checked as before.
+No check is removed or loosened: the 60-character edge still passes, and 61 characters is still
+refused, now with a value that fails only for its length. Nothing else in either file changed.
+To pass as written: the API would have to accept 60 copies of "L" or "a" as a location, which
+breaks STR-83's What line for BUG-390 ("anything else gets 'Enter the item's city and state.'")
+and the PRD's REQ-2 table ("Required, up to 60 characters, city and state"), and fails
+api/tests/listings/test_city_and_state.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+b36bbc0 Stop the deleted-seller rating test from expiring its own order
+Test-change: STR-83 a helper's rollback broke its own test
+
+Why: every_rating in api/tests/accounts/test_rate_deleted_seller.py called db.rollback() before
+counting. The rollback expires every object the session holds, so the next read of paid.id in
+test_a_rating_posted_from_a_page_opened_before_the_deletion_is_refused tried a lazy load outside
+the async greenlet and raised MissingGreenlet, before the API was ever asked. The only change is
+that one removed line, `await db.rollback()`. No assertion changed: the count still reads every
+rating, and PostgreSQL's read committed default shows each statement what the API committed, as
+ratings_of in test_ratings.py already relies on. No import or other line in the file changed.
+To pass as written: no app code could; the test failed in its own setup, whatever the API did.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+8168ba4 Fix two wrong expectations in STR-83's own browser tests
+Test-change: STR-83 an empty draft field is a gap, and the Paid page names no seller
+
+Why: two of this story's new browser tests expected what the app never did, apart from this
+story. Every changed line:
+- web/e2e/listing-city-and-state.spec.ts, "an empty location and one of 61 characters are
+  refused, and one of 60 is saved": the loop that typed '' and the 61-character value and
+  expected a 422 for both is replaced by the same two checks for the 61-character value alone.
+  The empty value is then typed last, its save expected to be 200, and Preview is chosen: Location
+  shows "Enter the item's city and state." and no preview dialog opens (four lines and a
+  comment). A draft keeps an empty field as a gap and refuses it at the preview, as
+  test_a_draft_is_saved_with_one_gap_and_names_it (STR-11) requires, so the empty location is
+  still refused with the same message, at the step where the app refuses gaps. The 60-character
+  checks are unchanged.
+- web/e2e/rate-deleted-seller.spec.ts, "once the seller has deleted their account, the Paid
+  order shows no rating form": the line expecting "Sold by Deleted user" is removed. The buyer's
+  Paid order shows no "Sold by" line for any seller (docs/mockup.html#b-paid), so it checked
+  nothing this story changes. The checks for no rating group, no Post rating and no "Rate " stay.
+No other line in either file changed.
+To pass as written: the draft API would have to refuse an empty location on save, which breaks
+test_a_draft_is_saved_with_one_gap_and_names_it and REQ-2 AC4's saved drafts; and the Paid order
+would have to add a "Sold by" line that docs/mockup.html#b-paid does not draw.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+9f134f4 Let the own-bid viewer test hold the new order_status field
+Test-change: STR-25 the viewer now carries order_status
+
+Why: test_a_confirmed_bid_shows_on_the_lot_as_leading_with_its_maximum in
+api/tests/listings/test_own_bid.py compares the bidder's whole viewer with ==, so the
+order_status field that STR-83 (BUG-171) adds beside order_id makes it fail. The only change is
+one added line in the expected dict, "order_status": None, beside "order_id": None: the lot is
+live, so there is no order and both are None. No check is removed or loosened, and no import,
+helper or other line in the file changed.
+To pass as written: the viewer would have to leave out order_status, which STR-83's What line
+for BUG-171 requires ("the lot answer and MyBidOut return the order's status beside order_id"),
+and which api/tests/payments/test_order_status_links.py checks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+622e26b Live admin rows, the order's status, a city and state, no rating for a deleted seller
+STR-83 fixes four final-check items:
+- BUG-223: AdminListingOut gains ends_at, and each Admin · Listings row reads its lot through
+  useLive, so its price, bid count and status move within a second. The Remove dialog reads the
+  same live state, so a first bid while it is open says "has 1 bid" and names the bidders.
+- BUG-171: the lot's viewer and MyBidOut carry order_status beside order_id. The won lot shows
+  Pay $780 and My bids Pay only while the order awaits payment; once Paid or Unpaid both show
+  View order.
+- BUG-390: a location must be a city and state of up to 60 characters, in a draft, at publishing
+  and in an edit. The Sell form shows a field's message beside it when a value saved before the
+  rule is refused again.
+- BUG-254: a buyer's order carries seller_deleted, and its rating form is hidden once the seller
+  deleted their account. The API refuses such a rating with "This seller deleted their account,
+  so they can't be rated." and saves nothing; it locks the order's row so a deletion at the same
+  moment is seen.
+api/openapi.json and web/lib/api/generated are regenerated from the API. The README walks each.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2445402 Record the founder's yes to STR-83's refused-rating words
+Asked whether "This seller deleted their account, so they can't be
+rated." is right for the refused rating (BUG-254), the founder said
+"yes" (2026-12-31 00:44 EST, relayed by Opus 5.6, msg_871fea278a67).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5f3a465 Add the STR-83 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+cb6cfa7 Merge planning/final-check into story/STR-83 for the approved rating words
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+f969f8e Add the STR-83 review report: failed on format (no why for the 8168ba4 ruling)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index da3fa13..0fa2d18 100644
+--- a/README.md
++++ b/README.md
+@@ -42,13 +42,13 @@ To invite someone, sign in as the admin and choose **Admin pages** in the profil
+ 
+ To read what admins have done, choose **Admin log** on the admin pages. The sample entries show an invite not yet used, one used and one expired, and an account since deleted.
+ 
+-To remove a listing, sign in as the admin and choose **Listings** on the admin pages. Type part of a title or a lot number in **Title or lot number** and press Enter: try `braun` or `1309`. No search lists every published listing, newest first. **Remove** beside a scheduled or live lot opens "Remove this listing?", which needs a reason of up to 500 characters and keeps what was typed when it refuses one. **Remove listing** cancels the auction: the page says "Lot 1309 is cancelled and recorded in its public log.", the lot says "This auction was removed by an admin. No one won, and no payment is due." and its log ends with **Cancelled · Removed by an admin**, its maximums still sealed. The reason is only in the **Admin log**. With `bin/dev` running, `bin/sent-mail` prints one email to the seller and one to each bidder, none with the reason. A lot that has ended is refused with "This auction has ended." Loading the sample data again leaves a removed lot cancelled: name a new database in `POD_DATABASE` for a fresh one.
++To remove a listing, sign in as the admin and choose **Listings** on the admin pages. Type part of a title or a lot number in **Title or lot number** and press Enter: try `braun` or `1309`. No search lists every published listing, newest first. **Remove** beside a scheduled or live lot opens "Remove this listing?", which needs a reason of up to 500 characters and keeps what was typed when it refuses one. **Remove listing** cancels the auction: the page says "Lot 1309 is cancelled and recorded in its public log.", the lot says "This auction was removed by an admin. No one won, and no payment is due." and its log ends with **Cancelled · Removed by an admin**, its maximums still sealed. The reason is only in the **Admin log**. With `bin/dev` running, `bin/sent-mail` prints one email to the seller and one to each bidder, none with the reason. Each row's price, bid count and status follow the lot live, as on My listings: bid on lot 1309 as Priya in another browser and the row moves within a second, and a bid that arrives while "Remove this listing?" is open is counted there too, naming the bidders who will get an email. A lot that has ended is refused with "This auction has ended." Loading the sample data again leaves a removed lot cancelled: name a new database in `POD_DATABASE` for a fresh one.
+ 
+ To choose which emails an account gets, sign in and choose **Settings** in the profile menu. The emails it lists come with later stories.
+ 
+ To delete an account, invite and join with a new address (see above), so it has nothing to settle, then choose **Settings**, then **Delete account** at the bottom. The dialog says what is erased and asks for the password: a wrong one says "That password isn't right." and changes nothing. With `sample-password` the account's email, name and password are erased, every browser signed in to it is signed out, and its scheduled listings and live ones without bids are cancelled, each with a log entry. Its bids stay in the public logs with no link to it, closed listings and admin log entries about it say "Deleted user", the ratings it wrote name no one, and its orders keep their amounts but point to one shared "Deleted user" row. Emails still waiting for it are never sent, and the address can be invited again. Signed in as Priya, who has not paid for the Technics, the same steps say "You have 1 order to pay. Come back when they're settled." instead, with **See My bids**: a live bid, a live listing with bids and an order awaiting payment, as buyer or seller, each refuse it.
+ 
+-To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each shows once the worker has made its smaller copies. A file that is not a JPEG, PNG or HEIC, or is over 10 MB, is refused. Fill in the other fields and choose **Preview** to see the lot as others will. Each empty or wrong field shows what it needs. What you type is saved by itself, so the draft is still there after a reload. A wrong value is not saved: the last right one stays in the draft. Only Theo can see it until they choose **Publish** on the preview. It then gets its lot number, from 2001 up. With **Now** it is Live at once. With a set time it is Scheduled, and the worker, which `bin/dev` runs, opens it at that time. The start page lists it once it is Live, and **See my listings** leads to it.
++To start a listing, sign in as Theo and choose **Sell**. Add a few photos: each shows once the worker has made its smaller copies. A file that is not a JPEG, PNG or HEIC, or is over 10 MB, is refused. Fill in the other fields and choose **Preview** to see the lot as others will. Each empty or wrong field shows what it needs. The location is a city and state, such as "Salem, OR", of up to 60 characters: "x" shows "Enter the item's city and state." beside it, in the draft, at publishing and when editing. Listings saved before this rule keep their location. What you type is saved by itself, so the draft is still there after a reload. A wrong value is not saved: the last right one stays in the draft. Only Theo can see it until they choose **Publish** on the preview. It then gets its lot number, from 2001 up. With **Now** it is Live at once. With a set time it is Scheduled, and the worker, which `bin/dev` runs, opens it at that time. The start page lists it once it is Live, and **See my listings** leads to it.
+ 
+ To see what an account has published, choose **My listings** in the profile menu. Theo has 13 sample lots: live, scheduled, the sold Technics and the unsold lamp. Priya has none, so the page offers **Sell an item**. Each title opens its lot. Cancelled lots show **Cancelled**, as below.
+ 
+@@ -78,11 +78,11 @@ To see a profile, choose the seller's name after "Sold by" on a lot, such as The
+ 
+ To see a close, open lot 1254, the Technics SL-1200 MK2. It closed a day before the sample data was loaded, with nine bids: the bid form is replaced by the winning price, $780, the winner, Bidder 4, and when it closed. Signed in as Priya, who is Bidder 4, it says "You won" and "That’s you". Its order holds the $780 price, the 5% fee of $39, the $741 owed to Theo, and a deadline 48 hours after the close. Lot 1249, the paper lamp, closed with no bids: it shows Unsold, its $45 starting price, when it closed, "No bids, so there is no winner." and its log. To watch one close, open lot 1308 with `bin/dev` running and move its end a few seconds ahead in the database: within a second of the end the worker closes it, and the open page turns Sold, with Bidder 1 as the winner, without a reload. The worker checks every 250 ms, closes each auction once even when two workers run, and closes anything overdue on its first pass after a restart. At the close the log gains a revealed entry with every bid's maximum and salt, then the closed entry, which is always last. The close also writes its emails, which the worker's minute sweep sends and `bin/sent-mail` prints: "You won" with the price and payment deadline to the winner, "You didn’t win this one" to every other bidder, and "Your item sold" with the fee and amount owed, or "No bids this time", to the seller. Lost and unsold emails follow each account's Settings; won and sold always go. After `bin/sample-data` with `bin/dev` running, the Technics sale and the lamp send these within a minute.
+ 
+-To see an order, sign in as Priya and open lot 1254, the Technics sale she won: **Pay $780** opens its order, and so do **Pay** beside it on **My bids** and the button in the "You won" email. It shows the photo, "Awaiting payment", the seller, the $780 price and the day and time to pay by, 48 hours after the close, with no fee. Signed in as Theo, **Order** beside the Technics on **My listings**, or **View order** in the "Your item sold" email, opens the same order with the buyer, the deadline, the $39 fee (5%) and the $741 owed. Anyone else, an admin too, is told "Order not found", and a visitor is sent to sign in. To see the Paid look without paying, change the order in the database: `status = 'paid'` with a `paid_at` shows "Paid" and when Priya paid. For the Unpaid look, see "After 48 hours" below. Loading the sample data again does not change an order back, so name a new database in `POD_DATABASE` for a fresh one.
++To see an order, sign in as Priya and open lot 1254, the Technics sale she won: **Pay $780** opens its order, and so do **Pay** beside it on **My bids** and the button in the "You won" email. Once the order is Paid or Unpaid, the lot and My bids show **View order** in its place. It shows the photo, "Awaiting payment", the seller, the $780 price and the day and time to pay by, 48 hours after the close, with no fee. Signed in as Theo, **Order** beside the Technics on **My listings**, or **View order** in the "Your item sold" email, opens the same order with the buyer, the deadline, the $39 fee (5%) and the $741 owed. Anyone else, an admin too, is told "Order not found", and a visitor is sent to sign in. To see the Paid look without paying, change the order in the database: `status = 'paid'` with a `paid_at` shows "Paid" and when Priya paid. For the Unpaid look, see "After 48 hours" below. Loading the sample data again does not change an order back, so name a new database in `POD_DATABASE` for a fresh one.
+ 
+ To pay, sign in as Priya and choose **Pay $780** on the Technics order. The sample sale closed a day before loading, so about a day is left to pay. **Pay $780** opens the payment page, which `bin/dev` serves from `api/local/stripe.py` in place of Stripe's, so no keys are needed and no money moves. Enter `4242 4242 4242 4242` and choose **Pay $780**: back in the app the order says "Confirming your payment" until the API has asked for the result, then "Paid" with when. `bin/sent-mail` then prints "Payment received" to Priya and to Theo, within a minute. Any other card, such as `4000 0000 0000 0002`, is declined on that page; **Back to Lotline**, then or without paying, shows "The payment didn’t go through. Try again." and the order still waits. **Pay** in a second tab opens the same page. The page sends the API a signed event at `/api/stripe/webhook`, which is stored once by its ID; the buyer's return settles the order even if no event arrives. The database keeps only Stripe's session reference, never card details. To use a real Stripe sandbox, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` from it, leave `LOCAL_SERVICES_URL` unset and point a webhook for `checkout.session.completed` and `checkout.session.expired` at `https://<API_HOST>/api/stripe/webhook`, with cards as the only payment method. The app keeps the first Stripe account and mode it uses: a key for another account or mode, such as a new sandbox's, stops payments with a message on the buyer's order, and no order turns Unpaid until a key for the first account is back. So name a new database in `POD_DATABASE` when you switch to a sandbox or to a replaced one. A new key for the same account keeps working.
+ 
+-To rate the seller, pay for the Technics order as Priya (see "To pay" above), or mark it paid in the database with `status = 'paid'` and a `paid_at`. Priya's Paid order then shows **Rate Theo Lindqvist** with five stars, an optional comment and "Up to 500 characters. Ratings are public and can’t be changed." **Post rating** with no stars says "Choose 1 to 5 stars." and keeps the comment, and a comment over 500 characters says "Keep the comment to 500 characters." Choose 5 stars and **Post rating**: the order says "You rated Theo Lindqvist 5 stars." in place of the form, and Theo's profile shows the rating, its comment and the new average. A rating can't be changed, and a second one is refused. Theo's side of the order has no form, because sellers rate no one, and a suspended buyer is told "Your account is suspended." The buyer's Paid and Unpaid orders show no photo. Loading the sample data again keeps the rating, but on a paid sample order it also adds the sample ratings of both sides, so name a new database in `POD_DATABASE` for a fresh one.
++To rate the seller, pay for the Technics order as Priya (see "To pay" above), or mark it paid in the database with `status = 'paid'` and a `paid_at`. Priya's Paid order then shows **Rate Theo Lindqvist** with five stars, an optional comment and "Up to 500 characters. Ratings are public and can’t be changed." **Post rating** with no stars says "Choose 1 to 5 stars." and keeps the comment, and a comment over 500 characters says "Keep the comment to 500 characters." Choose 5 stars and **Post rating**: the order says "You rated Theo Lindqvist 5 stars." in place of the form, and Theo's profile shows the rating, its comment and the new average. A rating can't be changed, and a second one is refused. Theo's side of the order has no form, because sellers rate no one. Once a Paid order's seller has deleted their account, the buyer's order has no form either, and a rating sent from a page opened before is refused with "This seller deleted their account, so they can't be rated.", and a suspended buyer is told "Your account is suspended." The buyer's Paid and Unpaid orders show no photo. Loading the sample data again keeps the rating, but on a paid sample order it also adds the sample ratings of both sides, so name a new database in `POD_DATABASE` for a fresh one.
+ 
+ After 48 hours, an order nobody paid becomes Unpaid, for good. To see it, with `bin/dev` running, end the Technics order's time: `UPDATE orders SET pay_by_at = now() - interval '1 minute'`. **Pay $780** is then refused with "The 48 hours to pay have ended, so this order can't be paid now." and no payment page is made. Within a minute the worker's sweep closes any payment page still open, asks Stripe for its result and only then marks the order Unpaid, so a payment completed before that close counts as Paid even if its event never arrived. A page made in the order's last half hour stays open past the deadline, as Stripe's are, until the sweep closes it. Priya's order then says "The 48 hours to pay ended on …" and that it can't be paid now, and Theo's says "Priya Raman didn’t pay within 48 hours. The order is closed, and you can list the item again." with **Sell an item** and no price rows. `bin/sent-mail` prints one "Technics SL-1200 MK2 wasn’t paid for" email to Theo, unless Theo turned off "A buyer doesn't pay" in Settings; the order changes either way. If Stripe can't be reached, the order keeps waiting and the next sweep settles it; a worker that was down settles it on its first sweep. Loading the sample data again does not change it back, so name a new database in `POD_DATABASE` for a fresh one.
+ 
+diff --git a/api/app/accounts/errors.py b/api/app/accounts/errors.py
+index e31402c..cb6eabb 100644
+--- a/api/app/accounts/errors.py
++++ b/api/app/accounts/errors.py
+@@ -174,6 +174,15 @@ class OrderNotPaid(AccountsError):
+     message = "You can rate the seller once the order is paid."
+ 
+ 
++class SellerDeleted(AccountsError):
++    """The seller deleted their account, so a rating would be kept against the shared "Deleted
++    user" (REQ-9 AC1, REQ-15 AC3; BUG-254). Only a page opened before the deletion offers one."""
++
++    status = 409
++    code = "seller_deleted"
++    message = "This seller deleted their account, so they can't be rated."
++
++
+ class AlreadyRated(AccountsError):
+     """The buyer has rated this order, and a rating can't be changed (REQ-9 AC3)."""
+ 
+diff --git a/api/app/accounts/ratings.py b/api/app/accounts/ratings.py
+index d1d1b39..ba37f48 100644
+--- a/api/app/accounts/ratings.py
++++ b/api/app/accounts/ratings.py
+@@ -3,7 +3,12 @@
+ from sqlalchemy.dialects.postgresql import insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+-from app.accounts.errors import AlreadyRated, OnlyTheBuyerRates, OrderNotPaid
++from app.accounts.errors import (
++    AlreadyRated,
++    OnlyTheBuyerRates,
++    OrderNotPaid,
++    SellerDeleted,
++)
+ from app.db.models import Order, Rating, User
+ from app.payments.errors import OrderNotFound
+ from app.payments.orders import GivenRating
+@@ -13,15 +18,21 @@ async def rate(
+     db: AsyncSession, order_id: int, rater: User, stars: int, comment: str
+ ) -> GivenRating:
+     """Records the buyer's rating of the seller. Raises OrderNotFound for anyone but the order's
+-    two sides, OnlyTheBuyerRates for its seller, OrderNotPaid before payment and AlreadyRated
+-    for a second try. The order and rater's unique key keeps a double click to one rating."""
+-    order = await db.get(Order, order_id)
++    two sides, OnlyTheBuyerRates for its seller, OrderNotPaid before payment, SellerDeleted once
++    the seller has deleted their account and AlreadyRated for a second try. The order and rater's
++    unique key keeps a double click to one rating."""
++    order = await db.get(Order, order_id, with_for_update=True)
+     if order is None or rater.id not in (order.buyer_id, order.seller_id):
+         raise OrderNotFound
+     if rater.id != order.buyer_id:
+         raise OnlyTheBuyerRates
+     if order.status != "paid":
+         raise OrderNotPaid
++    # The order's row is locked, so a deletion that moves it to the shared row has finished, or
++    # waits until this rating is in.
++    seller = await db.get(User, order.seller_id)
++    if seller is None or seller.deleted_at is not None:
++        raise SellerDeleted
+     added = await db.scalar(
+         insert(Rating)
+         .values(
+diff --git a/api/app/admin/listings.py b/api/app/admin/listings.py
+index 4eb9570..465b50e 100644
+--- a/api/app/admin/listings.py
++++ b/api/app/admin/listings.py
+@@ -2,6 +2,7 @@
+ 
+ from collections.abc import Sequence
+ from dataclasses import dataclass
++from datetime import datetime
+ from typing import Any
+ 
+ from sqlalchemy import ColumnElement, RowMapping, Select, case, func, or_, select, true
+@@ -32,6 +33,7 @@ class Row:
+     price_cents: int
+     bid_count: int
+     seller_name: str
++    ends_at: datetime
+     photo: photos.Copies | None
+ 
+ 
+@@ -121,6 +123,7 @@ def _rows() -> Select[*tuple[Any, ...]]:
+                 (User.deleted_at.is_(None), User.display_name),
+                 else_="Deleted user",
+             ).label("seller_name"),
++            Auction.ends_at,
+         )
+         .join(Auction, Auction.listing_id == Listing.id)
+         .join(User, User.id == Listing.seller_id)
+diff --git a/api/app/auctions/my_bids.py b/api/app/auctions/my_bids.py
+index 831e47d..ab1375f 100644
+--- a/api/app/auctions/my_bids.py
++++ b/api/app/auctions/my_bids.py
+@@ -27,8 +27,9 @@ class MyBid:
+     price_cents: int
+     maximum_cents: int
+     ends_at: datetime
+-    # A won lot's order, which only its buyer is given.
++    # A won lot's order and its status, which only its buyer is given.
+     order_id: int | None = None
++    order_status: str | None = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -72,6 +73,7 @@ async def of_bidder(
+             leading.bidder_number,
+             Order.buyer_id,
+             Order.id,
++            Order.status,
+         )
+         .join(mine, mine.c.auction_id == Auction.id)
+         .join(Listing, Listing.id == Auction.listing_id)
+@@ -99,8 +101,18 @@ async def of_bidder(
+             maximum_cents=maximum,
+             ends_at=auction.ends_at,
+             order_id=order_id if buyer_id == user_id else None,
++            order_status=order_status if buyer_id == user_id else None,
+         )
+-        for auction, listing, number, maximum, leader, buyer_id, order_id in rows
++        for (
++            auction,
++            listing,
++            number,
++            maximum,
++            leader,
++            buyer_id,
++            order_id,
++            order_status,
++        ) in rows
+     ]
+     if page is None:
+         return MyBidsPage(bids, None, 1, len(bids))
+diff --git a/api/app/listings/lot_view.py b/api/app/listings/lot_view.py
+index 5a7c9e0..6ce959e 100644
+--- a/api/app/listings/lot_view.py
++++ b/api/app/listings/lot_view.py
+@@ -31,8 +31,9 @@ class OwnView:
+     suggested_cents: int
+     # How far a raise may move the price, when this leader's maximum is holding it down.
+     raise_may_add_cents: int | None = None
+-    # The winner's order, once the auction is sold.
++    # The winner's order, once the auction is sold, and its status.
+     order_id: int | None = None
++    order_status: str | None = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -143,13 +144,15 @@ async def _own_view(
+     maximums = await highest_maximums(db, auction.id, auction.bid_count)
+     if viewer.id == seller.id:
+         number = None
+-    order_id = None
++    order = None
+     if auction.status == "sold" and number is not None:
+-        order_id = await db.scalar(
+-            select(Order.id).where(
+-                Order.auction_id == auction.id, Order.buyer_id == viewer.id
++        order = (
++            await db.execute(
++                select(Order.id, Order.status).where(
++                    Order.auction_id == auction.id, Order.buyer_id == viewer.id
++                )
+             )
+-        )
++        ).one_or_none()
+     return OwnView(
+         is_seller=viewer.id == seller.id,
+         standing=_standing(maximums, starting_price, number, auction.status),
+@@ -162,7 +165,8 @@ async def _own_view(
+         raise_may_add_cents=raise_may_add(maximums, starting_price, number)
+         if auction.status == "live"
+         else None,
+-        order_id=order_id,
++        order_id=order.id if order else None,
++        order_status=order.status if order else None,
+     )
+ 
+ 
+diff --git a/api/app/listings/rules.py b/api/app/listings/rules.py
+index 82837a3..8d97d5a 100644
+--- a/api/app/listings/rules.py
++++ b/api/app/listings/rules.py
+@@ -1,6 +1,7 @@
+ """What a listing needs before anyone else can see it (REQ-2 AC1). `schemas/listings.py` has each
+ field's limits, and refuses a wrong value before it is saved."""
+ 
++import re
+ from collections.abc import Collection
+ from datetime import datetime, timedelta
+ 
+@@ -8,6 +9,7 @@ from sqlalchemy import func, select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.db.models import Listing
++from app.schemas.listings import CITY_AND_STATE
+ 
+ LATEST_START = timedelta(days=7)
+ 
+@@ -45,6 +47,11 @@ async def problems(
+     for name, message in MESSAGES.items():
+         if name != "starts_at" and getattr(listing, name) is None:
+             found[name] = message
++    # A draft saved before a location had to be a city and state still needs one (BUG-390).
++    if listing.location is not None and not re.fullmatch(
++        CITY_AND_STATE, listing.location
++    ):
++        found["location"] = MESSAGES["location"]
+     if listing.starts_at is not None:
+         now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+         if not now < listing.starts_at <= now + LATEST_START:
+diff --git a/api/app/payments/orders.py b/api/app/payments/orders.py
+index 525bd50..3ed38f7 100644
+--- a/api/app/payments/orders.py
++++ b/api/app/payments/orders.py
+@@ -39,6 +39,8 @@ class OrderView:
+     seller_amount_cents: int
+     # Payments are stopped, so the buyer's order says why in place of Pay (REQ-8 AC10).
+     payments_stopped: bool
++    # The seller deleted their account, so the buyer's order offers no rating (BUG-254).
++    seller_deleted: bool
+ 
+ 
+ async def read(db: AsyncSession, order_id: int, viewer: User) -> OrderView:
+@@ -81,4 +83,5 @@ async def read(db: AsyncSession, order_id: int, viewer: User) -> OrderView:
+         fee_cents=order.fee_cents,
+         seller_amount_cents=order.seller_amount_cents,
+         payments_stopped=await account.stopped(db),
++        seller_deleted=sold_by.deleted_at is not None,
+     )
+diff --git a/api/app/schemas/admin_listings.py b/api/app/schemas/admin_listings.py
+index dcfaaff..cab0173 100644
+--- a/api/app/schemas/admin_listings.py
++++ b/api/app/schemas/admin_listings.py
+@@ -1,6 +1,6 @@
+ from typing import Annotated
+ 
+-from pydantic import BaseModel, Field
++from pydantic import AwareDatetime, BaseModel, Field
+ 
+ from app.schemas.listing_photos import PhotoCopiesOut
+ from app.schemas.listings import ListingStatus
+@@ -22,6 +22,8 @@ class AdminListingOut(BaseModel):
+     price_cents: int
+     bid_count: int
+     seller_name: str
++    # When the auction ends, which the page's live updates carry too (BUG-223).
++    ends_at: AwareDatetime
+     # None while a photo added since publishing is checking, or once it was refused (BUG-93).
+     photo: PhotoCopiesOut | None
+ 
+diff --git a/api/app/schemas/listings.py b/api/app/schemas/listings.py
+index 4d5e1c1..e4a04f3 100644
+--- a/api/app/schemas/listings.py
++++ b/api/app/schemas/listings.py
+@@ -43,8 +43,13 @@ Description = Annotated[
+     Field(max_length=2000, pattern=r"\S"),
+     says("Enter a description of up to 2,000 characters."),
+ ]
++# A city and state, such as "Salem, OR": words before one comma and words after it (REQ-2 AC1,
++# D-20; BUG-390). `listings.rules` holds a draft saved before this rule to it at publishing.
++CITY_AND_STATE = r"^[^,]*\S[^,]*,[^,]*\S[^,]*$"
+ Location = Annotated[
+-    str, Field(max_length=60, pattern=r"\S"), says("Enter the item's city and state.")
++    str,
++    Field(max_length=60, pattern=CITY_AND_STATE),
++    says("Enter the item's city and state."),
+ ]
+ StartingPrice = Annotated[
+     int, Field(ge=100, le=1_000_000), says("Enter a price from $1 to $10,000.")
+diff --git a/api/app/schemas/lots.py b/api/app/schemas/lots.py
+index bca1999..1b4a8f7 100644
+--- a/api/app/schemas/lots.py
++++ b/api/app/schemas/lots.py
+@@ -13,6 +13,7 @@ from pydantic_core import PydanticCustomError
+ from app.schemas.fields import says
+ from app.schemas.listing_photos import PhotoCopiesOut
+ from app.schemas.listings import CategoryIn, CategoryOut, ListingStatus
++from app.schemas.orders import OrderStatus
+ from app.schemas.pages import Page, PageOut
+ 
+ _WRONG_PRICES = "Enter a lowest price below the highest."
+@@ -95,6 +96,8 @@ class LotViewerOut(BaseModel):
+     # How far a leader's raise may move the price, when their maximum is holding it down.
+     raise_may_add_cents: int | None
+     order_id: int | None
++    # The order's status, so the lot offers Pay only while it awaits payment (BUG-171).
++    order_status: OrderStatus | None
+ 
+ 
+ class LotOut(LotCardOut):
+diff --git a/api/app/schemas/my_bids.py b/api/app/schemas/my_bids.py
+index 60e5fb2..e94d0a0 100644
+--- a/api/app/schemas/my_bids.py
++++ b/api/app/schemas/my_bids.py
+@@ -3,6 +3,7 @@ from typing import Literal
+ from pydantic import AwareDatetime, BaseModel
+ 
+ from app.schemas.listing_photos import PhotoCopiesOut
++from app.schemas.orders import OrderStatus
+ from app.schemas.pages import ListPageOut
+ 
+ 
+@@ -18,6 +19,8 @@ class MyBidOut(BaseModel):
+     maximum_cents: int
+     ends_at: AwareDatetime
+     order_id: int | None
++    # The order's status, so the row offers Pay only while it awaits payment (BUG-171).
++    order_status: OrderStatus | None
+ 
+ 
+ class MyBidsOut(ListPageOut):
+diff --git a/api/app/schemas/orders.py b/api/app/schemas/orders.py
+index 89a923e..d16b597 100644
+--- a/api/app/schemas/orders.py
++++ b/api/app/schemas/orders.py
+@@ -29,6 +29,8 @@ class BuyerOrderOut(_OrderOut):
+     # The Stripe key points to another account, so the order says why in place of Pay
+     # (REQ-8 AC10).
+     payments_stopped: bool
++    # The seller deleted their account, so there is no one to rate (REQ-9 AC1, REQ-15 AC3).
++    seller_deleted: bool
+ 
+ 
+ class SellerOrderOut(_OrderOut):
+diff --git a/api/openapi.json b/api/openapi.json
+index e46dfcf..37567b9 100644
+--- a/api/openapi.json
++++ b/api/openapi.json
+@@ -3410,6 +3410,11 @@
+             "type": "string",
+             "title": "Seller Name"
+           },
++          "ends_at": {
++            "type": "string",
++            "format": "date-time",
++            "title": "Ends At"
++          },
+           "photo": {
+             "anyOf": [
+               {
+@@ -3430,6 +3435,7 @@
+           "price_cents",
+           "bid_count",
+           "seller_name",
++          "ends_at",
+           "photo"
+         ],
+         "title": "AdminListingOut"
+@@ -3919,6 +3925,10 @@
+           "payments_stopped": {
+             "type": "boolean",
+             "title": "Payments Stopped"
++          },
++          "seller_deleted": {
++            "type": "boolean",
++            "title": "Seller Deleted"
+           }
+         },
+         "type": "object",
+@@ -3934,7 +3944,8 @@
+           "rating",
+           "role",
+           "seller_name",
+-          "payments_stopped"
++          "payments_stopped",
++          "seller_deleted"
+         ],
+         "title": "BuyerOrderOut",
+         "description": "An order as its buyer sees it. It says nothing of the fee."
+@@ -4068,7 +4079,7 @@
+               {
+                 "type": "string",
+                 "maxLength": 60,
+-                "pattern": "\\S"
++                "pattern": "^[^,]*\\S[^,]*,[^,]*\\S[^,]*$"
+               },
+               {
+                 "type": "null"
+@@ -4518,7 +4529,7 @@
+           "location": {
+             "type": "string",
+             "maxLength": 60,
+-            "pattern": "\\S",
++            "pattern": "^[^,]*\\S[^,]*,[^,]*\\S[^,]*$",
+             "title": "Location"
+           },
+           "starting_price_cents": {
+@@ -5053,6 +5064,22 @@
+               }
+             ],
+             "title": "Order Id"
++          },
++          "order_status": {
++            "anyOf": [
++              {
++                "type": "string",
++                "enum": [
++                  "awaiting_payment",
++                  "paid",
++                  "unpaid"
++                ]
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Order Status"
+           }
+         },
+         "type": "object",
+@@ -5064,7 +5091,8 @@
+           "minimum_cents",
+           "suggested_cents",
+           "raise_may_add_cents",
+-          "order_id"
++          "order_id",
++          "order_status"
+         ],
+         "title": "LotViewerOut",
+         "description": "What a lot shows only to the signed-in person looking at it."
+@@ -5171,6 +5199,22 @@
+               }
+             ],
+             "title": "Order Id"
++          },
++          "order_status": {
++            "anyOf": [
++              {
++                "type": "string",
++                "enum": [
++                  "awaiting_payment",
++                  "paid",
++                  "unpaid"
++                ]
++              },
++              {
++                "type": "null"
++              }
++            ],
++            "title": "Order Status"
+           }
+         },
+         "type": "object",
+@@ -5183,7 +5227,8 @@
+           "price_cents",
+           "maximum_cents",
+           "ends_at",
+-          "order_id"
++          "order_id",
++          "order_status"
+         ],
+         "title": "MyBidOut",
+         "description": "A lot the person bid on, with their own highest maximum."
+diff --git a/api/tests/accounts/test_rate_deleted_seller.py b/api/tests/accounts/test_rate_deleted_seller.py
+new file mode 100644
+index 0000000..3e8c6fc
+--- /dev/null
++++ b/api/tests/accounts/test_rate_deleted_seller.py
+@@ -0,0 +1,91 @@
++"""Once a Paid order's seller has deleted their account, the order offers no rating, and the API
++refuses one and saves nothing, so no rating is kept against the shared "Deleted user" (REQ-9 AC1,
++AC2, REQ-15 AC3; BUG-254; docs/mockup.html#b-paid)."""
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import func, select
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Order, Rating, User
++from tests.accounts.test_deletion import delete, device, person
++from tests.accounts.test_profiles import sale
++from tests.accounts.test_ratings import headers_for, post, ratings_of, refused
++from tests.support.accounts import add_user
++
++pytestmark = pytest.mark.anyio
++
++SELLER_GONE = {
++    "code": "seller_deleted",
++    "message": "This seller deleted their account, so they can't be rated.",
++}
++
++
++@pytest.fixture
++async def theo(db: AsyncSession) -> User:
++    return await person(db, "Theo Lindqvist")
++
++
++@pytest.fixture
++async def priya(db: AsyncSession) -> User:
++    return await add_user(db, "Priya Raman")
++
++
++async def deleted(client: AsyncClient, db: AsyncSession, user: User) -> None:
++    response = await delete(client, await device(db, user))
++    assert response.status_code == 204, response.text
++    client.cookies.clear()
++
++
++async def every_rating(db: AsyncSession) -> int:
++    return await db.scalar(select(func.count()).select_from(Rating)) or 0
++
++
++async def test_a_paid_order_whose_seller_has_an_account_offers_the_rating(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    paid = await sale(db, theo, priya, "paid")
++    order = await client.get(
++        f"/api/orders/{paid.id}", headers=await headers_for(db, priya)
++    )
++    assert order.status_code == 200, order.text
++    shown = order.json()
++    assert (shown["seller_name"], shown["seller_deleted"]) == ("Theo Lindqvist", False)
++    response = await post(client, await headers_for(db, priya), paid, {"stars": 5})
++    assert response.status_code == 201, response.text
++
++
++async def test_once_the_seller_is_deleted_the_order_says_so_and_offers_no_rating(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    paid = await sale(db, theo, priya, "paid")
++    await deleted(client, db, theo)
++    order = await client.get(
++        f"/api/orders/{paid.id}", headers=await headers_for(db, priya)
++    )
++    assert order.status_code == 200, order.text
++    shown = order.json()
++    assert (shown["status"], shown["rating"]) == ("paid", None)
++    assert (shown["seller_name"], shown["seller_deleted"]) == ("Deleted user", True)
++
++
++async def test_a_rating_posted_from_a_page_opened_before_the_deletion_is_refused(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    paid = await sale(db, theo, priya, "paid")
++    # Priya's page was opened, and its headers made, while Theo still had his account.
++    as_priya = await headers_for(db, priya)
++    before = await every_rating(db)
++    await deleted(client, db, theo)
++
++    response = await post(
++        client, as_priya, paid, {"stars": 1, "comment": "Never again."}
++    )
++    assert refused(response, 409, "seller_deleted") == SELLER_GONE
++    assert await ratings_of(db, paid) == 0
++    assert await every_rating(db) == before
++    shared = await db.scalar(select(Order.seller_id).where(Order.id == paid.id))
++    rated_shared = await db.scalar(
++        select(func.count()).select_from(Rating).where(Rating.rated_id == shared)
++    )
++    assert rated_shared == 0
+diff --git a/api/tests/admin/test_admin_listings_live.py b/api/tests/admin/test_admin_listings_live.py
+new file mode 100644
+index 0000000..565c29c
+--- /dev/null
++++ b/api/tests/admin/test_admin_listings_live.py
+@@ -0,0 +1,46 @@
++"""Each row of Admin · Listings carries the lot's end, which the page's live updates need, so its
++price, bid count and status move as My listings' do (REQ-5 AC1, REQ-11 AC1; BUG-223;
++docs/mockup.html#a-listings)."""
++
++from datetime import datetime
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.main import app
++from tests.admin.test_remove_listing import admin, find, remove
++from tests.listings.test_editing import auction_of, listed
++
++pytestmark = pytest.mark.anyio
++
++# The fixture, shared with the removal's tests.
++__all__ = ["admin"]
++
++
++async def test_each_found_row_has_its_auctions_end(
++    client: AsyncClient, db: AsyncSession, admin: dict[str, str]
++) -> None:
++    editor = await listed(client, db)
++    auction = await auction_of(db, editor)
++    (row,) = (await find(client, admin, str(editor.lot_number)))["listings"]
++    assert datetime.fromisoformat(row["ends_at"]) == auction.ends_at
++
++
++async def test_the_row_after_a_removal_has_its_auctions_end(
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: async_sessionmaker[AsyncSession],
++    admin: dict[str, str],
++) -> None:
++    editor = await listed(client, db)
++    auction = await auction_of(db, editor)
++    answer = await remove(client, admin, sessions, editor.listing_id)
++    assert answer["status"] == "cancelled"
++    assert datetime.fromisoformat(answer["ends_at"]) == auction.ends_at
++
++
++def test_the_answer_names_ends_at_as_a_required_field() -> None:
++    row = app.openapi()["components"]["schemas"]["AdminListingOut"]
++    assert "ends_at" in row["required"]
++    assert row["properties"]["ends_at"]["format"] == "date-time"
+diff --git a/api/tests/admin/test_remove_listing.py b/api/tests/admin/test_remove_listing.py
+index b99edf1..a0a2058 100644
+--- a/api/tests/admin/test_remove_listing.py
++++ b/api/tests/admin/test_remove_listing.py
+@@ -461,6 +461,8 @@ async def test_an_admin_finds_listings_by_lot_number_part_of_a_title_or_nothing(
+         "bid_count": 0,
+         "seller_name": "Theo Lind",
+         "photo": photo_of(1),
++        # Its value is checked in test_admin_listings_live.py (STR-83).
++        "ends_at": row["ends_at"],
+     }
+     for part in ("m6", "LEICA M", "Classic"):
+         found = await find(client, admin, part)
+diff --git a/api/tests/listings/test_city_and_state.py b/api/tests/listings/test_city_and_state.py
+new file mode 100644
+index 0000000..5ed63e1
+--- /dev/null
++++ b/api/tests/listings/test_city_and_state.py
+@@ -0,0 +1,104 @@
++"""A location is a city and state of up to 60 characters, in a draft, at publishing and in an edit
++before the first bid. Listings already saved keep theirs (REQ-2 AC1 and its table, D-20; BUG-390;
++docs/mockup.html#s-errors)."""
++
++from typing import Any
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import select, update
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Listing
++from tests.listings.test_drafts import MESSAGES, Seller, refused, seller
++from tests.listings.test_editing import listed
++
++pytestmark = pytest.mark.anyio
++
++# The fixture: Theo, with a draft that has one photo.
++__all__ = ["seller"]
++
++MESSAGE = MESSAGES["location"]
++# 60 characters: a city of 56, a comma, a space and a state of 2.
++LONGEST = f"{'S' * 56}, OR"
++WRONG = ["x", "Salem", "Salem,", ", OR", "", " ", f"{'S' * 57}, OR"]
++
++
++async def stored(db: AsyncSession, listing_id: int) -> str | None:
++    await db.rollback()
++    db.expire_all()
++    location: str | None = await db.scalar(
++        select(Listing.location).where(Listing.id == listing_id)
++    )
++    return location
++
++
++def names_location(answer: dict[str, Any]) -> None:
++    assert answer["fields"] == {"location": MESSAGE}
++    assert answer["message"] == MESSAGE
++
++
++async def test_a_draft_refuses_x_and_keeps_the_last_right_location(
++    seller: Seller, db: AsyncSession
++) -> None:
++    assert (await seller.save(location="Salem, OR")).status_code == 200
++    for wrong in WRONG:
++        response = await seller.save(location=wrong)
++        assert response.status_code == 422, (wrong, response.text)
++        names_location(response.json())
++    assert await stored(db, seller.draft) == "Salem, OR"
++
++
++@pytest.mark.parametrize("good", ["Salem, OR", "Minneapolis, MN", LONGEST])
++async def test_a_city_and_state_is_saved_and_shown_on_the_lot(
++    client: AsyncClient, seller: Seller, good: str
++) -> None:
++    assert len(LONGEST) == 60
++    assert (await seller.save(location=good)).status_code == 200
++    assert (await seller.read())["location"] == good
++    published = await client.post(f"{seller.path}/publish", headers=seller.headers)
++    assert published.status_code == 200, published.text
++    lot = await client.get(f"/api/lots/{published.json()['lot_number']}")
++    assert lot.json()["location"] == good
++
++
++async def test_publishing_refuses_a_draft_saved_with_x_before_the_rule(
++    client: AsyncClient, seller: Seller, db: AsyncSession
++) -> None:
++    assert (await seller.save()).status_code == 200
++    await db.execute(
++        update(Listing).where(Listing.id == seller.draft).values(location="x")
++    )
++    await db.commit()
++    refused(await seller.preview(), "location")
++    published = await client.post(f"{seller.path}/publish", headers=seller.headers)
++    refused(published, "location")
++    await db.rollback()
++    status = await db.scalar(select(Listing.status).where(Listing.id == seller.draft))
++    assert status == "draft"
++
++
++async def test_an_edit_before_the_first_bid_refuses_x_and_saves_nothing(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    editor = await listed(client, db)
++    for wrong in ("x", "", "L" * 61):
++        response = await editor.save(location=wrong)
++        assert response.status_code == 422, (wrong, response.text)
++        names_location(response.json())
++    assert await stored(db, editor.listing_id) == "Minneapolis, MN"
++    assert (await editor.saved(location="Salem, OR"))["location"] == "Salem, OR"
++
++
++async def test_a_listing_saved_before_the_rule_keeps_its_location(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    editor = await listed(client, db)
++    await db.execute(
++        update(Listing).where(Listing.id == editor.listing_id).values(location="x")
++    )
++    await db.commit()
++    lot = await client.get(f"/api/lots/{editor.lot_number}")
++    assert lot.status_code == 200, lot.text
++    assert lot.json()["location"] == "x"
++    assert (await editor.read())["location"] == "x"
+diff --git a/api/tests/listings/test_drafts.py b/api/tests/listings/test_drafts.py
+index 0ca3cb7..6bf6493 100644
+--- a/api/tests/listings/test_drafts.py
++++ b/api/tests/listings/test_drafts.py
+@@ -177,7 +177,7 @@ async def test_a_draft_is_saved_with_one_gap_and_names_it(
+     [
+         ("title", ["L", "é" * 80], ["L" * 81, "", "   "]),
+         ("description", ["L" * 2000], ["L" * 2001, "", "\n"]),
+-        ("location", ["L" * 60], ["L" * 61, "", " "]),
++        ("location", [f"{'L' * 56}, OR"], ["L" * 61, "", " "]),
+         ("starting_price_cents", [100, 1_000_000], [99, 1_000_001, "abc", 500.5, -100]),
+         ("category", ["Other"], ["Boats", "cameras", ""]),
+         ("length_days", [1, 3, 5, 7], [0, 2, 8, "week"]),
+diff --git a/api/tests/listings/test_lot_view.py b/api/tests/listings/test_lot_view.py
+index 1e16ac8..5200f97 100644
+--- a/api/tests/listings/test_lot_view.py
++++ b/api/tests/listings/test_lot_view.py
+@@ -165,6 +165,7 @@ async def test_each_signed_in_person_reads_only_their_own_standing(
+         "suggested_cents": 105_00,
+         "raise_may_add_cents": None,
+         "order_id": None,
++        "order_status": None,
+     }
+     expected = (
+         (seller, nobody | {"is_seller": True}),
+diff --git a/api/tests/listings/test_own_bid.py b/api/tests/listings/test_own_bid.py
+index 224c80f..3019ac6 100644
+--- a/api/tests/listings/test_own_bid.py
++++ b/api/tests/listings/test_own_bid.py
+@@ -65,6 +65,7 @@ async def test_a_confirmed_bid_shows_on_the_lot_as_leading_with_its_maximum(
+         "suggested_cents": 136_00,
+         "raise_may_add_cents": None,
+         "order_id": None,
++        "order_status": None,
+     }
+ 
+ 
+diff --git a/api/tests/payments/test_order_status_links.py b/api/tests/payments/test_order_status_links.py
+new file mode 100644
+index 0000000..a84430c
+--- /dev/null
++++ b/api/tests/payments/test_order_status_links.py
+@@ -0,0 +1,126 @@
++"""The lot and My bids carry the won order's status beside its ID, so Pay shows only while the
++order awaits payment, and View order once it is Paid or Unpaid (REQ-8 AC1, AC4, REQ-21 AC2;
++BUG-171; docs/mockup.html#b-won, #b-mybids)."""
++
++from typing import Any
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import select, update
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import Auction, Order, User
++from tests.auctions.test_my_bids import bid, close_now, publish
++from tests.support.accounts import add_user, sign_in
++
++pytestmark = pytest.mark.anyio
++
++
++@pytest.fixture
++async def theo(db: AsyncSession) -> User:
++    return await add_user(db, "Theo Lindqvist")
++
++
++@pytest.fixture
++async def priya(db: AsyncSession) -> User:
++    return await add_user(db, "Priya Raman")
++
++
++@pytest.fixture
++async def sam(db: AsyncSession) -> User:
++    return await add_user(db, "Sam Ortiz")
++
++
++async def won_by(
++    db: AsyncSession, seller: User, winner: User, loser: User, number: int
++) -> tuple[Auction, Order]:
++    """A lot the winner won over the loser, closed, with its order awaiting payment."""
++    auction = await publish(db, seller, number)
++    await bid(db, auction, loser, 120_00)
++    await bid(db, auction, winner, 150_00)
++    await close_now(db, auction)
++    order = await db.scalar(select(Order).where(Order.auction_id == auction.id))
++    assert order is not None
++    return auction, order
++
++
++async def set_status(db: AsyncSession, order: Order, status: str) -> None:
++    await db.execute(update(Order).where(Order.id == order.id).values(status=status))
++    await db.commit()
++
++
++async def viewer(
++    client: AsyncClient, db: AsyncSession, user: User, number: int
++) -> dict[str, Any]:
++    response = await client.get(f"/api/lots/{number}", headers=await sign_in(db, user))
++    assert response.status_code == 200, response.text
++    seen: dict[str, Any] = response.json()["viewer"]
++    return seen
++
++
++async def my_bid(
++    client: AsyncClient, db: AsyncSession, user: User, number: int
++) -> dict[str, Any]:
++    response = await client.get("/api/my-bids", headers=await sign_in(db, user))
++    assert response.status_code == 200, response.text
++    (row,) = [each for each in response.json()["bids"] if each["lot_number"] == number]
++    found: dict[str, Any] = row
++    return found
++
++
++@pytest.mark.parametrize("status", ["awaiting_payment", "paid", "unpaid"])
++async def test_the_winner_reads_the_orders_status_on_the_lot_and_my_bids(
++    client: AsyncClient,
++    db: AsyncSession,
++    theo: User,
++    priya: User,
++    sam: User,
++    status: str,
++) -> None:
++    _, order = await won_by(db, theo, priya, sam, 3101)
++    await set_status(db, order, status)
++
++    lot = await viewer(client, db, priya, 3101)
++    assert (lot["order_id"], lot["order_status"]) == (order.id, status)
++    row = await my_bid(client, db, priya, 3101)
++    assert (row["order_id"], row["order_status"]) == (order.id, status)
++
++
++async def test_no_one_but_the_winner_is_given_the_order_or_its_status(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, sam: User
++) -> None:
++    await won_by(db, theo, priya, sam, 3102)
++    for user in (sam, theo):
++        lot = await viewer(client, db, user, 3102)
++        assert (lot["order_id"], lot["order_status"]) == (None, None)
++    row = await my_bid(client, db, sam, 3102)
++    assert (row["order_id"], row["order_status"]) == (None, None)
++
++
++async def test_live_and_unsold_lots_have_no_order_status(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User
++) -> None:
++    live = await publish(db, theo, 3103)
++    await bid(db, live, priya, 120_00)
++    assert (await viewer(client, db, priya, 3103))["order_status"] is None
++    assert (await my_bid(client, db, priya, 3103))["order_status"] is None
++
++
++async def test_each_won_lot_on_my_bids_carries_its_own_orders_status(
++    client: AsyncClient, db: AsyncSession, theo: User, priya: User, sam: User
++) -> None:
++    statuses = {3111: "awaiting_payment", 3112: "paid", 3113: "unpaid"}
++    orders = {}
++    for number, status in statuses.items():
++        _, order = await won_by(db, theo, priya, sam, number)
++        await set_status(db, order, status)
++        orders[number] = order.id
++    response = await client.get("/api/my-bids", headers=await sign_in(db, priya))
++    assert response.status_code == 200, response.text
++    found = {
++        each["lot_number"]: (each["order_id"], each["order_status"])
++        for each in response.json()["bids"]
++    }
++    assert found == {
++        number: (orders[number], status) for number, status in statuses.items()
++    }
+diff --git a/stories/STR-83.md b/stories/STR-83.md
+index 6977a91..bc135e7 100644
+--- a/stories/STR-83.md
++++ b/stories/STR-83.md
+@@ -34,5 +34,5 @@ Closes BUG-223, BUG-171, BUG-390 and BUG-254: each bug gets its own `Status: fix
+ This story holds every change to `api/openapi.json` and `web/lib/api/generated/**` in the batch, so the four items are together. Regenerate both from the API; no other story may change them.
+ `api/tests/admin/test_remove_listing.py` is locked by STR-48 and BUG-104; change the row at lines 455-464 to hold `ends_at` with `Test-change: STR-48` and a `Why:` line.
+ `api/tests/listings/test_lot_view.py` is locked by STR-16; change the `nobody` viewer at lines 159-168 with `Test-change: STR-16` and a `Why:` line, if the order's status goes in the viewer beside `order_id`.
+-The PRD gives no words for the refused rating; it is reached only from a page opened before the deletion. Use "This seller deleted their account, so they can't be rated." unless the orchestrator gives other words, and keep it in `api/app/accounts/errors.py`. STR-84 must not change that file.
++The PRD gives no words for the refused rating; it is reached only from a page opened before the deletion. Use "This seller deleted their account, so they can't be rated." unless the orchestrator gives other words, and keep it in `api/app/accounts/errors.py`. The founder approved these words: asked whether "This seller deleted their account, so they can't be rated." is right for the refused rating, he said "yes" (2026-12-31 00:44 EST, relayed by Opus 5.6, msg_871fea278a67). STR-84 must not change that file.
+ QA: capture Admin Listings and the Remove dialog, the won lot and My bids for each order status, the Sell form's location message and the Paid order of a deleted seller, at 1280 and 390, beside a-listings, a-remove, b-won, b-mybids, s-errors and b-paid, and cite the paths.
+diff --git a/web/components/admin-listings/admin-listings.tsx b/web/components/admin-listings/admin-listings.tsx
+index 8218e27..9251274 100644
+--- a/web/components/admin-listings/admin-listings.tsx
++++ b/web/components/admin-listings/admin-listings.tsx
+@@ -3,6 +3,7 @@
+ import { useRouter } from 'next/navigation'
+ import { useId, useState } from 'react'
+ import { Button } from '@/components/button/button'
++import { useLive, useReconnecting } from '@/components/live-provider/live-provider'
+ import { Message } from '@/components/message/message'
+ import { Pager } from '@/components/pager/pager'
+ import { ReasonDialog } from '@/components/reason-dialog/reason-dialog'
+@@ -56,72 +57,100 @@ export function AdminListings({ found, search, csrfToken }: Props) {
+       ) : (
+         <ul>
+           {found.listings.map((listing) => (
+-            <li key={listing.id} className={styles.row}>
+-              {listing.photo ? (
+-                <img
+-                  className={styles.photo}
+-                  src={listing.photo.small_url}
+-                  alt={`Photo of ${listing.title}`}
+-                />
+-              ) : (
+-                // Its place is kept, so the row lines up with the others.
+-                <span className={styles.photo} />
+-              )}
+-              <div className={styles.what}>
+-                <h2>
+-                  {/* A whole page load: the lot's own address shows it over the catalog. */}
+-                  <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
+-                </h2>
+-                <p>{describe(listing)}</p>
+-              </div>
+-              <div className={styles.end}>
+-                <StatusTag status={listing.status} />
+-                {(listing.status === 'live' || listing.status === 'scheduled') && (
+-                  <Button kind="danger" onClick={() => setAsking(listing)}>
+-                    Remove
+-                  </Button>
+-                )}
+-              </div>
+-            </li>
++            <Row key={listing.id} listing={listing} onAsk={() => setAsking(listing)} />
+           ))}
+         </ul>
+       )}
+       <Pager page={found.page} pages={found.pages} href={href} />
+       {asking && (
+-        <ReasonDialog
+-          title="Remove this listing?"
+-          hint="Only admins see the reason, in the admin log, and it can’t be changed. The public log says “Removed by an admin”."
+-          confirm="Remove listing"
+-          keep="Keep listing"
+-          send={(reason) => removeListing(asking.id, reason, csrfToken)}
+-          onDone={(listing) => {
++        <RemoveDialog
++          listing={asking}
++          csrfToken={csrfToken}
++          onDone={(lotNumber) => {
+             setAsking(undefined)
+-            setRemoved(listing.lot_number)
++            setRemoved(lotNumber)
+             // The row shows it as Cancelled, read again from the API.
+             router.refresh()
+           }}
+           onClose={() => setAsking(undefined)}
+-        >
+-          <p>
+-            {asking.title} has {bids(asking.bid_count)}. The auction will be cancelled, and{' '}
+-            {asking.bid_count > 0
+-              ? 'the seller and bidders will get an email.'
+-              : 'the seller will get an email.'}
+-          </p>
+-        </ReasonDialog>
++        />
+       )}
+     </div>
+   )
+ }
+ 
++/** One listing, whose price, bids and status change live, as My listings' do (REQ-5 AC1, BUG-223). */
++function Row({ listing: first, onAsk }: { listing: AdminListingOut; onAsk: () => void }) {
++  const listing = useLive(first)
++  // Until the connection is back, a live lot's price is the last known one (REQ-5 AC2).
++  const lastKnown = useReconnecting() && listing.status === 'live'
++  return (
++    <li className={styles.row}>
++      {listing.photo ? (
++        <img className={styles.photo} src={listing.photo.small_url} alt={`Photo of ${listing.title}`} />
++      ) : (
++        // Its place is kept, so the row lines up with the others.
++        <span className={styles.photo} />
++      )}
++      <div className={styles.what}>
++        <h2>
++          {/* A whole page load: the lot's own address shows it over the catalog. */}
++          <a href={`/lots/${listing.lot_number}`}>{listing.title}</a>
++        </h2>
++        <p>{describe(listing, lastKnown)}</p>
++      </div>
++      <div className={styles.end}>
++        <StatusTag status={listing.status} />
++        {(listing.status === 'live' || listing.status === 'scheduled') && (
++          <Button kind="danger" onClick={onAsk}>
++            Remove
++          </Button>
++        )}
++      </div>
++    </li>
++  )
++}
++
++interface RemoveDialogProps {
++  listing: AdminListingOut
++  csrfToken: string
++  onDone: (lotNumber: number) => void
++  onClose: () => void
++}
++
++/**
++ * "Remove this listing?", with the lot's live bid count, as its row shows it: a bid that arrives
++ * while it is open is counted, and the bidders are named (REQ-11 AC1, BUG-223).
++ */
++function RemoveDialog({ listing: first, csrfToken, onDone, onClose }: RemoveDialogProps) {
++  const listing = useLive(first)
++  return (
++    <ReasonDialog
++      title="Remove this listing?"
++      hint="Only admins see the reason, in the admin log, and it can’t be changed. The public log says “Removed by an admin”."
++      confirm="Remove listing"
++      keep="Keep listing"
++      send={(reason) => removeListing(listing.id, reason, csrfToken)}
++      onDone={(removed) => onDone(removed.lot_number)}
++      onClose={onClose}
++    >
++      <p>
++        {listing.title} has {bids(listing.bid_count)}. The auction will be cancelled, and{' '}
++        {listing.bid_count > 0 ? 'the seller and bidders will get an email.' : 'the seller will get an email.'}
++      </p>
++    </ReasonDialog>
++  )
++}
++
+ function bids(count: number) {
+   if (count === 0) return 'no bids'
+   return `${count} ${count === 1 ? 'bid' : 'bids'}`
+ }
+ 
+ /** A cancelled lot has no price to speak of, as the mockup's a-removed shows. */
+-function describe(listing: AdminListingOut) {
++function describe(listing: AdminListingOut, lastKnown: boolean) {
+   const parts = [`Lot ${listing.lot_number}`]
++  if (lastKnown) parts.push('Last known')
+   if (listing.status !== 'cancelled') parts.push(formatPrice(listing.price_cents))
+   parts.push(bids(listing.bid_count), listing.seller_name)
+   return parts.join(' · ')
+diff --git a/web/components/closed-result/closed-result.tsx b/web/components/closed-result/closed-result.tsx
+index 1d89525..2772b5d 100644
+--- a/web/components/closed-result/closed-result.tsx
++++ b/web/components/closed-result/closed-result.tsx
+@@ -73,16 +73,21 @@ export function UnsoldResult({ lot }: { lot: LotOut }) {
+ 
+ /**
+  * In place of the bid form on a sold lot, whose result sits with its price: its checks, and for the
+- * winner the way to their order first.
++ * winner the way to their order first: Pay while it awaits payment, and View order, the emails'
++ * words, once it is Paid or Unpaid (REQ-8 AC1, AC4; BUG-171).
+  */
+ export function SoldResult({ lot }: { lot: LotOut }) {
+   const orderId = lot.viewer?.order_id
+   if (orderId == null) return <VerifyResult lot={lot} primary />
+   return (
+     <div className={styles.actions}>
+-      <ButtonLink kind="primary" href={`/orders/${orderId}`}>
+-        Pay {formatPrice(lot.price_cents)}
+-      </ButtonLink>
++      {lot.viewer?.order_status === 'awaiting_payment' ? (
++        <ButtonLink kind="primary" href={`/orders/${orderId}`}>
++          Pay {formatPrice(lot.price_cents)}
++        </ButtonLink>
++      ) : (
++        <ButtonLink href={`/orders/${orderId}`}>View order</ButtonLink>
++      )}
+       <VerifyResult lot={lot} />
+     </div>
+   )
+diff --git a/web/components/listing-form/listing-form.tsx b/web/components/listing-form/listing-form.tsx
+index 881d5b3..84869ef 100644
+--- a/web/components/listing-form/listing-form.tsx
++++ b/web/components/listing-form/listing-form.tsx
+@@ -96,7 +96,11 @@ export function ListingForm({ draft, csrfToken }: Props) {
+     const { answer, wrong, sent } = await saving
+     if (!answer.ok) {
+       for (const name of fields) changed.current.add(name)
+-      setProblem(answer.message)
++      // A value saved before its rule, such as a location that is no city and state, is still
++      // wrong when it is sent back, so its message goes beside its field (BUG-390).
++      const named = Object.keys(answer.fields).length > 0
++      if (named) setErrors((now) => ({ ...now, ...answer.fields }))
++      setProblem(named ? undefined : answer.message)
+       return undefined
+     }
+     setProblem(undefined)
+diff --git a/web/components/my-bids/my-bids.tsx b/web/components/my-bids/my-bids.tsx
+index c65a203..9559960 100644
+--- a/web/components/my-bids/my-bids.tsx
++++ b/web/components/my-bids/my-bids.tsx
+@@ -155,11 +155,17 @@ function Row({ bid, now }: { bid: MyBidOut; now: number }) {
+       </div>
+       <div className={styles.end}>
+         {labels[standing]}
+-        {standing === 'won' && bid.order_id !== null && (
+-          <ButtonLink kind="primary" href={`/orders/${bid.order_id}`}>
+-            Pay
+-          </ButtonLink>
+-        )}
++        {/* Pay while the order awaits payment, and View order once it is Paid or Unpaid
++            (REQ-8 AC1, AC4; BUG-171). */}
++        {standing === 'won' &&
++          bid.order_id !== null &&
++          (bid.order_status === 'awaiting_payment' ? (
++            <ButtonLink kind="primary" href={`/orders/${bid.order_id}`}>
++              Pay
++            </ButtonLink>
++          ) : (
++            <ButtonLink href={`/orders/${bid.order_id}`}>View order</ButtonLink>
++          ))}
+       </div>
+     </li>
+   )
+diff --git a/web/components/order/order.tsx b/web/components/order/order.tsx
+index 1c3fe1e..b9d89be 100644
+--- a/web/components/order/order.tsx
++++ b/web/components/order/order.tsx
+@@ -172,8 +172,9 @@ function Buyer({
+ }
+ 
+ /**
+- * When paid, the buyer can rate the seller once (REQ-9 AC1). Once rated, the rating given takes
+- * the form's place, and the sentence about paying goes, as docs/mockup.html#b-rated draws it.
++ * When paid, the buyer can rate the seller once, unless the seller has deleted their account
++ * (REQ-9 AC1). Once rated, the rating given takes the form's place, and the sentence about paying
++ * goes, as docs/mockup.html#b-rated draws it.
+  */
+ function Paid({
+   order,
+@@ -193,12 +194,16 @@ function Paid({
+         You paid {formatPrice(order.final_price_cents)} on{" "}
+         <LocalTime time={paidAt} />.
+       </p>
+-      <RatingForm
+-        orderId={order.id}
+-        sellerName={order.seller_name}
+-        csrfToken={csrfToken}
+-        onRated={setRating}
+-      />
++      {/* A deleted seller can't be rated: the rating would be kept against the shared
++          "Deleted user" (REQ-9 AC1, REQ-15 AC3; BUG-254). */}
++      {!order.seller_deleted && (
++        <RatingForm
++          orderId={order.id}
++          sellerName={order.seller_name}
++          csrfToken={csrfToken}
++          onRated={setRating}
++        />
++      )}
+     </>
+   );
+ }
+diff --git a/web/e2e/admin-listings-live.spec.ts b/web/e2e/admin-listings-live.spec.ts
+new file mode 100644
+index 0000000..f7f128f
+--- /dev/null
++++ b/web/e2e/admin-listings-live.spec.ts
+@@ -0,0 +1,219 @@
++import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
++import { expect, type Page, request, test } from '@playwright/test'
++import { formatPrice } from '../lib/format.ts'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-83, BUG-223: each row of Admin · Listings follows its lot live, as My listings does, and
++// the Remove dialog uses the row's current values (REQ-5 AC1, REQ-11 AC1;
++// docs/mockup.html#a-listings, #a-remove).
++
++const root = new URL('../../', import.meta.url).pathname
++const shots = '../.pod/screenshots/STR-83'
++const RADIO = 'Braun T3 pocket radio'
++const WATCH = 'Dive watch, unsigned dial'
++// A live update comes within a second (REQ-5 AC1).
++const second = { timeout: 1000 }
++
++function python(code: string) {
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code])
++}
++
++/** Theo's live dive watch, lot 9001, with no bids. */
++function addWatch() {
++  python(`
++import asyncio
++from sqlalchemy import func, select
++from app.auctions import scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        seller = await db.scalar(select(User.id).where(User.email == "theo@example.com"))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1304).order_by(ListingPhoto.position).limit(1)
++        )
++        listing = Listing(
++            seller_id=seller, lot_number=9001, title=${JSON.stringify(WATCH)},
++            description="Steel case, unsigned dial.", category="Watches", location="Salem, OR",
++            starting_price_cents=200_00, length_days=3, status="published", published_at=func.now(),
++        )
++        db.add(listing)
++        await db.flush()
++        db.add(ListingPhoto(
++            listing_id=listing.id, position=1, upload_key="uploads/dive-watch", checked_at=func.now(),
++            small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++        ))
++        await scheduling.schedule(db, listing)
++        await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Ends lot 1309 a moment ago and closes it, as the worker would. */
++function closeRadio() {
++  python(`
++import asyncio
++from datetime import timedelta
++from sqlalchemy import select, update
++from app.auctions import closing
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        auction_id = await db.scalar(
++            select(Auction.id).join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == 1309)
++        )
++        await db.execute(
++            update(Auction).where(Auction.id == auction_id)
++            .values(ends_at=Auction.starts_at + timedelta(seconds=1))
++        )
++        await db.commit()
++        await closing.close(db, auction_id)
++        await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** A bid through the API, as `email`'s own browser would send it. Returns the lot as it is now. */
++async function bid(baseURL: string, email: string, lot: number, dollars: number) {
++  const token = execFileSync('bin/sample-session', [email], { cwd: root, encoding: 'utf8' }).trim()
++  const api = await request.newContext({
++    baseURL,
++    extraHTTPHeaders: { Cookie: `lotline_session=${token}`, Origin: baseURL },
++  })
++  const { csrf_token } = await (await api.get('/api/session')).json()
++  const { auction_id } = await (await api.get(`/api/lots/${lot}`)).json()
++  const answer = await api.post(`/api/auctions/${auction_id}/bids`, {
++    headers: { 'X-CSRF-Token': csrf_token },
++    data: { maximum_cents: dollars * 100, client_token: randomUUID() },
++  })
++  expect(answer.status(), await answer.text()).toBe(201)
++  const now: { price_cents: number; bid_count: number } = await (await api.get(`/api/lots/${lot}`)).json()
++  await api.dispose()
++  return now
++}
++
++const main = (page: Page) => page.getByRole('main')
++const row = (page: Page, title: string) =>
++  main(page)
++    .getByRole('listitem')
++    .filter({ has: page.getByRole('link', { name: title, exact: true }) })
++const dialog = (page: Page) => page.getByRole('dialog', { name: 'Remove this listing?' })
++const bids = (count: number) => `${count} ${count === 1 ? 'bid' : 'bids'}`
++
++/**
++ * Opens the listings that match `search`, and waits until the live connection has sent the
++ * state of `lot`, so an update after it reaches the page.
++ */
++async function openListings(page: Page, search: string, lot: number) {
++  const followed = new Promise<void>((resolve) => {
++    page.on('websocket', (socket) =>
++      socket.on('framereceived', ({ payload }) => {
++        try {
++          if (JSON.parse(String(payload)).lot_number === lot) resolve()
++        } catch {
++          // Not a lot's state.
++        }
++      }),
++    )
++  })
++  await page.goto(`/admin/listings?search=${encodeURIComponent(search)}`)
++  await expect(main(page).getByRole('heading', { name: 'Listings', level: 1 })).toBeVisible()
++  await followed
++}
++
++/** Each width, in light and dark, with a screenshot of each width in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, 'desktop'],
++    [390, 'phone'],
++  ] as const) {
++    await page.setViewportSize({ width, height: 800 })
++    for (const colorScheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme })
++      await checkScreen(page)
++    }
++    await page.emulateMedia({ colorScheme: 'light' })
++    await page.screenshot({ path: `${shots}/after-${name}-${label}.png` })
++  }
++  await page.setViewportSize({ width: 1280, height: 800 })
++}
++
++test.beforeEach(async ({ context, baseURL }) => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  execFileSync('bin/sample-admin', { cwd: root })
++  await signIn(context, baseURL!, 'admin@example.com')
++})
++
++test("a bid moves the row's price and bid count within a second, with no reload", async ({
++  page,
++  baseURL,
++}) => {
++  await openListings(page, 'braun', 1309)
++  await expect(row(page, RADIO)).toContainText('Lot 1309 · $290 · 12 bids')
++  const now = await bid(baseURL!, 'priya@example.com', 1309, 400)
++  expect(now.bid_count).toBe(13)
++  await expect(row(page, RADIO)).toContainText(
++    `Lot 1309 · ${formatPrice(now.price_cents)} · ${bids(now.bid_count)}`,
++    second,
++  )
++  await expect(row(page, RADIO).getByText('Live', { exact: true })).toBeVisible()
++  await checkScreens(page, 'admin-listings-live')
++})
++
++test('the first bid while Remove is open makes the dialog name the bidders', async ({ page, baseURL }) => {
++  addWatch()
++  await openListings(page, '9001', 9001)
++  await row(page, WATCH).getByRole('button', { name: 'Remove' }).click()
++  await expect(dialog(page)).toContainText(
++    `${WATCH} has no bids. The auction will be cancelled, and the seller will get an email.`,
++  )
++  await bid(baseURL!, 'priya@example.com', 9001, 250)
++  await expect(dialog(page)).toContainText(
++    `${WATCH} has 1 bid. The auction will be cancelled, and the seller and bidders will get an email.`,
++    second,
++  )
++  await expect(dialog(page)).not.toContainText('the seller will get an email.')
++  await expect(dialog(page).getByRole('button', { name: 'Remove listing' })).toBeEnabled()
++  await checkScreens(page, 'admin-remove-live')
++})
++
++test('with no bid arriving, the dialog says only the seller is told', async ({ page }) => {
++  addWatch()
++  await openListings(page, '9001', 9001)
++  await expect(row(page, WATCH)).toContainText('Lot 9001 · $200 · no bids')
++  await row(page, WATCH).getByRole('button', { name: 'Remove' }).click()
++  await expect(dialog(page)).toContainText(
++    `${WATCH} has no bids. The auction will be cancelled, and the seller will get an email.`,
++  )
++  await expect(dialog(page)).not.toContainText('bidders')
++})
++
++test("the lot closing while its row is shown moves the row's status to Sold within a second", async ({
++  page,
++}) => {
++  await openListings(page, 'braun', 1309)
++  const radio = row(page, RADIO)
++  await expect(radio.getByText('Live', { exact: true })).toBeVisible()
++  await expect(radio.getByRole('button', { name: 'Remove' })).toBeVisible()
++  closeRadio()
++  await expect(radio.getByText('Sold', { exact: true })).toBeVisible(second)
++  // An ended lot can't be removed, so its button goes too.
++  await expect(radio.getByRole('button', { name: 'Remove' })).toHaveCount(0)
++})
+diff --git a/web/e2e/listing-city-and-state.spec.ts b/web/e2e/listing-city-and-state.spec.ts
+new file mode 100644
+index 0000000..bc90413
+--- /dev/null
++++ b/web/e2e/listing-city-and-state.spec.ts
+@@ -0,0 +1,147 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-83, BUG-390: a location is a city and state of up to 60 characters, in a draft, at
++// publishing and in an edit before the first bid (REQ-2 AC1 and its table, D-20;
++// docs/mockup.html#s-errors). Listings already saved keep theirs.
++
++const MESSAGE = "Enter the item's city and state."
++const shots = '../.pod/screenshots/STR-83'
++// 60 characters: a city of 56, a comma, a space and a state of 2.
++const LONGEST = `${'S'.repeat(56)}, OR`
++
++// The seller is in New York, and the computer that runs the tests may not be.
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs a statement on the tests' own database, and returns the first column of its rows. */
++function sql(statement: string): string[] {
++  const code =
++    'import json, os, psycopg, sys\n' +
++    'rows = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++    'print(json.dumps([str(row[0]) for row in rows] if rows.description else []))'
++  return JSON.parse(
++    execFileSync('uv', ['run', '--quiet', 'python', '-c', code, statement], {
++      cwd: '../api',
++      encoding: 'utf8',
++    }),
++  )
++}
++
++const main = (page: Page) => page.getByRole('main')
++const location = (page: Page) => main(page).getByLabel('Location', { exact: true })
++const dialog = (page: Page) => page.getByRole('dialog')
++const draftLocation = () => sql("SELECT location FROM listings WHERE status = 'draft'")[0]
++const bikeLocation = () => sql('SELECT location FROM listings WHERE lot_number = 1312')[0]
++
++/** Opens the Sell form with a whole draft, its one photo ready, located at `place`. */
++async function openDraft(page: Page, place: string) {
++  await page.goto('/sell')
++  await expect(page.getByRole('heading', { name: 'Sell an item', level: 1 })).toBeVisible()
++  sql(
++    "UPDATE listings SET title = 'Leica M6 Classic', description = '1986 body in black chrome.', " +
++      `category = 'Cameras', location = '${place}', starting_price_cents = 242500, ` +
++      "length_days = 3, starts_at = NULL WHERE status = 'draft'",
++  )
++  sql(
++    'INSERT INTO listing_photos (listing_id, position, upload_key, checked_at, small_key, ' +
++      "medium_key, large_key) SELECT draft.id, 1, 'uploads/test', now(), small_key, medium_key, " +
++      'large_key FROM listings draft, listing_photos JOIN listings lot ON lot.id = listing_id ' +
++      "WHERE draft.status = 'draft' AND lot.lot_number = 1268",
++  )
++  await page.reload()
++  await expect(location(page)).toHaveValue(place)
++}
++
++/** Types `value` into Location and waits for the API's answer to the save. */
++async function typeLocation(page: Page, value: string) {
++  const saved = page.waitForResponse((response) => response.request().method() === 'PUT')
++  await location(page).fill(value)
++  return (await saved).status()
++}
++
++/** Each width, in light and dark, with a screenshot of each width in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, 'desktop'],
++    [390, 'phone'],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 })
++    for (const colorScheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme })
++      await checkScreen(page)
++    }
++    await page.emulateMedia({ colorScheme: 'light' })
++    await location(page).scrollIntoViewIfNeeded()
++    await page.screenshot({ path: `${shots}/after-${name}-${label}.png` })
++  }
++  await page.setViewportSize({ width: 1280, height: 900 })
++}
++
++test.beforeEach(async ({ context, baseURL }) => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  await signIn(context, baseURL!, 'theo@example.com')
++})
++
++test('"x" in a draft shows the message beside Location and is not saved', async ({ page }) => {
++  await openDraft(page, 'Minneapolis, MN')
++  expect(await typeLocation(page, 'x')).toBe(422)
++  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
++  await expect(location(page)).toHaveAttribute('aria-invalid', 'true')
++  await expect(location(page)).toHaveValue('x')
++  expect(draftLocation()).toBe('Minneapolis, MN')
++  await checkScreens(page, 'sell-location-x')
++})
++
++test('a draft saved with "x" before the rule is refused at publishing', async ({ page }) => {
++  await openDraft(page, 'x')
++  await main(page).getByRole('button', { name: 'Preview' }).click()
++  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
++  await expect(dialog(page)).toHaveCount(0)
++  expect(sql("SELECT count(*) FROM listings WHERE status = 'draft'")).toEqual(['1'])
++})
++
++test('"Salem, OR" is saved and shown on the lot', async ({ page }) => {
++  await openDraft(page, 'Minneapolis, MN')
++  expect(await typeLocation(page, 'Salem, OR')).toBe(200)
++  await expect(location(page)).not.toHaveAttribute('aria-invalid')
++  expect(draftLocation()).toBe('Salem, OR')
++  await main(page).getByRole('button', { name: 'Preview' }).click()
++  await dialog(page).getByRole('button', { name: 'Publish' }).click()
++  await expect(dialog(page)).toHaveAccessibleName('Your listing is published')
++  const [lot] = sql('SELECT lot_number FROM listings WHERE lot_number > 2000')
++  await page.goto(`/lots/${lot}`)
++  await expect(page.getByRole('dialog', { name: 'Leica M6 Classic' })).toContainText('Salem, OR')
++})
++
++test('an empty location and one of 61 characters are refused, and one of 60 is saved', async ({ page }) => {
++  await openDraft(page, 'Minneapolis, MN')
++  expect(await typeLocation(page, `${'S'.repeat(57)}, OR`)).toBe(422)
++  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
++  expect(draftLocation()).toBe('Minneapolis, MN')
++  expect(await typeLocation(page, LONGEST)).toBe(200)
++  await expect(location(page)).not.toHaveAttribute('aria-invalid')
++  expect(draftLocation()).toBe(LONGEST)
++  // An empty field is a gap that a draft keeps, and the preview refuses it.
++  expect(await typeLocation(page, '')).toBe(200)
++  await main(page).getByRole('button', { name: 'Preview' }).click()
++  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
++  await expect(dialog(page)).toHaveCount(0)
++})
++
++test('"x" in an edit before the first bid shows the message and saves nothing', async ({ page }) => {
++  await page.goto('/my-listings/' + sql('SELECT id FROM listings WHERE lot_number = 1312')[0] + '/edit')
++  await expect(page.getByRole('heading', { name: 'Edit listing', level: 1 })).toBeVisible()
++  await expect(location(page)).toHaveValue('Boulder, CO')
++  await location(page).fill('x')
++  const answer = page.waitForResponse((response) => response.request().method() === 'PUT')
++  await main(page).getByRole('button', { name: 'Save changes' }).click()
++  expect((await answer).status()).toBe(422)
++  await expect(location(page)).toHaveAccessibleDescription(MESSAGE)
++  await expect(main(page).getByText('Changes saved.')).toHaveCount(0)
++  expect(bikeLocation()).toBe('Boulder, CO')
++  await checkScreens(page, 'edit-location-x')
++})
+diff --git a/web/e2e/rate-deleted-seller.spec.ts b/web/e2e/rate-deleted-seller.spec.ts
+new file mode 100644
+index 0000000..0363f59
+--- /dev/null
++++ b/web/e2e/rate-deleted-seller.spec.ts
+@@ -0,0 +1,165 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-83, BUG-254: once a Paid order's seller has deleted their account, the order shows no
++// rating form, and a rating sent from a page opened before is refused and saves nothing (REQ-9
++// AC1, AC2, REQ-15 AC3; docs/mockup.html#b-paid). Theo has live lots with bids, so he can't delete
++// his account: the sample Technics sale, lot 1254, is handed to Ana Weiss, who has nothing else
++// to settle, and she deletes hers.
++
++const technics = 'Technics SL-1200 MK2'
++const shots = '../.pod/screenshots/STR-83'
++const REFUSED = "This seller deleted their account, so they can't be rated."
++const PASSWORD = 'sample-password'
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python on the tests' own database, and gives what it prints. */
++function python(code: string, ...args: string[]) {
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, ...args], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++/** Runs a query on the tests' own database, and gives the first value of its first row. */
++function sql(statement: string) {
++  return python(
++    'import os, psycopg, sys\n' +
++      'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++      'row = done.fetchone() if done.description else None\n' +
++      "print(row[0] if row else '')",
++    statement,
++  )
++}
++
++const technicsOrder = () =>
++  sql(
++    'SELECT orders.id FROM orders JOIN auctions ON auctions.id = auction_id' +
++      ' JOIN listings ON listings.id = listing_id WHERE lot_number = 1254',
++  )
++const ratingCount = () => Number(sql('SELECT count(*) FROM ratings'))
++
++/** Marks the Technics order Paid. */
++function paid() {
++  sql("UPDATE orders SET status = 'paid', paid_at = '2026-12-20T00:30Z'")
++}
++
++/** Makes Ana Weiss the seller of the paid Technics sale. */
++function handToAna() {
++  python(`
++import asyncio
++from sqlalchemy import func, select, update
++from app.accounts.passwords import hash_password
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, Order, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        ana = User(
++            email="ana.weiss@example.com", display_name="Ana Weiss", email_confirmed_at=func.now(),
++            password_hash=hash_password(${JSON.stringify(PASSWORD)}),
++        )
++        db.add(ana)
++        await db.flush()
++        listing = await db.scalar(select(Listing.id).where(Listing.lot_number == 1254))
++        auction = await db.scalar(select(Auction.id).where(Auction.listing_id == listing))
++        await db.execute(update(Listing).where(Listing.id == listing).values(seller_id=ana.id))
++        await db.execute(update(Order).where(Order.auction_id == auction).values(seller_id=ana.id))
++        await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++/** Ana deletes her account, as the Settings page would. */
++function anaDeletes() {
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.accounts import deletion
++from app.db.engine import make_engine, make_sessions
++from app.db.models import User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        ana = await db.scalar(select(User).where(User.email == "ana.weiss@example.com"))
++        await deletion.delete_account(db, ana, ${JSON.stringify(PASSWORD)})
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const main = (page: Page) => page.getByRole('main')
++const post = (page: Page) => main(page).getByRole('button', { name: 'Post rating' })
++
++async function openOrder(page: Page) {
++  await page.goto(`/orders/${technicsOrder()}`)
++  await expect(main(page).getByRole('heading', { name: technics, level: 1 })).toBeVisible()
++  await expect(main(page)).toContainText('You paid $780 on Dec 19, 7:30 PM EST.')
++}
++
++/** Each width, in light and dark, with a screenshot of each width in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, 'desktop'],
++    [390, 'phone'],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 })
++    for (const colorScheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme })
++      await checkScreen(page)
++    }
++    await page.emulateMedia({ colorScheme: 'light' })
++    await page.screenshot({ path: `${shots}/after-${name}-${label}.png`, fullPage: true })
++  }
++  await page.setViewportSize({ width: 1280, height: 900 })
++}
++
++test.beforeEach(async ({ context, baseURL }) => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  paid()
++  await signIn(context, baseURL!, 'priya@example.com')
++})
++
++test('a Paid order whose seller still has an account offers "Rate Theo Lindqvist"', async ({ page }) => {
++  await openOrder(page)
++  await expect(main(page).getByRole('group', { name: 'Rate Theo Lindqvist' })).toBeVisible()
++  await expect(post(page)).toBeVisible()
++})
++
++test("once the seller has deleted their account, the Paid order shows no rating form", async ({ page }) => {
++  handToAna()
++  anaDeletes()
++  await openOrder(page)
++  await expect(main(page).getByRole('group')).toHaveCount(0)
++  await expect(post(page)).toHaveCount(0)
++  await expect(main(page)).not.toContainText('Rate ')
++  await checkScreens(page, 'paid-deleted-seller')
++})
++
++test('a rating sent from a page opened before the deletion is refused, and nothing is saved', async ({
++  page,
++}) => {
++  handToAna()
++  await openOrder(page)
++  const form = main(page).getByRole('group', { name: 'Rate Ana Weiss' })
++  await expect(form).toBeVisible()
++  anaDeletes()
++  await form.getByRole('radio', { name: '1 star', exact: true }).check()
++  const answer = page.waitForResponse((response) => response.url().endsWith('/rating'))
++  await post(page).click()
++  expect((await answer).status()).toBe(409)
++  await expect(main(page)).toContainText(REFUSED)
++  await expect(main(page)).not.toContainText('You rated')
++  expect(ratingCount()).toBe(0)
++})
+diff --git a/web/e2e/sell-form.spec.ts b/web/e2e/sell-form.spec.ts
+index 0ecee1c..7352747 100644
+--- a/web/e2e/sell-form.spec.ts
++++ b/web/e2e/sell-form.spec.ts
+@@ -259,11 +259,13 @@ test('only text within its limit and prices from $1 to $10,000 pass', async ({ p
+   for (const [label, most] of [
+     ['Title', 80],
+     ['Description', 2000],
+-    ['Location', 60],
+   ] as const) {
+     await check(label, 'a'.repeat(most), true)
+     await check(label, 'a'.repeat(most + 1), false)
+   }
++  // A city and state: 60 characters, then 61.
++  await check('Location', `${'a'.repeat(56)}, OR`, true)
++  await check('Location', `${'a'.repeat(57)}, OR`, false)
+   for (const price of ['$1', '1', '$10,000', '10000.00', ' $19.99 ']) {
+     await check('Starting price', price, true)
+   }
+diff --git a/web/e2e/settled-order-links.spec.ts b/web/e2e/settled-order-links.spec.ts
+new file mode 100644
+index 0000000..29c568c
+--- /dev/null
++++ b/web/e2e/settled-order-links.spec.ts
+@@ -0,0 +1,201 @@
++import { execFileSync } from 'node:child_process'
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { checkScreen } from './support/screen-check.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++// STR-83, BUG-171: the winner's lot and My bids show Pay only while the order awaits payment.
++// Once it is Paid or Unpaid both show View order, the emails' words, which opens the order
++// (REQ-8 AC1, AC4, REQ-21 AC2; docs/mockup.html#b-won, #b-mybids, #m-paid, #m-unpaid).
++// The sample Technics sale, lot 1254: Priya won it at $780 from Theo.
++
++const technics = 'Technics SL-1200 MK2'
++const shots = '../.pod/screenshots/STR-83'
++
++test.use({ timezoneId: 'America/New_York' })
++
++/** Runs Python on the tests' own database, and gives what it prints. */
++function python(code: string, ...args: string[]) {
++  return execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, ...args], {
++    encoding: 'utf8',
++  }).trim()
++}
++
++/** Runs a query on the tests' own database, and gives the first value of its first row. */
++function sql(statement: string) {
++  return python(
++    'import os, psycopg, sys\n' +
++      'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++      'row = done.fetchone() if done.description else None\n' +
++      "print(row[0] if row else '')",
++    statement,
++  )
++}
++
++type Status = 'awaiting_payment' | 'paid' | 'unpaid'
++
++/** Sets the order of this lot to `status`. */
++function setStatus(lot: number, status: Status) {
++  const paidAt = status === 'paid' ? "'2026-12-20T00:30Z'" : 'NULL'
++  sql(
++    `UPDATE orders SET status = '${status}', paid_at = ${paidAt} FROM auctions, listings ` +
++      'WHERE auctions.id = orders.auction_id AND listings.id = auctions.listing_id ' +
++      `AND lot_number = ${lot}`,
++  )
++}
++
++const orderOf = (lot: number) =>
++  `/orders/${sql(
++    'SELECT orders.id FROM orders JOIN auctions ON auctions.id = auction_id' +
++      ` JOIN listings ON listings.id = listing_id WHERE lot_number = ${lot}`,
++  )}`
++
++/** Two more lots of Theo's that Priya won, 9001 and 9002, each closed with its order. */
++function addTwoWins() {
++  python(`
++import asyncio
++from datetime import timedelta
++from uuid import uuid4
++from sqlalchemy import func, select, update
++from app.auctions import bidding, closing, scheduling
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, ListingPhoto, User
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine)() as db:
++        theo = await db.scalar(select(User.id).where(User.email == "theo@example.com"))
++        priya = await db.scalar(select(User.id).where(User.email == "priya@example.com"))
++        photo = await db.scalar(
++            select(ListingPhoto).join(Listing, Listing.id == ListingPhoto.listing_id)
++            .where(Listing.lot_number == 1268).order_by(ListingPhoto.position).limit(1)
++        )
++        for number in (9001, 9002):
++            listing = Listing(
++                seller_id=theo, lot_number=number, title=f"Won copy {number}", description="A copy.",
++                category="Cameras", location="Salem, OR", starting_price_cents=100_00, length_days=3,
++                status="published", published_at=func.now(),
++            )
++            db.add(listing)
++            await db.flush()
++            db.add(ListingPhoto(
++                listing_id=listing.id, position=1, upload_key=f"uploads/won-{number}", checked_at=func.now(),
++                small_key=photo.small_key, medium_key=photo.medium_key, large_key=photo.large_key,
++            ))
++            auction = await scheduling.schedule(db, listing)
++            await db.commit()
++            await bidding.place(db, auction.id, priya, 150_00, uuid4())
++            await db.commit()
++            await db.execute(
++                update(Auction).where(Auction.id == auction.id).values(ends_at=func.now() - timedelta(seconds=1))
++            )
++            await db.commit()
++            await closing.close(db, auction.id)
++            await db.commit()
++    await engine.dispose()
++
++asyncio.run(main())
++`)
++}
++
++const main = (page: Page) => page.getByRole('main')
++const lotDialog = (page: Page) => page.getByRole('dialog', { name: technics })
++const myBidsRow = (page: Page, title: string) =>
++  main(page)
++    .getByRole('listitem')
++    .filter({ has: page.getByRole('link', { name: title, exact: true }) })
++
++async function openLot(page: Page) {
++  await page.goto('/lots/1254')
++  await expect(lotDialog(page).getByText('You won', { exact: true })).toBeVisible()
++}
++
++async function openMyBids(page: Page) {
++  await page.goto('/my-bids')
++  await expect(myBidsRow(page, technics).getByText('Won', { exact: true })).toBeVisible()
++}
++
++/** Each width, in light and dark, with a screenshot of each width in light. */
++async function checkScreens(page: Page, name: string) {
++  for (const [width, label] of [
++    [1280, 'desktop'],
++    [390, 'phone'],
++  ] as const) {
++    await page.setViewportSize({ width, height: 900 })
++    for (const colorScheme of ['light', 'dark'] as const) {
++      await page.emulateMedia({ colorScheme })
++      await checkScreen(page)
++    }
++    await page.emulateMedia({ colorScheme: 'light' })
++    await page.screenshot({ path: `${shots}/after-${name}-${label}.png` })
++  }
++  await page.setViewportSize({ width: 1280, height: 900 })
++}
++
++test.beforeEach(async ({ context, baseURL }) => {
++  truncate('users, rate_limits CASCADE')
++  loadSampleData()
++  await signIn(context, baseURL!, 'priya@example.com')
++})
++
++test('while the order awaits payment, the lot shows Pay $780 and My bids shows Pay', async ({ page }) => {
++  const address = orderOf(1254)
++  await openLot(page)
++  await expect(lotDialog(page).getByRole('link', { name: 'Pay $780' })).toHaveAttribute('href', address)
++  await expect(lotDialog(page).getByRole('link', { name: 'View order' })).toHaveCount(0)
++  await checkScreens(page, 'won-awaiting')
++
++  await openMyBids(page)
++  const row = myBidsRow(page, technics)
++  await expect(row.getByRole('link', { name: 'Pay', exact: true })).toHaveAttribute('href', address)
++  await expect(row.getByRole('link', { name: 'View order' })).toHaveCount(0)
++  await checkScreens(page, 'mybids-awaiting')
++})
++
++for (const [status, opened] of [
++  ['paid', 'You paid $780 on Dec 19, 7:30 PM EST.'],
++  ['unpaid', 'This order can’t be paid now.'],
++] as const) {
++  test(`once the order is ${status}, both show View order, which opens it`, async ({ page }) => {
++    setStatus(1254, status)
++    const address = orderOf(1254)
++    await openLot(page)
++    const fromLot = lotDialog(page).getByRole('link', { name: 'View order' })
++    await expect(fromLot).toHaveAttribute('href', address)
++    await expect(lotDialog(page).getByRole('link', { name: /^Pay/ })).toHaveCount(0)
++    await checkScreens(page, `won-${status}`)
++    await fromLot.click()
++    await expect(page).toHaveURL(address)
++    await expect(main(page).getByRole('heading', { name: technics, level: 1 })).toBeVisible()
++    await expect(main(page)).toContainText(opened)
++
++    await openMyBids(page)
++    const row = myBidsRow(page, technics)
++    const fromMyBids = row.getByRole('link', { name: 'View order' })
++    await expect(fromMyBids).toHaveAttribute('href', address)
++    await expect(row.getByRole('link', { name: 'Pay', exact: true })).toHaveCount(0)
++    await checkScreens(page, `mybids-${status}`)
++    await fromMyBids.click()
++    await expect(page).toHaveURL(address)
++    await expect(main(page)).toContainText(opened)
++  })
++}
++
++test('My bids with one won lot of each status shows Pay or View order by its own', async ({ page }) => {
++  addTwoWins()
++  setStatus(9001, 'paid')
++  setStatus(9002, 'unpaid')
++  await openMyBids(page)
++  await expect(myBidsRow(page, 'Won copy 9001').getByText('Won', { exact: true })).toBeVisible()
++  const expected = [
++    [technics, 'Pay', 1254],
++    ['Won copy 9001', 'View order', 9001],
++    ['Won copy 9002', 'View order', 9002],
++  ] as const
++  for (const [title, link, lot] of expected) {
++    const row = myBidsRow(page, title)
++    await expect(row.getByRole('link', { name: link, exact: true })).toHaveAttribute('href', orderOf(lot))
++    await expect(row.getByRole('link', { name: link === 'Pay' ? 'View order' : 'Pay', exact: true })).toHaveCount(0)
++  }
++})
+diff --git a/web/lib/api/generated/types.gen.ts b/web/lib/api/generated/types.gen.ts
+index a851b1e..027d80b 100644
+--- a/web/lib/api/generated/types.gen.ts
++++ b/web/lib/api/generated/types.gen.ts
+@@ -92,6 +92,10 @@ export type AdminListingOut = {
+      * Seller Name
+      */
+     seller_name: string;
++    /**
++     * Ends At
++     */
++    ends_at: string;
+     photo: PhotoCopiesOut | null;
+ };
+ 
+@@ -408,6 +412,10 @@ export type BuyerOrderOut = {
+      * Payments Stopped
+      */
+     payments_stopped: boolean;
++    /**
++     * Seller Deleted
++     */
++    seller_deleted: boolean;
+ };
+ 
+ /**
+@@ -1043,6 +1051,10 @@ export type LotViewerOut = {
+      * Order Id
+      */
+     order_id: number | null;
++    /**
++     * Order Status
++     */
++    order_status: 'awaiting_payment' | 'paid' | 'unpaid' | null;
+ };
+ 
+ /**
+@@ -1122,6 +1134,10 @@ export type MyBidOut = {
+      * Order Id
+      */
+     order_id: number | null;
++    /**
++     * Order Status
++     */
++    order_status: 'awaiting_payment' | 'paid' | 'unpaid' | null;
+ };
+ 
+ /**

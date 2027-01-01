@@ -20,14 +20,25 @@ export function FeaturedBanner({ featured }: { featured: FeaturedOut }) {
   const move = (by: number) => setShown((was) => (was + by + lots.length) % lots.length)
   return (
     <section className={styles.banner} aria-label="Featured auctions">
-      {/* The banner's width: the page less its side margins, and the whole screen at 670 pixels and below. */}
-      <img
-        className={styles.photo}
-        src={lot.photo.medium_url}
-        srcSet={`${lot.photo.medium_url} 800w, ${lot.photo.large_url} 1600w`}
-        sizes="(max-width: 670px) 100vw, 90vw"
-        alt={lot.title}
-      />
+      <div className={styles.art}>
+        {/* The banner's width: the page less its side margins, and the whole screen at 670 pixels and
+            below. The same files for both, so each is fetched once. */}
+        <img
+          className={styles.fill}
+          src={lot.photo.medium_url}
+          srcSet={`${lot.photo.medium_url} 800w, ${lot.photo.large_url} 1600w`}
+          sizes="(max-width: 670px) 100vw, 90vw"
+          alt=""
+          aria-hidden="true"
+        />
+        <img
+          className={styles.photo}
+          src={lot.photo.medium_url}
+          srcSet={`${lot.photo.medium_url} 800w, ${lot.photo.large_url} 1600w`}
+          sizes="(max-width: 670px) 100vw, 90vw"
+          alt={lot.title}
+        />
+      </div>
       <div className={styles.copy}>
         <p className={styles.label}>Featured auction</p>
         <h2 className={styles.title}>{lot.title}</h2>

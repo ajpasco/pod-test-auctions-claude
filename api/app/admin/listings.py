@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import ColumnElement, RowMapping, Select, case, func, or_, select, true
@@ -32,6 +33,7 @@ class Row:
     price_cents: int
     bid_count: int
     seller_name: str
+    ends_at: datetime
     photo: photos.Copies | None
 
 
@@ -121,6 +123,7 @@ def _rows() -> Select[*tuple[Any, ...]]:
                 (User.deleted_at.is_(None), User.display_name),
                 else_="Deleted user",
             ).label("seller_name"),
+            Auction.ends_at,
         )
         .join(Auction, Auction.listing_id == Listing.id)
         .join(User, User.id == Listing.seller_id)

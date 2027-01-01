@@ -73,16 +73,21 @@ export function UnsoldResult({ lot }: { lot: LotOut }) {
 
 /**
  * In place of the bid form on a sold lot, whose result sits with its price: its checks, and for the
- * winner the way to their order first.
+ * winner the way to their order first: Pay while it awaits payment, and View order, the emails'
+ * words, once it is Paid or Unpaid (REQ-8 AC1, AC4; BUG-171).
  */
 export function SoldResult({ lot }: { lot: LotOut }) {
   const orderId = lot.viewer?.order_id
   if (orderId == null) return <VerifyResult lot={lot} primary />
   return (
     <div className={styles.actions}>
-      <ButtonLink kind="primary" href={`/orders/${orderId}`}>
-        Pay {formatPrice(lot.price_cents)}
-      </ButtonLink>
+      {lot.viewer?.order_status === 'awaiting_payment' ? (
+        <ButtonLink kind="primary" href={`/orders/${orderId}`}>
+          Pay {formatPrice(lot.price_cents)}
+        </ButtonLink>
+      ) : (
+        <ButtonLink href={`/orders/${orderId}`}>View order</ButtonLink>
+      )}
       <VerifyResult lot={lot} />
     </div>
   )

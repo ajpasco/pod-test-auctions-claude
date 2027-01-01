@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app import observability
 from app.auctions import closing, opening
 from app.db.engine import make_engine, make_sessions
+from app.log import seals
 from app.ops import health
 from app.settings import get_settings
 
@@ -66,6 +67,7 @@ async def main() -> None:
 
     engine = make_engine(settings.database_url.get_secret_value())
     sessions = make_sessions(engine)
+    await seals.refuse_wrong_key(sessions, settings.seal_key)
     loops = [asyncio.create_task(loop(sessions)) for loop in (keep_beating, keep_time)]
     try:
         async with app.open_async():

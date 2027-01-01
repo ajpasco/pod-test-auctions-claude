@@ -1,6 +1,6 @@
 """The tables. No business rules."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, ClassVar
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Identity,
     Index,
+    Interval,
     Sequence,
     SmallInteger,
     Text,
@@ -497,13 +498,18 @@ class PublishedFingerprint(Base):
 
 
 class RateLimit(Base):
-    """How many requests one key has made since its window began."""
+    """The requests one key has made that still count: `count` of them, the oldest at
+    `window_started_at`. `later_offsets` says how long after it each later one came. A row with
+    fewer offsets than that counts the rest at `window_started_at`."""
 
     __tablename__ = "rate_limits"
 
     key: Mapped[str] = mapped_column(primary_key=True)
     window_started_at: Mapped[datetime]
     count: Mapped[int]
+    later_offsets: Mapped[list[timedelta]] = mapped_column(
+        ARRAY(Interval), server_default="{}"
+    )
 
 
 class LiveTicket(Base):

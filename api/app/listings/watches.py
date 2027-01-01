@@ -9,8 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.clock import db_now
 from app.db.models import Auction, Watch
+from app.jobs import Job
 from app.listings.browse import CLOSED, PAGE_SIZE, Card, cards
 from app.listings.errors import LotNotFound
+from app.notify import due
 
 
 @dataclass(frozen=True)
@@ -24,9 +26,10 @@ class Watchlist:
     total: int
 
 
-async def watch(db: AsyncSession, user_id: int, auction_id: int) -> None:
-    """Watches any auction, whatever its status. Asking twice is the same as once. Raises
-    LotNotFound."""
+async def watch(db: AsyncSession, user_id: int, auction_id: int) -> Job | None:
+    """Watches any auction, whatever its status. Asking twice is the same as once. A lot in its last
+    hour gets its ending-soon email at once: gives its send, to start now that this has committed.
+    Raises LotNotFound."""
     if await db.get(Auction, auction_id) is None:
         raise LotNotFound
     await db.execute(
@@ -34,7 +37,9 @@ async def watch(db: AsyncSession, user_id: int, auction_id: int) -> None:
         .values(user_id=user_id, auction_id=auction_id)
         .on_conflict_do_nothing()
     )
+    job = await due.ending_soon(db, user_id, auction_id)
     await db.commit()
+    return job
 
 
 async def stop(db: AsyncSession, user_id: int, auction_id: int) -> None:

@@ -18,7 +18,8 @@ DAY = timedelta(days=1)
 
 
 async def invite(db: AsyncSession, admin_id: int, email: str) -> tuple[Invite, Job]:
-    """Invites a person. Returns the invite and the job that emails it."""
+    """Invites a person. Returns the invite and the job that emails it. An earlier invite to the
+    same address that is still open stops working."""
     if await db.scalar(
         select(User.id).where(func.lower(User.email) == func.lower(email))
     ):
@@ -39,6 +40,21 @@ async def invite(db: AsyncSession, admin_id: int, email: str) -> tuple[Invite, J
     )
     if sent is not None and sent >= LIMIT:
         raise TooManyInvites
+    # One at a time for each address, whichever admin sends it.
+    await db.execute(
+        select(func.pg_advisory_xact_lock(func.hashtext(func.lower(email))))
+    )
+    # Sent again, as after an answer that was lost, it replaces the earlier invite, whose link then
+    # stops working. So one address's links make at most one account (BUG-31).
+    await db.execute(
+        update(Invite)
+        .where(
+            func.lower(Invite.email) == func.lower(email),
+            Invite.used_at.is_(None),
+            Invite.expires_at > func.clock_timestamp(),
+        )
+        .values(expires_at=func.clock_timestamp())
+    )
     made = Invite(
         email=email,
         admin_action_id=await actions.record(db, admin_id, "invite"),

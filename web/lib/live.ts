@@ -24,6 +24,12 @@ export interface LotState {
   price_cents: number
   bid_count: number
   ends_at: string
+  /**
+   * The step a bid rises by at this price (BUG-190), and the start, which a scheduled lot's edit
+   * moves (BUG-128). An older API copy leaves them out, and the page keeps what it had.
+   */
+  increment_cents?: number
+  starts_at?: string
   /** Only in a bidder's own messages, for a live lot they bid on. */
   standing?: Standing
   title?: string
@@ -62,10 +68,8 @@ export function readMessage(data: unknown): LotState | null {
     return null
   }
   if (typeof parsed !== 'object' || parsed === null) return null
-  const { lot_number, status, price_cents, bid_count, ends_at, standing, title } = parsed as Record<
-    string,
-    unknown
-  >
+  const { lot_number, status, price_cents, bid_count, ends_at, increment_cents, starts_at, standing, title } =
+    parsed as Record<string, unknown>
   if (
     typeof lot_number !== 'number' ||
     !STATUSES.includes(status as LotState['status']) ||
@@ -82,6 +86,8 @@ export function readMessage(data: unknown): LotState | null {
     bid_count,
     ends_at,
   }
+  if (typeof increment_cents === 'number') state.increment_cents = increment_cents
+  if (typeof starts_at === 'string') state.starts_at = starts_at
   if (STANDINGS.includes(standing as Standing) && typeof title === 'string') {
     return { ...state, standing: standing as Standing, title }
   }
@@ -102,14 +108,25 @@ export function readNotices(data: unknown): boolean {
   }
 }
 
-/** The lot with its live state in place of what the page first had, when one has come. */
+/**
+ * The lot with its live state in place of what the page first had, when one has come. An
+ * increment or start the state lacks stays as the lot had it.
+ */
 export function withLive<Lot extends Omit<LotState, 'status'> & { status: string }>(
   lot: Lot,
   state: LotState | undefined,
 ): Lot {
   if (!state || state.lot_number !== lot.lot_number) return lot
-  const { price_cents, bid_count, status, ends_at } = state
-  return { ...lot, price_cents, bid_count, status, ends_at }
+  const { price_cents, bid_count, status, ends_at, increment_cents, starts_at } = state
+  return {
+    ...lot,
+    price_cents,
+    bid_count,
+    status,
+    ends_at,
+    ...(increment_cents === undefined ? {} : { increment_cents }),
+    ...(starts_at === undefined ? {} : { starts_at }),
+  }
 }
 
 /**

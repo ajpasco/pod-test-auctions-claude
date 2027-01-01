@@ -145,6 +145,18 @@ def covers(wide: set[str], narrow: set[str]) -> bool:
     return all(kind in wide or (kind == "integer" and "number" in wide) for kind in narrow)
 
 
+def kind_of(value: Any) -> str:
+    """The JSON Schema type of a listed value."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    names = {str: "string", float: "number", list: "array", dict: "object"}
+    return names[type(value)]
+
+
 def compare(old: Schema, new: Schema, place: Place, request: bool, out: list[str]) -> None:
     """A request must still accept what it did; a response must still give what it did."""
     was, now = types(old), types(new)
@@ -156,10 +168,16 @@ def compare(old: Schema, new: Schema, place: Place, request: bool, out: list[str
         out.append(f"changed type of {place}: {', '.join(sorted(was))} -> {', '.join(sorted(now))}")
         return
     old_values, new_values = values(old), values(new)
+    # An untyped request value took any type, unless it listed its values and the type fits them.
+    if request and was is None and now is not None:
+        if old_values is None or not covers(now, {kind_of(value) for value in old_values}):
+            out.append(f"added type {', '.join(sorted(now))} to {place}")
     if old_values is not None and new_values is not None:
         for value in old_values:
             if value not in new_values:
                 out.append(f"removed value {json.dumps(value)} from {place}")
+    elif request and new_values is not None:
+        out.append(f"restricted {place} to {json.dumps(new_values)}")
     old, new = single(old), single(new)
     if request:
         for key in UPPER + LOWER:
@@ -179,7 +197,8 @@ def compare(old: Schema, new: Schema, place: Place, request: bool, out: list[str
     for key, schema in old_props.items():
         if key in new_props:
             compare(schema, new_props[key], place.child(key), request, out)
-        elif not request:
+        elif not request or new.get("additionalProperties") is False:
+            # A request object that refuses unlisted properties now refuses this one.
             out.append(f"removed {place.child(key)}")
             continue
         if not request and key in old_required and key not in new_required:

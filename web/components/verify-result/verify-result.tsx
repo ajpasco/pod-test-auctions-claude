@@ -1,5 +1,6 @@
 'use client'
 
+import { usePathname, useSearchParams } from 'next/navigation'
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
 import { LogEntry } from '@/components/bid-log/log-entry'
@@ -12,18 +13,19 @@ import { getSavedLog } from '@/lib/api/bid-logs'
 import type { Answer } from '@/lib/api/client'
 import type { LotOut } from '@/lib/api/generated/types.gen'
 import { formatPrice } from '@/lib/format'
-import { CHECKS, type Check, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
-import { label } from '@/lib/verify/explain'
+import { CHECKS, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
+import { listed, listedLabel } from '@/lib/verify/explain'
+import { type RevealedMaximum, revealedMaximums } from '@/lib/verify/maximums'
 import type { SavedLog } from '@/lib/verify/types'
 import { entryFaults, explain, type Fault } from './faults'
 import styles from './verify-result.module.css'
 
-/** The checks a log with no bids can fail (REQ-10 AC9). */
-const UNSOLD: readonly Check[] = ['chain', 'rules']
+/** Asks a closed lot's address to open its verified result, as the lost email does (BUG-162). */
+export const VERIFY_QUERY = 'verify'
 
 type Step =
   | { name: 'checking' }
-  | { name: 'checked'; lot: LotOut; verdict: Verdict; log: SavedLog }
+  | { name: 'checked'; lot: LotOut; verdict: Verdict; log: SavedLog; maximums: RevealedMaximum[] }
   | { name: 'unread'; message: string }
   /** A failed check's faults, for the log to mark, and the copy that was checked. */
   | { name: 'log'; lot: LotOut; failure?: Fault[]; log: SavedLog }
@@ -39,7 +41,11 @@ interface Props {
  * browser, so no server says whether the result passes (REQ-10 AC4).
  */
 export function VerifyResult({ lot, primary = false }: Props) {
-  const [open, setOpen] = useState(false)
+  // The lot's own address with ?verify, as the lost email links it, opens the result at once
+  // (REQ-7 AC2). Without it, the address opens the lot as before.
+  const pathname = usePathname()
+  const query = useSearchParams()
+  const [open, setOpen] = useState(() => pathname === `/lots/${lot.lot_number}` && query.has(VERIFY_QUERY))
   return (
     <>
       <Button kind={primary ? 'primary' : 'secondary'} wide={primary} onClick={() => setOpen(true)}>
@@ -85,7 +91,11 @@ export function VerifyChecks({ about, load, onClose }: ChecksProps) {
     const log = answer.data as unknown as SavedLog
     // The file must be this lot's, with the result this page shows, and every check runs (BUG-181).
     const verdict = await verify(log, shown(lot))
-    if (mine === run.current) setStep({ name: 'checked', lot, verdict, log })
+    // A Sold lot's maximums, once revealed, from a file that is this lot's (BUG-194). A cancelled
+    // lot's stay sealed (REQ-10 AC13).
+    const ours = !verdict.faults.some((fault) => fault.why === 'shown')
+    const maximums = lot.status === 'sold' && !verdict.sealed && ours ? await revealedMaximums(log) : []
+    if (mine === run.current) setStep({ name: 'checked', lot, verdict, log, maximums })
   }
 
   function again() {
@@ -133,6 +143,7 @@ export function VerifyChecks({ about, load, onClose }: ChecksProps) {
           about={about}
           verdict={step.verdict}
           log={step.log}
+          maximums={step.maximums}
           explained={explain(step.verdict.faults, step.log)}
           onClose={onClose}
           onLog={() =>
@@ -170,6 +181,8 @@ interface ResultProps {
   verdict: Verdict
   /** The copy the checks read, which **Save log** saves. */
   log: SavedLog
+  /** Each bid's revealed maximum, newest first, and whether it matches its seal. */
+  maximums: RevealedMaximum[]
   /** What the failed checks found, entry by entry. */
   explained: string
   onClose: () => void
@@ -177,12 +190,12 @@ interface ResultProps {
 }
 
 /** What the checks found. A failed check names the entries it found fault with (REQ-10 AC11). */
-function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultProps) {
+function Result({ lot, about, verdict, log, maximums, explained, onClose, onLog }: ResultProps) {
   const verified = CHECKS.every((check) => passes(verdict, check))
   const unsold = lot.status === 'unsold'
   // An Unsold result shows the two checks a log with no bids can fail, and any other that fails
   // (REQ-10 AC9).
-  const shown = unsold ? CHECKS.filter((check) => UNSOLD.includes(check) || !passes(verdict, check)) : CHECKS
+  const shown = listed(verdict, unsold)
   return (
     <Dialog title={verified ? 'Result verified' : 'Check failed'} onClose={onClose}>
       <p className={styles.about}>{unsold ? `${about} · Unsold` : about}</p>
@@ -212,7 +225,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
       <ul className={styles.checks} aria-label="Checks">
         {shown.map((check) => (
           <li key={check}>
-            {unsold && check === 'rules' ? 'The rules give no winner' : label(check, verdict.bids)}
+            {listedLabel(check, verdict, unsold)}
             {/* A check that did not run is never shown as passing. */}
             {!passes(verdict, check) ? (
               <Tag kind="bad" icon="x">
@@ -226,6 +239,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
           </li>
         ))}
       </ul>
+      {maximums.length > 0 && <Maximums maximums={maximums} />}
       {unsold && verified && <UnsoldLog log={log} />}
       <FinalFingerprint log={log} />
       <div className={styles.actions}>
@@ -235,6 +249,35 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
         <SaveLog auctionId={lot.auction_id} lotNumber={lot.lot_number} checked={log} />
       </div>
     </Dialog>
+  )
+}
+
+/** Each revealed maximum, newest first, and whether it matches its seal, as v-result draws it. A
+ * bad one shows "No match", as the bid log marks it (v-log-failed). */
+function Maximums({ maximums }: { maximums: RevealedMaximum[] }) {
+  return (
+    <>
+      <h3 className={styles.heading}>Revealed maximums</h3>
+      <ol className={styles.maximums} aria-label="Revealed maximums">
+        {maximums.map((row) => (
+          <li key={row.bid}>
+            <span>
+              Bid {row.bid} · Bidder {row.bidder}
+            </span>
+            <b>{amount(row.maximum)}</b>
+            {row.matches ? (
+              <Tag kind="good" icon="check">
+                Matches its seal
+              </Tag>
+            ) : (
+              <Tag kind="bad" icon="x">
+                No match
+              </Tag>
+            )}
+          </li>
+        ))}
+      </ol>
+    </>
   )
 }
 

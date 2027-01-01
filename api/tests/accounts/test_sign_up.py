@@ -25,7 +25,7 @@ WEEK = timedelta(days=7)
 
 BAD_NAME = "Use 2 to 30 letters, numbers or spaces."
 BAD_EMAIL = "Enter an email like name@example.com."
-BAD_PASSWORD = "Use at least 12 characters."
+BAD_PASSWORD = "Use 12 to 128 characters."
 NO_MATCH = "The passwords don't match."
 NAME_TAKEN = "That name is taken. Try another."
 EMAIL_TAKEN = "That email already has an account. Sign in instead."

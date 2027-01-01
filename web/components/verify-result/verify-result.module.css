@@ -124,3 +124,23 @@
   list-style: none;
   font-variant-numeric: tabular-nums;
 }
+
+/* A Sold result's revealed maximums, under the checks, as v-result draws them. */
+.maximums {
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.maximums > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+}
+
+.maximums > li > b {
+  text-align: right;
+}

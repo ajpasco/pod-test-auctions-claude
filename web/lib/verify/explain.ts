@@ -1,6 +1,6 @@
 // How the page and tools/verifier/ word what the checks found, so both say the same.
 
-import type { Check, Fault, Why } from './checks.ts'
+import { CHECKS, type Check, type Fault, passes, type Verdict, type Why } from './checks.ts'
 import type { SavedLog } from './types.ts'
 
 /** Each check's line, as the page lists it. */
@@ -18,6 +18,20 @@ export function label(check: Check, bids: number) {
     case 'seller':
       return 'No bids from the seller'
   }
+}
+
+/** The checks a log with no bids can fail (REQ-10 AC9). */
+const UNSOLD: readonly Check[] = ['chain', 'rules']
+
+/** The checks a result lists, in order: all five, or for an Unsold lot the two a log with no bids
+ * can fail and any other that fails (REQ-10 AC9). The page and tools/verifier/ both list these. */
+export function listed(verdict: Verdict, unsold: boolean): Check[] {
+  return unsold ? CHECKS.filter((check) => UNSOLD.includes(check) || !passes(verdict, check)) : [...CHECKS]
+}
+
+/** A listed check's line: an Unsold result's rules give no winner. */
+export function listedLabel(check: Check, verdict: Verdict, unsold: boolean) {
+  return unsold && check === 'rules' ? 'The rules give no winner' : label(check, verdict.bids)
 }
 
 /** The sentences after "The log and the recorded result disagree.", one for each kind of fault. */

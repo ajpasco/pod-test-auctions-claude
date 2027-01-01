@@ -13,6 +13,7 @@ from pydantic_core import PydanticCustomError
 from app.schemas.fields import says
 from app.schemas.listing_photos import PhotoCopiesOut
 from app.schemas.listings import CategoryIn, CategoryOut, ListingStatus
+from app.schemas.orders import OrderStatus
 from app.schemas.pages import Page, PageOut
 
 _WRONG_PRICES = "Enter a lowest price below the highest."
@@ -95,6 +96,8 @@ class LotViewerOut(BaseModel):
     # How far a leader's raise may move the price, when their maximum is holding it down.
     raise_may_add_cents: int | None
     order_id: int | None
+    # The order's status, so the lot offers Pay only while it awaits payment (BUG-171).
+    order_status: OrderStatus | None
 
 
 class LotOut(LotCardOut):

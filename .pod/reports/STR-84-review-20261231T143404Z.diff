@@ -1,0 +1,1977 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.ye6CO7uHBx/policy/AGENTS.md", Rules for all work)
+
+### 5439a20 Give a wrong-length password both limits in STR-7's sign-up tests
+Test-change: STR-7 the password message gives both limits (BUG-386)
+Why: The expected message "Use at least 12 characters." contradicts D-20, which says passwords have a 128-character maximum and "the message gives both limits", and REQ-1's table; the founder confirmed BUG-386. The only lines changed are line 28 of api/tests/accounts/test_sign_up.py and line 12 of web/e2e/join.spec.ts, each the constant holding that message, now "Use 12 to 128 characters.". No check is removed or loosened: every test using the constant still checks the same field, at the same place, for one exact message. No import, comment, helper or other assertion changed.
+To pass as written: the API would keep saying "Use at least 12 characters." for every wrong length, including 129 characters. That breaks D-20 and REQ-1's table, and STR-84's test_password_limits.py, which asks for "Use 12 to 128 characters." for empty, 11- and 129-character passwords.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/accounts/test_sign_up.py b/api/tests/accounts/test_sign_up.py
+index 8936724..ea2aff6 100644
+--- a/api/tests/accounts/test_sign_up.py
++++ b/api/tests/accounts/test_sign_up.py
+@@ -25,7 +25,7 @@ WEEK = timedelta(days=7)
+ 
+ BAD_NAME = "Use 2 to 30 letters, numbers or spaces."
+ BAD_EMAIL = "Enter an email like name@example.com."
+-BAD_PASSWORD = "Use at least 12 characters."
++BAD_PASSWORD = "Use 12 to 128 characters."
+ NO_MATCH = "The passwords don't match."
+ NAME_TAKEN = "That name is taken. Try another."
+ EMAIL_TAKEN = "That email already has an account. Sign in instead."
+diff --git a/web/e2e/join.spec.ts b/web/e2e/join.spec.ts
+index e8da10f..8f38009 100644
+--- a/web/e2e/join.spec.ts
++++ b/web/e2e/join.spec.ts
+@@ -9,7 +9,7 @@ const root = new URL('../../', import.meta.url).pathname
+ const failed = "That didn't go through. Try again."
+ const badName = 'Use 2 to 30 letters, numbers or spaces.'
+ const badEmail = 'Enter an email like name@example.com.'
+-const badPassword = 'Use at least 12 characters.'
++const badPassword = 'Use 12 to 128 characters.'
+ const noMatch = "The passwords don't match."
+ const nameTaken = 'That name is taken. Try another.'
+ const emailTaken = 'That email already has an account. Sign in instead.'
+
+### 3913200 Give a wrong-length password both limits in STR-74's drawn join errors
+Test-change: STR-74 the password message gives both limits (BUG-386)
+Why: Line 150 of web/e2e/forms-drawn.spec.ts expected "Use at least 12 characters." under Password, which contradicts D-20 ("the message gives both limits") and REQ-1's table; the founder confirmed BUG-386. Only that string changed, to "Use 12 to 128 characters.". No check is removed or loosened: the test still checks the same message under the same field. No import, comment, helper or other assertion changed.
+To pass as written: the API would keep "Use at least 12 characters." for a 129-character password too, which breaks D-20 and STR-84's test_password_limits.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/forms-drawn.spec.ts b/web/e2e/forms-drawn.spec.ts
+index 2604fd6..d35d2d8 100644
+--- a/web/e2e/forms-drawn.spec.ts
++++ b/web/e2e/forms-drawn.spec.ts
+@@ -147,7 +147,7 @@ test('Create your account with wrong fields shows each error under its field, no
+   const errors = {
+     'Display name': 'Use 2 to 30 letters, numbers or spaces.',
+     Email: 'Enter an email like name@example.com.',
+-    Password: 'Use at least 12 characters.',
++    Password: 'Use 12 to 128 characters.',
+     'Password again': "The passwords don't match.",
+   }
+   await expect(main(page).getByText(errors.Email)).toBeVisible()
+
+### 3e544f5 Give a wrong-length new password both limits in STR-5's reset tests
+Test-change: STR-5 the password message gives both limits (BUG-386)
+Why: Line 62 of api/tests/accounts/test_password_reset.py (the TOO_SHORT constant, which the tests also use for a 129-character password) and line 197 of web/e2e/password-reset.spec.ts expected "Use at least 12 characters.", which contradicts D-20 ("the message gives both limits") and REQ-1's table; the founder confirmed BUG-386. Only those two strings changed, to "Use 12 to 128 characters.". The constant keeps its name. No check is removed or loosened: each test still checks one exact message on the same field. No import, comment, helper or other assertion changed.
+To pass as written: the reset form would keep "Use at least 12 characters." for a 129-character password, which breaks D-20 and STR-84's test_password_limits.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/api/tests/accounts/test_password_reset.py b/api/tests/accounts/test_password_reset.py
+index f451cf3..1dd4729 100644
+--- a/api/tests/accounts/test_password_reset.py
++++ b/api/tests/accounts/test_password_reset.py
+@@ -59,7 +59,7 @@ ON_ITS_WAY = (
+     {"message": "If that email has an account, a reset link is on its way."},
+ )
+ EXPIRED = (410, {"code": "reset_expired", "message": "This link has expired"})
+-TOO_SHORT = "Use at least 12 characters."
++TOO_SHORT = "Use 12 to 128 characters."
+ DIFFERENT = "The passwords don't match."
+ 
+ 
+diff --git a/web/e2e/password-reset.spec.ts b/web/e2e/password-reset.spec.ts
+index 75a0d0e..6081ed3 100644
+--- a/web/e2e/password-reset.spec.ts
++++ b/web/e2e/password-reset.spec.ts
+@@ -194,7 +194,7 @@ test('wrong passwords show their messages, and the link still works', async ({ p
+   await open(page, addLink('patient'))
+   await choose(page, 'a'.repeat(11))
+   await expect(field(page, 'New password')).toHaveAccessibleDescription(
+-    'Use at least 12 characters.',
++    'Use 12 to 128 characters.',
+   )
+   await expect(field(page, 'New password again')).not.toHaveAttribute('aria-invalid', 'true')
+ 
+
+### 8910ea5 Expect STR-43's signed-out order to ask for sign-in with its way back
+Test-change: STR-43 the sign-in address carries the order to return to (BUG-177)
+Why: Line 294 of web/e2e/order.spec.ts expected a signed-out visitor to an order to land on exactly "/sign-in". BUG-177 (JRN-5 step 2, REQ-8 AC1) needs that person back on the order after signing in, and STR-84 carries the destination in the address, so the URL is now "/sign-in?next=" followed by the encoded order path. Only that line changed. Nothing is loosened: the test still checks one exact URL, which now also names the order. No import, comment, helper or other assertion changed.
+To pass as written: the order page would keep sending signed-out people to a bare "/sign-in", which loses the order and breaks JRN-5 step 2 and STR-84's sign-in-return.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/order.spec.ts b/web/e2e/order.spec.ts
+index 276f61e..542b74b 100644
+--- a/web/e2e/order.spec.ts
++++ b/web/e2e/order.spec.ts
+@@ -291,7 +291,7 @@ test("a third account and an admin find no order, and a visitor is asked to sign
+     await other.context().close();
+   }
+   await open(page, address);
+-  await expect(page).toHaveURL("/sign-in");
++  await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(address)}`);
+ });
+ 
+ test("each status has its words for the buyer and the seller", async ({
+
+### 23863eb Expect STR-40's signed-out Settings to ask for sign-in with its way back
+Test-change: STR-40 the sign-in address carries Settings to return to (BUG-37)
+Why: Line 161 of web/e2e/settings.spec.ts expected a signed-out visitor to Settings to land on exactly "/sign-in". BUG-37 (REQ-7 AC4) needs someone who followed "Turn off" in an email back on Settings after signing in, and STR-84 carries the destination in the address, so the URL is now "/sign-in?next=%2Fsettings". Only that line changed. Nothing is loosened: the test still checks one exact URL. No import, comment, helper or other assertion changed.
+To pass as written: Settings would keep sending signed-out people to a bare "/sign-in", which loses where they were going and breaks REQ-7 AC4 and STR-84's sign-in-return.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/settings.spec.ts b/web/e2e/settings.spec.ts
+index 8232ae0..5cd75d5 100644
+--- a/web/e2e/settings.spec.ts
++++ b/web/e2e/settings.spec.ts
+@@ -158,6 +158,6 @@ test.describe('the Settings page', () => {
+   test('a visitor is asked to sign in', async ({ page, context }) => {
+     await context.clearCookies()
+     await page.goto('/settings')
+-    await expect(page).toHaveURL('/sign-in')
++    await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent('/settings')}`)
+   })
+ })
+
+### 30b416b Try a real tab in STR-84's sign-in return case for another site
+Test-change: STR-84 the encoded-tab case named a path on this site
+Why: The case '/%09/other.example' was meant to be a tab that a browser drops, turning the address into //other.example. But the test encodes it once more for the address, so the sign-in page receives the literal text "/%09/other.example", which is a path on this site (it opens this site's 404 page), not another site. The only line changed is that entry in the list, now '/\t/other.example', a real tab, which does reach the page as a tab and would lead to other.example if followed. No check is removed or loosened: every case still expects the browse page. No import, comment, helper or other assertion changed.
+To pass as written: the sign-in page would have to refuse its own site's paths that hold "%09", a special case for this input. That is wrong, as this site's paths and queries may hold encoded characters (a search's q, for one), and the story asks that only other sites be refused.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/sign-in-return.spec.ts b/web/e2e/sign-in-return.spec.ts
+index 3fa27e3..b29f107 100644
+--- a/web/e2e/sign-in-return.spec.ts
++++ b/web/e2e/sign-in-return.spec.ts
+@@ -58,7 +58,7 @@ for (const elsewhere of [
+   '//other.example',
+   'https://other.example/orders/1',
+   '/\\other.example',
+-  '/%09/other.example',
++  '/\t/other.example',
+   'orders/1',
+   'javascript:alert(1)',
+ ]) {
+
+## All commits and the whole change
+
+c2604c3 File BUG-402 from STR-81's review, on the backlog
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2654d33 Mark BUG-146, 91, 393, 141, 230, 331 and 391 fixed by STR-85 (#185)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+0cca628 Merge planning/final-check into story/STR-84
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2efcad6 Add STR-84's tests: one admission per invite, every sign-up message, links over any hour, sign-in return, a long address
+Tests: STR-84
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5439a20 Give a wrong-length password both limits in STR-7's sign-up tests
+Test-change: STR-7 the password message gives both limits (BUG-386)
+Why: The expected message "Use at least 12 characters." contradicts D-20, which says passwords have a 128-character maximum and "the message gives both limits", and REQ-1's table; the founder confirmed BUG-386. The only lines changed are line 28 of api/tests/accounts/test_sign_up.py and line 12 of web/e2e/join.spec.ts, each the constant holding that message, now "Use 12 to 128 characters.". No check is removed or loosened: every test using the constant still checks the same field, at the same place, for one exact message. No import, comment, helper or other assertion changed.
+To pass as written: the API would keep saying "Use at least 12 characters." for every wrong length, including 129 characters. That breaks D-20 and REQ-1's table, and STR-84's test_password_limits.py, which asks for "Use 12 to 128 characters." for empty, 11- and 129-character passwords.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3913200 Give a wrong-length password both limits in STR-74's drawn join errors
+Test-change: STR-74 the password message gives both limits (BUG-386)
+Why: Line 150 of web/e2e/forms-drawn.spec.ts expected "Use at least 12 characters." under Password, which contradicts D-20 ("the message gives both limits") and REQ-1's table; the founder confirmed BUG-386. Only that string changed, to "Use 12 to 128 characters.". No check is removed or loosened: the test still checks the same message under the same field. No import, comment, helper or other assertion changed.
+To pass as written: the API would keep "Use at least 12 characters." for a 129-character password too, which breaks D-20 and STR-84's test_password_limits.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3e544f5 Give a wrong-length new password both limits in STR-5's reset tests
+Test-change: STR-5 the password message gives both limits (BUG-386)
+Why: Line 62 of api/tests/accounts/test_password_reset.py (the TOO_SHORT constant, which the tests also use for a 129-character password) and line 197 of web/e2e/password-reset.spec.ts expected "Use at least 12 characters.", which contradicts D-20 ("the message gives both limits") and REQ-1's table; the founder confirmed BUG-386. Only those two strings changed, to "Use 12 to 128 characters.". The constant keeps its name. No check is removed or loosened: each test still checks one exact message on the same field. No import, comment, helper or other assertion changed.
+To pass as written: the reset form would keep "Use at least 12 characters." for a 129-character password, which breaks D-20 and STR-84's test_password_limits.py.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+8910ea5 Expect STR-43's signed-out order to ask for sign-in with its way back
+Test-change: STR-43 the sign-in address carries the order to return to (BUG-177)
+Why: Line 294 of web/e2e/order.spec.ts expected a signed-out visitor to an order to land on exactly "/sign-in". BUG-177 (JRN-5 step 2, REQ-8 AC1) needs that person back on the order after signing in, and STR-84 carries the destination in the address, so the URL is now "/sign-in?next=" followed by the encoded order path. Only that line changed. Nothing is loosened: the test still checks one exact URL, which now also names the order. No import, comment, helper or other assertion changed.
+To pass as written: the order page would keep sending signed-out people to a bare "/sign-in", which loses the order and breaks JRN-5 step 2 and STR-84's sign-in-return.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+23863eb Expect STR-40's signed-out Settings to ask for sign-in with its way back
+Test-change: STR-40 the sign-in address carries Settings to return to (BUG-37)
+Why: Line 161 of web/e2e/settings.spec.ts expected a signed-out visitor to Settings to land on exactly "/sign-in". BUG-37 (REQ-7 AC4) needs someone who followed "Turn off" in an email back on Settings after signing in, and STR-84 carries the destination in the address, so the URL is now "/sign-in?next=%2Fsettings". Only that line changed. Nothing is loosened: the test still checks one exact URL. No import, comment, helper or other assertion changed.
+To pass as written: Settings would keep sending signed-out people to a bare "/sign-in", which loses where they were going and breaks REQ-7 AC4 and STR-84's sign-in-return.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+30b416b Try a real tab in STR-84's sign-in return case for another site
+Test-change: STR-84 the encoded-tab case named a path on this site
+Why: The case '/%09/other.example' was meant to be a tab that a browser drops, turning the address into //other.example. But the test encodes it once more for the address, so the sign-in page receives the literal text "/%09/other.example", which is a path on this site (it opens this site's 404 page), not another site. The only line changed is that entry in the list, now '/\t/other.example', a real tab, which does reach the page as a tab and would lead to other.example if followed. No check is removed or loosened: every case still expects the browse page. No import, comment, helper or other assertion changed.
+To pass as written: the sign-in page would have to refuse its own site's paths that hold "%09", a special case for this input. That is wrong, as this site's paths and queries may hold encoded characters (a search's q, for one), and the story asks that only other sites be refused.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2d5c79c One admission per invite, every sign-up message at once, link limits over any hour, sign-in returns, a long address fits
+- A repeat invite to an address whose invite is open retires the earlier one, so only one link
+  works (BUG-31). Saved invites, accounts and confirmation links answer as saved and leave a queue
+  failure to the sweep, through tasks.start_or_leave.
+- Sign-up with a working invite names a taken name or email beside the other wrong fields (BUG-34).
+- A wrong-length password gets "Use 12 to 128 characters." (BUG-386).
+- The rate limiter counts any window: each key keeps its counted requests' times, in the new
+  rate_limits.later_offsets column (BUG-28). Every call runs the same statements.
+- Settings and an order send a signed-out person to /sign-in?next=<path>, and the sign-in form
+  returns there when it is this site's own path (BUG-177, BUG-37).
+- Check your email breaks a long address (BUG-392).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ef309e0 Add the STR-84 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/README.md b/README.md
+index 0fa2d18..5891a30 100644
+--- a/README.md
++++ b/README.md
+@@ -38,13 +38,13 @@ Choose **Sign in**. Every sample account has the password `sample-password`:
+ 
+ `ines.okafor@example.com`, Ines Okafor, has no password: she only bid on the closed Technics sale.
+ 
+-To invite someone, sign in as the admin and choose **Admin pages** in the profile menu. `bin/sent-mail` then prints the email with its link. Use an address without an account. Sign out before you open the link, because someone signed in is sent to the browse page. The link leads to the form that creates the account. Then `bin/sent-mail` also prints the email that confirms the new account's address. Until its link is opened, the account cannot bid or sell.
++To invite someone, sign in as the admin and choose **Admin pages** in the profile menu. `bin/sent-mail` then prints the email with its link. Use an address without an account. Sign out before you open the link, because someone signed in is sent to the browse page. The link leads to the form that creates the account. Then `bin/sent-mail` also prints the email that confirms the new account's address. Until its link is opened, the account cannot bid or sell. Sending the same address again while its invite is unused, as after "That didn't go through. Try again.", says "Invite sent to …" and leaves only the newest link working, so one invite makes one account. The form gives every message at once: as **Display name** `Priya Raman` with the email `priya@` shows "That name is taken. Try another." and "Enter an email like name@example.com." together, and a password under 12 or over 128 characters gets "Use 12 to 128 characters.". An account gets at most 5 confirmation links, and 5 reset links, in any 60 minutes.
+ 
+ To read what admins have done, choose **Admin log** on the admin pages. The sample entries show an invite not yet used, one used and one expired, and an account since deleted.
+ 
+ To remove a listing, sign in as the admin and choose **Listings** on the admin pages. Type part of a title or a lot number in **Title or lot number** and press Enter: try `braun` or `1309`. No search lists every published listing, newest first. **Remove** beside a scheduled or live lot opens "Remove this listing?", which needs a reason of up to 500 characters and keeps what was typed when it refuses one. **Remove listing** cancels the auction: the page says "Lot 1309 is cancelled and recorded in its public log.", the lot says "This auction was removed by an admin. No one won, and no payment is due." and its log ends with **Cancelled · Removed by an admin**, its maximums still sealed. The reason is only in the **Admin log**. With `bin/dev` running, `bin/sent-mail` prints one email to the seller and one to each bidder, none with the reason. Each row's price, bid count and status follow the lot live, as on My listings: bid on lot 1309 as Priya in another browser and the row moves within a second, and a bid that arrives while "Remove this listing?" is open is counted there too, naming the bidders who will get an email. A lot that has ended is refused with "This auction has ended." Loading the sample data again leaves a removed lot cancelled: name a new database in `POD_DATABASE` for a fresh one.
+ 
+-To choose which emails an account gets, sign in and choose **Settings** in the profile menu. The emails it lists come with later stories.
++To choose which emails an account gets, sign in and choose **Settings** in the profile menu. Signed out, <http://localhost:3000/settings>, which **Turn off** in an email opens, asks you to sign in and then opens Settings; an order's address, from the won or sold email, does the same. A plain sign-in, or one asked to return to another site, opens the browse page. The emails it lists come with later stories.
+ 
+ To delete an account, invite and join with a new address (see above), so it has nothing to settle, then choose **Settings**, then **Delete account** at the bottom. The dialog says what is erased and asks for the password: a wrong one says "That password isn't right." and changes nothing. With `sample-password` the account's email, name and password are erased, every browser signed in to it is signed out, and its scheduled listings and live ones without bids are cancelled, each with a log entry. Its bids stay in the public logs with no link to it, closed listings and admin log entries about it say "Deleted user", the ratings it wrote name no one, and its orders keep their amounts but point to one shared "Deleted user" row. Emails still waiting for it are never sent, and the address can be invited again. Signed in as Priya, who has not paid for the Technics, the same steps say "You have 1 order to pay. Come back when they're settled." instead, with **See My bids**: a live bid, a live listing with bids and an order awaiting payment, as buyer or seller, each refuse it.
+ 
+diff --git a/api/alembic/versions/0009_rate_limit_times.py b/api/alembic/versions/0009_rate_limit_times.py
+new file mode 100644
+index 0000000..3cd0a64
+--- /dev/null
++++ b/api/alembic/versions/0009_rate_limit_times.py
+@@ -0,0 +1,27 @@
++"""Rate limits count requests in any window, not in windows that begin with a first request: each
++key keeps how long after its oldest counted request each later one came (BUG-28)."""
++
++import sqlalchemy as sa
++from alembic import op
++from sqlalchemy.dialects import postgresql
++
++revision = "0009"
++down_revision = "0008"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.add_column(
++        "rate_limits",
++        sa.Column(
++            "later_offsets",
++            postgresql.ARRAY(sa.Interval()),
++            nullable=False,
++            server_default="{}",
++        ),
++    )
++
++
++def downgrade() -> None:
++    op.drop_column("rate_limits", "later_offsets")
+diff --git a/api/app/accounts/invites.py b/api/app/accounts/invites.py
+index ac75546..00d0e57 100644
+--- a/api/app/accounts/invites.py
++++ b/api/app/accounts/invites.py
+@@ -18,7 +18,8 @@ DAY = timedelta(days=1)
+ 
+ 
+ async def invite(db: AsyncSession, admin_id: int, email: str) -> tuple[Invite, Job]:
+-    """Invites a person. Returns the invite and the job that emails it."""
++    """Invites a person. Returns the invite and the job that emails it. An earlier invite to the
++    same address that is still open stops working."""
+     if await db.scalar(
+         select(User.id).where(func.lower(User.email) == func.lower(email))
+     ):
+@@ -39,6 +40,21 @@ async def invite(db: AsyncSession, admin_id: int, email: str) -> tuple[Invite, J
+     )
+     if sent is not None and sent >= LIMIT:
+         raise TooManyInvites
++    # One at a time for each address, whichever admin sends it.
++    await db.execute(
++        select(func.pg_advisory_xact_lock(func.hashtext(func.lower(email))))
++    )
++    # Sent again, as after an answer that was lost, it replaces the earlier invite, whose link then
++    # stops working. So one address's links make at most one account (BUG-31).
++    await db.execute(
++        update(Invite)
++        .where(
++            func.lower(Invite.email) == func.lower(email),
++            Invite.used_at.is_(None),
++            Invite.expires_at > func.clock_timestamp(),
++        )
++        .values(expires_at=func.clock_timestamp())
++    )
+     made = Invite(
+         email=email,
+         admin_action_id=await actions.record(db, admin_id, "invite"),
+diff --git a/api/app/accounts/rate_limits.py b/api/app/accounts/rate_limits.py
+index 2349eb0..c0a2a27 100644
+--- a/api/app/accounts/rate_limits.py
++++ b/api/app/accounts/rate_limits.py
+@@ -2,7 +2,7 @@
+ 
+ from datetime import timedelta
+ 
+-from sqlalchemy import case, func, or_
++from sqlalchemy import func, select, update
+ from sqlalchemy.dialects.postgresql import insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+@@ -23,24 +23,39 @@ async def count(db: AsyncSession, key: str, limit: int, window: timedelta) -> bo
+ async def add(db: AsyncSession, key: str, limit: int, window: timedelta) -> bool:
+     """Like `count`, in the caller's own transaction.
+ 
+-    A window begins with a key's first request. The next begins with the first request after it
+-    ends. A key never holds an email or a name: hash one first.
++    At most `limit` requests pass in any `window`, however the windows fall (BUG-28). The key keeps
++    the times of the requests that still count. A refused request is not counted. Every call runs
++    the same statements, passed or not, so its time cannot show which. A key never holds an email
++    or a name: hash one first.
+     """
+-    now = func.clock_timestamp()
+-    ended = RateLimit.window_started_at <= now - window
+-    counted = await db.scalar(
++    # The row is there before it is locked, so two first requests cannot both pass.
++    await db.execute(
+         insert(RateLimit)
+-        .values(key=key, window_started_at=now, count=1)
+-        .on_conflict_do_update(
+-            index_elements=["key"],
+-            set_={
+-                "window_started_at": case(
+-                    (ended, now), else_=RateLimit.window_started_at
+-                ),
+-                "count": case((ended, 1), else_=RateLimit.count + 1),
+-            },
+-            where=or_(ended, RateLimit.count < limit),
++        .values(key=key, window_started_at=func.clock_timestamp(), count=0)
++        .on_conflict_do_nothing(index_elements=["key"])
++    )
++    found = await db.execute(
++        select(RateLimit.window_started_at, RateLimit.count, RateLimit.later_offsets)
++        .where(RateLimit.key == key)
++        .with_for_update()
++    )
++    oldest, counted, offsets = found.one()
++    # Read once the lock is held, so it is later than every time already kept.
++    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
++    times = [oldest] * max(counted - len(offsets), 0)
++    times += [oldest + offset for offset in offsets]
++    kept = [at for at in times if at > now - window]
++    passed = len(kept) < limit
++    if passed:
++        kept.append(now)
++    first = kept[0] if kept else now
++    await db.execute(
++        update(RateLimit)
++        .where(RateLimit.key == key)
++        .values(
++            window_started_at=first,
++            count=len(kept),
++            later_offsets=[at - first for at in kept[1:]],
+         )
+-        .returning(RateLimit.count)
+     )
+-    return counted is not None
++    return passed
+diff --git a/api/app/accounts/sign_up.py b/api/app/accounts/sign_up.py
+index e33bc1f..d4c3327 100644
+--- a/api/app/accounts/sign_up.py
++++ b/api/app/accounts/sign_up.py
+@@ -5,7 +5,8 @@ from sqlalchemy.exc import IntegrityError
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from app.accounts import email_confirmation, passwords, sessions
+-from app.accounts.errors import EmailTaken, InviteExpired, NameTaken
++from app.accounts.errors import EmailTaken, InviteExpired, NameNotAllowed, NameTaken
++from app.accounts.names import check_display_name
+ from app.db.models import Invite, User
+ from app.jobs import Job
+ 
+@@ -49,6 +50,31 @@ async def sign_up(
+     return await sessions.start(db, user.id), job
+ 
+ 
++async def refuse_beside(
++    db: AsyncSession,
++    token: object,
++    display_name: object,
++    email: object,
++    wrong: dict[str, str],
++) -> None:
++    """For a form whose `wrong` fields have these messages. With a link that can still be used, a
++    taken name or email raises NameTaken or EmailTaken naming every wrong field, so the form shows
++    each message at once (REQ-1 AC2, BUG-34). Otherwise it does nothing, and the form is refused as
++    before. Without such a link, nothing says who has an account."""
++    if "token" in wrong or not isinstance(token, str):
++        return
++    if await db.scalar(_open_invite(token)) is None:
++        return
++    name = None
++    if "display_name" not in wrong and isinstance(display_name, str):
++        try:
++            name = check_display_name(display_name)
++        except NameNotAllowed:
++            return
++    address = email if "email" not in wrong and isinstance(email, str) else None
++    await _refuse_taken(db, name, address, wrong)
++
++
+ def _open_invite(token: str) -> Select[Invite]:
+     return select(Invite).where(
+         Invite.token_hash == sessions.hash_token(token),
+@@ -57,17 +83,23 @@ def _open_invite(token: str) -> Select[Invite]:
+     )
+ 
+ 
+-async def _refuse_taken(db: AsyncSession, display_name: str, email: str) -> None:
+-    """Raises NameTaken or EmailTaken, in any letter case. With both taken, it names both."""
++async def _refuse_taken(
++    db: AsyncSession,
++    display_name: str | None,
++    email: str | None,
++    wrong: dict[str, str] | None = None,
++) -> None:
++    """Raises NameTaken or EmailTaken, in any letter case. With both taken, it names both, and
++    any other `wrong` fields with their messages. None is not looked for."""
+     taken: list[NameTaken | EmailTaken] = []
+-    if await db.scalar(
++    if display_name is not None and await db.scalar(
+         select(User.id).where(func.lower(User.display_name) == func.lower(display_name))
+     ):
+         taken.append(NameTaken())
+-    if await db.scalar(
++    if email is not None and await db.scalar(
+         select(User.id).where(func.lower(User.email) == func.lower(email))
+     ):
+         taken.append(EmailTaken())
+     if taken:
+         fields = {name: text for each in taken for name, text in each.fields.items()}
+-        raise type(taken[0])(fields=fields)
++        raise type(taken[0])(fields={**fields, **(wrong or {})})
+diff --git a/api/app/db/models.py b/api/app/db/models.py
+index 70cea47..bc82e37 100644
+--- a/api/app/db/models.py
++++ b/api/app/db/models.py
+@@ -1,6 +1,6 @@
+ """The tables. No business rules."""
+ 
+-from datetime import datetime
++from datetime import datetime, timedelta
+ from typing import Any, ClassVar
+ from uuid import UUID
+ 
+@@ -14,6 +14,7 @@ from sqlalchemy import (
+     ForeignKeyConstraint,
+     Identity,
+     Index,
++    Interval,
+     Sequence,
+     SmallInteger,
+     Text,
+@@ -497,13 +498,18 @@ class PublishedFingerprint(Base):
+ 
+ 
+ class RateLimit(Base):
+-    """How many requests one key has made since its window began."""
++    """The requests one key has made that still count: `count` of them, the oldest at
++    `window_started_at`. `later_offsets` says how long after it each later one came. A row with
++    fewer offsets than that counts the rest at `window_started_at`."""
+ 
+     __tablename__ = "rate_limits"
+ 
+     key: Mapped[str] = mapped_column(primary_key=True)
+     window_started_at: Mapped[datetime]
+     count: Mapped[int]
++    later_offsets: Mapped[list[timedelta]] = mapped_column(
++        ARRAY(Interval), server_default="{}"
++    )
+ 
+ 
+ class LiveTicket(Base):
+diff --git a/api/app/routers/admin_invites.py b/api/app/routers/admin_invites.py
+index edd4819..d2c1524 100644
+--- a/api/app/routers/admin_invites.py
++++ b/api/app/routers/admin_invites.py
+@@ -13,10 +13,15 @@ router = APIRouter(
+     dependencies=[Depends(require_admin)],
+ )
+ 
++# Seconds to wait for the queue before leaving an email to the sweep.
++QUEUE_SECONDS = 1
++
+ 
+ @router.post("", status_code=201, dependencies=[Depends(csrf_check)])
+ async def invite(form: InviteIn, db: DbSession, admin: AdminUser) -> InviteOut:
+     """Emails a link to join, which works once, for 7 days."""
+     made, job = await invites.invite(db, admin.id, form.email)
+-    await tasks.start(job)
++    # The invite is saved, so the answer says so. An email the queue does not take now is left to
++    # the sweep, as an error here would have the admin send another (BUG-31).
++    await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
+     return InviteOut(email=form.email, expires_at=made.expires_at)
+diff --git a/api/app/routers/email_confirmations.py b/api/app/routers/email_confirmations.py
+index 1d587c1..944ca19 100644
+--- a/api/app/routers/email_confirmations.py
++++ b/api/app/routers/email_confirmations.py
+@@ -14,6 +14,10 @@ router = APIRouter(
+     dependencies=[Depends(current_user)],
+ )
+ 
++# Seconds to wait for the queue before leaving an email to the sweep. The link is saved by then,
++# so the answer is the usual one whether the queue takes the email or not (BUG-31).
++QUEUE_SECONDS = 1
++
+ 
+ @router.get("")
+ async def read_email_confirmation(user: CurrentUser) -> EmailConfirmationOut:
+@@ -24,7 +28,8 @@ async def read_email_confirmation(user: CurrentUser) -> EmailConfirmationOut:
+ @router.post("", status_code=204, dependencies=[Depends(csrf_check)])
+ async def send_email_confirmation(db: DbSession, user: CurrentUser) -> None:
+     """Emails the signed-in person a new link."""
+-    await tasks.start(await email_confirmation.send_again(db, user.id))
++    job = await email_confirmation.send_again(db, user.id)
++    await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
+ 
+ 
+ @public.post("/complete", status_code=204, dependencies=[Depends(csrf_check)])
+@@ -37,4 +42,4 @@ async def confirm_email(link: ConfirmationTokenIn, db: DbSession) -> None:
+ async def resend_email_confirmation(link: ConfirmationTokenIn, db: DbSession) -> None:
+     """Emails a new link to the account an old link was for. The answer is the same for a made-up one."""
+     if job := await email_confirmation.send_again_for(db, link.token):
+-        await tasks.start(job)
++        await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
+diff --git a/api/app/routers/sign_up.py b/api/app/routers/sign_up.py
+index 8eb1950..631828a 100644
+--- a/api/app/routers/sign_up.py
++++ b/api/app/routers/sign_up.py
+@@ -1,6 +1,7 @@
+ """Joining by invite."""
+ 
+-from fastapi import APIRouter, Depends, Response
++from fastapi import APIRouter, Depends, Request, Response
++from pydantic import ValidationError
+ 
+ from app import tasks
+ from app.accounts import sign_up as signing_up
+@@ -10,6 +11,9 @@ from app.schemas.sign_up import InviteTokenIn, SignUpIn
+ 
+ public = APIRouter(prefix="/api/sign-up", tags=["sign up"])
+ 
++# Seconds to wait for the queue before leaving an email to the sweep.
++QUEUE_SECONDS = 1
++
+ 
+ @public.post("/check", status_code=204, dependencies=[Depends(csrf_check)])
+ async def check_invite(invite: InviteTokenIn, db: DbSession) -> None:
+@@ -17,11 +21,39 @@ async def check_invite(invite: InviteTokenIn, db: DbSession) -> None:
+     await signing_up.check_invite(db, invite.token)
+ 
+ 
+-@public.post("", status_code=204, dependencies=[Depends(csrf_check)])
++async def every_message(request: Request, db: DbSession) -> None:
++    """A wrong field stops the form before `sign_up` can say a name or email is taken. With a link
++    that works, this says them all at once (REQ-1 AC2, BUG-34)."""
++    try:
++        body = await request.json()
++    except ValueError:
++        return
++    if not isinstance(body, dict):
++        return
++    try:
++        SignUpIn.model_validate(body)
++    except ValidationError as error:
++        # The same names and messages as the app's answer to a refused model.
++        wrong: dict[str, str] = {}
++        for problem in error.errors():
++            name = ".".join(str(part) for part in problem["loc"]) or "request"
++            wrong.setdefault(name, problem["msg"])
++        await signing_up.refuse_beside(
++            db, body.get("token"), body.get("display_name"), body.get("email"), wrong
++        )
++
++
++@public.post(
++    "",
++    status_code=204,
++    dependencies=[Depends(csrf_check), Depends(every_message)],
++)
+ async def sign_up(form: SignUpIn, db: DbSession, response: Response) -> None:
+     """Uses an invite to make an account, and signs the person in."""
+     token, job = await signing_up.sign_up(
+         db, form.token, form.display_name, form.email, form.password
+     )
+-    await tasks.start(job)
++    # The account is saved, so the person is signed in. An email the queue does not take now is
++    # left to the sweep (BUG-31).
++    await tasks.start_or_leave(job, QUEUE_SECONDS, wanted=True, wait=0)
+     set_session_cookie(response, token)
+diff --git a/api/app/schemas/fields.py b/api/app/schemas/fields.py
+index 7b416a2..0a18370 100644
+--- a/api/app/schemas/fields.py
++++ b/api/app/schemas/fields.py
+@@ -47,7 +47,7 @@ class NewPasswordIn(BaseModel):
+     password: Annotated[
+         str,
+         Field(min_length=12, max_length=128),
+-        says("Use at least 12 characters."),
++        says("Use 12 to 128 characters."),
+     ]
+     password_again: Annotated[str, says("The passwords don't match.")]
+ 
+diff --git a/api/tests/accounts/test_invite_retry.py b/api/tests/accounts/test_invite_retry.py
+new file mode 100644
+index 0000000..8e97b63
+--- /dev/null
++++ b/api/tests/accounts/test_invite_retry.py
+@@ -0,0 +1,139 @@
++"""An admin sends an invite again, as after a lost answer, and it still admits one account
++(BUG-31: REQ-1 AC1, REQ-11 AC1)."""
++
++import re
++
++import pytest
++from httpx import AsyncClient, Response
++from sqlalchemy import func, select
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app import tasks
++from app.db.models import User
++from tests.accounts.test_password_reset import RefusingQueue, ShutQueue
++from tests.accounts.test_sign_up import EXPIRED, GOOD, join
++from tests.admin.test_invites import add_admin, browser, send
++from tests.notify.conftest import Postmark
++from tests.support.tasks import run_tasks
++
++pytestmark = pytest.mark.anyio
++
++Sessions = async_sessionmaker[AsyncSession]
++
++RETRY = "retry@example.com"
++
++
++@pytest.fixture
++async def admin(db: AsyncSession) -> dict[str, str]:
++    return await browser(db, await add_admin(db))
++
++
++def tokens(postmark: Postmark, to: str) -> list[str]:
++    """The token in each invite sent to this address, the oldest first."""
++    return [
++        re.findall(r"/join\?token=([\w-]+)", message["TextBody"])[0]
++        for message in postmark.messages
++        if message["To"] == to
++    ]
++
++
++def outcome(response: Response) -> tuple[int, object]:
++    return response.status_code, response.json() if response.content else None
++
++
++async def accounts(db: AsyncSession) -> int:
++    await db.rollback()
++    return await db.scalar(select(func.count()).select_from(User)) or 0
++
++
++async def test_an_invite_sent_again_admits_one_account(
++    client: AsyncClient,
++    db: AsyncSession,
++    admin: dict[str, str],
++    sessions: Sessions,
++    postmark: Postmark,
++) -> None:
++    # The first answer is lost after its email has gone out, so the admin sends it again.
++    assert (await send(client, admin, RETRY)).status_code == 201
++    await run_tasks(sessions, sweep=True)
++    again = await send(client, admin, RETRY)
++    assert again.status_code == 201
++    assert again.json()["email"] == RETRY
++    await run_tasks(sessions, sweep=True)
++
++    first, second = tokens(postmark, RETRY)
++    before = await accounts(db)
++    assert outcome(await join(client, first)) == EXPIRED
++    assert (await join(client, second)).status_code == 204
++    assert await accounts(db) == before + 1
++    other = {"display_name": "Marcus Two", "email": "marcus.two@example.com"}
++    for token in (first, second):
++        assert outcome(await join(client, token, **other)) == EXPIRED
++    assert await accounts(db) == before + 1
++
++
++async def test_a_second_invite_sent_before_the_first_email_leaves_one_email(
++    client: AsyncClient,
++    admin: dict[str, str],
++    sessions: Sessions,
++    postmark: Postmark,
++) -> None:
++    for _ in range(2):
++        assert (await send(client, admin, RETRY)).status_code == 201
++    await run_tasks(sessions, sweep=True)
++    (token,) = tokens(postmark, RETRY)
++    assert (await join(client, token)).status_code == 204
++
++
++async def test_an_address_matches_in_any_letter_case(
++    client: AsyncClient,
++    admin: dict[str, str],
++    sessions: Sessions,
++    postmark: Postmark,
++) -> None:
++    assert (await send(client, admin, RETRY)).status_code == 201
++    await run_tasks(sessions, sweep=True)
++    assert (await send(client, admin, RETRY.upper())).status_code == 201
++    await run_tasks(sessions, sweep=True)
++    (first,) = tokens(postmark, RETRY)
++    (second,) = tokens(postmark, RETRY.upper())
++    assert outcome(await join(client, first)) == EXPIRED
++    assert (await join(client, second)).status_code == 204
++
++
++async def test_invites_to_two_addresses_each_work_once(
++    client: AsyncClient,
++    admin: dict[str, str],
++    sessions: Sessions,
++    postmark: Postmark,
++) -> None:
++    others = ["one@example.com", "two@example.com"]
++    for email in others:
++        assert (await send(client, admin, email)).status_code == 201
++    await run_tasks(sessions, sweep=True)
++    (one,) = tokens(postmark, others[0])
++    (two,) = tokens(postmark, others[1])
++    assert (await join(client, one)).status_code == 204
++    second = {"display_name": "Second Person", "email": "second@example.com"}
++    assert (await join(client, two, **second)).status_code == 204
++    third = {"display_name": "Third Person", "email": "third@example.com"}
++    for token in (one, two):
++        assert outcome(await join(client, token, **third)) == EXPIRED
++
++
++@pytest.mark.parametrize("queue", [ShutQueue, RefusingQueue])
++async def test_a_queue_that_fails_after_the_invite_is_saved_leaves_it_to_the_sweep(
++    queue: type[RefusingQueue | ShutQueue],
++    client: AsyncClient,
++    admin: dict[str, str],
++    sessions: Sessions,
++    postmark: Postmark,
++) -> None:
++    with tasks.app.replace_connector(queue()):
++        response = await send(client, admin, RETRY)
++    assert response.status_code == 201
++    assert response.json()["email"] == RETRY
++    for _ in range(2):
++        await run_tasks(sessions, sweep=True)
++    (token,) = tokens(postmark, RETRY)
++    assert (await join(client, token, **GOOD)).status_code == 204
+diff --git a/api/tests/accounts/test_links_any_hour.py b/api/tests/accounts/test_links_any_hour.py
+new file mode 100644
+index 0000000..a96abb6
+--- /dev/null
++++ b/api/tests/accounts/test_links_any_hour.py
+@@ -0,0 +1,112 @@
++"""Each account gets at most 5 confirmation links and 5 reset links in any 60 minutes, not in each
++window that starts with a first request (BUG-28: REQ-1 AC3, AC4)."""
++
++from datetime import timedelta
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy import func, select, update
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.accounts import rate_limits
++from app.db.models import Notification, RateLimit, User
++from tests.accounts.test_email_confirmation import PATH, TOO_MANY, answer, as_browser
++from tests.accounts.test_password_reset import ON_ITS_WAY
++from tests.accounts.test_password_reset import ask as ask_for_reset
++from tests.accounts.test_sign_in import add_person
++from tests.support.accounts import add_user, sign_in
++
++pytestmark = pytest.mark.anyio
++
++MINUTE = timedelta(minutes=1)
++HOUR = timedelta(hours=1)
++
++
++async def pass_time(db: AsyncSession, passed: timedelta) -> None:
++    """Moves every request the limiter has counted into the past."""
++    await db.execute(
++        update(RateLimit).values(window_started_at=RateLimit.window_started_at - passed)
++    )
++    await db.commit()
++
++
++async def sent(db: AsyncSession, kind: str) -> int:
++    await db.rollback()
++    return (
++        await db.scalar(
++            select(func.count()).select_from(Notification).filter_by(kind=kind)
++        )
++        or 0
++    )
++
++
++@pytest.fixture
++async def headers(db: AsyncSession) -> dict[str, str]:
++    """Una, signed in, has joined and not confirmed their email."""
++    una: User = await add_user(db, "Una Firmed")
++    una.email_confirmed_at = None
++    await db.commit()
++    return as_browser((await sign_in(db, una))["Cookie"].partition("=")[2])
++
++
++async def test_send_again_counts_any_60_minutes_across_a_windows_end(
++    client: AsyncClient, db: AsyncSession, headers: dict[str, str]
++) -> None:
++    # The first link began a window 59 minutes ago, and four more came at its end.
++    assert (await client.post(PATH, headers=headers)).status_code == 204
++    await pass_time(db, 59 * MINUTE)
++    for _ in range(4):
++        assert (await client.post(PATH, headers=headers)).status_code == 204
++    # Just after that window ends, the first link is over an hour old: one more may go.
++    await pass_time(db, 2 * MINUTE)
++    assert (await client.post(PATH, headers=headers)).status_code == 204
++    assert await sent(db, "confirm_email") == 6
++    # The next would be the sixth within 60 minutes.
++    assert answer(await client.post(PATH, headers=headers)) == TOO_MANY
++    assert await sent(db, "confirm_email") == 6
++
++
++async def test_send_again_works_60_minutes_after_the_first(
++    client: AsyncClient, db: AsyncSession, headers: dict[str, str]
++) -> None:
++    for _ in range(5):
++        assert (await client.post(PATH, headers=headers)).status_code == 204
++    await pass_time(db, 59 * MINUTE)
++    assert answer(await client.post(PATH, headers=headers)) == TOO_MANY
++    await pass_time(db, MINUTE)
++    assert (await client.post(PATH, headers=headers)).status_code == 204
++    assert await sent(db, "confirm_email") == 6
++
++
++async def test_six_reset_requests_within_60_minutes_send_five_emails(
++    client: AsyncClient, db: AsyncSession
++) -> None:
++    await add_person(db)
++    assert answer(await ask_for_reset(client)) == ON_ITS_WAY
++    await pass_time(db, 59 * MINUTE)
++    for _ in range(4):
++        assert answer(await ask_for_reset(client)) == ON_ITS_WAY
++    await pass_time(db, 2 * MINUTE)
++    for _ in range(2):
++        assert answer(await ask_for_reset(client)) == ON_ITS_WAY
++    # The last was the sixth within 60 minutes, so nothing was sent for it.
++    assert await sent(db, "password_reset") == 6
++
++    await pass_time(db, HOUR)
++    assert answer(await ask_for_reset(client)) == ON_ITS_WAY
++    assert await sent(db, "password_reset") == 7
++
++
++async def test_the_limiter_counts_any_window(db: AsyncSession) -> None:
++    assert await rate_limits.count(db, "links:1", 3, HOUR)
++    await pass_time(db, 59 * MINUTE)
++    assert [await rate_limits.count(db, "links:1", 3, HOUR) for _ in range(3)] == [
++        True,
++        True,
++        False,
++    ]
++    await pass_time(db, MINUTE)
++    assert [await rate_limits.count(db, "links:1", 3, HOUR) for _ in range(2)] == [
++        True,
++        False,
++    ]
+diff --git a/api/tests/accounts/test_password_limits.py b/api/tests/accounts/test_password_limits.py
+new file mode 100644
+index 0000000..8ef9a4d
+--- /dev/null
++++ b/api/tests/accounts/test_password_limits.py
+@@ -0,0 +1,53 @@
++"""A password of the wrong length gives both limits, at sign-up and on a reset (BUG-386: REQ-1's
++table, AC2 and AC4; D-20)."""
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.db.models import User
++from tests.accounts.test_password_reset import add_link, complete
++from tests.accounts.test_sign_in import add_person
++from tests.accounts.test_sign_up import add_invite, join
++
++pytestmark = pytest.mark.anyio
++
++BOTH_LIMITS = "Use 12 to 128 characters."
++
++
++@pytest.mark.parametrize("password", ["", "a" * 11, "a" * 129])
++async def test_a_sign_up_password_of_the_wrong_length_gives_both_limits(
++    password: str, client: AsyncClient, db: AsyncSession
++) -> None:
++    await add_invite(db)
++    response = await join(client, password=password, password_again=password)
++    assert response.status_code == 422
++    assert response.json()["fields"]["password"] == BOTH_LIMITS
++
++
++@pytest.mark.parametrize("password", ["a" * 12, "a" * 128])
++async def test_a_sign_up_password_of_12_or_128_characters_is_accepted(
++    password: str, client: AsyncClient, db: AsyncSession
++) -> None:
++    await add_invite(db)
++    response = await join(client, password=password, password_again=password)
++    assert response.status_code == 204
++
++
++@pytest.mark.parametrize("password", ["a" * 11, "a" * 129])
++async def test_a_new_password_of_the_wrong_length_gives_both_limits(
++    password: str, client: AsyncClient, db: AsyncSession
++) -> None:
++    await add_link(db, await add_person(db))
++    response = await complete(client, password=password)
++    assert response.status_code == 422
++    assert response.json()["fields"] == {"password": BOTH_LIMITS}
++
++
++@pytest.mark.parametrize("password", ["b" * 12, "b" * 128])
++async def test_a_new_password_of_12_or_128_characters_is_accepted(
++    password: str, client: AsyncClient, db: AsyncSession
++) -> None:
++    person: User = await add_person(db)
++    await add_link(db, person)
++    assert (await complete(client, password=password)).status_code == 204
+diff --git a/api/tests/accounts/test_password_reset.py b/api/tests/accounts/test_password_reset.py
+index f451cf3..1dd4729 100644
+--- a/api/tests/accounts/test_password_reset.py
++++ b/api/tests/accounts/test_password_reset.py
+@@ -59,7 +59,7 @@ ON_ITS_WAY = (
+     {"message": "If that email has an account, a reset link is on its way."},
+ )
+ EXPIRED = (410, {"code": "reset_expired", "message": "This link has expired"})
+-TOO_SHORT = "Use at least 12 characters."
++TOO_SHORT = "Use 12 to 128 characters."
+ DIFFERENT = "The passwords don't match."
+ 
+ 
+diff --git a/api/tests/accounts/test_saved_then_queued.py b/api/tests/accounts/test_saved_then_queued.py
+new file mode 100644
+index 0000000..f503b59
+--- /dev/null
++++ b/api/tests/accounts/test_saved_then_queued.py
+@@ -0,0 +1,109 @@
++"""Once an account or a confirmation link is saved, the answer says so, even when its email could
++not be queued. The sweep sends that email (BUG-31: REQ-1 AC2, AC3)."""
++
++import re
++from http.cookies import SimpleCookie
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app import tasks
++from app.db.models import User
++from tests.accounts.test_email_confirmation import (
++    EMAIL,
++    PATH,
++    add_link,
++    as_browser,
++    confirm,
++    resend,
++)
++from tests.accounts.test_password_reset import RefusingQueue, ShutQueue
++from tests.accounts.test_sign_up import add_invite, join
++from tests.notify.conftest import Postmark
++from tests.support.accounts import add_user, sign_in
++from tests.support.tasks import run_tasks
++
++pytestmark = pytest.mark.anyio
++
++Sessions = async_sessionmaker[AsyncSession]
++QUEUES = [ShutQueue, RefusingQueue]
++
++
++def tokens(postmark: Postmark) -> list[str]:
++    return [
++        re.findall(r"/confirm-email\?token=([\w-]+)", message["TextBody"])[0]
++        for message in postmark.messages
++    ]
++
++
++@pytest.fixture
++async def una(db: AsyncSession) -> User:
++    user = await add_user(db, "Una Firmed")
++    user.email_confirmed_at = None
++    await db.commit()
++    return user
++
++
++@pytest.mark.parametrize("queue", QUEUES)
++async def test_a_sign_up_whose_email_is_not_queued_still_makes_the_account(
++    queue: type[RefusingQueue | ShutQueue],
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    postmark: Postmark,
++) -> None:
++    await add_invite(db)
++    with tasks.app.replace_connector(queue()):
++        joined = await join(client)
++    assert joined.status_code == 204
++    (header,) = joined.headers.get_list("set-cookie")
++    marcus = as_browser(SimpleCookie(header)["lotline_session"].value)
++    client.cookies.clear()
++    session = await client.get("/api/session", headers=marcus)
++    assert session.status_code == 200
++    assert session.json()["email_confirmed"] is False
++
++    for _ in range(2):
++        await run_tasks(sessions, sweep=True)
++    assert [message["To"] for message in postmark.messages] == ["marcus@example.com"]
++    (token,) = tokens(postmark)
++    assert (await confirm(client, token, marcus)).status_code == 204
++
++
++@pytest.mark.parametrize("queue", QUEUES)
++async def test_send_again_whose_email_is_not_queued_gets_the_usual_answer(
++    queue: type[RefusingQueue | ShutQueue],
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    postmark: Postmark,
++    una: User,
++) -> None:
++    headers = as_browser((await sign_in(db, una))["Cookie"].partition("=")[2])
++    with tasks.app.replace_connector(queue()):
++        response = await client.post(PATH, headers=headers)
++    assert (response.status_code, response.content) == (204, b"")
++    for _ in range(2):
++        await run_tasks(sessions, sweep=True)
++    assert [message["To"] for message in postmark.messages] == [EMAIL]
++    (token,) = tokens(postmark)
++    assert (await confirm(client, token, headers)).status_code == 204
++
++
++@pytest.mark.parametrize("queue", QUEUES)
++async def test_send_again_from_an_old_link_whose_email_is_not_queued(
++    queue: type[RefusingQueue | ShutQueue],
++    client: AsyncClient,
++    db: AsyncSession,
++    sessions: Sessions,
++    postmark: Postmark,
++    una: User,
++) -> None:
++    await add_link(db, una)
++    with tasks.app.replace_connector(queue()):
++        response = await resend(client)
++    assert (response.status_code, response.content) == (204, b"")
++    for _ in range(2):
++        await run_tasks(sessions, sweep=True)
++    assert [message["To"] for message in postmark.messages] == [EMAIL]
+diff --git a/api/tests/accounts/test_sign_up.py b/api/tests/accounts/test_sign_up.py
+index 8936724..ea2aff6 100644
+--- a/api/tests/accounts/test_sign_up.py
++++ b/api/tests/accounts/test_sign_up.py
+@@ -25,7 +25,7 @@ WEEK = timedelta(days=7)
+ 
+ BAD_NAME = "Use 2 to 30 letters, numbers or spaces."
+ BAD_EMAIL = "Enter an email like name@example.com."
+-BAD_PASSWORD = "Use at least 12 characters."
++BAD_PASSWORD = "Use 12 to 128 characters."
+ NO_MATCH = "The passwords don't match."
+ NAME_TAKEN = "That name is taken. Try another."
+ EMAIL_TAKEN = "That email already has an account. Sign in instead."
+diff --git a/api/tests/accounts/test_sign_up_all_messages.py b/api/tests/accounts/test_sign_up_all_messages.py
+new file mode 100644
+index 0000000..c6f9e5d
+--- /dev/null
++++ b/api/tests/accounts/test_sign_up_all_messages.py
+@@ -0,0 +1,132 @@
++"""Create your account gives every message at once (BUG-34: REQ-1 AC2)."""
++
++import pytest
++from httpx import AsyncClient
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from tests.accounts.test_sign_up import add_invite, join
++from tests.support.accounts import add_user
++from tests.support.rows import every_row
++
++pytestmark = pytest.mark.anyio
++
++BAD_NAME = "Use 2 to 30 letters, numbers or spaces."
++NAME_TAKEN = "That name is taken. Try another."
++EMAIL_TAKEN = "That email already has an account. Sign in instead."
++BAD_EMAIL = "Enter an email like name@example.com."
++BAD_PASSWORD = "Use 12 to 128 characters."
++NO_MATCH = "The passwords don't match."
++
++
++@pytest.fixture
++async def taken(db: AsyncSession) -> None:
++    """Priya Raman, priya.raman@example.com, has an account."""
++    await add_user(db, "Priya Raman")
++
++
++async def test_a_taken_name_and_a_malformed_email_are_told_together(
++    client: AsyncClient, db: AsyncSession, taken: None
++) -> None:
++    await add_invite(db)
++    before = await every_row(db)
++    response = await join(client, display_name="priya raman", email="priya@")
++    assert response.json()["fields"] == {
++        "display_name": NAME_TAKEN,
++        "email": BAD_EMAIL,
++    }
++    assert (response.status_code, response.json()["code"]) == (409, "name_taken")
++    assert response.json()["message"] == NAME_TAKEN
++    assert await every_row(db) == before
++
++
++async def test_a_taken_email_and_a_short_password_are_told_together(
++    client: AsyncClient, db: AsyncSession, taken: None
++) -> None:
++    await add_invite(db)
++    before = await every_row(db)
++    response = await join(
++        client,
++        email="Priya.Raman@example.com",
++        password="short",
++        password_again="short",
++    )
++    assert response.json()["fields"] == {
++        "email": EMAIL_TAKEN,
++        "password": BAD_PASSWORD,
++    }
++    assert (response.status_code, response.json()["code"]) == (409, "email_taken")
++    assert await every_row(db) == before
++
++
++async def test_a_taken_name_and_email_beside_wrong_passwords(
++    client: AsyncClient, db: AsyncSession, taken: None
++) -> None:
++    await add_invite(db)
++    response = await join(
++        client,
++        display_name="Priya Raman",
++        email="priya.raman@example.com",
++        password="short",
++        password_again="other",
++    )
++    assert response.json()["fields"] == {
++        "display_name": NAME_TAKEN,
++        "email": EMAIL_TAKEN,
++        "password": BAD_PASSWORD,
++        "password_again": NO_MATCH,
++    }
++
++
++async def test_without_a_working_invite_nothing_says_a_name_is_taken(
++    client: AsyncClient, db: AsyncSession, taken: None
++) -> None:
++    response = await join(client, "made-up", display_name="Priya Raman", email="priya@")
++    assert response.status_code == 422
++    assert response.json()["fields"] == {"email": BAD_EMAIL}
++
++
++@pytest.mark.parametrize(
++    ("body", "status", "fields"),
++    [
++        (
++            {"display_name": None, "email": "priya@"},
++            422,
++            {"display_name": BAD_NAME, "email": BAD_EMAIL},
++        ),
++        (
++            {"display_name": "Priya Raman", "email": 5},
++            409,
++            {"display_name": NAME_TAKEN, "email": BAD_EMAIL},
++        ),
++        (
++            {"display_name": "Priya Raman", "email": "a\0b@example.com"},
++            409,
++            {"display_name": NAME_TAKEN, "email": BAD_EMAIL},
++        ),
++        (
++            {
++                "display_name": "a\0b",
++                "email": "priya.raman@example.com",
++                "password": "",
++            },
++            409,
++            {
++                "display_name": BAD_NAME,
++                "email": EMAIL_TAKEN,
++                "password": BAD_PASSWORD,
++                "password_again": NO_MATCH,
++            },
++        ),
++    ],
++)
++async def test_odd_values_beside_a_wrong_field_get_their_own_messages(
++    body: dict[str, object],
++    status: int,
++    fields: dict[str, str],
++    client: AsyncClient,
++    db: AsyncSession,
++    taken: None,
++) -> None:
++    await add_invite(db)
++    response = await join(client, **body)
++    assert (response.status_code, response.json()["fields"]) == (status, fields)
+diff --git a/stories/BUG-141.md b/stories/BUG-141.md
+index af6015f..1ea2262 100644
+--- a/stories/BUG-141.md
++++ b/stories/BUG-141.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: visual
++Status: fixed
+ Workaround: select Close on the notice.
+ 
+ Found by: .pod/reports/STR-30-qa-20261222T064005Z.md, defect 2; .pod/reports/STR-30-review-20261222T063337Z.md, finding 7
+@@ -11,3 +12,5 @@ Found by: .pod/reports/STR-30-qa-20261222T064005Z.md, defect 2; .pod/reports/STR
+ Fix: place the phone notice so it leaves the header's controls reachable, and add a check at 390 that the profile button can be selected while a notice shows.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: at 670 px and below, page notices sit at the foot of the screen, so the header's account button, bell and menu stay reachable. QA checked one and two notices at 390. BUG-398 (the foot can now cover a page's last control) and BUG-400 (the same cover at 1280) were filed from the review.
+diff --git a/stories/BUG-146.md b/stories/BUG-146.md
+index 949deeb..37dc5df 100644
+--- a/stories/BUG-146.md
++++ b/stories/BUG-146.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: prd
++Status: fixed
+ Workaround: the seller uploads photos in a 4:3 shape.
+ 
+ Found by: .pod/reports/STR-17-review-20261222T171711Z.md, finding 2
+@@ -11,3 +12,5 @@ Found by: .pod/reports/STR-17-review-20261222T171711Z.md, finding 2
+ Fix: let the enlarged photo keep its own ratio, using 4:3 only until it loads, centre it once loaded, and add a test with a portrait photo.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: a photo that isn't 4:3 shows whole on the lot, and Zoom keeps each photo's own shape and reaches every edge. QA checked a 3:4 portrait and a 16:9 wide photo at 1280 and 390.
+diff --git a/stories/BUG-230.md b/stories/BUG-230.md
+index d4b9b24..5a1e44d 100644
+--- a/stories/BUG-230.md
++++ b/stories/BUG-230.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: core-flow
++Status: fixed
+ Workaround: empty the fields by hand, or reload.
+ 
+ Found by: .pod/reports/STR-67-review-20261224T172432Z.md, finding 3 (on story/STR-67)
+@@ -14,3 +15,5 @@ Fix: in `clear()`, also reset `show`, `isShowChosen`, `lowest`, `highest` and `e
+ Confirmed by .pod/reports/STR-67-qa-20261224T173419Z.md, defect 1: on `/`, 3000 and 2600, Apply, then Clear filters; fields, message and panel stay (qa-clear-after-error-1280.png).
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: Clear filters resets every field and the message, and closes the panel. QA checked it at 1280 and 390, also from an applied address.
+diff --git a/stories/BUG-331.md b/stories/BUG-331.md
+index 5cfcc44..f673035 100644
+--- a/stories/BUG-331.md
++++ b/stories/BUG-331.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: visual
++Status: fixed
+ 
+ Found by: .pod/reports/STR-79-qa-20261227T004844Z.md, defect 1 (on story/STR-79; there before STR-79)
+ 
+@@ -20,3 +21,5 @@ Note from .pod/reports/live-lists-batch-review-20261227T054327Z.md, finding 8: S
+ Seen again: .pod/reports/live-lists-qa-20261227T055601Z.md, D3 (at 69c9a06).
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: the profile's captions use a `.caption` class (14 px, 600, muted). QA measured them.
+diff --git a/stories/BUG-391.md b/stories/BUG-391.md
+index f7c90e9..0f56544 100644
+--- a/stories/BUG-391.md
++++ b/stories/BUG-391.md
+@@ -4,6 +4,7 @@ In plain words: at 1280 the banner shows only a strip across the middle of each
+ 
+ Severity: high
+ Category: visual
++Status: fixed
+ When: now
+ Flow: works, looks different. The lots open with their whole photos.
+ Chance: normal. Anyone who views the catalog at 1280 (REQ-27).
+@@ -21,3 +22,5 @@ Files this fix changes: `web/components/featured-banner/**`, and a new browser t
+ Rated high, visual: visual point 3 of `guides/defects.md`, an image cropped so its key content cannot be seen, at 1280.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: from 671 px up, the featured photo shows whole on the right and a blurred copy of it fills the banner, as the founder accepted: "1. Yes — accept the blurred-fill featured banner as built (keeps full subject sharp + readable copy)." (2026-12-31 03:01 EST, relayed by Opus 5.6, msg_fcce6032f4fb). QA checked three featured lots at 1280, 1200, 670 and 390.
+diff --git a/stories/BUG-393.md b/stories/BUG-393.md
+index 39fad35..0916833 100644
+--- a/stories/BUG-393.md
++++ b/stories/BUG-393.md
+@@ -4,6 +4,7 @@ In plain words: reading further down a lot on a phone slides the photo's Zoom bu
+ 
+ Severity: high
+ Category: visual
++Status: fixed
+ When: now
+ Flow: works, looks different. Scrolling back to the top and choosing Zoom opens the photo.
+ Chance: normal. Reading the lower half of a lot at 390 means scrolling the dialog (REQ-14 AC4, AC5).
+@@ -22,3 +23,5 @@ Files this fix changes: `web/components/dialog/dialog.module.css` (and the lot's
+ Rated high, visual: visual point 1 of `guides/defects.md`, parts overlapping that the mockup draws apart, at 390.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: while Zoom and the photo's other buttons are level with Close, they shift left of it, on the lot and in the Sell form's preview. QA found no photo button meeting Close in a 4-pixel sweep at 390×844 and 390×1000.
+diff --git a/stories/BUG-402.md b/stories/BUG-402.md
+new file mode 100644
+index 0000000..36c9eda
+--- /dev/null
++++ b/stories/BUG-402.md
+@@ -0,0 +1,18 @@
++# BUG-402: Once STR-81 lands, three locked checks look for words the app no longer shows, so they can never fail
++
++Severity: low
++Category: test
++When: later
++Flow: works. This is a test gap, not part of any user task.
++Chance: normal. Every test run.
++
++Found by: .pod/reports/STR-81-review-20261231T114724Z.md, finding 1 and Notes (on story/STR-81)
++
++- Read by the review: with b-raise's words (STR-81, BUG-189), no review contains "holding the price down". So `web/e2e/bid-refused.spec.ts:296` and `:302` (locked by STR-26, put back by STR-81's round 2 because correct code passes them) and `web/e2e/bid-form-messages.spec.ts:115-116` (no "holding the price down" or "Your last maximum") pass with any code.
++- STR-81 adds a new test for matrix row 13 (no warning for a leader not at their maximum, or a bidder not leading), so the case is still covered.
++
++Fix: remove or replace the dead checks with `Test-change:` lines that name STR-26 and STR-81, once the founder wants the test files tidied.
++
++Files this fix changes: `web/e2e/bid-refused.spec.ts`, `web/e2e/bid-form-messages.spec.ts`.
++
++On the backlog (low; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/BUG-91.md b/stories/BUG-91.md
+index 046e2e5..405368e 100644
+--- a/stories/BUG-91.md
++++ b/stories/BUG-91.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: go to the start page's address.
+ 
+ Found by: .pod/reports/STR-16-review-20261220T191233Z.md, finding 2
+@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-16-review-20261220T191233Z.md, finding 2
+ Fix: go back only when there is an earlier entry, for example with `navigation.canGoBack` where the browser has it, and otherwise open the start page. Add a browser test with these steps.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: Close and Escape go back only when this tab has an earlier page of this site, otherwise they open the start page, with or without the Navigation API (a marker on each history entry where it is missing). QA ran new tab, Close, Back, Close, Escape and Sign in at 1280 and 390.
+diff --git a/web/app/(account)/orders/[order]/page.tsx b/web/app/(account)/orders/[order]/page.tsx
+index f138caa..45611bc 100644
+--- a/web/app/(account)/orders/[order]/page.tsx
++++ b/web/app/(account)/orders/[order]/page.tsx
+@@ -3,6 +3,7 @@ import { headers } from 'next/headers'
+ import { notFound, redirect } from 'next/navigation'
+ import { cache } from 'react'
+ import { OrderView } from '@/components/order/order'
++import { signInFor } from '@/components/sign-in-form/return-to'
+ import { SiteHeader } from '@/components/site-header/site-header'
+ import { getOrder } from '@/lib/api/orders'
+ import { getSession } from '@/lib/api/session'
+@@ -31,11 +32,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  * the buyer back here with `payment` in the address, whether they paid or left.
+  */
+ export default async function OrderPage({ params, searchParams }: Props) {
+-  const order = await read((await params).order)
+-  if (order === 'sign in') redirect('/sign-in')
++  const id = (await params).order
++  const order = await read(id)
++  // The won and sold emails link here, so the person comes back after signing in (BUG-177).
++  const signIn = signInFor(`/orders/${encodeURIComponent(id)}`)
++  if (order === 'sign in') redirect(signIn)
+   if (order === 'not found') notFound()
+   const session = await getSession(env().API_INTERNAL_URL, (await headers()).get('cookie') ?? '')
+-  if (!session) redirect('/sign-in')
++  if (!session) redirect(signIn)
+   const { payment } = await searchParams
+   return (
+     <>
+diff --git a/web/app/(account)/settings/page.tsx b/web/app/(account)/settings/page.tsx
+index ab69a67..10d3e6d 100644
+--- a/web/app/(account)/settings/page.tsx
++++ b/web/app/(account)/settings/page.tsx
+@@ -3,6 +3,7 @@ import { headers } from 'next/headers'
+ import { redirect } from 'next/navigation'
+ import { DeleteAccount } from '@/components/delete-account/delete-account'
+ import { EmailSettingsForm } from '@/components/email-settings/email-settings-form'
++import { signInFor } from '@/components/sign-in-form/return-to'
+ import { SiteHeader } from '@/components/site-header/site-header'
+ import { getEmailSettings } from '@/lib/api/email-settings'
+ import { getSession } from '@/lib/api/session'
+@@ -13,8 +14,8 @@ export const metadata: Metadata = { title: 'Settings · Lotline' }
+ export default async function SettingsPage() {
+   const cookie = (await headers()).get('cookie') ?? ''
+   const session = await getSession(env().API_INTERNAL_URL, cookie)
+-  // Emails link here, so a person can arrive signed out.
+-  if (!session) redirect('/sign-in')
++  // Emails link here, so a person can arrive signed out, and comes back after signing in (BUG-37).
++  if (!session) redirect(signInFor('/settings'))
+   const settings = await getEmailSettings(env().API_INTERNAL_URL, cookie)
+   return (
+     <>
+diff --git a/web/app/(account)/sign-in/page.tsx b/web/app/(account)/sign-in/page.tsx
+index 4c5dcbe..c163f49 100644
+--- a/web/app/(account)/sign-in/page.tsx
++++ b/web/app/(account)/sign-in/page.tsx
+@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
+ import { headers } from 'next/headers'
+ import Link from 'next/link'
+ import { redirect } from 'next/navigation'
++import { returnTo } from '@/components/sign-in-form/return-to'
+ import { SignInForm } from '@/components/sign-in-form/sign-in-form'
+ import { getSession } from '@/lib/api/session'
+ import { env } from '@/lib/env'
+@@ -9,7 +10,12 @@ import styles from './page.module.css'
+ 
+ export const metadata: Metadata = { title: 'Sign in · Lotline' }
+ 
+-export default async function SignInPage() {
++interface Props {
++  /** `next` is the page to go to after signing in, when it is on this site. */
++  searchParams: Promise<{ next?: string | string[] }>
++}
++
++export default async function SignInPage({ searchParams }: Props) {
+   const cookie = (await headers()).get('cookie') ?? ''
+   if (await getSession(env().API_INTERNAL_URL, cookie)) redirect('/')
+   return (
+@@ -18,7 +24,7 @@ export default async function SignInPage() {
+         Lotline
+       </Link>
+       <h1>Sign in</h1>
+-      <SignInForm />
++      <SignInForm next={returnTo((await searchParams).next)} />
+     </main>
+   )
+ }
+diff --git a/web/components/empty-state/empty-state.module.css b/web/components/empty-state/empty-state.module.css
+index add8f95..efc517a 100644
+--- a/web/components/empty-state/empty-state.module.css
++++ b/web/components/empty-state/empty-state.module.css
+@@ -21,6 +21,11 @@
+   color: var(--muted);
+ }
+ 
++/* A long word, such as a 254-character email address, breaks rather than scroll the page (BUG-392). */
++.empty > p {
++  overflow-wrap: anywhere;
++}
++
+ .actions {
+   display: flex;
+   flex-wrap: wrap;
+diff --git a/web/components/sign-in-form/return-to.ts b/web/components/sign-in-form/return-to.ts
+new file mode 100644
+index 0000000..3439928
+--- /dev/null
++++ b/web/components/sign-in-form/return-to.ts
+@@ -0,0 +1,23 @@
++/**
++ * Where to go after signing in: the page in the sign-in address's `next`, when it is one of this
++ * site's own, and otherwise the browse page (REQ-7 AC4, JRN-5 step 2).
++ */
++export function returnTo(next: string | string[] | undefined): string {
++  if (typeof next !== 'string' || !next.startsWith('/')) return '/'
++  // A browser reads `//other.example` and `/\other.example` as another site, and drops tabs and
++  // line breaks first, so the address is read the way a browser reads it.
++  const here = 'http://here.invalid'
++  let url: URL
++  try {
++    url = new URL(next, here)
++  } catch {
++    return '/'
++  }
++  if (url.origin !== here) return '/'
++  return `${url.pathname}${url.search}${url.hash}`
++}
++
++/** The sign-in page's address, asking it to come back to `path` afterwards. */
++export function signInFor(path: string): string {
++  return `/sign-in?next=${encodeURIComponent(path)}`
++}
+diff --git a/web/components/sign-in-form/sign-in-form.tsx b/web/components/sign-in-form/sign-in-form.tsx
+index 5494dd0..d82d1df 100644
+--- a/web/components/sign-in-form/sign-in-form.tsx
++++ b/web/components/sign-in-form/sign-in-form.tsx
+@@ -9,7 +9,8 @@ import { type Answer, call } from '@/lib/api/client'
+ import { signIn } from '@/lib/api/generated/sdk.gen'
+ import styles from './sign-in-form.module.css'
+ 
+-export function SignInForm() {
++/** `next` is where to go once signed in: one of this site's own paths. */
++export function SignInForm({ next = '/' }: { next?: string }) {
+   const router = useRouter()
+   const [email, setEmail] = useState('')
+   const [password, setPassword] = useState('')
+@@ -31,7 +32,7 @@ export function SignInForm() {
+     const answer = await call((options) => signIn({ ...options, body: { email, password } }))
+     // The API asks for a session's token only from someone who signed in meanwhile, in another tab.
+     if (answer.ok || answer.code === 'wrong_csrf_token') {
+-      router.push('/')
++      router.push(next)
+       // Pages already loaded were a visitor's.
+       router.refresh()
+       return
+diff --git a/web/e2e/check-email-long-address.spec.ts b/web/e2e/check-email-long-address.spec.ts
+new file mode 100644
+index 0000000..fc9b032
+--- /dev/null
++++ b/web/e2e/check-email-long-address.spec.ts
+@@ -0,0 +1,69 @@
++// Check your email breaks a long address, so nothing scrolls sideways and all of it can be read
++// (BUG-392: REQ-14 AC1).
++import { execFileSync } from 'node:child_process'
++import { createHash } from 'node:crypto'
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++const root = new URL('../../', import.meta.url).pathname
++// 64 + 1 + 185 + 4: the longest address the app takes.
++const long = `${'a'.repeat(64)}@${'b'.repeat(185)}.com`
++const sentence = `We sent a link to ${long}. Open it within 24 hours to confirm your email.`
++
++/** Makes an invite whose email has gone out, and returns the address of its link. */
++function invite(token: string) {
++  const hash = createHash('sha256').update(token).digest('hex')
++  const code =
++    'import os, psycopg, sys\n' +
++    'psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])'
++  const statement = `WITH line AS (
++       INSERT INTO admin_actions (admin_id, action)
++       SELECT id, 'invite' FROM users WHERE email = 'admin@example.com' RETURNING id
++     )
++     INSERT INTO invites (email, token_hash, admin_action_id, expires_at)
++     SELECT 'invited@example.com', '${hash}', id, now() + interval '7 days' FROM line`
++  execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement])
++  return `/join?token=${token}`
++}
++
++async function expectNoSidewaysScroll(page: Page) {
++  const sizes = await page.evaluate(() => ({
++    scroll: document.documentElement.scrollWidth,
++    view: document.documentElement.clientWidth,
++  }))
++  expect(sizes.scroll).toBeLessThanOrEqual(sizes.view)
++}
++
++test.beforeEach(() => {
++  truncate('users CASCADE')
++  loadSampleData()
++  execFileSync('bin/sample-admin', { cwd: root })
++})
++
++test('a 254-character address fits Check your email at 390 and 1280', async ({ page }) => {
++  expect(long).toHaveLength(254)
++  await page.goto(invite('long-address'))
++  await page.waitForLoadState('networkidle')
++  const main = page.getByRole('main')
++  const typed = ['Lena Longaddress', long, 'correct horse battery', 'correct horse battery']
++  for (const [index, label] of ['Display name', 'Email', 'Password', 'Password again'].entries()) {
++    await main.getByLabel(label, { exact: true }).fill(typed[index])
++  }
++  await main.getByRole('button', { name: 'Create account' }).click()
++  await expect(page).toHaveURL('/check-email')
++
++  const text = main.getByText(sentence, { exact: true })
++  for (const width of [390, 1280]) {
++    await page.setViewportSize({ width, height: 800 })
++    await expect(text).toBeVisible()
++    await expectNoSidewaysScroll(page)
++    // Every line of the sentence is inside the page's width.
++    const box = await text.boundingBox()
++    expect(box).not.toBeNull()
++    expect(box!.x).toBeGreaterThanOrEqual(0)
++    expect(box!.x + box!.width).toBeLessThanOrEqual(width)
++    const overflows = await text.evaluate((node) => node.scrollWidth > node.clientWidth)
++    expect(overflows).toBe(false)
++  }
++})
+diff --git a/web/e2e/forms-drawn.spec.ts b/web/e2e/forms-drawn.spec.ts
+index 2604fd6..d35d2d8 100644
+--- a/web/e2e/forms-drawn.spec.ts
++++ b/web/e2e/forms-drawn.spec.ts
+@@ -147,7 +147,7 @@ test('Create your account with wrong fields shows each error under its field, no
+   const errors = {
+     'Display name': 'Use 2 to 30 letters, numbers or spaces.',
+     Email: 'Enter an email like name@example.com.',
+-    Password: 'Use at least 12 characters.',
++    Password: 'Use 12 to 128 characters.',
+     'Password again': "The passwords don't match.",
+   }
+   await expect(main(page).getByText(errors.Email)).toBeVisible()
+diff --git a/web/e2e/invite-retry.spec.ts b/web/e2e/invite-retry.spec.ts
+new file mode 100644
+index 0000000..f0093da
+--- /dev/null
++++ b/web/e2e/invite-retry.spec.ts
+@@ -0,0 +1,99 @@
++// An admin sends an invite again after its answer was lost, and only one link works (BUG-31:
++// REQ-1 AC1, REQ-11 AC1).
++import { execFileSync } from 'node:child_process'
++import { createHash } from 'node:crypto'
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData, signIn } from './support/session.ts'
++
++const root = new URL('../../', import.meta.url).pathname
++const failed = "That didn't go through. Try again."
++const expired = 'This invite link has been used or has expired. Ask for a new one.'
++const retry = 'retry@example.com'
++
++/** Runs a statement on the tests' own database, and returns the first value of a query. */
++function runSql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++    'print(done.fetchone()[0] if done.description else "")'
++  return execFileSync(
++    'uv',
++    ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement],
++    { encoding: 'utf8' },
++  ).trim()
++}
++
++const accounts = () => Number(runSql('SELECT count(*) FROM users'))
++
++/** Gives the newest invite a known token, as the worker does when it sends the email. */
++function sendNewest(token: string) {
++  const hash = createHash('sha256').update(token).digest('hex')
++  runSql(
++    `UPDATE invites SET token_hash = '${hash}'
++     WHERE id = (SELECT max(id) FROM invites) AND token_hash IS NULL`,
++  )
++  return `/join?token=${token}`
++}
++
++const main = (page: Page) => page.getByRole('main')
++const field = (page: Page, label: string) => main(page).getByLabel(label, { exact: true })
++
++test.beforeEach(() => {
++  truncate('users CASCADE')
++  truncate('notifications, invites, rate_limits')
++  loadSampleData()
++  execFileSync('bin/sample-admin', { cwd: root })
++})
++
++test('an invite sent again after a lost answer admits one account', async ({
++  page,
++  context,
++  browser,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, 'admin@example.com')
++  await page.goto('/admin/invites')
++  await page.waitForLoadState('networkidle')
++
++  // The first invite is saved, and its answer never reaches the page.
++  let lose = true
++  await page.route('**/api/admin/invites', async (route) => {
++    if (!lose) return route.continue()
++    lose = false
++    await route.fetch()
++    await route.abort()
++  })
++  await main(page).getByLabel('Email').fill(retry)
++  await main(page).getByRole('button', { name: 'Send invite' }).click()
++  await expect(main(page).getByRole('alert')).toHaveText(failed)
++  const first = sendNewest('first-try')
++
++  await main(page).getByRole('button', { name: 'Send invite' }).click()
++  await expect(main(page).getByRole('status')).toHaveText(`Invite sent to ${retry}.`)
++  const second = sendNewest('second-try')
++
++  const visitor = await browser.newPage({ baseURL })
++  const before = accounts()
++  await visitor.goto(first)
++  await expect(main(visitor).getByText(expired)).toBeVisible()
++
++  await visitor.goto(second)
++  await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Create your account')
++  const typed = ['Rita Tryagain', retry, 'correct horse battery', 'correct horse battery']
++  for (const [index, label] of ['Display name', 'Email', 'Password', 'Password again'].entries()) {
++    await field(visitor, label).fill(typed[index])
++  }
++  await main(visitor).getByRole('button', { name: 'Create account' }).click()
++  await expect(visitor).toHaveURL('/check-email')
++  expect(accounts()).toBe(before + 1)
++
++  // Neither link makes a second account.
++  await visitor.context().clearCookies()
++  for (const link of [first, second]) {
++    await visitor.goto(link)
++    await expect(main(visitor).getByText(expired)).toBeVisible()
++  }
++  expect(accounts()).toBe(before + 1)
++  await visitor.close()
++})
+diff --git a/web/e2e/join-all-messages.spec.ts b/web/e2e/join-all-messages.spec.ts
+new file mode 100644
+index 0000000..fe32093
+--- /dev/null
++++ b/web/e2e/join-all-messages.spec.ts
+@@ -0,0 +1,105 @@
++// Create your account shows every message at once, as v-join-errors draws them (BUG-34: REQ-1
++// AC2), and a password of the wrong length gives both limits (BUG-386).
++import { execFileSync } from 'node:child_process'
++import { createHash } from 'node:crypto'
++import { expect, type Page, test } from '@playwright/test'
++import { truncate } from './support/database.ts'
++import { loadSampleData } from './support/session.ts'
++
++const root = new URL('../../', import.meta.url).pathname
++const nameTaken = 'That name is taken. Try another.'
++const emailTaken = 'That email already has an account. Sign in instead.'
++const badEmail = 'Enter an email like name@example.com.'
++const bothLimits = 'Use 12 to 128 characters.'
++const labels = ['Display name', 'Email', 'Password', 'Password again'] as const
++
++/** Runs a statement on the tests' own database, and returns the first value of a query. */
++function runSql(statement: string) {
++  const code =
++    'import os, psycopg, sys\n' +
++    'done = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True).execute(sys.argv[1])\n' +
++    'print(done.fetchone()[0] if done.description else "")'
++  return execFileSync(
++    'uv',
++    ['run', '--quiet', '--directory', '../api', 'python', '-c', code, statement],
++    { encoding: 'utf8' },
++  ).trim()
++}
++
++const accounts = () => Number(runSql('SELECT count(*) FROM users'))
++
++/** Makes an invite whose email has gone out, and returns the address of its link. */
++function invite(token: string) {
++  const hash = createHash('sha256').update(token).digest('hex')
++  runSql(
++    `WITH line AS (
++       INSERT INTO admin_actions (admin_id, action)
++       SELECT id, 'invite' FROM users WHERE email = 'admin@example.com' RETURNING id
++     )
++     INSERT INTO invites (email, token_hash, admin_action_id, expires_at)
++     SELECT 'invited@example.com', '${hash}', id, now() + interval '7 days' FROM line`,
++  )
++  return `/join?token=${token}`
++}
++
++const field = (page: Page, label: string) => page.getByRole('main').getByLabel(label, { exact: true })
++
++async function send(page: Page, values: readonly string[]) {
++  for (const [index, label] of labels.entries()) await field(page, label).fill(values[index])
++  await page.getByRole('main').getByRole('button', { name: 'Create account' }).click()
++}
++
++/** Each field shows its message, or none, and keeps what was typed. */
++async function expectErrors(page: Page, values: readonly string[], errors: (string | undefined)[]) {
++  for (const [index, label] of labels.entries()) {
++    const error = errors[index]
++    if (error) {
++      await expect(field(page, label)).toHaveAttribute('aria-invalid', 'true')
++      await expect(field(page, label)).toHaveAccessibleDescription(error)
++    } else {
++      await expect(field(page, label)).not.toHaveAttribute('aria-invalid', 'true')
++    }
++    await expect(field(page, label)).toHaveValue(values[index])
++  }
++}
++
++test.beforeEach(() => {
++  truncate('users CASCADE')
++  loadSampleData()
++  execFileSync('bin/sample-admin', { cwd: root })
++})
++
++test('a taken name and a malformed email are told together', async ({ page }) => {
++  await page.goto(invite('name-and-email'))
++  await page.waitForLoadState('networkidle')
++  const before = accounts()
++  const typed = ['Priya Raman', 'priya@', 'correct horse battery', 'correct horse battery']
++  await send(page, typed)
++  await expectErrors(page, typed, [nameTaken, badEmail, undefined, undefined])
++  expect(accounts()).toBe(before)
++})
++
++test('a taken email and a short password are told together', async ({ page }) => {
++  await page.goto(invite('email-and-password'))
++  await page.waitForLoadState('networkidle')
++  const before = accounts()
++  const typed = ['Marcus Oyelaran', 'priya@example.com', 'short', 'short']
++  await send(page, typed)
++  await expectErrors(page, typed, [undefined, emailTaken, bothLimits, undefined])
++  // The hint still states the minimum.
++  await field(page, 'Password').fill('correct horse battery')
++  await field(page, 'Email').fill('marcus@example.com')
++  await field(page, 'Password again').fill('correct horse battery')
++  await page.getByRole('main').getByRole('button', { name: 'Create account' }).click()
++  await expect(page).toHaveURL('/check-email')
++  expect(accounts()).toBe(before + 1)
++})
++
++test('a password of 129 characters gives both limits', async ({ page }) => {
++  await page.goto(invite('long-password'))
++  await page.waitForLoadState('networkidle')
++  const long = 'a'.repeat(129)
++  const typed = ['Marcus Oyelaran', 'marcus@example.com', long, long]
++  await send(page, typed)
++  await expectErrors(page, typed, [undefined, undefined, bothLimits, undefined])
++})
+diff --git a/web/e2e/join.spec.ts b/web/e2e/join.spec.ts
+index e8da10f..8f38009 100644
+--- a/web/e2e/join.spec.ts
++++ b/web/e2e/join.spec.ts
+@@ -9,7 +9,7 @@ const root = new URL('../../', import.meta.url).pathname
+ const failed = "That didn't go through. Try again."
+ const badName = 'Use 2 to 30 letters, numbers or spaces.'
+ const badEmail = 'Enter an email like name@example.com.'
+-const badPassword = 'Use at least 12 characters.'
++const badPassword = 'Use 12 to 128 characters.'
+ const noMatch = "The passwords don't match."
+ const nameTaken = 'That name is taken. Try another.'
+ const emailTaken = 'That email already has an account. Sign in instead.'
+diff --git a/web/e2e/order.spec.ts b/web/e2e/order.spec.ts
+index 276f61e..542b74b 100644
+--- a/web/e2e/order.spec.ts
++++ b/web/e2e/order.spec.ts
+@@ -291,7 +291,7 @@ test("a third account and an admin find no order, and a visitor is asked to sign
+     await other.context().close();
+   }
+   await open(page, address);
+-  await expect(page).toHaveURL("/sign-in");
++  await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(address)}`);
+ });
+ 
+ test("each status has its words for the buyer and the seller", async ({
+diff --git a/web/e2e/password-reset.spec.ts b/web/e2e/password-reset.spec.ts
+index 75a0d0e..6081ed3 100644
+--- a/web/e2e/password-reset.spec.ts
++++ b/web/e2e/password-reset.spec.ts
+@@ -194,7 +194,7 @@ test('wrong passwords show their messages, and the link still works', async ({ p
+   await open(page, addLink('patient'))
+   await choose(page, 'a'.repeat(11))
+   await expect(field(page, 'New password')).toHaveAccessibleDescription(
+-    'Use at least 12 characters.',
++    'Use 12 to 128 characters.',
+   )
+   await expect(field(page, 'New password again')).not.toHaveAttribute('aria-invalid', 'true')
+ 
+diff --git a/web/e2e/settings.spec.ts b/web/e2e/settings.spec.ts
+index 8232ae0..5cd75d5 100644
+--- a/web/e2e/settings.spec.ts
++++ b/web/e2e/settings.spec.ts
+@@ -158,6 +158,6 @@ test.describe('the Settings page', () => {
+   test('a visitor is asked to sign in', async ({ page, context }) => {
+     await context.clearCookies()
+     await page.goto('/settings')
+-    await expect(page).toHaveURL('/sign-in')
++    await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent('/settings')}`)
+   })
+ })
+diff --git a/web/e2e/sign-in-return.spec.ts b/web/e2e/sign-in-return.spec.ts
+new file mode 100644
+index 0000000..b29f107
+--- /dev/null
++++ b/web/e2e/sign-in-return.spec.ts
+@@ -0,0 +1,76 @@
++// A signed-out person sent to sign in from an order or from Settings returns there (BUG-177,
++// BUG-37: JRN-5 step 2, REQ-7 AC4, REQ-8 AC1). Only this site's own paths are followed.
++import { execFileSync } from 'node:child_process'
++import { expect, type Page, test } from '@playwright/test'
++import { loadSampleData } from './support/session.ts'
++
++const password = 'sample-password'
++
++/** The sample Technics order's address, which the won and sold emails open. */
++function technicsOrder() {
++  const code =
++    'import os, psycopg\n' +
++    'print(psycopg.connect(os.environ["DATABASE_URL"]).execute(' +
++    '"SELECT orders.id FROM orders JOIN auctions ON auctions.id = auction_id' +
++    ' JOIN listings ON listings.id = listing_id WHERE lot_number = 1254").fetchone()[0])'
++  const id = execFileSync('uv', ['run', '--quiet', '--directory', '../api', 'python', '-c', code], {
++    encoding: 'utf8',
++  }).trim()
++  return `/orders/${id}`
++}
++
++async function signInHere(page: Page, email = 'priya@example.com') {
++  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in')
++  await page.waitForLoadState('networkidle')
++  await page.getByLabel('Email').fill(email)
++  await page.getByLabel('Password').fill(password)
++  await page.getByRole('button', { name: 'Sign in' }).click()
++}
++
++test.beforeAll(() => {
++  loadSampleData()
++})
++
++test.beforeEach(async ({ context }) => {
++  await context.clearCookies()
++})
++
++test('an order opened signed out opens again after signing in', async ({ page }) => {
++  const order = technicsOrder()
++  await page.goto(order)
++  await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(order)}`)
++  await signInHere(page)
++  await expect(page).toHaveURL(order)
++  await expect(page.getByRole('main')).toContainText('Technics SL-1200 MK2')
++})
++
++test('Settings opened signed out, as from Turn off in an email, opens after signing in', async ({
++  page,
++}) => {
++  await page.goto('/settings')
++  await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent('/settings')}`)
++  await signInHere(page)
++  await expect(page).toHaveURL('/settings')
++  await expect(page).toHaveTitle('Settings · Lotline')
++})
++
++for (const elsewhere of [
++  '//other.example',
++  'https://other.example/orders/1',
++  '/\\other.example',
++  '/\t/other.example',
++  'orders/1',
++  'javascript:alert(1)',
++]) {
++  test(`a sign-in asked to return to ${elsewhere} opens the browse page`, async ({ page }) => {
++    await page.goto(`/sign-in?next=${encodeURIComponent(elsewhere)}`)
++    await signInHere(page)
++    await expect(page).toHaveURL('/')
++  })
++}
++
++test('a plain sign-in opens the browse page, as before', async ({ page }) => {
++  await page.goto('/sign-in')
++  await signInHere(page)
++  await expect(page).toHaveURL('/')
++})

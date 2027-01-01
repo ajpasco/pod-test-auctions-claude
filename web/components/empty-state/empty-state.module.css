@@ -21,6 +21,11 @@
   color: var(--muted);
 }
 
+/* A long word, such as a 254-character email address, breaks rather than scroll the page (BUG-392). */
+.empty > p {
+  overflow-wrap: anywhere;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

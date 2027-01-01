@@ -1,11 +1,12 @@
 """Giving a published listing its auction, and moving it while it is still scheduled."""
 
+import json
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auctions import opening
+from app.auctions import bidding, opening
 from app.auctions.clock import db_now
 from app.auctions.errors import (
     AuctionEnded,
@@ -21,7 +22,8 @@ async def schedule(
 ) -> Auction:
     """Makes the listing's auction. With no set start it opens at once. Given the listing's auction
     from `hold`, with its terms not locked, sets it to the listing's price, start and length
-    instead. The caller has locked the listing's row, and commits."""
+    instead, and tells open pages at the commit. The caller has locked the listing's row, and
+    commits."""
     if listing.length_days is None or listing.starting_price_cents is None:
         raise ListingHasGaps
     starts_at = listing.starts_at or await db_now(db)
@@ -48,6 +50,10 @@ async def schedule(
         auction.ends_at = ends_at
         auction.current_price_cents = listing.starting_price_cents
         await db.flush()
+        # PostgreSQL sends it when the transaction commits, so open pages show the new terms
+        # (BUG-128). Opening at once sends the same one, which PostgreSQL sends only once.
+        notice = json.dumps({"auction_id": auction.id})
+        await db.execute(select(func.pg_notify(bidding.CHANNEL, notice)))
     if listing.starts_at is None:
         await opening.open(db, auction.id)
     return auction

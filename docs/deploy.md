@@ -35,7 +35,7 @@ Every setting below is required. A process that lacks one it needs does not star
 | `SUPPORT_EMAIL` | API | The support address |
 | `ADMIN_EMAIL` | API | The first admin's email |
 | `POSTMARK_API_TOKEN` | API | From Postmark |
-| `STRIPE_SECRET_KEY` | API | From a Stripe sandbox, never live mode |
+| `STRIPE_SECRET_KEY` | API | From a Stripe sandbox, never live mode. With a live-mode key (`sk_live_…` or `rk_live_…`) the app opens no payment page and keeps no account: payments stop, no order turns Unpaid, and the team's log says the key is a live-mode key. Putting back a sandbox key restarts them, with each deadline moved by the stop |
 | `STRIPE_WEBHOOK_SECRET` | API | From setup step 2 below |
 | `R2_ACCOUNT_ID` | API | From Cloudflare |
 | `R2_ACCESS_KEY_ID` | API | A key that can read and write both buckets |
@@ -154,7 +154,7 @@ Undo a migration only if it did harm itself: `(cd api && uv run --no-dev alembic
 
 ## Endpoints stay compatible
 
-`checks/types` runs `bin/api-compat` on every pull request (REQ-31). It needs the network: it fetches the `release-*` tags from GitHub (`origin`), takes the newest by version order (`release-2027-01-05-10` is newer than `release-2027-01-05-9`) and compares `api/openapi.json` with the same file at that tag. It fails on a removed path, method or success status, a response field removed or no longer always present, a changed field type, a value removed from a response's list or a request's accepted values, a newly required request field or query value, and a tightened request limit.
+`checks/types` runs `bin/api-compat` on every pull request (REQ-31). It needs the network: it fetches the `release-*` tags from GitHub (`origin`), takes the newest by version order (`release-2027-01-05-10` is newer than `release-2027-01-05-9`) and compares `api/openapi.json` with the same file at that tag. It fails on a removed path, method or success status, a response field removed or no longer always present, a changed field type, a value removed from a response's list or a request's accepted values, a newly required request field or query value, a tightened request limit, and a request that stops accepting what it took: a property removed from a request object that refuses unlisted ones (`additionalProperties: false`), a request field or query value that gains an `enum` or `const`, and a request value with no type that gains one.
 
 - No `release-*` tag yet: it says so and passes.
 - The tags cannot be fetched: it fails with "cannot reach GitHub to fetch release tags". Run it again once online.
@@ -217,7 +217,7 @@ Restore by hand after the database is lost or damaged. The restore test does ste
    ```
 
    If `pg_restore` stops with an error, nothing was restored. Try the backup before it.
-4. Set `DATABASE_URL` to the new database, and keep `SEAL_KEY` as it was: with any other key, no live auction can close. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
+4. Set `DATABASE_URL` to the new database, and keep `SEAL_KEY` as it was: with any other key, no live auction can close. The API and the worker check this at their start: if `SEAL_KEY` cannot open the seals of an auction still live, neither starts, and each says `SEAL_KEY cannot open the seals of the live auctions` and to put back the key the backup was made with. Nothing was changed: put back that key and start them again. With no live auction holding a sealed bid, any valid key starts. Run `(cd api && uv run --no-dev alembic current)` and check that both branches show a revision.
 5. Start the API, the worker and the front end, then run `bin/live-check`.
 
 Bids made after the backup are lost. Your database service may offer recovery to a point in time, which loses less.

@@ -31,8 +31,9 @@ class OwnView:
     suggested_cents: int
     # How far a raise may move the price, when this leader's maximum is holding it down.
     raise_may_add_cents: int | None = None
-    # The winner's order, once the auction is sold.
+    # The winner's order, once the auction is sold, and its status.
     order_id: int | None = None
+    order_status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -143,13 +144,15 @@ async def _own_view(
     maximums = await highest_maximums(db, auction.id, auction.bid_count)
     if viewer.id == seller.id:
         number = None
-    order_id = None
+    order = None
     if auction.status == "sold" and number is not None:
-        order_id = await db.scalar(
-            select(Order.id).where(
-                Order.auction_id == auction.id, Order.buyer_id == viewer.id
+        order = (
+            await db.execute(
+                select(Order.id, Order.status).where(
+                    Order.auction_id == auction.id, Order.buyer_id == viewer.id
+                )
             )
-        )
+        ).one_or_none()
     return OwnView(
         is_seller=viewer.id == seller.id,
         standing=_standing(maximums, starting_price, number, auction.status),
@@ -162,7 +165,8 @@ async def _own_view(
         raise_may_add_cents=raise_may_add(maximums, starting_price, number)
         if auction.status == "live"
         else None,
-        order_id=order_id,
+        order_id=order.id if order else None,
+        order_status=order.status if order else None,
     )
 
 

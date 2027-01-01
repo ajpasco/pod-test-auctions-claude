@@ -1,0 +1,1182 @@
+## Test changes: rule on each one ("/var/folders/5z/dnd49g4145b4vpjl0djp2hj80000gn/T/tmp.jyqJ2Jo7Pd/policy/AGENTS.md", Rules for all work)
+
+### 2f81252 Count only the Checks list in STR-33's verified-result tests
+Test-change: STR-33 the revealed maximums are a second list in the result
+
+Why: lines 119, 261 and 287 counted every list item in the result dialog as 5. STR-86 (BUG-194, REQ-10 AC9) adds the "Revealed maximums" list under the checks, as docs/mockup.html#v-result draws it, so those counts would include each maximum's row. Each of the three lines now counts the items of the list named "Checks" only, still expecting 5. No other line changed: no import, helper, comment or assertion; no check removed or loosened, and every check's Pass or Fail assertion is as it was.
+To pass as written: the result would have to show no list items besides the five checks, so no revealed maximums, which breaks REQ-10 AC9 ("each revealed maximum and whether it matches its seal") and STR-86's own tests in web/e2e/verify-each-maximum.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/verify-result.spec.ts b/web/e2e/verify-result.spec.ts
+index b8e0880..fc3b634 100644
+--- a/web/e2e/verify-result.spec.ts
++++ b/web/e2e/verify-result.spec.ts
+@@ -116,7 +116,7 @@ function check(dialog: ReturnType<typeof result>, name: (typeof CHECKS)[number])
+ }
+ 
+ async function expectAllPass(dialog: ReturnType<typeof result>) {
+-  await expect(dialog.getByRole('listitem')).toHaveCount(5)
++  await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
+   for (const name of CHECKS) await expect(check(dialog, name)).toContainText('Pass')
+   await expect(dialog).not.toContainText('Fail')
+ }
+@@ -258,7 +258,7 @@ test('a clean log of another lot is refused', async ({ page }) => {
+   await open(page, 1254)
+   const dialog = await verifyResult(page)
+   await expect(dialog).toHaveAccessibleName('Check failed')
+-  await expect(dialog.getByRole('listitem')).toHaveCount(5)
++  await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
+   await expect(check(dialog, CHECKS[0])).toContainText('Fail')
+   await expect(check(dialog, CHECKS[2])).toContainText('Fail')
+   await expect(dialog).not.toContainText('Bidder 1')
+@@ -284,7 +284,7 @@ test('a sold lot served an empty scheduled file or a cut-off live file is refuse
+     await expect(dialog, name).toHaveAccessibleName('Check failed')
+     await expect(dialog, name).not.toContainText('No bids, so there is no winner')
+     // Every check ran: each one shows Pass or Fail by what it found.
+-    await expect(dialog.getByRole('listitem')).toHaveCount(5)
++    await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
+     for (const [place, other] of CHECKS.entries()) {
+       const shown = (failed as readonly number[]).includes(place) ? 'Fail' : 'Pass'
+       await expect(check(dialog, other), `${name}: ${other}`).toContainText(shown)
+
+### 07d260e Give STR-86's one-bid case a log with exactly one bid
+Test-change: STR-86 the one-bid case read a log with two bids
+
+Why: the test "a Sold lot with one bid has one row under Revealed maximums" served tests/vectors/auctions/one-bidder.json, which holds one bidder with two bids ($350, then a raise to $420), so it was not the matrix's "a Sold lot with one bid". It now builds a closed log with exactly one bid, $420 over a $250 start on lot 1256, with tests/vectors/auctions/make.py's own auction(), the code that writes the shared logs. Every other changed line: the readFile import and the `shared` URL constant are removed, as nothing else used them; the comment above the log is reworded and a new one says why this log. The count of 1, the row text "Bid 1 · Bidder 1$420Matches its seal", the "Result verified" name and the database alignment are unchanged; no check is removed or loosened.
+To pass as written: the result would have to show one row for a log with two bids, so hide the earlier of a bidder's bids; that breaks REQ-10 AC9 ("each revealed maximum") and the nine-row Technics case in the same file.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/web/e2e/verify-each-maximum.spec.ts b/web/e2e/verify-each-maximum.spec.ts
+index 9f0de15..fffbad7 100644
+--- a/web/e2e/verify-each-maximum.spec.ts
++++ b/web/e2e/verify-each-maximum.spec.ts
+@@ -1,5 +1,4 @@
+ import { execFileSync } from "node:child_process";
+-import { readFile } from "node:fs/promises";
+ import { expect, type Locator, type Page, test } from "@playwright/test";
+ import { truncate } from "./support/database.ts";
+ import { checkScreen } from "./support/screen-check.ts";
+@@ -10,7 +9,6 @@ import { loadSampleData } from "./support/session.ts";
+ // Technics sale (lot 1254) has nine bids: Bidder 4's $790 wins over Bidder 3's $770.
+ const technics = "Technics SL-1200 MK2";
+ const root = new URL("../../", import.meta.url).pathname;
+-const shared = new URL("../../tests/vectors/auctions/", import.meta.url);
+ 
+ // Bid, bidder and maximum in dollars, newest first, as api/app/seed/closed.py places them.
+ const TECHNICS_BIDS = [
+@@ -135,10 +133,30 @@ test('a Sold log with bid 6’s seal changed shows "No match" on bid 6 and fails
+ test("a Sold lot with one bid has one row under Revealed maximums", async ({
+   page,
+ }) => {
++  // A closed log with exactly one bid, $420 over a $250 start, written as the shared logs are
++  // (tests/vectors/auctions/make.py). The shared one-bidder log has two bids: its bidder raised.
+   const log = JSON.parse(
+-    await readFile(new URL("one-bidder.json", shared), "utf8"),
+-  ).log;
+-  // The Technics lot made to agree with the shared one-bid log: its number, price and winner.
++    execFileSync(
++      "uv",
++      [
++        "run",
++        "--quiet",
++        "--directory",
++        "../api",
++        "python",
++        "-c",
++        `
++import json, sys
++sys.path.insert(0, "../tests/vectors/auctions")
++import make
++bids = [(1, 420_00, make.END - 4 * make.HOUR)]
++print(json.dumps(make.auction("single", 250_00, bids, lot=1256, title="Olivetti Lettera 22")))
++`,
++      ],
++      { encoding: "utf8" },
++    ),
++  );
++  // The Technics lot made to agree with that log: its number, price and winner.
+   python(`
+ import asyncio
+ from sqlalchemy import select
+
+## All commits and the whole change
+
+c2604c3 File BUG-402 from STR-81's review, on the backlog
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2654d33 Mark BUG-146, 91, 393, 141, 230, 331 and 391 fixed by STR-85 (#185)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+8bfc491 Merge planning/final-check into story/STR-86
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+ef3d16d Test STR-86: each revealed maximum, two Unsold checks in the verifier, lost email opens the result
+Tests: STR-86
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+2f81252 Count only the Checks list in STR-33's verified-result tests
+Test-change: STR-33 the revealed maximums are a second list in the result
+
+Why: lines 119, 261 and 287 counted every list item in the result dialog as 5. STR-86 (BUG-194, REQ-10 AC9) adds the "Revealed maximums" list under the checks, as docs/mockup.html#v-result draws it, so those counts would include each maximum's row. Each of the three lines now counts the items of the list named "Checks" only, still expecting 5. No other line changed: no import, helper, comment or assertion; no check removed or loosened, and every check's Pass or Fail assertion is as it was.
+To pass as written: the result would have to show no list items besides the five checks, so no revealed maximums, which breaks REQ-10 AC9 ("each revealed maximum and whether it matches its seal") and STR-86's own tests in web/e2e/verify-each-maximum.spec.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+07d260e Give STR-86's one-bid case a log with exactly one bid
+Test-change: STR-86 the one-bid case read a log with two bids
+
+Why: the test "a Sold lot with one bid has one row under Revealed maximums" served tests/vectors/auctions/one-bidder.json, which holds one bidder with two bids ($350, then a raise to $420), so it was not the matrix's "a Sold lot with one bid". It now builds a closed log with exactly one bid, $420 over a $250 start on lot 1256, with tests/vectors/auctions/make.py's own auction(), the code that writes the shared logs. Every other changed line: the readFile import and the `shared` URL constant are removed, as nothing else used them; the comment above the log is reworded and a new one says why this log. The count of 1, the row text "Bid 1 · Bidder 1$420Matches its seal", the "Result verified" name and the database alignment are unchanged; no check is removed or loosened.
+To pass as written: the result would have to show one row for a log with two bids, so hide the earlier of a bidder's bids; that breaks REQ-10 AC9 ("each revealed maximum") and the nine-row Technics case in the same file.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7545aac STR-86: each revealed maximum with its seal, two Unsold checks in the verifier, lost email opens the result
+- A Sold result lists "Revealed maximums" under the checks, newest first, each "Matches its seal"
+  or "No match" (BUG-194). None for a file of another lot, nor while sealed.
+- tools/verifier prints the checks the page lists: two for an Unsold log (BUG-252).
+- The lost email's Verify result opens /lots/<n>?verify, which opens the verified result at once
+  (BUG-162).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+45e8067 Add the STR-86 build report: done
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+diff --git a/api/app/notify/messages/lost.py b/api/app/notify/messages/lost.py
+index fdf07ff..a9be639 100644
+--- a/api/app/notify/messages/lost.py
++++ b/api/app/notify/messages/lost.py
+@@ -28,8 +28,9 @@ async def _write(db: AsyncSession, notification: Notification) -> Email:
+             ),
+         ),
+         button="Verify result",
+-        # The closed lot is where its result is checked (STR-33).
+-        path=f"/lots/{listing.lot_number}",
++        # The closed lot, with its verified result opened at once (STR-86). The lot's own address
++        # still opens the lot for a browser that cannot run the checks.
++        path=f"/lots/{listing.lot_number}?verify",
+     )
+ 
+ 
+diff --git a/api/tests/notify/test_lost_result_link.py b/api/tests/notify/test_lost_result_link.py
+new file mode 100644
+index 0000000..1564531
+--- /dev/null
++++ b/api/tests/notify/test_lost_result_link.py
+@@ -0,0 +1,39 @@
++"""The lost email's Verify result opens that lot's verified result, the checks running at once
++(STR-86, BUG-162; REQ-7 AC2, REQ-10 AC9; docs/mockup.html#m-lost)."""
++
++import re
++from urllib.parse import urlsplit
++
++import pytest
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from tests.auctions.test_bidding import People
++from tests.notify.conftest import Postmark
++from tests.notify.test_bidding_emails import LOT, lot, people
++from tests.notify.test_close_emails import LOST, close_and_send, only, three_bids
++
++__all__ = ["lot", "people"]
++
++pytestmark = pytest.mark.anyio
++
++
++async def test_verify_result_in_the_lost_email_opens_the_lots_result(
++    db: AsyncSession,
++    sessions: async_sessionmaker[AsyncSession],
++    people: People,
++    lot: int,
++    postmark: Postmark,
++) -> None:
++    who = await three_bids(sessions, people, lot)
++    await close_and_send(db, sessions, lot)
++
++    for loser in ("ana", "priya"):
++        message = only(postmark, who[loser], LOST)
++        (text,) = re.findall(r"Verify result: (\S+)", message["TextBody"])
++        (html,) = re.findall(r'href="([^"]+)"[^>]*>Verify result<', message["HtmlBody"])
++        for address in (text, html):
++            found = urlsplit(address.replace("&amp;", "&"))
++            # The lot's own address, so it still opens the lot, with the result asked for.
++            assert found.path == f"/lots/{LOT}"
++            assert found.query == "verify"
++            assert found.fragment == ""
+diff --git a/stories/BUG-141.md b/stories/BUG-141.md
+index af6015f..1ea2262 100644
+--- a/stories/BUG-141.md
++++ b/stories/BUG-141.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: visual
++Status: fixed
+ Workaround: select Close on the notice.
+ 
+ Found by: .pod/reports/STR-30-qa-20261222T064005Z.md, defect 2; .pod/reports/STR-30-review-20261222T063337Z.md, finding 7
+@@ -11,3 +12,5 @@ Found by: .pod/reports/STR-30-qa-20261222T064005Z.md, defect 2; .pod/reports/STR
+ Fix: place the phone notice so it leaves the header's controls reachable, and add a check at 390 that the profile button can be selected while a notice shows.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: at 670 px and below, page notices sit at the foot of the screen, so the header's account button, bell and menu stay reachable. QA checked one and two notices at 390. BUG-398 (the foot can now cover a page's last control) and BUG-400 (the same cover at 1280) were filed from the review.
+diff --git a/stories/BUG-146.md b/stories/BUG-146.md
+index 949deeb..37dc5df 100644
+--- a/stories/BUG-146.md
++++ b/stories/BUG-146.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: prd
++Status: fixed
+ Workaround: the seller uploads photos in a 4:3 shape.
+ 
+ Found by: .pod/reports/STR-17-review-20261222T171711Z.md, finding 2
+@@ -11,3 +12,5 @@ Found by: .pod/reports/STR-17-review-20261222T171711Z.md, finding 2
+ Fix: let the enlarged photo keep its own ratio, using 4:3 only until it loads, centre it once loaded, and add a test with a portrait photo.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: a photo that isn't 4:3 shows whole on the lot, and Zoom keeps each photo's own shape and reaches every edge. QA checked a 3:4 portrait and a 16:9 wide photo at 1280 and 390.
+diff --git a/stories/BUG-230.md b/stories/BUG-230.md
+index d4b9b24..5a1e44d 100644
+--- a/stories/BUG-230.md
++++ b/stories/BUG-230.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: low
+ Category: core-flow
++Status: fixed
+ Workaround: empty the fields by hand, or reload.
+ 
+ Found by: .pod/reports/STR-67-review-20261224T172432Z.md, finding 3 (on story/STR-67)
+@@ -14,3 +15,5 @@ Fix: in `clear()`, also reset `show`, `isShowChosen`, `lowest`, `highest` and `e
+ Confirmed by .pod/reports/STR-67-qa-20261224T173419Z.md, defect 1: on `/`, 3000 and 2600, Apply, then Clear filters; fields, message and panel stay (qa-clear-after-error-1280.png).
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: Clear filters resets every field and the message, and closes the panel. QA checked it at 1280 and 390, also from an applied address.
+diff --git a/stories/BUG-331.md b/stories/BUG-331.md
+index 5cfcc44..f673035 100644
+--- a/stories/BUG-331.md
++++ b/stories/BUG-331.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: visual
++Status: fixed
+ 
+ Found by: .pod/reports/STR-79-qa-20261227T004844Z.md, defect 1 (on story/STR-79; there before STR-79)
+ 
+@@ -20,3 +21,5 @@ Note from .pod/reports/live-lists-batch-review-20261227T054327Z.md, finding 8: S
+ Seen again: .pod/reports/live-lists-qa-20261227T055601Z.md, D3 (at 69c9a06).
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: the profile's captions use a `.caption` class (14 px, 600, muted). QA measured them.
+diff --git a/stories/BUG-391.md b/stories/BUG-391.md
+index f7c90e9..0f56544 100644
+--- a/stories/BUG-391.md
++++ b/stories/BUG-391.md
+@@ -4,6 +4,7 @@ In plain words: at 1280 the banner shows only a strip across the middle of each
+ 
+ Severity: high
+ Category: visual
++Status: fixed
+ When: now
+ Flow: works, looks different. The lots open with their whole photos.
+ Chance: normal. Anyone who views the catalog at 1280 (REQ-27).
+@@ -21,3 +22,5 @@ Files this fix changes: `web/components/featured-banner/**`, and a new browser t
+ Rated high, visual: visual point 3 of `guides/defects.md`, an image cropped so its key content cannot be seen, at 1280.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: from 671 px up, the featured photo shows whole on the right and a blurred copy of it fills the banner, as the founder accepted: "1. Yes — accept the blurred-fill featured banner as built (keeps full subject sharp + readable copy)." (2026-12-31 03:01 EST, relayed by Opus 5.6, msg_fcce6032f4fb). QA checked three featured lots at 1280, 1200, 670 and 390.
+diff --git a/stories/BUG-393.md b/stories/BUG-393.md
+index 39fad35..0916833 100644
+--- a/stories/BUG-393.md
++++ b/stories/BUG-393.md
+@@ -4,6 +4,7 @@ In plain words: reading further down a lot on a phone slides the photo's Zoom bu
+ 
+ Severity: high
+ Category: visual
++Status: fixed
+ When: now
+ Flow: works, looks different. Scrolling back to the top and choosing Zoom opens the photo.
+ Chance: normal. Reading the lower half of a lot at 390 means scrolling the dialog (REQ-14 AC4, AC5).
+@@ -22,3 +23,5 @@ Files this fix changes: `web/components/dialog/dialog.module.css` (and the lot's
+ Rated high, visual: visual point 1 of `guides/defects.md`, parts overlapping that the mockup draws apart, at 390.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: while Zoom and the photo's other buttons are level with Close, they shift left of it, on the lot and in the Sell form's preview. QA found no photo button meeting Close in a 4-pixel sweep at 390×844 and 390×1000.
+diff --git a/stories/BUG-402.md b/stories/BUG-402.md
+new file mode 100644
+index 0000000..36c9eda
+--- /dev/null
++++ b/stories/BUG-402.md
+@@ -0,0 +1,18 @@
++# BUG-402: Once STR-81 lands, three locked checks look for words the app no longer shows, so they can never fail
++
++Severity: low
++Category: test
++When: later
++Flow: works. This is a test gap, not part of any user task.
++Chance: normal. Every test run.
++
++Found by: .pod/reports/STR-81-review-20261231T114724Z.md, finding 1 and Notes (on story/STR-81)
++
++- Read by the review: with b-raise's words (STR-81, BUG-189), no review contains "holding the price down". So `web/e2e/bid-refused.spec.ts:296` and `:302` (locked by STR-26, put back by STR-81's round 2 because correct code passes them) and `web/e2e/bid-form-messages.spec.ts:115-116` (no "holding the price down" or "Your last maximum") pass with any code.
++- STR-81 adds a new test for matrix row 13 (no warning for a leader not at their maximum, or a bidder not leading), so the case is still covered.
++
++Fix: remove or replace the dead checks with `Test-change:` lines that name STR-26 and STR-81, once the founder wants the test files tidied.
++
++Files this fix changes: `web/e2e/bid-refused.spec.ts`, `web/e2e/bid-form-messages.spec.ts`.
++
++On the backlog (low; the founder's backlog rule of 2026-12-27).
+diff --git a/stories/BUG-91.md b/stories/BUG-91.md
+index 046e2e5..405368e 100644
+--- a/stories/BUG-91.md
++++ b/stories/BUG-91.md
+@@ -2,6 +2,7 @@
+ 
+ Severity: medium
+ Category: core-flow
++Status: fixed
+ Workaround: go to the start page's address.
+ 
+ Found by: .pod/reports/STR-16-review-20261220T191233Z.md, finding 2
+@@ -13,3 +14,5 @@ Found by: .pod/reports/STR-16-review-20261220T191233Z.md, finding 2
+ Fix: go back only when there is an earlier entry, for example with `navigation.canGoBack` where the browser has it, and otherwise open the start page. Add a browser test with these steps.
+ 
+ To be fixed in STR-85 in final check step 3: the founder confirmed it for final check step 3 (2026-12-30 22:42 EST; Opus 5.6 for the founder, msg_c257b55973a7, under the final check card).
++
++Fixed by PR #185 (STR-85), merged into batch/final-check as 439ff6e: Close and Escape go back only when this tab has an earlier page of this site, otherwise they open the start page, with or without the Navigation API (a marker on each history entry where it is missing). QA ran new tab, Close, Back, Close, Escape and Sign in at 1280 and 390.
+diff --git a/tools/verifier/README.md b/tools/verifier/README.md
+index 88fe402..5f3d1de 100644
+--- a/tools/verifier/README.md
++++ b/tools/verifier/README.md
+@@ -25,7 +25,7 @@ It prints each check with Pass or Fail, then the winner and price, or the entry
+ 
+ ## What it checks
+ 
+-For a sold or unsold lot, all five checks of the page:
++For a sold or unsold lot, it runs all five checks of the page:
+ 
+ - **Entries are unbroken and in order.** Each entry's fingerprint is the SHA-256 of the previous
+   fingerprint (64 lowercase hex characters, 64 zeros for the first) followed directly by the
+@@ -39,6 +39,10 @@ For a sold or unsold lot, all five checks of the page:
+   two minutes moves the end, and every bid is at least the lowest maximum allowed when it came.
+ - **No bids from the seller.**
+ 
++For an unsold lot it prints, as the page shows, only the two a log with no bids can fail:
++**Entries are unbroken and in order** and **The rules give no winner**, then "No bids, so there is
++no winner or price." Any other check that fails is printed too.
++
+ While a lot is live or scheduled, or once it is cancelled, the maximums are still sealed. Then it
+ checks only the entries, and claims no result.
+ 
+diff --git a/tools/verifier/unsold.test.mjs b/tools/verifier/unsold.test.mjs
+new file mode 100644
+index 0000000..501735e
+--- /dev/null
++++ b/tools/verifier/unsold.test.mjs
+@@ -0,0 +1,73 @@
++// STR-86 (BUG-252): the verifier prints the checks the page shows. An Unsold log has the two a log
++// with no bids can fail, and a Sold log all five (REQ-10 AC5, AC9).
++
++import assert from 'node:assert/strict'
++import { execFile } from 'node:child_process'
++import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test } from 'node:test'
++import { fileURLToPath } from 'node:url'
++import { promisify } from 'node:util'
++
++const verifier = fileURLToPath(new URL('verify.mjs', import.meta.url))
++const vectors = fileURLToPath(new URL('../../tests/vectors/auctions/', import.meta.url))
++const scratch = mkdtempSync(join(tmpdir(), 'lotline-unsold-'))
++
++const shared = (name) => JSON.parse(readFileSync(join(vectors, `${name}.json`), 'utf8')).log
++
++async function run(log) {
++  const file = join(scratch, 'auction-log.json')
++  writeFileSync(file, JSON.stringify(log))
++  try {
++    const { stdout } = await promisify(execFile)(process.execPath, [verifier, file])
++    return { code: 0, lines: stdout.split('\n') }
++  } catch (error) {
++    return { code: error.code, lines: String(error.stdout).split('\n') }
++  }
++}
++
++/** The lines that give a check's Pass or Fail, in order. */
++const checks = (lines) => lines.filter((line) => /^(Pass|Fail) {2}/.test(line))
++
++test('Unsold lot 1249: only the two checks, and no winner or price, exit 0', async () => {
++  const log = shared('no-bids')
++  assert.equal(log.lot, 1249)
++  const { code, lines } = await run(log)
++  assert.equal(code, 0)
++  assert.deepEqual(checks(lines), ['Pass  Entries are unbroken and in order', 'Pass  The rules give no winner'])
++  assert.ok(lines.includes('No bids, so there is no winner or price.'))
++})
++
++test('Sold lot 1254: the same five checks and result as the page, exit 0', async () => {
++  const { code, lines } = await run(shared('technics'))
++  assert.equal(code, 0)
++  assert.deepEqual(checks(lines), [
++    'Pass  Entries are unbroken and in order',
++    'Pass  All 9 maximums match their seals',
++    'Pass  The rules give the same winner and price',
++    'Pass  No bids after the end',
++    'Pass  No bids from the seller',
++  ])
++  for (const line of [
++    'Result verified.',
++    'Winner: Bidder 4',
++    'Final price: $780',
++    'Winning maximum: $790',
++    'Runner-up’s maximum: $770',
++    'Increment: $10',
++  ]) {
++    assert.ok(lines.includes(line), line)
++  }
++})
++
++test('an Unsold log with a broken entry fails "Entries are unbroken and in order", exit 1', async () => {
++  const log = shared('no-bids')
++  // The opened entry's start changed after it was written: its fingerprint no longer matches.
++  log.entries[0].data.start += 100
++  const { code, lines } = await run(log)
++  assert.equal(code, 1)
++  // As the page shows it: the two, the rules still giving no winner.
++  assert.deepEqual(checks(lines), ['Fail  Entries are unbroken and in order', 'Pass  The rules give no winner'])
++  assert.ok(lines.includes('Check failed.'))
++})
+diff --git a/tools/verifier/verify.mjs b/tools/verifier/verify.mjs
+index 66d59a1..123ae1f 100755
+--- a/tools/verifier/verify.mjs
++++ b/tools/verifier/verify.mjs
+@@ -63,13 +63,15 @@ async function main(args) {
+   // Loaded only now, so a wrong argument or file is answered before anything else is read, and a
+   // copy without these files still answers in one sentence (BUG-225).
+   const { formatPrice } = await import('../../web/lib/format.ts')
+-  const { CHECKS, verify } = await import('../../web/lib/verify/checks.ts')
+-  const { explain, failedAt, label } = await import('../../web/lib/verify/explain.ts')
++  const { verify } = await import('../../web/lib/verify/checks.ts')
++  const { explain, failedAt, listed, listedLabel } = await import('../../web/lib/verify/explain.ts')
+   const verdict = await verify(log)
+   const lines = [`Lot ${log.lot}${log.title ? ` · ${log.title}` : ''} · ${log.status}`, '']
+-  for (const check of CHECKS) {
++  // The checks the page lists: for an Unsold log, the two a log with no bids can fail (BUG-252).
++  const unsold = log.status === 'unsold'
++  for (const check of listed(verdict, unsold)) {
+     if (!verdict.ran.includes(check)) continue
+-    lines.push(`${verdict.failed.includes(check) ? 'Fail' : 'Pass'}  ${label(check, verdict.bids)}`)
++    lines.push(`${verdict.failed.includes(check) ? 'Fail' : 'Pass'}  ${listedLabel(check, verdict, unsold)}`)
+   }
+   lines.push('')
+   if (verdict.passed) {
+diff --git a/web/components/verify-result/verify-result.module.css b/web/components/verify-result/verify-result.module.css
+index d216e98..b42426b 100644
+--- a/web/components/verify-result/verify-result.module.css
++++ b/web/components/verify-result/verify-result.module.css
+@@ -124,3 +124,23 @@
+   list-style: none;
+   font-variant-numeric: tabular-nums;
+ }
++
++/* A Sold result's revealed maximums, under the checks, as v-result draws them. */
++.maximums {
++  padding: 0;
++  list-style: none;
++  font-variant-numeric: tabular-nums;
++}
++
++.maximums > li {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) auto auto;
++  gap: 12px;
++  align-items: center;
++  min-height: 44px;
++  border-bottom: 1px solid var(--line);
++}
++
++.maximums > li > b {
++  text-align: right;
++}
+diff --git a/web/components/verify-result/verify-result.tsx b/web/components/verify-result/verify-result.tsx
+index 08917c2..04cbef7 100644
+--- a/web/components/verify-result/verify-result.tsx
++++ b/web/components/verify-result/verify-result.tsx
+@@ -1,5 +1,6 @@
+ 'use client'
+ 
++import { usePathname, useSearchParams } from 'next/navigation'
+ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
+ import { BidLogDialog } from '@/components/bid-log/bid-log-dialog'
+ import { LogEntry } from '@/components/bid-log/log-entry'
+@@ -12,18 +13,19 @@ import { getSavedLog } from '@/lib/api/bid-logs'
+ import type { Answer } from '@/lib/api/client'
+ import type { LotOut } from '@/lib/api/generated/types.gen'
+ import { formatPrice } from '@/lib/format'
+-import { CHECKS, type Check, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
+-import { label } from '@/lib/verify/explain'
++import { CHECKS, passes, type Shown, type Verdict, verify } from '@/lib/verify/checks'
++import { listed, listedLabel } from '@/lib/verify/explain'
++import { type RevealedMaximum, revealedMaximums } from '@/lib/verify/maximums'
+ import type { SavedLog } from '@/lib/verify/types'
+ import { entryFaults, explain, type Fault } from './faults'
+ import styles from './verify-result.module.css'
+ 
+-/** The checks a log with no bids can fail (REQ-10 AC9). */
+-const UNSOLD: readonly Check[] = ['chain', 'rules']
++/** Asks a closed lot's address to open its verified result, as the lost email does (BUG-162). */
++export const VERIFY_QUERY = 'verify'
+ 
+ type Step =
+   | { name: 'checking' }
+-  | { name: 'checked'; lot: LotOut; verdict: Verdict; log: SavedLog }
++  | { name: 'checked'; lot: LotOut; verdict: Verdict; log: SavedLog; maximums: RevealedMaximum[] }
+   | { name: 'unread'; message: string }
+   /** A failed check's faults, for the log to mark, and the copy that was checked. */
+   | { name: 'log'; lot: LotOut; failure?: Fault[]; log: SavedLog }
+@@ -39,7 +41,11 @@ interface Props {
+  * browser, so no server says whether the result passes (REQ-10 AC4).
+  */
+ export function VerifyResult({ lot, primary = false }: Props) {
+-  const [open, setOpen] = useState(false)
++  // The lot's own address with ?verify, as the lost email links it, opens the result at once
++  // (REQ-7 AC2). Without it, the address opens the lot as before.
++  const pathname = usePathname()
++  const query = useSearchParams()
++  const [open, setOpen] = useState(() => pathname === `/lots/${lot.lot_number}` && query.has(VERIFY_QUERY))
+   return (
+     <>
+       <Button kind={primary ? 'primary' : 'secondary'} wide={primary} onClick={() => setOpen(true)}>
+@@ -85,7 +91,11 @@ export function VerifyChecks({ about, load, onClose }: ChecksProps) {
+     const log = answer.data as unknown as SavedLog
+     // The file must be this lot's, with the result this page shows, and every check runs (BUG-181).
+     const verdict = await verify(log, shown(lot))
+-    if (mine === run.current) setStep({ name: 'checked', lot, verdict, log })
++    // A Sold lot's maximums, once revealed, from a file that is this lot's (BUG-194). A cancelled
++    // lot's stay sealed (REQ-10 AC13).
++    const ours = !verdict.faults.some((fault) => fault.why === 'shown')
++    const maximums = lot.status === 'sold' && !verdict.sealed && ours ? await revealedMaximums(log) : []
++    if (mine === run.current) setStep({ name: 'checked', lot, verdict, log, maximums })
+   }
+ 
+   function again() {
+@@ -133,6 +143,7 @@ export function VerifyChecks({ about, load, onClose }: ChecksProps) {
+           about={about}
+           verdict={step.verdict}
+           log={step.log}
++          maximums={step.maximums}
+           explained={explain(step.verdict.faults, step.log)}
+           onClose={onClose}
+           onLog={() =>
+@@ -170,6 +181,8 @@ interface ResultProps {
+   verdict: Verdict
+   /** The copy the checks read, which **Save log** saves. */
+   log: SavedLog
++  /** Each bid's revealed maximum, newest first, and whether it matches its seal. */
++  maximums: RevealedMaximum[]
+   /** What the failed checks found, entry by entry. */
+   explained: string
+   onClose: () => void
+@@ -177,12 +190,12 @@ interface ResultProps {
+ }
+ 
+ /** What the checks found. A failed check names the entries it found fault with (REQ-10 AC11). */
+-function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultProps) {
++function Result({ lot, about, verdict, log, maximums, explained, onClose, onLog }: ResultProps) {
+   const verified = CHECKS.every((check) => passes(verdict, check))
+   const unsold = lot.status === 'unsold'
+   // An Unsold result shows the two checks a log with no bids can fail, and any other that fails
+   // (REQ-10 AC9).
+-  const shown = unsold ? CHECKS.filter((check) => UNSOLD.includes(check) || !passes(verdict, check)) : CHECKS
++  const shown = listed(verdict, unsold)
+   return (
+     <Dialog title={verified ? 'Result verified' : 'Check failed'} onClose={onClose}>
+       <p className={styles.about}>{unsold ? `${about} · Unsold` : about}</p>
+@@ -212,7 +225,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+       <ul className={styles.checks} aria-label="Checks">
+         {shown.map((check) => (
+           <li key={check}>
+-            {unsold && check === 'rules' ? 'The rules give no winner' : label(check, verdict.bids)}
++            {listedLabel(check, verdict, unsold)}
+             {/* A check that did not run is never shown as passing. */}
+             {!passes(verdict, check) ? (
+               <Tag kind="bad" icon="x">
+@@ -226,6 +239,7 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+           </li>
+         ))}
+       </ul>
++      {maximums.length > 0 && <Maximums maximums={maximums} />}
+       {unsold && verified && <UnsoldLog log={log} />}
+       <FinalFingerprint log={log} />
+       <div className={styles.actions}>
+@@ -238,6 +252,35 @@ function Result({ lot, about, verdict, log, explained, onClose, onLog }: ResultP
+   )
+ }
+ 
++/** Each revealed maximum, newest first, and whether it matches its seal, as v-result draws it. A
++ * bad one shows "No match", as the bid log marks it (v-log-failed). */
++function Maximums({ maximums }: { maximums: RevealedMaximum[] }) {
++  return (
++    <>
++      <h3 className={styles.heading}>Revealed maximums</h3>
++      <ol className={styles.maximums} aria-label="Revealed maximums">
++        {maximums.map((row) => (
++          <li key={row.bid}>
++            <span>
++              Bid {row.bid} · Bidder {row.bidder}
++            </span>
++            <b>{amount(row.maximum)}</b>
++            {row.matches ? (
++              <Tag kind="good" icon="check">
++                Matches its seal
++              </Tag>
++            ) : (
++              <Tag kind="bad" icon="x">
++                No match
++              </Tag>
++            )}
++          </li>
++        ))}
++      </ol>
++    </>
++  )
++}
++
+ /** An Unsold result's log, newest first: it has only its opened and closed entries (REQ-10 AC9). */
+ function UnsoldLog({ log }: { log: SavedLog }) {
+   const entries = [...log.entries].reverse()
+diff --git a/web/e2e/lost-email-result.spec.ts b/web/e2e/lost-email-result.spec.ts
+new file mode 100644
+index 0000000..de46e45
+--- /dev/null
++++ b/web/e2e/lost-email-result.spec.ts
+@@ -0,0 +1,151 @@
++import { execFileSync } from "node:child_process";
++import { expect, type Page, type Request, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData, signIn } from "./support/session.ts";
++
++// STR-86 (BUG-162): Verify result in the lost email opens that lot's verified result, the checks
++// running at once (REQ-7 AC2, REQ-10 AC9; docs/mockup.html#m-lost). In the sample data Ines
++// (Bidder 3) lost the Technics sale, lot 1254, to Priya.
++const technics = "Technics SL-1200 MK2";
++const INES = "ines.okafor@example.com";
++
++test.use({ timezoneId: "America/New_York" });
++
++/** The address the lost email's Verify result opens for lot 1254, as the app writes it. */
++function lostEmailPath() {
++  return execFileSync(
++    "uv",
++    [
++      "run",
++      "--quiet",
++      "--directory",
++      "../api",
++      "python",
++      "-c",
++      `
++import asyncio
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing, Notification
++from app.notify.messages import lost
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine).begin() as db:
++        auction = await db.scalar(
++            select(Auction).join(Listing, Listing.id == Auction.listing_id).where(Listing.lot_number == 1254)
++        )
++        email = await lost.KIND.write(db, Notification(subject_id=auction.id))
++        print(email.path)
++    await engine.dispose()
++
++asyncio.run(main())
++`,
++    ],
++    { encoding: "utf8" },
++  ).trim();
++}
++
++/** Holds the saved log back until `release`, so the checks can be seen running. */
++async function holdLog(page: Page) {
++  let release = () => {};
++  const held = new Promise<void>((resolve) => (release = resolve));
++  await page.route("**/api/auctions/*/log/file", async (route) => {
++    await held;
++    await route.continue();
++  });
++  return () => release();
++}
++
++async function expectVerified(page: Page) {
++  const dialog = page.getByRole("dialog", { name: "Result verified" });
++  await expect(dialog).toBeVisible();
++  await expect(dialog).toContainText(`${technics} · Lot 1254`);
++  await expect(dialog).toContainText(/Winner\s*Bidder 4/);
++  await expect(dialog).toContainText(/Final price\s*\$780/);
++  const checks = dialog
++    .getByRole("list", { name: "Checks" })
++    .getByRole("listitem");
++  await expect(checks).toHaveCount(5);
++  for (let place = 0; place < 5; place++)
++    await expect(checks.nth(place)).toContainText("Pass");
++  await expect(
++    dialog
++      .getByRole("list", { name: "Revealed maximums" })
++      .getByRole("listitem"),
++  ).toHaveCount(9);
++  return dialog;
++}
++
++test.beforeEach(() => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++});
++
++test("the lost email’s Verify result opens lot 1254 with its verified result running", async ({
++  page,
++  context,
++  baseURL,
++}) => {
++  await signIn(context, baseURL!, INES);
++  const path = lostEmailPath();
++  expect(new URL(path, baseURL).pathname).toBe("/lots/1254");
++  const release = await holdLog(page);
++  await page.goto(path);
++  // The checks start with nothing clicked.
++  const checking = page.getByRole("dialog", { name: "Checking the result" });
++  await expect(checking.getByRole("status")).toContainText(
++    "Running the checks in your browser",
++  );
++  await expect(checking).toContainText(`${technics} · Lot 1254`);
++  release();
++  await expectVerified(page);
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 });
++    await checkScreen(page);
++    await page.screenshot({
++      path: `../.pod/screenshots/STR-86/after-lost-email-${width}.png`,
++      fullPage: true,
++    });
++  }
++});
++
++test("that address opened signed out gives the same result: checking needs no account", async ({
++  page,
++  baseURL,
++}) => {
++  const path = lostEmailPath();
++  await page.goto(new URL(path, baseURL).toString());
++  await expectVerified(page);
++});
++
++test("the closed lot’s own address opens the lot, with Verify result not yet opened", async ({
++  page,
++}) => {
++  const asked: Request[] = [];
++  let clicked = false;
++  const early: Request[] = [];
++  page.on("request", (request) => {
++    if (!new URL(request.url()).pathname.endsWith("/log/file")) return;
++    asked.push(request);
++    if (!clicked) early.push(request);
++  });
++  await page.goto("/lots/1254");
++  const lot = page.getByRole("dialog", { name: technics });
++  const button = lot.getByRole("button", { name: "Verify result" });
++  await expect(button).toBeVisible();
++  await expect(
++    page.getByRole("dialog", {
++      name: /Checking the result|Result verified|Check failed/,
++    }),
++  ).toHaveCount(0);
++  // Clicking needs the page to be running, so by then a result opened by the address would have
++  // asked for the log: none did.
++  clicked = true;
++  await button.click();
++  await expectVerified(page);
++  expect(early).toEqual([]);
++  expect(asked).toHaveLength(1);
++});
+diff --git a/web/e2e/verify-each-maximum.spec.ts b/web/e2e/verify-each-maximum.spec.ts
+new file mode 100644
+index 0000000..fffbad7
+--- /dev/null
++++ b/web/e2e/verify-each-maximum.spec.ts
+@@ -0,0 +1,245 @@
++import { execFileSync } from "node:child_process";
++import { expect, type Locator, type Page, test } from "@playwright/test";
++import { truncate } from "./support/database.ts";
++import { checkScreen } from "./support/screen-check.ts";
++import { loadSampleData } from "./support/session.ts";
++
++// STR-86 (BUG-194): a Sold result lists each revealed maximum and whether it matches its seal,
++// newest first, under the five checks (REQ-10 AC9; docs/mockup.html#v-result). The sample data's
++// Technics sale (lot 1254) has nine bids: Bidder 4's $790 wins over Bidder 3's $770.
++const technics = "Technics SL-1200 MK2";
++const root = new URL("../../", import.meta.url).pathname;
++
++// Bid, bidder and maximum in dollars, newest first, as api/app/seed/closed.py places them.
++const TECHNICS_BIDS = [
++  [9, 4, 790],
++  [8, 3, 770],
++  [7, 1, 700],
++  [6, 4, 650],
++  [5, 2, 600],
++  [4, 3, 550],
++  [3, 1, 500],
++  [2, 2, 450],
++  [1, 1, 400],
++] as const;
++
++test.use({ timezoneId: "America/New_York" });
++
++function python(code: string) {
++  execFileSync("uv", [
++    "run",
++    "--quiet",
++    "--directory",
++    "../api",
++    "python",
++    "-c",
++    code,
++  ]);
++}
++
++async function open(page: Page, lot: number, title = technics) {
++  await page.goto(`/lots/${lot}`);
++  const dialog = page.getByRole("dialog", { name: title });
++  await dialog.getByRole("button", { name: "Verify result" }).click();
++  const result = page.getByRole("dialog", {
++    name: /Result verified|Check failed/,
++  });
++  await expect(result).toBeVisible();
++  return result;
++}
++
++const checks = (dialog: Locator) =>
++  dialog.getByRole("list", { name: "Checks" });
++const maximums = (dialog: Locator) =>
++  dialog.getByRole("list", { name: "Revealed maximums" });
++
++async function shoot(page: Page, name: string) {
++  for (const width of [1280, 390]) {
++    await page.setViewportSize({ width, height: 900 });
++    await checkScreen(page);
++    await page.screenshot({
++      path: `../.pod/screenshots/STR-86/${name}-${width}.png`,
++      fullPage: true,
++    });
++  }
++  await page.setViewportSize({ width: 1280, height: 900 });
++}
++
++test.beforeEach(() => {
++  truncate("users, rate_limits CASCADE");
++  loadSampleData();
++});
++
++test("Verify result on Sold lot 1254 lists nine revealed maximums, newest first, under the five checks", async ({
++  page,
++}) => {
++  const dialog = await open(page, 1254);
++  await expect(dialog).toHaveAccessibleName("Result verified");
++  await expect(checks(dialog).getByRole("listitem")).toHaveCount(5);
++  await expect(checks(dialog)).toContainText(
++    "All 9 maximums match their seals",
++  );
++  await expect(
++    dialog.getByRole("heading", { name: "Revealed maximums" }),
++  ).toBeVisible();
++  const rows = maximums(dialog).getByRole("listitem");
++  await expect(rows).toHaveCount(9);
++  for (const [place, [bid, bidder, dollars]] of TECHNICS_BIDS.entries()) {
++    await expect(rows.nth(place)).toHaveText(
++      `Bid ${bid} · Bidder ${bidder}$${dollars}Matches its seal`,
++    );
++  }
++  // Under the checks, as v-result draws it.
++  const listed = (await checks(dialog).boundingBox())!;
++  const revealed = (await maximums(dialog).boundingBox())!;
++  expect(revealed.y).toBeGreaterThan(listed.y + listed.height - 1);
++  // The rest of the result stays.
++  await expect(dialog).toContainText(/Winner\s*Bidder 4/);
++  await expect(dialog).toContainText(/Final price\s*\$780/);
++  await expect(dialog).toContainText(/Winning maximum\s*\$790/);
++  await expect(dialog).toContainText(/Runner-up’s maximum\s*\$770/);
++  await expect(dialog).toContainText(/Increment\s*\$10/);
++  await expect(dialog).toContainText("Final fingerprint");
++  await shoot(page, "after-sold");
++});
++
++test('a Sold log with bid 6’s seal changed shows "No match" on bid 6 and fails the seals check', async ({
++  page,
++}) => {
++  execFileSync("bin/tamper", ["1254", "maximum", "6", "460"], { cwd: root });
++  const dialog = await open(page, 1254);
++  await expect(dialog).toHaveAccessibleName("Check failed");
++  const seals = checks(dialog)
++    .getByRole("listitem")
++    .filter({ hasText: /maximums? match(es)? (their|its) seals?/i });
++  await expect(seals).toContainText("Fail");
++  const rows = maximums(dialog).getByRole("listitem");
++  await expect(rows).toHaveCount(9);
++  for (const [place, [bid]] of TECHNICS_BIDS.entries()) {
++    const row = rows.nth(place);
++    await expect(row).toContainText(`Bid ${bid} · `);
++    if (bid === 6) {
++      await expect(row).toContainText("$460");
++      await expect(row).toContainText("No match");
++      await expect(row).not.toContainText("Matches its seal");
++    } else {
++      await expect(row).toContainText("Matches its seal");
++      await expect(row).not.toContainText("No match");
++    }
++  }
++  await shoot(page, "after-tampered");
++});
++
++test("a Sold lot with one bid has one row under Revealed maximums", async ({
++  page,
++}) => {
++  // A closed log with exactly one bid, $420 over a $250 start, written as the shared logs are
++  // (tests/vectors/auctions/make.py). The shared one-bidder log has two bids: its bidder raised.
++  const log = JSON.parse(
++    execFileSync(
++      "uv",
++      [
++        "run",
++        "--quiet",
++        "--directory",
++        "../api",
++        "python",
++        "-c",
++        `
++import json, sys
++sys.path.insert(0, "../tests/vectors/auctions")
++import make
++bids = [(1, 420_00, make.END - 4 * make.HOUR)]
++print(json.dumps(make.auction("single", 250_00, bids, lot=1256, title="Olivetti Lettera 22")))
++`,
++      ],
++      { encoding: "utf8" },
++    ),
++  );
++  // The Technics lot made to agree with that log: its number, price and winner.
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Bid, Listing
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine).begin() as db:
++        listing = await db.scalar(select(Listing).where(Listing.lot_number == 1254))
++        auction = await db.scalar(select(Auction).where(Auction.listing_id == listing.id))
++        listing.lot_number = ${Number(log.lot)}
++        auction.current_price_cents = ${Number(log.price)}
++        auction.leading_bid_id = await db.scalar(
++            select(Bid.id).where(Bid.auction_id == auction.id, Bid.bidder_number == ${Number(log.winner)})
++            .order_by(Bid.sequence.desc()).limit(1)
++        )
++    await engine.dispose()
++
++asyncio.run(main())
++`);
++  await page.route("**/api/auctions/*/log/file", (route) =>
++    route.fulfill({ json: log }),
++  );
++  const dialog = await open(page, Number(log.lot));
++  await expect(dialog).toHaveAccessibleName("Result verified");
++  const rows = maximums(dialog).getByRole("listitem");
++  await expect(rows).toHaveCount(1);
++  await expect(rows.first()).toHaveText("Bid 1 · Bidder 1$420Matches its seal");
++});
++
++test("a cancelled auction shows no revealed maximums: they stay sealed", async ({
++  page,
++}) => {
++  // Lot 1291 cancelled as an admin's removal would.
++  python(`
++import asyncio
++from sqlalchemy import select
++from app.auctions.clock import db_now, in_ms
++from app.db.engine import make_engine, make_sessions
++from app.db.models import Auction, Listing
++from app.log import entries
++from app.settings import get_settings
++
++async def main():
++    engine = make_engine(get_settings().database_url.get_secret_value())
++    async with make_sessions(engine).begin() as db:
++        auction = await db.scalar(
++            select(Auction).join(Listing, Listing.id == Auction.listing_id)
++            .where(Listing.lot_number == 1291).with_for_update()
++        )
++        auction.status = "cancelled"
++        await db.flush()
++        now = await db_now(db)
++        await entries.add(db, auction.id, "cancelled", {"time": in_ms(now), "reason": "Not as described."})
++    await engine.dispose()
++
++asyncio.run(main())
++`);
++  // Asked for its result as the lost email asks: the lot still opens, with nothing revealed.
++  await page.goto("/lots/1291?verify");
++  const lot = page.getByRole("dialog").first();
++  // Its own log has loaded, its bids still sealed: the page has read what it shows.
++  const entries = lot
++    .getByRole("list", { name: "Bid log" })
++    .getByRole("listitem");
++  await expect(entries.filter({ hasText: /Bid \d+/ }).first()).toContainText(
++    "Sealed",
++  );
++  await expect(
++    page.getByRole("heading", { name: "Revealed maximums" }),
++  ).toHaveCount(0);
++  await expect(
++    page.getByRole("list", { name: "Revealed maximums" }),
++  ).toHaveCount(0);
++  await expect(
++    page.getByRole("dialog", { name: /Result verified|Check failed/ }),
++  ).toHaveCount(0);
++  const auction = (await (await page.request.get("/api/lots/1291")).json())
++    .auction_id;
++  const file = await (
++    await page.request.get(`/api/auctions/${auction}/log/file`)
++  ).text();
++  expect(file).not.toMatch(/maximum|salt/i);
++});
+diff --git a/web/e2e/verify-result.spec.ts b/web/e2e/verify-result.spec.ts
+index b8e0880..fc3b634 100644
+--- a/web/e2e/verify-result.spec.ts
++++ b/web/e2e/verify-result.spec.ts
+@@ -116,7 +116,7 @@ function check(dialog: ReturnType<typeof result>, name: (typeof CHECKS)[number])
+ }
+ 
+ async function expectAllPass(dialog: ReturnType<typeof result>) {
+-  await expect(dialog.getByRole('listitem')).toHaveCount(5)
++  await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
+   for (const name of CHECKS) await expect(check(dialog, name)).toContainText('Pass')
+   await expect(dialog).not.toContainText('Fail')
+ }
+@@ -258,7 +258,7 @@ test('a clean log of another lot is refused', async ({ page }) => {
+   await open(page, 1254)
+   const dialog = await verifyResult(page)
+   await expect(dialog).toHaveAccessibleName('Check failed')
+-  await expect(dialog.getByRole('listitem')).toHaveCount(5)
++  await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
+   await expect(check(dialog, CHECKS[0])).toContainText('Fail')
+   await expect(check(dialog, CHECKS[2])).toContainText('Fail')
+   await expect(dialog).not.toContainText('Bidder 1')
+@@ -284,7 +284,7 @@ test('a sold lot served an empty scheduled file or a cut-off live file is refuse
+     await expect(dialog, name).toHaveAccessibleName('Check failed')
+     await expect(dialog, name).not.toContainText('No bids, so there is no winner')
+     // Every check ran: each one shows Pass or Fail by what it found.
+-    await expect(dialog.getByRole('listitem')).toHaveCount(5)
++    await expect(dialog.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveCount(5)
+     for (const [place, other] of CHECKS.entries()) {
+       const shown = (failed as readonly number[]).includes(place) ? 'Fail' : 'Pass'
+       await expect(check(dialog, other), `${name}: ${other}`).toContainText(shown)
+diff --git a/web/lib/verify/explain.ts b/web/lib/verify/explain.ts
+index db4428f..892bade 100644
+--- a/web/lib/verify/explain.ts
++++ b/web/lib/verify/explain.ts
+@@ -1,6 +1,6 @@
+ // How the page and tools/verifier/ word what the checks found, so both say the same.
+ 
+-import type { Check, Fault, Why } from './checks.ts'
++import { CHECKS, type Check, type Fault, passes, type Verdict, type Why } from './checks.ts'
+ import type { SavedLog } from './types.ts'
+ 
+ /** Each check's line, as the page lists it. */
+@@ -20,6 +20,20 @@ export function label(check: Check, bids: number) {
+   }
+ }
+ 
++/** The checks a log with no bids can fail (REQ-10 AC9). */
++const UNSOLD: readonly Check[] = ['chain', 'rules']
++
++/** The checks a result lists, in order: all five, or for an Unsold lot the two a log with no bids
++ * can fail and any other that fails (REQ-10 AC9). The page and tools/verifier/ both list these. */
++export function listed(verdict: Verdict, unsold: boolean): Check[] {
++  return unsold ? CHECKS.filter((check) => UNSOLD.includes(check) || !passes(verdict, check)) : [...CHECKS]
++}
++
++/** A listed check's line: an Unsold result's rules give no winner. */
++export function listedLabel(check: Check, verdict: Verdict, unsold: boolean) {
++  return unsold && check === 'rules' ? 'The rules give no winner' : label(check, verdict.bids)
++}
++
+ /** The sentences after "The log and the recorded result disagree.", one for each kind of fault. */
+ export function explain(faults: readonly Fault[], log: SavedLog): string {
+   const sentences: string[] = []
+diff --git a/web/lib/verify/maximums.ts b/web/lib/verify/maximums.ts
+new file mode 100644
+index 0000000..cc7921a
+--- /dev/null
++++ b/web/lib/verify/maximums.ts
+@@ -0,0 +1,43 @@
++// Each bid's revealed maximum and whether it matches the seal the bid published, as a Sold result
++// lists them (REQ-10 AC9; docs/mockup.html#v-result). The bid log pairs them the same way: a bid's
++// own revealed maximum, found by its bid number, against its own entry's seal.
++
++import { seal } from './seals.ts'
++import type { SavedLog } from './types.ts'
++
++export interface RevealedMaximum {
++  bid: number
++  bidder: number
++  /** In cents. Null when the reveal holds no one maximum for this bid. */
++  maximum: number | null
++  matches: boolean
++}
++
++type Data = Record<string, unknown>
++const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
++
++/** Every bid of the log, newest first. Never throws: a maximum it cannot read does not match. */
++export async function revealedMaximums(log: SavedLog): Promise<RevealedMaximum[]> {
++  const entries: unknown[] = isData(log) && Array.isArray(log.entries) ? log.entries : []
++  const reveals = entries
++    .filter((entry): entry is Data => isData(entry) && entry.kind === 'revealed' && isData(entry.data))
++    .flatMap((entry) => {
++      const bids = (entry.data as Data).bids
++      return Array.isArray(bids) ? bids.filter(isData) : []
++    })
++  const rows: RevealedMaximum[] = []
++  for (const entry of entries) {
++    if (!isData(entry) || entry.kind !== 'bid' || !isData(entry.data)) continue
++    const { bid, bidder } = entry.data
++    if (typeof bid !== 'number' || typeof bidder !== 'number') continue
++    const own = reveals.filter((each) => each.bid === bid)
++    const mine = own.length === 1 ? own[0]! : undefined
++    const maximum = mine && Number.isSafeInteger(mine.maximum) ? (mine.maximum as number) : null
++    const matches =
++      maximum !== null &&
++      typeof mine!.salt === 'string' &&
++      (await seal(maximum, mine!.salt)) === entry.data.seal
++    rows.push({ bid, bidder, maximum, matches })
++  }
++  return rows.reverse()
++}

@@ -63,13 +63,15 @@ async function main(args) {
   // Loaded only now, so a wrong argument or file is answered before anything else is read, and a
   // copy without these files still answers in one sentence (BUG-225).
   const { formatPrice } = await import('../../web/lib/format.ts')
-  const { CHECKS, verify } = await import('../../web/lib/verify/checks.ts')
-  const { explain, failedAt, label } = await import('../../web/lib/verify/explain.ts')
+  const { verify } = await import('../../web/lib/verify/checks.ts')
+  const { explain, failedAt, listed, listedLabel } = await import('../../web/lib/verify/explain.ts')
   const verdict = await verify(log)
   const lines = [`Lot ${log.lot}${log.title ? ` · ${log.title}` : ''} · ${log.status}`, '']
-  for (const check of CHECKS) {
+  // The checks the page lists: for an Unsold log, the two a log with no bids can fail (BUG-252).
+  const unsold = log.status === 'unsold'
+  for (const check of listed(verdict, unsold)) {
     if (!verdict.ran.includes(check)) continue
-    lines.push(`${verdict.failed.includes(check) ? 'Fail' : 'Pass'}  ${label(check, verdict.bids)}`)
+    lines.push(`${verdict.failed.includes(check) ? 'Fail' : 'Pass'}  ${listedLabel(check, verdict, unsold)}`)
   }
   lines.push('')
   if (verdict.passed) {

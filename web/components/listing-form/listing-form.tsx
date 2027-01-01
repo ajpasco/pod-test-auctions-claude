@@ -96,7 +96,11 @@ export function ListingForm({ draft, csrfToken }: Props) {
     const { answer, wrong, sent } = await saving
     if (!answer.ok) {
       for (const name of fields) changed.current.add(name)
-      setProblem(answer.message)
+      // A value saved before its rule, such as a location that is no city and state, is still
+      // wrong when it is sent back, so its message goes beside its field (BUG-390).
+      const named = Object.keys(answer.fields).length > 0
+      if (named) setErrors((now) => ({ ...now, ...answer.fields }))
+      setProblem(named ? undefined : answer.message)
       return undefined
     }
     setProblem(undefined)

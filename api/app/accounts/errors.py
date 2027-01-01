@@ -174,6 +174,15 @@ class OrderNotPaid(AccountsError):
     message = "You can rate the seller once the order is paid."
 
 
+class SellerDeleted(AccountsError):
+    """The seller deleted their account, so a rating would be kept against the shared "Deleted
+    user" (REQ-9 AC1, REQ-15 AC3; BUG-254). Only a page opened before the deletion offers one."""
+
+    status = 409
+    code = "seller_deleted"
+    message = "This seller deleted their account, so they can't be rated."
+
+
 class AlreadyRated(AccountsError):
     """The buyer has rated this order, and a rating can't be changed (REQ-9 AC3)."""
 

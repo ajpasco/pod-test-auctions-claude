@@ -10,11 +10,14 @@ export async function register() {
   await import('./sentry.server.config')
 }
 
-/** Reports an error in a page to the log and to Sentry, with no query or cookie. */
+/** Reports an error in a page to the log and to Sentry, with no query or cookie. The line
+ * carries the signed-in user's ID once getSession has read it for this request. */
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
-  const { log } = await import('./lib/log')
+  const { log, userOf } = await import('./lib/log.ts')
+  const requestId = request.headers['x-request-id']
   log('error', [error], {
-    request_id: request.headers['x-request-id'],
+    request_id: requestId,
+    user_id: await userOf(requestId),
     method: request.method,
     path: request.path.split('?')[0],
   })

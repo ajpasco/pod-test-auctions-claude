@@ -172,8 +172,9 @@ function Buyer({
 }
 
 /**
- * When paid, the buyer can rate the seller once (REQ-9 AC1). Once rated, the rating given takes
- * the form's place, and the sentence about paying goes, as docs/mockup.html#b-rated draws it.
+ * When paid, the buyer can rate the seller once, unless the seller has deleted their account
+ * (REQ-9 AC1). Once rated, the rating given takes the form's place, and the sentence about paying
+ * goes, as docs/mockup.html#b-rated draws it.
  */
 function Paid({
   order,
@@ -193,12 +194,16 @@ function Paid({
         You paid {formatPrice(order.final_price_cents)} on{" "}
         <LocalTime time={paidAt} />.
       </p>
-      <RatingForm
-        orderId={order.id}
-        sellerName={order.seller_name}
-        csrfToken={csrfToken}
-        onRated={setRating}
-      />
+      {/* A deleted seller can't be rated: the rating would be kept against the shared
+          "Deleted user" (REQ-9 AC1, REQ-15 AC3; BUG-254). */}
+      {!order.seller_deleted && (
+        <RatingForm
+          orderId={order.id}
+          sellerName={order.seller_name}
+          csrfToken={csrfToken}
+          onRated={setRating}
+        />
+      )}
     </>
   );
 }

@@ -19,14 +19,53 @@
   visibility: hidden;
 }
 
-/* The subject sits on the right, clear of the copy. */
-.photo {
+/* The photo fills the banner, and its whole subject sits on the right, clear of the copy, as
+   v-browse draws the whole car (REQ-27 AC1, BUG-391). The photo is shown whole in the part the copy
+   leaves, its box still the whole banner; behind it, the same photo, blurred, fills the rest. The
+   copy is half the banner. Both lie in a layer the banner's size, so the edges of a 4:3 photo,
+   where it fades into the blur, can be placed: its left edge, and where the banner is narrow, so
+   the photo is lower than the banner, its top and bottom. */
+.art {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  --copy: 50cqw;
+  --edge: max(var(--copy), 100cqw - 133.33cqh);
+  /* Half the photo's height, and how far its top and bottom fade: none when it is the banner's. */
+  --half: min(50cqh, (100cqw - var(--copy)) * 0.375);
+  --fade: clamp(0px, (100cqh - 2 * var(--half)) * 10, 32px);
+}
+
+.photo,
+.fill {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+}
+
+.photo {
+  box-sizing: border-box;
+  padding-left: var(--copy);
+  object-fit: contain;
   object-position: right center;
+  /* A mask counts only the opacity of its colours, so any opaque token serves. */
+  mask-image:
+    linear-gradient(90deg, transparent var(--edge), var(--night) calc(var(--edge) + 96px)),
+    linear-gradient(
+      transparent calc(50cqh - var(--half)),
+      var(--night) calc(50cqh - var(--half) + var(--fade)),
+      var(--night) calc(50cqh + var(--half) - var(--fade)),
+      transparent calc(50cqh + var(--half))
+    );
+  mask-composite: intersect;
+}
+
+/* Larger than the banner, so the blur's soft edge falls outside it. */
+.fill {
+  object-fit: cover;
+  filter: blur(32px) brightness(0.85);
+  transform: scale(1.15);
 }
 
 /* Darkens the photo's left side, under the copy. */
@@ -190,6 +229,11 @@
     padding-inline: 32px;
   }
 
+  /* The copy is wider, so the photo's part is narrower. */
+  .art {
+    --copy: 58cqw;
+  }
+
   .numbers {
     gap: 20px;
   }
@@ -213,11 +257,22 @@
     display: none;
   }
 
+  .art {
+    position: static;
+    container-type: normal;
+  }
+
   .photo {
     position: static;
     display: block;
     height: auto;
+    padding-left: 0;
     aspect-ratio: 4 / 3;
+    mask-image: none;
+  }
+
+  .fill {
+    display: none;
   }
 
   .copy {

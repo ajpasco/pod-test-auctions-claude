@@ -5,7 +5,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounts import email_confirmation, passwords, sessions
-from app.accounts.errors import EmailTaken, InviteExpired, NameTaken
+from app.accounts.errors import EmailTaken, InviteExpired, NameNotAllowed, NameTaken
+from app.accounts.names import check_display_name
 from app.db.models import Invite, User
 from app.jobs import Job
 
@@ -49,6 +50,31 @@ async def sign_up(
     return await sessions.start(db, user.id), job
 
 
+async def refuse_beside(
+    db: AsyncSession,
+    token: object,
+    display_name: object,
+    email: object,
+    wrong: dict[str, str],
+) -> None:
+    """For a form whose `wrong` fields have these messages. With a link that can still be used, a
+    taken name or email raises NameTaken or EmailTaken naming every wrong field, so the form shows
+    each message at once (REQ-1 AC2, BUG-34). Otherwise it does nothing, and the form is refused as
+    before. Without such a link, nothing says who has an account."""
+    if "token" in wrong or not isinstance(token, str):
+        return
+    if await db.scalar(_open_invite(token)) is None:
+        return
+    name = None
+    if "display_name" not in wrong and isinstance(display_name, str):
+        try:
+            name = check_display_name(display_name)
+        except NameNotAllowed:
+            return
+    address = email if "email" not in wrong and isinstance(email, str) else None
+    await _refuse_taken(db, name, address, wrong)
+
+
 def _open_invite(token: str) -> Select[Invite]:
     return select(Invite).where(
         Invite.token_hash == sessions.hash_token(token),
@@ -57,17 +83,23 @@ def _open_invite(token: str) -> Select[Invite]:
     )
 
 
-async def _refuse_taken(db: AsyncSession, display_name: str, email: str) -> None:
-    """Raises NameTaken or EmailTaken, in any letter case. With both taken, it names both."""
+async def _refuse_taken(
+    db: AsyncSession,
+    display_name: str | None,
+    email: str | None,
+    wrong: dict[str, str] | None = None,
+) -> None:
+    """Raises NameTaken or EmailTaken, in any letter case. With both taken, it names both, and
+    any other `wrong` fields with their messages. None is not looked for."""
     taken: list[NameTaken | EmailTaken] = []
-    if await db.scalar(
+    if display_name is not None and await db.scalar(
         select(User.id).where(func.lower(User.display_name) == func.lower(display_name))
     ):
         taken.append(NameTaken())
-    if await db.scalar(
+    if email is not None and await db.scalar(
         select(User.id).where(func.lower(User.email) == func.lower(email))
     ):
         taken.append(EmailTaken())
     if taken:
         fields = {name: text for each in taken for name, text in each.fields.items()}
-        raise type(taken[0])(fields=fields)
+        raise type(taken[0])(fields={**fields, **(wrong or {})})

@@ -158,6 +158,6 @@ test.describe('the Settings page', () => {
   test('a visitor is asked to sign in', async ({ page, context }) => {
     await context.clearCookies()
     await page.goto('/settings')
-    await expect(page).toHaveURL('/sign-in')
+    await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent('/settings')}`)
   })
 })
